@@ -85,6 +85,28 @@ const verification = sqliteTable(
   (table) => [index('verification_identifier_idx').on(table.identifier)],
 )
 
+/**
+ * Single-use desktop sign-in handoff code (spec auth flow step 4). Minted by
+ * the server's desktop-handoff endpoint (session cookie present), bound to
+ * the app's PKCE challenge, exchanged exactly once for the session token at
+ * desktop-exchange within ~60 seconds. The deep link carries only this code —
+ * never the session token.
+ *
+ * Exported as `handoffCode` because better-auth's drizzle adapter looks
+ * tables up in the schema record by model name.
+ */
+const handoffCode = sqliteTable('handoff_code', {
+  id: text('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  challenge: text('challenge').notNull(),
+  sessionToken: text('session_token').notNull(),
+  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
+    .notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).$onUpdate(onUpdateNow).notNull(),
+})
+
 const authRelations = defineRelationsPart({ user, session, account, verification }, (r) => ({
   user: {
     sessions: r.many.session({
@@ -110,4 +132,4 @@ const authRelations = defineRelationsPart({ user, session, account, verification
   },
 }))
 
-export { account, authRelations, session, user, verification }
+export { account, authRelations, handoffCode, session, user, verification }

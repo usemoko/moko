@@ -1,9 +1,11 @@
 import type { GithubProfile } from '@better-auth/core/social-providers'
 import { drizzleAdapter } from '@better-auth/drizzle-adapter/relations-v2'
 import type { Database } from '@moko/db'
-import { account, session, user, verification } from '@moko/db/schema/auth'
+import { account, handoffCode, session, user, verification } from '@moko/db/schema/auth'
 import { betterAuth } from 'better-auth'
 import { bearer } from 'better-auth/plugins'
+
+import { desktopHandoff } from './desktop-handoff'
 
 interface AuthConfig {
   BETTER_AUTH_URL: string
@@ -32,7 +34,7 @@ interface GitHubEmail {
  * @param {string | undefined} tokens.accessToken - GitHub access token
  * @returns {Promise<object>} user info plus the raw profile (`data`)
  */
-async function getGitHubUserInfo(tokens: { accessToken: string | undefined }) {
+async function getGitHubUserInfo(tokens: { accessToken?: string }) {
   const headers = {
     authorization: `Bearer ${tokens.accessToken}`,
     'User-Agent': 'better-auth',
@@ -67,7 +69,7 @@ function createAuth(env: AuthConfig, database: Database, desktopOrigins: readonl
   return betterAuth({
     database: drizzleAdapter(database, {
       provider: 'sqlite',
-      schema: { account, session, user, verification },
+      schema: { account, handoffCode, session, user, verification },
     }),
     trustedOrigins: [env.CORS_ORIGIN, env.MOKO_DEEP_LINK_SCHEME, ...desktopOrigins],
     secret: env.BETTER_AUTH_SECRET,
@@ -86,7 +88,7 @@ function createAuth(env: AuthConfig, database: Database, desktopOrigins: readonl
         httpOnly: true,
       },
     },
-    plugins: [bearer()],
+    plugins: [bearer(), desktopHandoff({ deepLinkCallback: env.MOKO_DEEP_LINK_SCHEME })],
   })
 }
 
