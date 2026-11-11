@@ -15,6 +15,9 @@ interface ServerEnv {
   BETTER_AUTH_SECRET: string
   BETTER_AUTH_URL: string
   CORS_ORIGIN: string
+  GITHUB_CLIENT_ID: string
+  GITHUB_CLIENT_SECRET: string
+  MOKO_DEEP_LINK_SCHEME: string
   /** Cloudflare D1 binding (Workers entry point only) */
   DB?: D1Database
   /** Local SQLite file URL, e.g. `file:./local.db` (local Node entry only) */
