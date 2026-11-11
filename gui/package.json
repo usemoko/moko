@@ -1,12 +1,12 @@
 {
-  "name": "sd",
+  "name": "@moko/gui",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
-    "preview": "vite preview",
+    "dev": "vp dev",
+    "build": "tsc && vp build",
+    "preview": "vp preview",
     "tauri": "tauri"
   },
   "dependencies": {
