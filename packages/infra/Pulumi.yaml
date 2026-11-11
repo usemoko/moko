@@ -1,0 +1,7 @@
+name: moko-infra
+runtime:
+  name: nodejs
+  options:
+    typescript: false
+description: moko Cloudflare infra (D1 + Workers script) managed by Pulumi
+main: src/index.js

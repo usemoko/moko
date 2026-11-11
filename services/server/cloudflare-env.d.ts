@@ -1,17 +1,14 @@
 /* oxlint-disable import/group-exports, typescript/no-empty-interface */
-import type { ServerEnv } from '@moko/infra/alchemy.run'
+import type { ServerEnv } from './src/services'
 
-// This file infers types for the cloudflare:workers environment from your Alchemy Worker.
-// @see https://alchemy.run/cloudflare/compute/workers
-
+// Types for the cloudflare:workers environment. The bindings must mirror the
+// Pulumi program in packages/infra (see its WorkersScript bindings): DB (D1),
+// CORS_ORIGIN, BETTER_AUTH_URL, BETTER_AUTH_SECRET.
 export type CloudflareEnv = ServerEnv
 
 declare global {
-  type Env = CloudflareEnv
-}
-
-declare module 'cloudflare:workers' {
   namespace Cloudflare {
-    export interface Env extends CloudflareEnv {}
+    // oxlint-disable-next-line typescript/no-empty-interface -- merges with the workers-types Env
+    interface Env extends CloudflareEnv {}
   }
 }
