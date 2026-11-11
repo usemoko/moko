@@ -61,6 +61,12 @@
         "import/no-nodejs-modules": "off",
         "node/no-sync": "off"
       }
+    },
+    {
+      "files": ["**/test/**", "**/*.test.ts"],
+      "rules": {
+        "import/no-nodejs-modules": "off"
+      }
     }
   ]
 }
