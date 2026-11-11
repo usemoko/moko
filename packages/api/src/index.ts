@@ -1,20 +1,25 @@
-import { ORPCError, os } from "@orpc/server";
+import { ORPCError, os } from '@orpc/server'
 
-import type { Context } from "./context";
+import type { Context } from './context'
 
-export const o = os.$context<Context>();
+const o = os.$context<Context>()
 
-export const publicProcedure = o;
+const publicProcedure = o
 
-const requireAuth = o.middleware(async ({ context, next }) => {
-  if (!context.session?.user) {
-    throw new ORPCError("UNAUTHORIZED");
-  }
-  return next({
-    context: {
-      session: context.session,
-    },
-  });
-});
+const requireAuth = o.middleware(
+  // oxlint-disable-next-line eslint/require-await
+  async ({ context, next }) => {
+    if (!context.session?.user) {
+      throw new ORPCError('UNAUTHORIZED')
+    }
+    return next({
+      context: {
+        session: context.session,
+      },
+    })
+  },
+)
 
-export const protectedProcedure = publicProcedure.use(requireAuth);
+const protectedProcedure = publicProcedure.use(requireAuth)
+
+export { o, protectedProcedure, publicProcedure }

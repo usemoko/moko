@@ -1,31 +1,31 @@
-import { useQuery } from "@tanstack/react-query";
-import { createRoute } from "@tanstack/react-router";
-import { invoke } from "@tauri-apps/api/core";
-import { useState } from "react";
+import { useQuery } from '@tanstack/react-query'
+import { createRoute } from '@tanstack/react-router'
+import { invoke } from '@tauri-apps/api/core'
+import { useState } from 'react'
 
-import reactLogo from "../assets/react.svg";
-import { Route as rootRoute } from "./__root";
+import reactLogo from '../assets/react.svg'
+import { Route as rootRoute } from './__root'
 
-import "../App.css";
+import '../App.css'
 
 export const Route = createRoute({
   getParentRoute: () => rootRoute,
-  path: "/",
+  path: '/',
   component: Index,
-});
+})
 
 function Index() {
-  const [name, setName] = useState("");
+  const [name, setName] = useState('')
 
   const {
     data: greetMsg,
     refetch,
     isFetching,
   } = useQuery({
-    queryKey: ["greet", name],
-    queryFn: () => invoke<string>("greet", { name }),
+    queryKey: ['greet', name],
+    queryFn: () => invoke<string>('greet', { name }),
     enabled: false,
-  });
+  })
 
   return (
     <main className="container">
@@ -47,8 +47,8 @@ function Index() {
       <form
         className="row"
         onSubmit={(e) => {
-          e.preventDefault();
-          refetch();
+          e.preventDefault()
+          refetch()
         }}
       >
         <input
@@ -56,9 +56,9 @@ function Index() {
           onChange={(e) => setName(e.currentTarget.value)}
           placeholder="Enter a name..."
         />
-        <button type="submit">{isFetching ? "..." : "Greet"}</button>
+        <button type="submit">{isFetching ? '...' : 'Greet'}</button>
       </form>
       <p>{greetMsg}</p>
     </main>
-  );
+  )
 }

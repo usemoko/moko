@@ -1,4 +1,4 @@
 /// <reference types="@cloudflare/workers-types" />
-export type DatabaseConfig = {
-  DB: D1Database;
-};
+export interface DatabaseConfig {
+  DB: D1Database
+}
