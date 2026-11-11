@@ -30,6 +30,8 @@ function createAuth(env: AuthConfig, database: Database, desktopOrigins: readonl
   })
 }
 
-type Session = ReturnType<typeof createAuth>['$Infer']['Session']
+type Auth = ReturnType<typeof createAuth>
 
-export { createAuth, type AuthConfig, type Session }
+type Session = Auth['$Infer']['Session']
+
+export { createAuth, type Auth, type AuthConfig, type Session }

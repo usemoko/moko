@@ -6,6 +6,7 @@
   "scripts": {
     "ready": "vp check && vp run -r test && vp run -r build",
     "dev:gui": "vp run @moko/gui#tauri dev",
+    "dev:server": "pnpm --filter server dev",
     "build:gui": "vp run @moko/gui#tauri build",
     "lint": "oxlint --deny-warnings && node scripts/check-file-names.mjs",
     "lint:fix": "oxlint --fix && node scripts/check-file-names.mjs --fix",
