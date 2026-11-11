@@ -4,7 +4,7 @@ import { Database } from '@alchemy.run/cloudflare/D1'
 import 'varlock/auto-load'
 import { Stack } from 'alchemy'
 import { Redacted as redacted, String as configString } from 'effect/Config'
-import { Effect } from 'effect/Effect'
+import { gen } from 'effect/Effect'
 
 // oxlint-disable-next-line eslint/new-cap
 const db = Database('database', {
@@ -39,7 +39,7 @@ export default Stack(
     providers: providers(),
     state: state(),
   },
-  Effect.gen(function* mokoStack() {
+  gen(function* mokoStack() {
     const serverWorker = yield* server
 
     return {
