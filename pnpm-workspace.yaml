@@ -32,6 +32,9 @@ catalog:
   '@hono/node-server': ^2.1.7
   better-auth: 1.7.12
   drizzle-orm: 1.0.0-rc.5
+  '@tauri-apps/plugin-deep-link': ^2.6.3
+  '@moko/auth': workspace:*
+  '@moko/db': workspace:*
 
 overrides:
   vite@*: npm:@voidzero-dev/vite-plus-core@1.6.0
