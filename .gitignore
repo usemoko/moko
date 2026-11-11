@@ -41,6 +41,11 @@ dist-ssr
 
 # AI agent worktrees
 .claude/worktrees/
+# Pulumi local file state backend (never commit stack state)
+packages/infra/state/
+# Pulumi stack config contains secret ciphertext tied to the stack's
+# passphrase; it is generated locally (stack init + config set), not committed
+packages/infra/Pulumi.*.yaml
 !.vscode/
 !.vscode/settings.json
 !.vscode/extensions.json

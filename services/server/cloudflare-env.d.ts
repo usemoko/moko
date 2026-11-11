@@ -1,24 +1,15 @@
 /* oxlint-disable import/group-exports, typescript/no-empty-interface */
-import type { ServerEnv } from '@moko/infra/alchemy.run'
+import type { ServerEnv } from './src/services'
 
-// This file infers types for the cloudflare:workers environment from your Alchemy Worker.
-// @see https://alchemy.run/cloudflare/compute/workers
-
-// Auth config is declared in the varlock env schema (services/server/.env.schema)
-// and delivered as Workers secret bindings in production; intersect so the
-// entry point satisfies ServerEnv without depending on infra internals.
-export type CloudflareEnv = ServerEnv & {
-  readonly GITHUB_CLIENT_ID: string
-  readonly GITHUB_CLIENT_SECRET: string
-  readonly MOKO_DEEP_LINK_SCHEME: string
-}
+// Types for the cloudflare:workers environment. The bindings must mirror the
+// Pulumi program in packages/infra (see its WorkersScript bindings): DB (D1),
+// CORS_ORIGIN, BETTER_AUTH_URL, plus the secret-text bindings for auth
+// (BETTER_AUTH_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET).
+export type CloudflareEnv = ServerEnv
 
 declare global {
-  type Env = CloudflareEnv
-}
-
-declare module 'cloudflare:workers' {
   namespace Cloudflare {
-    export interface Env extends CloudflareEnv {}
+    // oxlint-disable-next-line typescript/no-empty-interface -- merges with the workers-types Env
+    interface Env extends CloudflareEnv {}
   }
 }
