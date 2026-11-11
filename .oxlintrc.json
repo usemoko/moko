@@ -1,0 +1,65 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "react",
+    "react-hooks",
+    "unicorn",
+    "oxc",
+    "typescript",
+    "jsx-a11y",
+    "import",
+    "promise",
+    "jsdoc",
+    "node"
+  ],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error",
+    "style": "error",
+    "nursery": "error",
+    "pedantic": "error"
+  },
+  "env": {
+    "browser": true,
+    "node": true,
+    "es2024": true
+  },
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "gui/dist/**",
+    "target/**",
+    "crates/**",
+    ".vp/**",
+    ".corepack/**",
+    ".direnv/**",
+    "**/bindings.ts"
+  ],
+  "rules": {
+    "react/react-in-jsx-scope": "off",
+    "import/exports-last": "off",
+    "import/no-named-export": "off",
+    "import/no-unassigned-import": "off",
+    "import/prefer-default-export": "off",
+    "capitalized-comments": "off",
+    "func-style": "off",
+    "id-length": "off",
+    "jsx-max-depth": "off",
+    "no-continue": "off",
+    "no-magic-numbers": "off",
+    "no-ternary": "off",
+    "one-var": "off",
+    "sort-imports": "off",
+    "sort-keys": "off"
+  },
+  "overrides": [
+    {
+      "files": ["scripts/**", "*.config.ts", "**/*.config.ts"],
+      "rules": {
+        "import/no-nodejs-modules": "off",
+        "node/no-sync": "off"
+      }
+    }
+  ]
+}

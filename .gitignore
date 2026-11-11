@@ -47,3 +47,6 @@ dist-ssr
 
 # Pinned omp binary (scripts/fetch-omp.mjs)
 /crates/shell/binaries/
+
+# TypeScript incremental build info
+*.tsbuildinfo

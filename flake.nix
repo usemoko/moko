@@ -75,7 +75,7 @@
               rustToolchain
               cargo-watch
 
-              nodejs_24
+              nodejs_26
               corepack_24
               curl
               pkg-config

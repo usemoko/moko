@@ -1,0 +1,25 @@
+{
+  "name": "@moko/api",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "check-types": "tsc -b"
+  },
+  "dependencies": {
+    "@moko/auth": "workspace:*",
+    "@moko/db": "workspace:*",
+    "@orpc/client": "^1.15.6",
+    "@orpc/openapi": "catalog:",
+    "@orpc/server": "catalog:",
+    "@orpc/zod": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@moko/config": "workspace:*",
+    "typescript": "catalog:"
+  }
+}
