@@ -1,24 +1,31 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "sd",
+  "productName": "moko",
   "version": "0.1.0",
-  "identifier": "com.sudarsh.sd",
+  "identifier": "app.moko.desktop",
   "build": {
-    "beforeDevCommand": "vp run gui#dev",
+    "beforeDevCommand": "vp run @moko/gui#dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "vp run gui#build",
+    "beforeBuildCommand": "vp run @moko/gui#build",
     "frontendDist": "../../gui/dist"
   },
   "app": {
     "windows": [
       {
-        "title": "sd",
+        "title": "moko",
         "width": 800,
         "height": 600
       }
     ],
     "security": {
       "csp": null
+    }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["moko"]
+      }
     }
   },
   "bundle": {

@@ -7,7 +7,7 @@ export default defineConfig({
     ignorePatterns: [
       'node_modules/**',
       '**/node_modules/**',
-      'apps/server/dist/**',
+      'services/server/dist/**',
       'packages/db/dist/**',
       'packages/api/dist/**',
       'packages/auth/dist/**',
@@ -24,7 +24,7 @@ export default defineConfig({
     ignorePatterns: [
       'node_modules/**',
       '**/node_modules/**',
-      'apps/server/dist/**',
+      'services/server/dist/**',
       'packages/db/dist/**',
       'packages/api/dist/**',
       'packages/auth/dist/**',
@@ -34,6 +34,10 @@ export default defineConfig({
     ],
     singleQuote: true,
     semi: false,
+    printWidth: 100,
+    trailingComma: 'all',
+    insertFinalNewline: true,
+    sortImports: true,
     sortPackageJson: true,
   },
   staged: {

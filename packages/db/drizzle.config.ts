@@ -1,3 +1,4 @@
+import 'varlock/auto-load'
 import { defineConfig } from 'drizzle-kit'
 
 // Deploy-time config for the production D1 database.

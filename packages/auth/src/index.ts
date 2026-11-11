@@ -1,23 +1,19 @@
 import { drizzleAdapter } from '@better-auth/drizzle-adapter/relations-v2'
 import type { Database } from '@moko/db'
-import * as schema from '@moko/db/schema/auth'
+import { account, session, user, verification } from '@moko/db/schema/auth'
 import { betterAuth } from 'better-auth'
 
-export type AuthConfig = {
+interface AuthConfig {
   BETTER_AUTH_URL: string
   BETTER_AUTH_SECRET: string
   CORS_ORIGIN: string
 }
 
-export function createAuth(
-  env: AuthConfig,
-  database: Database,
-  desktopOrigins: readonly string[] = [],
-) {
+function createAuth(env: AuthConfig, database: Database, desktopOrigins: readonly string[] = []) {
   return betterAuth({
     database: drizzleAdapter(database, {
       provider: 'sqlite',
-      schema,
+      schema: { account, session, user, verification },
     }),
     trustedOrigins: [env.CORS_ORIGIN, ...desktopOrigins],
     emailAndPassword: { enabled: true },
@@ -34,4 +30,6 @@ export function createAuth(
   })
 }
 
-export type Session = ReturnType<typeof createAuth>['$Infer']['Session']
+type Session = ReturnType<typeof createAuth>['$Infer']['Session']
+
+export { createAuth, type AuthConfig, type Session }

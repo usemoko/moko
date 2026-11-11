@@ -1,6 +1,10 @@
 import { defineRelationsPart, sql } from 'drizzle-orm'
 import { sqliteTable, text, integer, index } from 'drizzle-orm/sqlite-core'
 
+const onUpdateNow = () =>
+  /* @__PURE__ */
+  new Date()
+
 const user = sqliteTable('user', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
@@ -12,10 +16,7 @@ const user = sqliteTable('user', {
     .notNull(),
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
     .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
-    .$onUpdate(
-      /* @__PURE__ */
-      () => new Date(),
-    )
+    .$onUpdate(onUpdateNow)
     .notNull(),
 })
 
@@ -28,12 +29,7 @@ const session = sqliteTable(
     createdAt: integer('created_at', { mode: 'timestamp_ms' })
       .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
       .notNull(),
-    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
-      .$onUpdate(
-        /* @__PURE__ */
-        () => new Date(),
-      )
-      .notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).$onUpdate(onUpdateNow).notNull(),
     ipAddress: text('ip_address'),
     userAgent: text('user_agent'),
     userId: text('user_id')
@@ -66,12 +62,7 @@ const account = sqliteTable(
     createdAt: integer('created_at', { mode: 'timestamp_ms' })
       .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
       .notNull(),
-    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
-      .$onUpdate(
-        /* @__PURE__ */
-        () => new Date(),
-      )
-      .notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).$onUpdate(onUpdateNow).notNull(),
   },
   (table) => [index('account_userId_idx').on(table.userId)],
 )
@@ -88,10 +79,7 @@ const verification = sqliteTable(
       .notNull(),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
       .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
-      .$onUpdate(
-        /* @__PURE__ */
-        () => new Date(),
-      )
+      .$onUpdate(onUpdateNow)
       .notNull(),
   },
   (table) => [index('verification_identifier_idx').on(table.identifier)],
