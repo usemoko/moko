@@ -1,38 +1,45 @@
-import * as Cloudflare from '@alchemy.run/cloudflare'
-import * as Alchemy from 'alchemy'
-import * as Config from 'effect/Config'
-import * as Effect from 'effect/Effect'
+import type { InferEnv } from '@alchemy.run/cloudflare'
+import { URL as WorkerURL, Worker, providers, state } from '@alchemy.run/cloudflare'
+import { Database } from '@alchemy.run/cloudflare/D1'
 import 'varlock/auto-load'
+import { Stack } from 'alchemy'
+import { Redacted as redacted, String as configString } from 'effect/Config'
+import { Effect } from 'effect/Effect'
 
-export const db = Cloudflare.D1.Database('database', {
+// oxlint-disable-next-line eslint/new-cap
+const db = Database('database', {
   migrations: '../../packages/db/src/migrations',
 })
 
-export const server = Cloudflare.Worker('server', {
+// oxlint-disable-next-line eslint/new-cap
+const server = Worker('server', {
   main: '../../services/server/src/index.ts',
   compatibility: {
     flags: ['nodejs_compat'],
   },
   env: {
     DB: db,
-    CORS_ORIGIN: Config.String('CORS_ORIGIN'),
-    BETTER_AUTH_SECRET: Config.Redacted('BETTER_AUTH_SECRET'),
-    BETTER_AUTH_URL: Cloudflare.Worker.URL,
+    CORS_ORIGIN: configString('CORS_ORIGIN'),
+    BETTER_AUTH_SECRET: redacted('BETTER_AUTH_SECRET'),
+    BETTER_AUTH_URL: WorkerURL,
   },
   dev: {
     port: 3000,
   },
 })
 
-export type ServerEnv = Cloudflare.InferEnv<typeof server>
+type ServerEnv = InferEnv<typeof server>
 
-export default Alchemy.Stack(
+export { db, server, type ServerEnv }
+
+// oxlint-disable-next-line eslint/new-cap
+export default Stack(
   'moko',
   {
-    providers: Cloudflare.providers(),
-    state: Cloudflare.state(),
+    providers: providers(),
+    state: state(),
   },
-  Effect.gen(function* () {
+  Effect.gen(function* mokoStack() {
     const serverWorker = yield* server
 
     return {

@@ -1,11 +1,14 @@
 import { createAuth as createConfiguredAuth } from '@moko/auth'
-import { type Database, createDb } from '@moko/db'
+import type { Database } from '@moko/db'
+import { createDb } from '@moko/db'
 
 import { ENV } from './env.server'
 
-export function getDb(): Database {
+function getDb(): Database {
   return createDb(ENV)
 }
-export async function createAuth(database?: Database) {
+async function createAuth(database?: Database) {
   return createConfiguredAuth(ENV, database ?? (await getDb()))
 }
+
+export { createAuth, getDb }

@@ -6,7 +6,7 @@ export default defineConfig({
   outDir: './dist',
   clean: true,
   deps: {
-    alwaysBundle: [/@moko\/.*/],
+    alwaysBundle: [/@moko\/.*/u],
     neverBundle: ['cloudflare:workers'],
   },
 })

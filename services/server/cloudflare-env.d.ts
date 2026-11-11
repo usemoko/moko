@@ -1,3 +1,4 @@
+/* oxlint-disable import/group-exports, typescript/no-empty-interface */
 import type { ServerEnv } from '@moko/infra/alchemy.run'
 
 // This file infers types for the cloudflare:workers environment from your Alchemy Worker.
