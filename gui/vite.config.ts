@@ -1,10 +1,10 @@
 // @ts-expect-error type error without @types/node package
-import process from "node:process";
+import process from 'node:process'
 
-import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite-plus";
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite-plus'
 
-const host = process.env.TAURI_DEV_HOST;
+const host = process.env.TAURI_DEV_HOST
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
@@ -21,14 +21,14 @@ export default defineConfig(() => ({
     host: host || false,
     hmr: host
       ? {
-          protocol: "ws",
+          protocol: 'ws',
           host,
           port: 1421,
         }
       : undefined,
     watch: {
       // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+      ignored: ['**/src-tauri/**'],
     },
   },
-}));
+}))
