@@ -5,19 +5,29 @@ const onUpdateNow = () =>
   /* @__PURE__ */
   new Date()
 
+/**
+ * Millisecond timestamp defaulting to the current time, shared by every
+ * `created_at` / `updated_at` column (same default SQL as the generated
+ * migrations expect).
+ *
+ * @param {string} name - the column name.
+ * @returns {*} the column builder; chain `.$onUpdate(onUpdateNow)` for
+ * `updated_at` columns.
+ */
+const timestampNow = (name: string) =>
+  /* @__PURE__ */
+  integer(name, { mode: 'timestamp_ms' })
+    .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
+    .notNull()
+
 const user = sqliteTable('user', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
   email: text('email').notNull().unique(),
   emailVerified: integer('email_verified', { mode: 'boolean' }).default(false).notNull(),
   image: text('image'),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' })
-    .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
-    .notNull(),
-  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
-    .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
-    .$onUpdate(onUpdateNow)
-    .notNull(),
+  createdAt: timestampNow('created_at'),
+  updatedAt: timestampNow('updated_at').$onUpdate(onUpdateNow).notNull(),
 })
 
 const session = sqliteTable(
@@ -26,9 +36,7 @@ const session = sqliteTable(
     id: text('id').primaryKey(),
     expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
     token: text('token').notNull().unique(),
-    createdAt: integer('created_at', { mode: 'timestamp_ms' })
-      .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
-      .notNull(),
+    createdAt: timestampNow('created_at'),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).$onUpdate(onUpdateNow).notNull(),
     ipAddress: text('ip_address'),
     userAgent: text('user_agent'),
@@ -59,9 +67,7 @@ const account = sqliteTable(
     }),
     scope: text('scope'),
     password: text('password'),
-    createdAt: integer('created_at', { mode: 'timestamp_ms' })
-      .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
-      .notNull(),
+    createdAt: timestampNow('created_at'),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).$onUpdate(onUpdateNow).notNull(),
   },
   (table) => [index('account_userId_idx').on(table.userId)],
@@ -74,13 +80,8 @@ const verification = sqliteTable(
     identifier: text('identifier').notNull(),
     value: text('value').notNull(),
     expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
-    createdAt: integer('created_at', { mode: 'timestamp_ms' })
-      .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
-      .notNull(),
-    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
-      .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
-      .$onUpdate(onUpdateNow)
-      .notNull(),
+    createdAt: timestampNow('created_at'),
+    updatedAt: timestampNow('updated_at').$onUpdate(onUpdateNow).notNull(),
   },
   (table) => [index('verification_identifier_idx').on(table.identifier)],
 )
@@ -101,9 +102,7 @@ const handoffCode = sqliteTable('handoff_code', {
   challenge: text('challenge').notNull(),
   sessionToken: text('session_token').notNull(),
   expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' })
-    .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
-    .notNull(),
+  createdAt: timestampNow('created_at'),
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).$onUpdate(onUpdateNow).notNull(),
 })
 
