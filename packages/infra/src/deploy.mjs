@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /* oxlint-disable import/no-nodejs-modules, node/no-sync -- deploy script runs a sequential shell chain */
-// Manual deploy chain: build the server bundle -> pulumi up -> migrate the
-// D1 database over drizzle-kit's D1 HTTP driver.
+// Manual deploy chain: build the server bundle and the infra program ->
+// pulumi up -> migrate the D1 database over drizzle-kit's D1 HTTP driver.
 //
-// Prerequisites (deployer's shell only, never local dev):
+// Prerequisites (deployer's shell only, never local mode):
 //   - PULUMI_CONFIG_PASSPHRASE (auto-loaded by varlock from packages/infra/.env)
 //   - CLOUDFLARE_API_TOKEN for `pulumi up`
 //   - CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_D1_TOKEN for the migration step
@@ -20,6 +20,7 @@ function run(command, cwd, env = {}) {
 }
 
 run('pnpm --filter server build', repoRoot)
+run('pnpm run build', infraDir)
 run('pulumi up', infraDir, { PULUMI_CONFIG_PASSPHRASE: process.env.PULUMI_CONFIG_PASSPHRASE })
 
 const databaseUuid = execSync('pulumi stack output databaseUuid', {

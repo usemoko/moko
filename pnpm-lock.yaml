@@ -280,6 +280,9 @@ importers:
 
   gui:
     dependencies:
+      '@moko/auth':
+        specifier: workspace:*
+        version: link:../packages/auth
       '@moko/contract':
         specifier: workspace:*
         version: link:../packages/contract
@@ -416,6 +419,9 @@ importers:
       '@moko/config':
         specifier: workspace:*
         version: link:../config
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
