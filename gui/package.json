@@ -13,6 +13,7 @@
     "@moko/auth": "workspace:*",
     "@moko/contract": "workspace:*",
     "@orpc/client": "catalog:",
+    "@orpc/tanstack-query": "catalog:",
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-router": "catalog:",
     "@tauri-apps/api": "^2",

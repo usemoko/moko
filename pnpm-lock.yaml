@@ -194,6 +194,9 @@ catalogs:
     '@orpc/server':
       specifier: ^1.15.6
       version: 1.16.2
+    '@orpc/tanstack-query':
+      specifier: ^1.16.2
+      version: 1.16.2
     '@tanstack/react-query':
       specifier: ^5.107.1
       version: 5.107.1
@@ -289,6 +292,9 @@ importers:
       '@orpc/client':
         specifier: 'catalog:'
         version: 1.16.2(@opentelemetry/api@1.9.1)
+      '@orpc/tanstack-query':
+        specifier: 'catalog:'
+        version: 1.16.2(@opentelemetry/api@1.9.1)(@orpc/client@1.16.2(@opentelemetry/api@1.9.1))(@tanstack/query-core@5.107.1)
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.107.1(@types/react@19.3.0)(react@19.3.1)
@@ -890,6 +896,12 @@ packages:
 
   '@orpc/standard-server@1.16.2':
     resolution: {integrity: sha512-tfDncJE1025RNnkav67Bz9KmxX8yhOflDXTRIXs4EAy2KGK/cT1KdN3sQ1U/sEhfRKu5PYYWkAO6AvRD2NQt0g==}
+
+  '@orpc/tanstack-query@1.16.2':
+    resolution: {integrity: sha512-BKtNPbR8PS0nMSJjf0HAUR6pnP5WtJilvFKlHluXH5gKX3cWm3yktsJSxEoEAyrNZ3ia/ICPmrjJUJVrFUMWhQ==}
+    peerDependencies:
+      '@orpc/client': 1.16.2
+      '@tanstack/query-core': '>=5.80.2'
 
   '@oxc-project/runtime@0.158.0':
     resolution: {integrity: sha512-OYWBlK/wnZHyol5jkvBJadD8KTR6DJfFDRClqrU6kBDQKHd4bXNZALg3qfXk0aFl6F5loSxMT24EZurNWE4MKQ==}
@@ -3661,6 +3673,14 @@ snapshots:
   '@orpc/standard-server@1.16.2(@opentelemetry/api@1.9.1)':
     dependencies:
       '@orpc/shared': 1.16.2(@opentelemetry/api@1.9.1)
+    transitivePeerDependencies:
+      - '@opentelemetry/api'
+
+  '@orpc/tanstack-query@1.16.2(@opentelemetry/api@1.9.1)(@orpc/client@1.16.2(@opentelemetry/api@1.9.1))(@tanstack/query-core@5.107.1)':
+    dependencies:
+      '@orpc/client': 1.16.2(@opentelemetry/api@1.9.1)
+      '@orpc/shared': 1.16.2(@opentelemetry/api@1.9.1)
+      '@tanstack/query-core': 5.107.1
     transitivePeerDependencies:
       - '@opentelemetry/api'
 
