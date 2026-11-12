@@ -6,6 +6,7 @@
     "build": "pnpm run env:generate && tsdown",
     "check-types": "pnpm run env:generate && tsc --noEmit",
     "dev": "pnpm run build && pnpm run start:local",
+    "test": "vp test run",
     "start:local": "varlock run -- node ./dist/local.mjs",
     "env:generate": "varlock codegen"
   },
@@ -25,6 +26,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",
+    "@libsql/client": "0.18.0",
     "@moko/config": "workspace:*",
     "@types/node": "catalog:",
     "tsdown": "^0.23.0",
