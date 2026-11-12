@@ -1,7 +1,8 @@
 import { Hono } from 'hono'
 
 import { registerAuthRoutes } from './routes/auth.js'
-import { createSession, type AgentSession } from './session.js'
+import { createSession } from './session.js'
+import type { AgentSession } from './session.js'
 
 export type AgentApp = Hono
 

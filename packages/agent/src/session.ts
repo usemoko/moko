@@ -1,12 +1,11 @@
-import {
-  createModels,
-  InMemoryCredentialStore,
-  type AuthOperationOptions,
-  type AuthPrompt,
-  type Credential,
-  type CredentialInfo,
-  type CredentialStore,
-  type Models,
+import { createModels, InMemoryCredentialStore } from '@earendil-works/pi-ai'
+import type {
+  AuthOperationOptions,
+  AuthPrompt,
+  Credential,
+  CredentialInfo,
+  CredentialStore,
+  Models,
 } from '@earendil-works/pi-ai'
 import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic'
 
@@ -33,9 +32,9 @@ const ANTHROPIC = 'anthropic'
 
 /**
  * Called for every anthropic credential write: the stored credential after a
- * login, rotation, or injection, or `undefined` after a delete (logout).
+ * login, rotation, or injection, or omitted after a delete (logout).
  */
-export type CredentialWriteListener = (credential: Credential | undefined) => void
+type CredentialWriteListener = (credential?: Credential) => void
 
 /**
  * In-memory store that notifies on every anthropic write. Delegates storage
@@ -44,8 +43,11 @@ export type CredentialWriteListener = (credential: Credential | undefined) => vo
  */
 class NotifyingCredentialStore implements CredentialStore {
   private readonly inner = new InMemoryCredentialStore()
+  private readonly onWrite: CredentialWriteListener
 
-  constructor(private readonly onWrite: CredentialWriteListener) {}
+  constructor(onWrite: CredentialWriteListener) {
+    this.onWrite = onWrite
+  }
 
   read(providerId: string, options?: AuthOperationOptions): Promise<Credential | undefined> {
     return this.inner.read(providerId, options)
@@ -72,23 +74,23 @@ class NotifyingCredentialStore implements CredentialStore {
 
   delete(providerId: string, options?: AuthOperationOptions): Promise<void> {
     if (providerId === ANTHROPIC) {
-      this.onWrite(undefined)
+      this.onWrite()
     }
     return this.inner.delete(providerId, options)
   }
 }
 
-export interface AgentSession {
+interface AgentSession {
   /** pi Models collection backed by the notifying in-memory store. */
   readonly models: Models
   /** True when an OAuth credential is held in memory. */
-  hasCredential(): Promise<boolean>
+  hasCredential: () => Promise<boolean>
   /** The credential currently held in memory, if any. */
-  currentCredential(): Promise<Credential | undefined>
+  currentCredential: () => Promise<Credential | undefined>
   /** Store an injected credential (gui keychain read on startup). */
-  injectCredential(credential: Credential): Promise<void>
+  injectCredential: (credential: Credential) => Promise<void>
   /** Drop the in-memory credential (gui also deletes the keychain entry). */
-  logout(): Promise<void>
+  logout: () => Promise<void>
   /**
    * Force a refresh-token rotation now, regardless of expiry, and persist the
    * rotated credential through the store (→ onWrite → keychain). This is the
@@ -96,18 +98,66 @@ export interface AgentSession {
    * reactively, so the caller catches the 401, calls this, and retries once.
    * Returns the rotated credential.
    */
-  forceRefresh(): Promise<Credential>
+  forceRefresh: () => Promise<Credential>
   /**
    * Run pi's stock Anthropic OAuth login. The caller supplies the
    * {@link AuthInteraction} bridge (SSE in the HTTP layer).
    */
-  login(interaction: {
+  login: (interaction: {
     signal?: AbortSignal
-    prompt(prompt: AuthPrompt): Promise<string>
-    notify(event: unknown): void
-  }): Promise<Credential>
+    prompt: (prompt: AuthPrompt) => Promise<string>
+    notify: (event: unknown) => void
+  }) => Promise<Credential>
   /** Subscribe to anthropic credential writes (rotations and logout). */
-  onCredentialWrite(listener: CredentialWriteListener): () => void
+  onCredentialWrite: (listener: CredentialWriteListener) => () => void
+}
+
+interface WriteFanout {
+  notify: CredentialWriteListener
+  subscribe: (listener: CredentialWriteListener) => () => void
+}
+
+function createWriteFanout(): WriteFanout {
+  const listeners = new Set<CredentialWriteListener>()
+  return {
+    notify(credential) {
+      for (const listener of listeners) {
+        listener(credential)
+      }
+    },
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
+}
+
+/**
+ * Force a rotation regardless of expiry and read the rotated credential back.
+ * minOAuthValidityMs: MAX_SAFE_INTEGER makes resolveStoredOAuth treat the
+ * credential as always expiring, so it always rotates the refresh token and
+ * persists the result via store.modify (→ write hook). pi 1.5.2 then re-checks
+ * the *requested* minimum after the refresh and throws "expires too soon" —
+ * unavoidable for MAX_SAFE_INTEGER, and the rotation has already been
+ * persisted at that point, so swallow exactly that error.
+ *
+ * @param {Models} models - pi models collection driving the refresh.
+ * @param {CredentialStore} store - the notifying in-memory store.
+ * @returns {Promise<Credential>} the rotated OAuth credential.
+ */
+async function forceCredentialRefresh(models: Models, store: CredentialStore): Promise<Credential> {
+  try {
+    await models.getAuth(ANTHROPIC, { minOAuthValidityMs: Number.MAX_SAFE_INTEGER })
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.includes('expires too soon')) {
+      throw error
+    }
+  }
+  const credential = await store.read(ANTHROPIC)
+  if (!credential || credential.type !== 'oauth') {
+    throw new Error('No Claude OAuth credential to refresh')
+  }
+  return credential
 }
 
 /**
@@ -121,19 +171,11 @@ export interface AgentSession {
  *   entry rotates too.
  * @returns {AgentSession} the session.
  */
-export function createSession(options?: {
-  onCredentialWrite?: CredentialWriteListener
-}): AgentSession {
-  const listeners = new Set<CredentialWriteListener>()
-  const notifyWrite = (credential: Credential | undefined) => {
-    for (const listener of listeners) {
-      listener(credential)
-    }
-  }
-
+function createSession(options?: { onCredentialWrite?: CredentialWriteListener }): AgentSession {
+  const fanout = createWriteFanout()
   const store = new NotifyingCredentialStore((credential) => {
     options?.onCredentialWrite?.(credential)
-    notifyWrite(credential)
+    fanout.notify(credential)
   })
   const models = createModels({ credentials: store })
   models.setProvider(anthropicProvider())
@@ -154,42 +196,23 @@ export function createSession(options?: {
       // Documented injection pattern: modify is the only write path, so the
       // injection also flows through the write hook (the gui listener simply
       // re-writes the same value to the keychain; harmless idempotence).
-      await store.modify(ANTHROPIC, async () => credential)
+      await store.modify(ANTHROPIC, () => Promise.resolve(credential))
     },
 
     async logout() {
       await models.logout(ANTHROPIC)
     },
 
-    async forceRefresh() {
-      // minOAuthValidityMs: MAX_SAFE_INTEGER makes resolveStoredOAuth treat
-      // the credential as always expiring, so it always rotates the refresh
-      // token and persists the result via store.modify (→ write hook).
-      // pi 1.5.2 then re-checks the *requested* minimum after the refresh and
-      // throws "expires too soon" — unavoidable for MAX_SAFE_INTEGER, and the
-      // rotation has already been persisted at that point, so swallow exactly
-      // that error and read the rotated credential back.
-      try {
-        await models.getAuth(ANTHROPIC, { minOAuthValidityMs: Number.MAX_SAFE_INTEGER })
-      } catch (error) {
-        if (!(error instanceof Error) || !error.message.includes('expires too soon')) {
-          throw error
-        }
-      }
-      const credential = await store.read(ANTHROPIC)
-      if (!credential || credential.type !== 'oauth') {
-        throw new Error('No Claude OAuth credential to refresh')
-      }
-      return credential
+    forceRefresh() {
+      return forceCredentialRefresh(models, store)
     },
 
     login(interaction) {
       return models.login(ANTHROPIC, 'oauth', interaction)
     },
 
-    onCredentialWrite(listener) {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
+    onCredentialWrite: fanout.subscribe,
   }
 }
+
+export { createSession, type AgentSession, type CredentialWriteListener }
