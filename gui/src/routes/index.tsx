@@ -4,7 +4,7 @@ import { useEffect, useReducer, useState } from 'react'
 
 import { getToken, isPending, signOut, subscribe } from '../lib/auth'
 import { startGitHubSignIn } from '../lib/auth-flow'
-import { orpc, serverUrl } from '../lib/orpc'
+import { orpcQuery, serverUrl } from '../lib/orpc'
 import { Route as rootRoute } from './__root'
 
 import '../App.css'
@@ -16,14 +16,8 @@ export const Route = createRoute({
 })
 
 function ServerStats() {
-  const health = useQuery({
-    queryKey: ['health'],
-    queryFn: () => orpc.healthCheck({}),
-  })
-  const userCount = useQuery({
-    queryKey: ['userCount'],
-    queryFn: () => orpc.userCount({}),
-  })
+  const health = useQuery(orpcQuery.healthCheck.queryOptions({ input: {} }))
+  const userCount = useQuery(orpcQuery.userCount.queryOptions({ input: {} }))
   return (
     <>
       <p>Server health: {health.data ?? (health.isPending ? '…' : 'unreachable')}</p>
@@ -36,11 +30,7 @@ function ServerStats() {
  * @returns {React.JSX.Element} the signed-in panel.
  */
 function SignedInPanel() {
-  const privateData = useQuery({
-    queryKey: ['privateData'],
-    queryFn: () => orpc.privateData({}),
-    retry: false,
-  })
+  const privateData = useQuery(orpcQuery.privateData.queryOptions({ input: {}, retry: false }))
   // The contract types `user` as unknown; narrow before reading the email.
   const sessionUser = privateData.data?.user
   const userEmail =

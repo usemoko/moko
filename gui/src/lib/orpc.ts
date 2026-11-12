@@ -1,6 +1,7 @@
 import type { AppContractClient } from '@moko/contract'
 import { createORPCClient } from '@orpc/client'
 import { RPCLink } from '@orpc/client/fetch'
+import { createTanstackQueryUtils } from '@orpc/tanstack-query'
 
 import { getToken } from './auth'
 
@@ -19,4 +20,13 @@ const link = new RPCLink({
 /** Typed oRPC client for the app contract, served by the server in local mode. */
 const orpc: AppContractClient = createORPCClient(link)
 
-export { orpc, serverUrl }
+/**
+ * Typed TanStack Query utilities for the app contract.
+ *
+ * Components call queries/mutations via `orpcQuery.<procedure>.queryOptions({ input })`
+ * or `orpcQuery.<procedure>.mutationOptions()` and invalidate with
+ * `orpcQuery.<procedure>.key({ input })`.
+ */
+const orpcQuery = createTanstackQueryUtils(orpc)
+
+export { orpc, orpcQuery, serverUrl }

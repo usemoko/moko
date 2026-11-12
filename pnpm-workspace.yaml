@@ -26,6 +26,7 @@ catalog:
   '@orpc/openapi': ^1.15.6
   '@orpc/zod': ^1.15.6
   '@orpc/client': ^1.15.6
+  '@orpc/tanstack-query': ^1.16.2
   '@orpc/contract': ^1.15.6
   '@orpc/arktype': ^1.15.6
   arktype: ^2.2.0

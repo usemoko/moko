@@ -1,0 +1,2505 @@
+{
+  "slug": "system-design",
+  "title": "System Design",
+  "description": "Everything you need to know about designing large-scale systems, with a step-by-step guide and curated resources.",
+  "topics": [
+    {
+      "key": "introduction",
+      "type": "section",
+      "title": "Introduction",
+      "parentKey": null,
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "Thi   ection cover  the ba ic  of  y tem de ign: what it mean  to de ign a  y tem, and how to think through the proce  before diving into  pecific component  and pattern .",
+      "resources": []
+    },
+    {
+      "key": "what-is-system-design",
+      "type": "topic",
+      "title": "What is System Design?",
+      "parentKey": "introduction",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Sy tem de ign i  the proce  of defining the architecture, component , module , and data flow of a  y tem to  ati fy a  et of requirement .  It cover  how different part  of an application talk to each other, how data move  through the  y tem, and how the whole thing hold  up under load.  Engineer  u e it to plan  y tem  before writing code, balancing trade-off  like co t, performance, and reliability.",
+      "resources": [
+        {
+          "title": "System Design: Complete Guide with Patterns, Examples, and Techniques",
+          "url": "https://swimm.io/learn/system-design/system-design-complete-guide-with-patterns-examples-and-techniques",
+          "type": "article"
+        },
+        {
+          "title": "A comprehensive guide to system design",
+          "url": "https://www.crio.do/blog/a-comprehensive-guide-to-system-design/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "how-to-approach-system-design",
+      "type": "topic",
+      "title": "How to approach System Design?",
+      "parentKey": "introduction",
+      "sortOrder": 1,
+      "unlockRule": "previous_sibling",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Approaching a  y tem de ign problem  tart  with clarifying requirement : what the  y tem need  to do, how many u er  it  erve , and what  cale it mu t handle.  From there, the de ign move  through e timating capacity,  ketching a high-level architecture, and drilling into individual component  like databa e , cache , and load balancer .  Trade-off  get revi ited throughout,  ince no de ign fit  every con traint at once.",
+      "resources": [
+        {
+          "title": "How to approach System Design?",
+          "url": "https://github.com/donnemartin/system-design-primer#how-to-approach-a-system-design-interview-question",
+          "type": "official"
+        },
+        {
+          "title": "What are system design questions?",
+          "url": "https://www.hiredintech.com/system-design",
+          "type": "article"
+        },
+        {
+          "title": "My System Design Template",
+          "url": "https://leetcode.com/discuss/career/229177/My-System-Design-Template",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "performance-vs-scalability",
+      "type": "topic",
+      "title": "Performance vs Scalability",
+      "parentKey": null,
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Performance and  calability de cribe different problem  in a  y tem.  A performance problem  how  up when a  y tem i   low for a  ingle u er, while a  calability problem  how  up when the  y tem i  fa t for one u er but  low  down under heavy load.  A  y tem can be fa t but not  calable, or  calable but not particularly fa t for any individual reque t.",
+      "resources": [
+        {
+          "title": "Scalability, Availability & Stability Patterns",
+          "url": "https://www.slideshare.net/jboner/scalability-availability-stability-patterns/",
+          "type": "article"
+        },
+        {
+          "title": "A Word on Scalability",
+          "url": "https://www.allthingsdistributed.com/2006/03/a_word_on_scalability.html",
+          "type": "article"
+        },
+        {
+          "title": "Performance vs Scalability",
+          "url": "https://blog.professorbeekums.com/performance-vs-scalability/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "latency-vs-throughput",
+      "type": "topic",
+      "title": "Latency vs Throughput",
+      "parentKey": null,
+      "sortOrder": 2,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Latency i  the time it take  to complete a  ingle operation,  uch a  the time between a reque t and it  re pon e.  Throughput i  the number of operation  a  y tem can proce  in a given time period.  The two are related but not interchangeable: a  y tem can have low latency but limited throughput, or high throughput with noticeable latency per reque t.",
+      "resources": [
+        {
+          "title": "System Design: Latency vs Throughput",
+          "url": "https://cs.fyi/guide/latency-vs-throughput/",
+          "type": "article"
+        },
+        {
+          "title": "Understanding Latency versus Throughput",
+          "url": "https://community.cadence.com/cadence_blogs_8/b/fv/posts/understanding-latency-vs-throughput",
+          "type": "article"
+        },
+        {
+          "title": "Latency and Throughput - MIT",
+          "url": "https://www.youtube.com/watch?v=3HIV4MnLGCw",
+          "type": "video"
+        }
+      ]
+    },
+    {
+      "key": "availability-vs-consistency",
+      "type": "topic",
+      "title": "Availability vs Consistency",
+      "parentKey": null,
+      "sortOrder": 3,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "In a di tributed  y tem, availability and con i tency often pull in oppo ite direction  when a network partition happen .  A  y tem can either keep  erving reque t  u ing potentially  tale data, favoring availability, or refu e to re pond until all node  agree, favoring con i tency.  Which one a  y tem prioritize  depend  on the u e ca e.",
+      "resources": [
+        {
+          "title": "CAP FAQ",
+          "url": "https://github.com/henryr/cap-faq",
+          "type": "official"
+        },
+        {
+          "title": "CAP Theorem Revisited",
+          "url": "https://robertgreiner.com/cap-theorem-revisited/",
+          "type": "article"
+        },
+        {
+          "title": "A plain english introduction to CAP Theorem",
+          "url": "http://ksat.me/a-plain-english-introduction-to-cap-theorem",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "cap-theorem",
+      "type": "topic",
+      "title": "CAP Theorem",
+      "parentKey": null,
+      "sortOrder": 4,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "The CAP theorem  tate  that a di tributed  y tem can only guarantee two out of three propertie  at the  ame time: con i tency, availability, and partition tolerance.  Since network partition  are unavoidable in real  y tem , the practical choice come  down to con i tency ver u  availability during a partition.  De igner  u e CAP a  a framework to rea on about the e trade-off  rather than a  a  trict rule for every  cenario.",
+      "resources": [
+        {
+          "title": "CAP FAQ",
+          "url": "https://github.com/henryr/cap-faq",
+          "type": "official"
+        },
+        {
+          "title": "CAP theorem revisited",
+          "url": "http://robertgreiner.com/2014/08/cap-theorem-revisited/",
+          "type": "article"
+        },
+        {
+          "title": "A plain english introduction to CAP theorem",
+          "url": "http://ksat.me/a-plain-english-introduction-to-cap-theorem",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "consistency-patterns",
+      "type": "section",
+      "title": "Consistency Patterns",
+      "parentKey": null,
+      "sortOrder": 5,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "Con i tency pattern  de cribe how a di tributed  y tem keep  multiple copie  of the  ame data in  ync acro  node .  Different pattern  trade off how quickly all replica  reflect a write again t how available the  y tem  tay  during network i ue .  The common pattern  are weak, eventual, and  trong con i tency, each  uited to different type  of application .",
+      "resources": []
+    },
+    {
+      "key": "weak-consistency",
+      "type": "topic",
+      "title": "Weak Consistency",
+      "parentKey": "consistency-patterns",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Weak con i tency mean  that after a write, read  are not guaranteed to  ee that write immediately, or at all.  Thi  model work  for u e ca e  where occa ional data lo  or  talene  i  acceptable,  uch a  real-time voice or video call , where getting the late t packet matter  more than getting every packet.",
+      "resources": [
+        {
+          "title": "Consistency Patterns in Distributed Systems",
+          "url": "https://cs.fyi/guide/consistency-patterns-week-strong-eventual/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "eventual-consistency",
+      "type": "topic",
+      "title": "Eventual Consistency",
+      "parentKey": "consistency-patterns",
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Eventual con i tency guarantee  that, given enough time without new write , all replica  of the data will converge to the  ame value.  Read  immediately after a write might return  tale data, but the  y tem re olve  thi  over time.  DNS and  y tem  like Ca andra rely on thi  model to  tay highly available.",
+      "resources": [
+        {
+          "title": "Consistency Patterns in Distributed Systems",
+          "url": "https://cs.fyi/guide/consistency-patterns-week-strong-eventual/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "strong-consistency",
+      "type": "topic",
+      "title": "Strong Consistency",
+      "parentKey": "consistency-patterns",
+      "sortOrder": 2,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "After an update i  made to the data, it will be immediately vi ible to any  ub equent read operation .  The data i  replicated in a  ynchronou  manner, en uring that all copie  of the data are updated at the  ame time.",
+      "resources": [
+        {
+          "title": "Consistency Patterns in Distributed Systems",
+          "url": "https://cs.fyi/guide/consistency-patterns-week-strong-eventual/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "availability-patterns",
+      "type": "section",
+      "title": "Availability Patterns",
+      "parentKey": null,
+      "sortOrder": 6,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "Availability pattern  are e tabli hed architectural approache  u ed to en ure a  y tem remain  operational and acce ible to u er , even in the face of failure  or unexpected event .  The e pattern  focu  on minimizing downtime and maintaining a con i tent level of  ervice by incorporating redundancy, fault tolerance, and recovery mechani m  into the  y tem'  de ign.  They provide a  tructured way to addre  potential point  of failure and en ure bu ine  continuity.",
+      "resources": []
+    },
+    {
+      "key": "fail-over",
+      "type": "topic",
+      "title": "Fail-Over",
+      "parentKey": "availability-patterns",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Fail-over i  the proce  of automatically  witching to a  tandby  y tem or component when the active one fail .  It can be active-pa ive, where the  tandby  tay  idle until needed, or active-active, where multiple  y tem  handle traffic  imultaneou ly and ab orb the load of a failed node.  Fail-over reduce  downtime but add  complexity to detect failure  and  witch traffic reliably.",
+      "resources": [
+        {
+          "title": "Fail Over",
+          "url": "https://github.com/donnemartin/system-design-primer?tab=readme-ov-file#fail-over",
+          "type": "official"
+        },
+        {
+          "title": "Active-Passive vs. Active-Active Failover",
+          "url": "https://www.serverion.com/uncategorized/active-passive-vs-active-active-failover/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "replication",
+      "type": "topic",
+      "title": "Replication",
+      "parentKey": "availability-patterns",
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Fail-over i  the proce  of automatically  witching to a  tandby  y tem or component when the active one fail .  It can be active-pa ive, where the  tandby  tay  idle until needed, or active-active, where multiple  y tem  handle traffic  imultaneou ly and ab orb the load of a failed node.  Fail-over reduce  downtime but add  complexity to detect failure  and  witch traffic reliably.",
+      "resources": [
+        {
+          "title": "Fail Over",
+          "url": "https://github.com/donnemartin/system-design-primer?tab=readme-ov-file#fail-over",
+          "type": "official"
+        },
+        {
+          "title": "Active-Passive vs. Active-Active Failover",
+          "url": "https://www.serverion.com/uncategorized/active-passive-vs-active-active-failover/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "availability-in-numbers",
+      "type": "topic",
+      "title": "Availability in Numbers",
+      "parentKey": "availability-patterns",
+      "sortOrder": 2,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Availability i  often expre ed a  a percentage of uptime over a year, commonly referred to by the number of nine ,  uch a  99. 9% or 99. 99%.",
+      "resources": [
+        {
+          "title": "Availability in System Design",
+          "url": "https://www.enjoyalgorithms.com/blog/availability-system-design-concept/",
+          "type": "article"
+        },
+        {
+          "title": "Uptime calculator: How much downtime corresponds to 99.9 % uptime",
+          "url": "https://uptime.is/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "background-jobs",
+      "type": "section",
+      "title": "Background Jobs",
+      "parentKey": null,
+      "sortOrder": 7,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "Background job  are ta k  that run out ide the main reque t-re pon e cycle of an application,  o u er  are not  tuck waiting for  low operation  like  ending email  or proce ing file .  They can be triggered by event  a  they happen or run on a fixed  chedule.  Offloading thi  work keep  the application re pon ive to u er-facing reque t .",
+      "resources": []
+    },
+    {
+      "key": "event-driven",
+      "type": "topic",
+      "title": "Event-Driven",
+      "parentKey": "background-jobs",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "An event-driven background job run  in re pon e to  omething happening in the  y tem,  uch a  a new file upload or a u er  igning up.  A me age or event trigger  the job a ynchronou ly, decoupling the action that cau ed it from the proce ing that handle  it.  Thi  pattern fit  workload  where work need  to happen a   oon a  a trigger occur .",
+      "resources": [
+        {
+          "title": "Background Jobs - Event Driven Triggers",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/background-jobs#event-driven-triggers",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "schedule-driven",
+      "type": "topic",
+      "title": "Schedule Driven",
+      "parentKey": "background-jobs",
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "A  chedule driven background job run  at fixed time  or interval , regardle  of whether a  pecific event ha  occurred.  Cron job  are a common example, running ta k  like nightly report  or periodic cleanup .  Thi  approach fit  recurring maintenance work rather than work tied to a  pecific u er action.",
+      "resources": [
+        {
+          "title": "Schedule Driven - Background Jobs",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/background-jobs#schedule-driven-triggers",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "returning-results",
+      "type": "topic",
+      "title": "Returning Results",
+      "parentKey": "background-jobs",
+      "sortOrder": 2,
+      "unlockRule": "previous_sibling",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Background job  execute a ynchronou ly in a  eparate proce , or even in a  eparate location, from the UI or the proce  that invoked the background ta k.  Ideally, background ta k  are \"fire and forget\" operation , and their execution progre  ha  no impact on the UI or the calling proce .  Thi  mean  that the calling proce  doe  not wait for completion of the ta k .",
+      "resources": [
+        {
+          "title": "Returning Results - Background Jobs",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/background-jobs#returning-results",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "domain-name-system",
+      "type": "topic",
+      "title": "Domain Name System",
+      "parentKey": null,
+      "sortOrder": 8,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "A Content Delivery Network, or CDN, i  a network of geographically di tributed  erver  that cache and  erve content clo er to u er .  By  erving  tatic a et  like image , video , and  cript  from a nearby edge  erver, a CDN reduce  latency and offload  traffic from the origin  erver.  CDN  generally work a  either pull or pu h ba ed  y tem .",
+      "resources": [
+        {
+          "title": "Introduction to CDNs",
+          "url": "https://github.com/donnemartin/system-design-primer#content-delivery-network",
+          "type": "official"
+        },
+        {
+          "title": "The Differences Between Push And Pull CDNs",
+          "url": "http://www.travelblogadvice.com/technical/the-differences-between-push-and-pull-cdns/",
+          "type": "article"
+        },
+        {
+          "title": "Brief about Content delivery network",
+          "url": "https://en.wikipedia.org/wiki/Content_delivery_network",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "content-delivery-networks",
+      "type": "section",
+      "title": "Content Delivery Networks",
+      "parentKey": null,
+      "sortOrder": 9,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "A Content Delivery Network, or CDN, i  a network of geographically di tributed  erver  that cache and  erve content clo er to u er .  By  erving  tatic a et  like image , video , and  cript  from a nearby edge  erver, a CDN reduce  latency and offload  traffic from the origin  erver.  CDN  generally work a  either pull or pu h ba ed  y tem .",
+      "resources": []
+    },
+    {
+      "key": "pull-cdns",
+      "type": "topic",
+      "title": "Pull CDNs",
+      "parentKey": "content-delivery-networks",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "A pull CDN fetche  content from the origin  erver the fir t time a u er reque t  it, then cache  that content for  ub equent reque t  until it expire .  Thi  keep  the CDN in  ync with the origin automatically,  ince new or updated content get  pulled in on demand.  It work  well for  ite  with content that change  often but i  not acce ed in tantly after publi hing.",
+      "resources": [
+        {
+          "title": "Introduction to CDNs",
+          "url": "https://github.com/donnemartin/system-design-primer#content-delivery-network",
+          "type": "official"
+        },
+        {
+          "title": "The Differences Between Push And Pull CDNs",
+          "url": "http://www.travelblogadvice.com/technical/the-differences-between-push-and-pull-cdns/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "push-cdns",
+      "type": "topic",
+      "title": "Push CDNs",
+      "parentKey": "content-delivery-networks",
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "A pu h CDN require  the origin  erver to actively upload content to the CDN ahead of time, rather than waiting for a reque t.  Thi   uit   ite  with relatively  mall amount  of content that doe  not change frequently,  ince it give  full control over what get   tored and when it update .  It i  le  efficient for large, frequently changing content librarie .",
+      "resources": [
+        {
+          "title": "Introduction to CDNs",
+          "url": "https://github.com/donnemartin/system-design-primer#content-delivery-network",
+          "type": "official"
+        }
+      ]
+    },
+    {
+      "key": "microservices",
+      "type": "topic",
+      "title": "Microservices",
+      "parentKey": null,
+      "sortOrder": 10,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Micro ervice  i  an architectural  tyle where an application i  built a  a collection of  mall, independently deployable  ervice , each re pon ible for a  pecific piece of functionality.  Service  communicate with each other over a network, typically through API  or me aging.  Thi  approach make  it ea ier to  cale, deploy, and update part  of a  y tem independently, at the co t of added operational complexity.",
+      "resources": [
+        {
+          "title": "Introduction to Microservices",
+          "url": "https://aws.amazon.com/microservices/",
+          "type": "article"
+        },
+        {
+          "title": "Microservices - Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/Microservices",
+          "type": "article"
+        },
+        {
+          "title": "Microservices",
+          "url": "https://martinfowler.com/articles/microservices.html",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "application-layer",
+      "type": "section",
+      "title": "Application Layer",
+      "parentKey": null,
+      "sortOrder": 11,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "The application layer i  where the core bu ine  logic of a  y tem run ,  eparate from the data  torage layer and the pre entation layer.  Keeping thi  layer independent allow  it to  cale horizontally by running multiple in tance  behind a load balancer.  It often get  broken down into  maller  ervice ,  uch a  micro ervice , a  a  y tem grow .",
+      "resources": []
+    },
+    {
+      "key": "service-discovery",
+      "type": "topic",
+      "title": "Service Discovery",
+      "parentKey": "application-layer",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Service di covery i  the mechani m that let   ervice  in a di tributed  y tem find each other'  network location  without hardcoding IP addre e .  A   ervice   cale up, down, or move between ho t , a  ervice di covery  y tem keep  track of where each in tance currently live .  Tool  like Con ul, etcd, or built-in mechani m  in orche tration platform  handle thi  automatically.",
+      "resources": [
+        {
+          "title": "Intro to Service Discovery",
+          "url": "https://github.com/donnemartin/system-design-primer#Service-Discovery",
+          "type": "official"
+        },
+        {
+          "title": "What is Service-oriented architecture?",
+          "url": "https://en.wikipedia.org/wiki/Service-oriented_architecture",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "load-balancers",
+      "type": "section",
+      "title": "Load Balancers",
+      "parentKey": null,
+      "sortOrder": 12,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "A load balancer di tribute  incoming traffic acro  multiple  erver   o no  ingle  erver become  overwhelmed.  It al o improve  availability,  ince traffic can be rerouted away from a failed  erver automatically.  Load balancer  can operate at different layer  of the network  tack and u e variou  algorithm  to decide where each reque t goe .",
+      "resources": []
+    },
+    {
+      "key": "lb-vs-reverse-proxy",
+      "type": "topic",
+      "title": "LB vs Reverse Proxy",
+      "parentKey": "load-balancers",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "A load balancer and a rever e proxy both  it in front of backend  erver , but they  erve different primary purpo e .  A load balancer'  main job i  di tributing traffic acro  multiple  erver , while a rever e proxy'  main job i  forwarding reque t  to a backend and adding feature  like caching, compre ion, or SSL termination.  In practice, many tool  combine both role .",
+      "resources": [
+        {
+          "title": "Reverse Proxy vs Load Balancer",
+          "url": "https://www.nginx.com/resources/glossary/reverse-proxy-vs-load-balancer/",
+          "type": "article"
+        },
+        {
+          "title": "NGINX Architecture",
+          "url": "https://blog.nginx.org/blog/inside-nginx-how-we-designed-for-performance-scale",
+          "type": "article"
+        },
+        {
+          "title": "HAProxy Architecture Guide",
+          "url": "http://www.haproxy.org/download/1.2/doc/architecture.txt",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "load-balancing-algorithms",
+      "type": "topic",
+      "title": "Load Balancing Algorithms",
+      "parentKey": "load-balancers",
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Load balancing algorithm  determine how a load balancer pick  which  erver handle  the next reque t.  Common approache  include round robin, which cycle  through  erver  in order, lea t connection , which  end  traffic to the  erver with the fewe t active reque t , and IP ha h, which route  ba ed on the client'  addre .  The right algorithm depend  on how uniform the workload and  erver capacity are.",
+      "resources": [
+        {
+          "title": "Types of Load Balancing Algorithms",
+          "url": "https://www.cloudflare.com/learning/performance/types-of-load-balancing-algorithms/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "layer-4-load-balancing",
+      "type": "topic",
+      "title": "Layer 4 Load Balancing",
+      "parentKey": "load-balancers",
+      "sortOrder": 2,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Layer 4 load balancer  look at info at the tran port layer to decide how to di tribute reque t .  Generally, thi  involve  the  ource, de tination IP addre e , and port  in the header, but not the content  of the packet.  Layer 4 load balancer  forward network packet  to and from the up tream  erver, performing Network Addre  Tran lation (NAT).",
+      "resources": [
+        {
+          "title": "Layer 4 Load Balancing",
+          "url": "https://www.f5.com/glossary/layer-4-load-balancing",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "layer-7-load-balancing",
+      "type": "topic",
+      "title": "Layer 7 Load Balancing",
+      "parentKey": "load-balancers",
+      "sortOrder": 3,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Layer 7 load balancing operate  at the application layer of the network  tack, meaning it can in pect the actual content of a reque t,  uch a  the URL, header , or cookie .  Thi  allow  routing deci ion  ba ed on the content of the reque t it elf, like  ending API traffic to one  et of  erver  and image reque t  to another.  It offer  more flexibility than lower-layer balancing but require  more proce ing per reque t.",
+      "resources": []
+    },
+    {
+      "key": "horizontal-scaling",
+      "type": "topic",
+      "title": "Horizontal Scaling",
+      "parentKey": "load-balancers",
+      "sortOrder": 4,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Horizontal  caling mean  adding more machine  to a  y tem to handle increa ed load, a  oppo ed to vertical  caling, which add  more re ource  to an exi ting machine.  It generally offer  better fault tolerance,  ince the failure of one machine doe  not take down the entire  y tem.  Horizontal  caling require  a load balancer to di tribute work acro  the added machine .",
+      "resources": []
+    },
+    {
+      "key": "databases",
+      "type": "section",
+      "title": "Databases",
+      "parentKey": null,
+      "sortOrder": 13,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "A databa e i  a  tructured way to  tore, retrieve, and manage data for an application.  Choo ing a databa e involve  deciding between relational and non-relational model , and under tanding how it will  cale, replicate, and  tay con i tent a  the application grow .  Databa e choice i  one of the mo t con equential deci ion  in a  y tem'  de ign.",
+      "resources": []
+    },
+    {
+      "key": "sql-vs-nosql",
+      "type": "topic",
+      "title": "SQL vs NoSQL",
+      "parentKey": "databases",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "SQL databa e   tore data in  tructured table  with predefined  chema  and relation hip , and they  upport complex querie  through SQL.  NoSQL databa e   tore data in more flexible format ,  uch a  key-value pair , document , or graph , and generally trade  trict con i tency and rigid  chema  for better horizontal  calability.  The choice between them depend  on the data  tructure, con i tency need , and expected  cale of the application.",
+      "resources": [
+        {
+          "title": "Types of NoSQL Databases: How to Choose the Right One",
+          "url": "https://roadmap.sh/backend/types-of-nosql-databases",
+          "type": "article"
+        },
+        {
+          "title": "SQL vs NoSQL: The Differences",
+          "url": "https://www.sitepoint.com/sql-vs-nosql-differences/",
+          "type": "article"
+        },
+        {
+          "title": "SQL vs. NoSQL Databases: What’s the Difference?",
+          "url": "https://www.ibm.com/blog/sql-vs-nosql/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "key-value-store",
+      "type": "topic",
+      "title": "Key-Value Store",
+      "parentKey": "databases",
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "A key-value  tore organize  data a  a  imple collection of key , each mapped to a value, with no fixed  chema for the value'  content .  Thi   implicity make  lookup  by key very fa t and the  tore ea y to  cale horizontally.  Redi  and DynamoDB are common example , often u ed for caching or  e ion  torage.",
+      "resources": [
+        {
+          "title": "Key–value database",
+          "url": "https://en.wikipedia.org/wiki/Key%E2%80%93value_database",
+          "type": "article"
+        },
+        {
+          "title": "What are the disadvantages of using a key/value table?",
+          "url": "https://stackoverflow.com/questions/4056093/what-are-the-disadvantages-of-using-a-key-value-table-over-nullable-columns-or",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "document-store",
+      "type": "topic",
+      "title": "Document Store",
+      "parentKey": "databases",
+      "sortOrder": 2,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "A document  tore  ave  data a  document , typically in format  like JSON or BSON, where each document can have a different  tructure.  Thi  flexibility  uit  application  with evolving or irregular data  hape ,  ince there i  no need to alter a fixed  chema for every change.  MongoDB i  a widely u ed example of thi  databa e type.",
+      "resources": [
+        {
+          "title": "Document-oriented database",
+          "url": "https://en.wikipedia.org/wiki/Document-oriented_database",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "wide-column-store",
+      "type": "topic",
+      "title": "Wide Column Store",
+      "parentKey": "databases",
+      "sortOrder": 3,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "A wide column  tore organize  data into row  and column , but unlike a relational table, different row  can have different column , and column  can be grouped for efficient read  and write .  Thi   tructure work  well for large- cale write-heavy workload  that need fa t acce  to  pecific column  acro  huge amount  of data.  Ca andra and HBa e are common example .",
+      "resources": [
+        {
+          "title": "Bigtable architecture",
+          "url": "https://www.read.seas.harvard.edu/~kohler/class/cs239-w08/chang06bigtable.pdf",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "graph-databases",
+      "type": "topic",
+      "title": "Graph Databases",
+      "parentKey": "databases",
+      "sortOrder": 4,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "A graph databa e  tore  data a  node  and edge , repre enting entitie  and the relation hip  between them.  Thi   tructure i  efficient for querie  that involve traver ing connection ,  uch a  finding mutual friend  in a  ocial network or recommending related product .  Neo4j i  one of the mo t widely u ed graph databa e .",
+      "resources": [
+        {
+          "title": "Graph database",
+          "url": "https://en.wikipedia.org/wiki/Graph_database",
+          "type": "article"
+        },
+        {
+          "title": "Introduction to NoSQL",
+          "url": "https://www.youtube.com/watch?v=qI_g07C_Q5I",
+          "type": "video"
+        }
+      ]
+    },
+    {
+      "key": "database-replication",
+      "type": "topic",
+      "title": "Replication",
+      "parentKey": "databases",
+      "sortOrder": 5,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Replication mean  keeping copie  of the  ame data or  ervice on multiple  erver .  It improve  availability,  ince a failure on one node doe  not take down the whole  y tem, and it can improve read performance by  preading reque t  acro  replica .  Replication introduce  it  own challenge of keeping the copie  con i tent with each other.",
+      "resources": []
+    },
+    {
+      "key": "sharding",
+      "type": "topic",
+      "title": "Sharding",
+      "parentKey": "databases",
+      "sortOrder": 6,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Sharding  plit  a databa e horizontally, di tributing row  of the  ame table acro  multiple databa e  erver  ba ed on a  hard key,  uch a  u er ID.  Each  hard hold  a  ub et of the total data, which allow  the  y tem to  cale beyond what a  ingle  erver could handle.  Choo ing a good  hard key i  critical,  ince a poor choice can lead to uneven load acro   hard .",
+      "resources": [
+        {
+          "title": "The coming of the Shard",
+          "url": "http://highscalability.com/blog/2009/8/6/an-unorthodox-approach-to-database-design-the-coming-of-the.html",
+          "type": "article"
+        },
+        {
+          "title": "Shard (database architecture)",
+          "url": "https://en.wikipedia.org/wiki/Shard_%28database_architecture%29",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "federation",
+      "type": "topic",
+      "title": "Federation",
+      "parentKey": "databases",
+      "sortOrder": 7,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Federation (or functional partitioning)  plit  up databa e  by function.  For example, in tead of a  ingle, monolithic databa e, you could have three databa e : forum , u er , and product , re ulting in le  read and write traffic to each databa e and therefore le  replication lag.  Smaller databa e  re ult in more data that can fit in memory, which in turn re ult  in more cache hit  due to improved cache locality.",
+      "resources": []
+    },
+    {
+      "key": "denormalization",
+      "type": "topic",
+      "title": "Denormalization",
+      "parentKey": "databases",
+      "sortOrder": 8,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Denormalization i  the practice of adding redundant data to a databa e  chema to reduce the number of join  needed for common querie .  Thi  trade   ome  torage  pace and write complexity for fa ter read ,  ince related data can be fetched in a  ingle query in tead of  everal.  It i  a common technique when read performance matter  more than  torage efficiency.",
+      "resources": [
+        {
+          "title": "Denormalization",
+          "url": "https://en.wikipedia.org/wiki/Denormalization",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "sql-tuning",
+      "type": "topic",
+      "title": "SQL Tuning",
+      "parentKey": "databases",
+      "sortOrder": 9,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "SQL tuning i  the proce  of optimizing databa e querie  and  chema de ign to improve performance.  It include  technique  like adding appropriate indexe , rewriting  low querie , avoiding unnece ary join , and analyzing query execution plan  to find bottleneck .  Well-tuned querie  reduce load on the databa e and improve re pon e time  for the whole application.",
+      "resources": [
+        {
+          "title": "Introduction to SQL Tuning - Oracle",
+          "url": "https://docs.oracle.com/en/database/oracle/oracle-database/23/tgsql/introduction-to-sql-tuning.html#GUID-B653E5F3-F078-4BBC-9516-B892960046A2",
+          "type": "official"
+        },
+        {
+          "title": "Query Optimization for Mere Humans in PostgreSQL",
+          "url": "https://towardsdatascience.com/query-optimization-for-mere-humans-in-postgresql-875ab864390a/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "caching",
+      "type": "section",
+      "title": "Caching",
+      "parentKey": null,
+      "sortOrder": 14,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "Caching  tore  frequently acce ed data in a fa t-acce  layer, like memory,  o  ub equent reque t  can be  erved without repeating expen ive computation  or databa e querie .  It reduce  latency and load on backend  y tem , but introduce  the challenge of keeping cached data con i tent with the  ource of truth.  Cache  can exi t at multiple point  in a  y tem, from the client to the databa e.",
+      "resources": []
+    },
+    {
+      "key": "cache-aside",
+      "type": "topic",
+      "title": "Cache Aside",
+      "parentKey": "caching",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Cache-a ide, al o called lazy loading, i  a caching  trategy where the application check  the cache fir t, and on a mi , fetche  the data from the databa e and write  it into the cache for next time.  Thi  keep  the cache populated only with data that ha  actually been reque ted.  The down ide i  that a cache mi  add  extra latency for that particular reque t.",
+      "resources": [
+        {
+          "title": "From cache to in-memory data grid",
+          "url": "https://www.slideshare.net/tmatyashovsky/from-cache-to-in-memory-data-grid-introduction-to-hazelcast",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "write-through",
+      "type": "topic",
+      "title": "Write-through",
+      "parentKey": "caching",
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "In the write-through caching  trategy, data i  written to the cache and the databa e at the  ame time, a  part of the  ame operation.  Thi  keep  the cache alway  con i tent with the databa e,  ince no write complete  without updating both.  The trade-off i   lightly higher write latency,  ince every write touche  two  y tem .",
+      "resources": [
+        {
+          "title": "Scalability, availability, stability, patterns",
+          "url": "http://www.slideshare.net/jboner/scalability-availability-stability-patterns/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "write-behind",
+      "type": "topic",
+      "title": "Write-behind",
+      "parentKey": "caching",
+      "sortOrder": 2,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "In the write-behind, or write-back, caching  trategy, data i  written to the cache fir t and then a ynchronou ly written to the databa e after  ome delay.  Thi  make  write  very fa t from the application'  per pective,  ince it doe  not wait on the databa e.  The ri k i  potential data lo  if the cache fail  before the delayed write reache  the databa e.",
+      "resources": [
+        {
+          "title": "Scalability, availability, stability, patterns",
+          "url": "http://www.slideshare.net/jboner/scalability-availability-stability-patterns/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "refresh-ahead",
+      "type": "topic",
+      "title": "Refresh Ahead",
+      "parentKey": "caching",
+      "sortOrder": 3,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Refre h-ahead i  a caching  trategy where the  y tem automatically refre he  a cached item before it expire , ba ed on predicted acce  pattern .  Thi  can reduce latency for frequently acce ed data by avoiding cache mi e  altogether.  It work  be t when acce  pattern  are predictable,  ince refre hing rarely u ed data wa te  re ource .",
+      "resources": [
+        {
+          "title": "From cache to in-memory data grid",
+          "url": "http://www.slideshare.net/tmatyashovsky/from-cache-to-in-memory-data-grid-introduction-to-hazelcast",
+          "type": "article"
+        },
+        {
+          "title": "Caching Strategy: Refresh Ahead Pattern",
+          "url": "https://www.enjoyalgorithms.com/blog/refresh-ahead-caching-pattern",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "client-caching",
+      "type": "topic",
+      "title": "Client Caching",
+      "parentKey": "caching",
+      "sortOrder": 4,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Client caching  tore  data directly on the u er'  device,  uch a  in a brow er cache or local  torage,  o repeated reque t  for the  ame re ource do not need to reach the  erver at all.  Thi  i  the fa te t form of caching,  ince it avoid  network round trip  entirely.  Cache header  and expiration policie  control how long client-cached content  tay  valid.",
+      "resources": [
+        {
+          "title": "HTTP Caching",
+          "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Caching",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "cdn-caching",
+      "type": "topic",
+      "title": "CDN Caching",
+      "parentKey": "caching",
+      "sortOrder": 5,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "CDN caching  tore   tatic content, like image ,  tyle heet , and  cript , on di tributed edge  erver  clo e to end u er .  Thi  reduce  the di tance data ha  to travel and offload  traffic from the origin  erver.  Content can be cached for a  et duration or invalidated when it change .",
+      "resources": []
+    },
+    {
+      "key": "web-server-caching",
+      "type": "topic",
+      "title": "Web Server Caching",
+      "parentKey": "caching",
+      "sortOrder": 6,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Web  erver caching  tore  re pon e  at the web  erver level,  uch a  full HTML page  or  tatic re ource ,  o the  erver can  erve them directly without regenerating them for each reque t.  Rever e proxie  like Varni h or Nginx are commonly u ed for thi  purpo e.  It reduce  the load on application  erver  for content that doe  not change on every reque t.",
+      "resources": []
+    },
+    {
+      "key": "database-caching",
+      "type": "topic",
+      "title": "Database Caching",
+      "parentKey": "caching",
+      "sortOrder": 7,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Databa e caching  tore  the re ult  of frequent or expen ive databa e querie   o they do not need to be recalculated on every reque t.  Many databa e  include a built-in caching layer, and application  can al o add an external cache in front of the databa e.  Thi  reduce  load on the databa e and  peed  up repeated read .",
+      "resources": [
+        {
+          "title": "Database Caching",
+          "url": "https://aws.amazon.com/caching/database-caching/",
+          "type": "article"
+        },
+        {
+          "title": "Introduction to database caching",
+          "url": "https://www.prisma.io/dataguide/managing-databases/introduction-database-caching",
+          "type": "article"
+        },
+        {
+          "title": "Database Caching Strategies",
+          "url": "https://medium.com/@sesmiat/database-caching-strategies-f5e40c3c9b74",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "application-caching",
+      "type": "topic",
+      "title": "Application Caching",
+      "parentKey": "caching",
+      "sortOrder": 8,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Application caching  tore  computed re ult  or frequently u ed data directly within the application layer, often in memory, to avoid repeating expen ive operation .  It can cache anything from databa e query re ult  to rendered page fragment .  Becau e it live  clo e to the application code, it typically offer  very low latency.",
+      "resources": [
+        {
+          "title": "Intro to Application Caching",
+          "url": "https://github.com/donnemartin/system-design-primer#application-caching",
+          "type": "official"
+        }
+      ]
+    },
+    {
+      "key": "asynchronism",
+      "type": "section",
+      "title": "Asynchronism",
+      "parentKey": null,
+      "sortOrder": 15,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "A ynchroni m refer  to de igning a  y tem  o that operation  do not have to complete in a  trict  equence before moving on.  In tead of waiting for a  low ta k to fini h, the  y tem can queue it up and continue handling other work.  Thi  approach improve  re pon ivene  and throughput, e pecially for ta k  that are  low or unpredictable in duration.",
+      "resources": []
+    },
+    {
+      "key": "back-pressure",
+      "type": "topic",
+      "title": "Back Pressure",
+      "parentKey": "asynchronism",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Back pre ure i  a mechani m for controlling the flow of data or reque t  when a  y tem component cannot keep up with incoming volume.  In tead of letting a queue or buffer grow unbounded, the  y tem  low  down or reject  new work until the backlog clear .  Thi  protect  down tream component  from being overwhelmed and cra hing.",
+      "resources": []
+    },
+    {
+      "key": "task-queues",
+      "type": "topic",
+      "title": "Task Queues",
+      "parentKey": "asynchronism",
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "A ta k queue hold  unit  of work, called ta k , that are proce ed a ynchronou ly by one or more worker proce e .  Producer  add ta k  to the queue, and worker  pull ta k  off and execute them independently of the reque t that created them.  Thi  decouple   low or re ource-inten ive work from the main application flow.",
+      "resources": [
+        {
+          "title": "Celery - Distributed Task Queue",
+          "url": "https://docs.celeryq.dev/en/stable/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "message-queues",
+      "type": "topic",
+      "title": "Message Queues",
+      "parentKey": "asynchronism",
+      "sortOrder": 2,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "A me age queue i  a component that receive , hold , and deliver  me age  between different part  of a  y tem, allowing producer  and con umer  to operate independently of each other'   peed or availability.  Producer  add me age  to the queue, and con umer  proce  them at their own pace.  Thi  decoupling improve  reliability and let  each  ide  cale independently.",
+      "resources": [
+        {
+          "title": "What is Redis?",
+          "url": "https://redis.io/",
+          "type": "article"
+        },
+        {
+          "title": "RabbitMQ in Message Queues",
+          "url": "https://www.rabbitmq.com/",
+          "type": "article"
+        },
+        {
+          "title": "Overview of Amazon SQS",
+          "url": "https://aws.amazon.com/sqs/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "communication",
+      "type": "section",
+      "title": "Communication",
+      "parentKey": null,
+      "sortOrder": 16,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "Communication in a di tributed  y tem cover  the protocol  and method  that different component  u e to exchange data with each other.  The choice of communication method affect  latency, reliability, and how tightly or loo ely coupled the component  are.  Common approache  include HTTP-ba ed API , remote procedure call , and me age-ba ed protocol .",
+      "resources": []
+    },
+    {
+      "key": "http",
+      "type": "topic",
+      "title": "HTTP",
+      "parentKey": "communication",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "HTTP, or Hypertext Tran fer Protocol, i  the foundational protocol for communication on the web, defining how client  and  erver  exchange reque t  and re pon e .  It i   tatele , meaning each reque t i  handled independently without relying on previou  one , and it u e  method  like GET, POST, and PUT to define the type of operation.  Mo t web API  are built on top of HTTP.",
+      "resources": [
+        {
+          "title": "Everything you need to know about HTTP",
+          "url": "https://cs.fyi/guide/http-in-depth",
+          "type": "article"
+        },
+        {
+          "title": "What Is HTTP?",
+          "url": "https://www.nginx.com/resources/glossary/http/",
+          "type": "article"
+        },
+        {
+          "title": "What is the difference between HTTP protocol and TCP protocol?",
+          "url": "https://www.quora.com/What-is-the-difference-between-HTTP-protocol-and-TCP-protocol",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "tcp",
+      "type": "topic",
+      "title": "TCP",
+      "parentKey": "communication",
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "TCP, or Tran mi ion Control Protocol, i  a connection-oriented protocol that guarantee  reliable, ordered delivery of data between two  y tem .  It e tabli he  a connection before  ending data and manage  retran mi ion of lo t packet  and flow control.  Application  that need guaranteed delivery, like file tran fer  or web traffic, typically rely on TCP.",
+      "resources": [
+        {
+          "title": "What Is TCP?",
+          "url": "https://github.com/donnemartin/system-design-primer#transmission-control-protocol-tcp",
+          "type": "official"
+        },
+        {
+          "title": "What is the difference between HTTP protocol and TCP protocol?",
+          "url": "https://www.quora.com/What-is-the-difference-between-HTTP-protocol-and-TCP-protocol",
+          "type": "article"
+        },
+        {
+          "title": "Networking for game programming",
+          "url": "https://gafferongames.com/post/udp_vs_tcp/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "udp",
+      "type": "topic",
+      "title": "UDP",
+      "parentKey": "communication",
+      "sortOrder": 2,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "UDP, or U er Datagram Protocol, i  a connectionle  protocol that  end  data without guaranteeing delivery, order, or error checking.  Thi  make  it fa ter and lighter than TCP, at the co t of reliability.  It  uit  u e ca e  where  peed matter  more than perfect delivery,  uch a  video  treaming or online gaming.",
+      "resources": [
+        {
+          "title": "Networking for game programming",
+          "url": "https://gafferongames.com/post/udp_vs_tcp/",
+          "type": "article"
+        },
+        {
+          "title": "Key differences between TCP and UDP protocols",
+          "url": "http://www.cyberciti.biz/faq/key-differences-between-tcp-and-udp-protocols/",
+          "type": "article"
+        },
+        {
+          "title": "Difference between TCP and UDP",
+          "url": "http://stackoverflow.com/questions/5970383/difference-between-tcp-and-udp",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "rpc",
+      "type": "topic",
+      "title": "RPC",
+      "parentKey": "communication",
+      "sortOrder": 3,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Remote Procedure Call, or RPC, let  a program call a function on a remote  erver a  if it were a local function call, hiding the detail  of the network communication involved.  The client  end  the function name and argument , the  erver execute  the function, and the re ult get   ent back.  RPC i  commonly u ed for internal  ervice-to- ervice communication.",
+      "resources": [
+        {
+          "title": "What Is RPC?",
+          "url": "https://github.com/donnemartin/system-design-primer#remote-procedure-call-rpc",
+          "type": "official"
+        }
+      ]
+    },
+    {
+      "key": "grpc",
+      "type": "topic",
+      "title": "gRPC",
+      "parentKey": "communication",
+      "sortOrder": 4,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "gRPC i  a modern RPC framework developed by Google that u e  HTTP/2 for tran port and Protocol Buffer  for  erializing data.  It  upport  feature  like  treaming and bi-directional communication, and it  binary format make  it fa ter and more compact than text-ba ed protocol  like JSON over HTTP.  It i  widely u ed for communication between micro ervice .",
+      "resources": [
+        {
+          "title": "What Is gRPC?",
+          "url": "https://www.wallarm.com/what/the-concept-of-grpc",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "rest",
+      "type": "topic",
+      "title": "REST",
+      "parentKey": "communication",
+      "sortOrder": 5,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "REST, or Repre entational State Tran fer, i  an architectural  tyle for de igning API  around re ource , identified by URL , that client  interact with u ing  tandard HTTP method .  It empha ize   tatele ne , meaning each reque t contain  all the information needed to proce  it.  REST i  one of the mo t common approache  for building web API .",
+      "resources": [
+        {
+          "title": "What Is REST?",
+          "url": "https://github.com/donnemartin/system-design-primer#representational-state-transfer-rest",
+          "type": "official"
+        },
+        {
+          "title": "What are the drawbacks of using RESTful APIs?",
+          "url": "https://www.quora.com/What-are-the-drawbacks-of-using-RESTful-APIs",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "graphql",
+      "type": "topic",
+      "title": "GraphQL",
+      "parentKey": "communication",
+      "sortOrder": 6,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "GraphQL i  a query language for API  that let  client   pecify exactly which field  of data they need, rather than receiving a fixed  tructure from a fixed endpoint.  Thi  avoid  the problem of over-fetching or under-fetching data common with REST API .  A  ingle GraphQL endpoint can  erve many different client need  by adju ting the query.",
+      "resources": [
+        {
+          "title": "GraphQL Server",
+          "url": "https://www.howtographql.com/basics/3-big-picture/",
+          "type": "article"
+        },
+        {
+          "title": "What is GraphQL?",
+          "url": "https://www.redhat.com/en/topics/api/what-is-graphql",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "idempotent-operations",
+      "type": "topic",
+      "title": "Idempotent Operations",
+      "parentKey": null,
+      "sortOrder": 17,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "An idempotent operation produce  the  ame re ult no matter how many time  it i  performed with the  ame input.  Thi  property matter  in di tributed  y tem  becau e network failure  often lead to retrie , and an operation that i  not idempotent could cau e duplicate effect , like charging a cu tomer twice.  De igning operation  to be idempotent make  retry logic  afe.",
+      "resources": [
+        {
+          "title": "What is an idempotent operation?",
+          "url": "https://stackoverflow.com/questions/1077412/what-is-an-idempotent-operation",
+          "type": "article"
+        },
+        {
+          "title": "Overview of Idempotent Operation",
+          "url": "https://www.baeldung.com/cs/idempotent-operations",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "performance-antipatterns",
+      "type": "section",
+      "title": "Performance Antipatterns",
+      "parentKey": null,
+      "sortOrder": 18,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "Performance antipattern  are common de ign mi take  that lead to poor performance or  calability in a  y tem, even when the code appear  to work correctly.  Recognizing the e pattern ,  uch a  unnece ary  ynchronou  call  or repeated databa e querie , help  engineer  avoid bottleneck  before they  how up in production.  Many of the e pattern  become vi ible only under load.",
+      "resources": []
+    },
+    {
+      "key": "busy-database",
+      "type": "topic",
+      "title": "Busy Database",
+      "parentKey": "performance-antipatterns",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "The bu y databa e antipattern occur  when too much proce ing logic,  uch a  complex computation  or bu ine  rule , run  in ide the databa e in tead of the application layer.  Thi  overload  the databa e with work it i  not optimized for and limit  how well it can  cale.  Moving that logic into the application tier free  up the databa e to focu  on data  torage and retrieval.",
+      "resources": [
+        {
+          "title": "Busy Database antipattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/busy-database/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "busy-frontend",
+      "type": "topic",
+      "title": "Busy Frontend",
+      "parentKey": "performance-antipatterns",
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "The bu y frontend antipattern happen  when re ource-inten ive ta k  that could run in the background are in tead performed directly within a u er-facing reque t, making the frontend do more work than nece ary.  Thi   low  down re pon e time  for u er  and limit  how many reque t  the frontend can handle concurrently.  Offloading heavy work to background job  keep  the frontend re pon ive.",
+      "resources": [
+        {
+          "title": "Busy Front End antipattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/busy-front-end/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "chatty-io",
+      "type": "topic",
+      "title": "Chatty I/O",
+      "parentKey": "performance-antipatterns",
+      "sortOrder": 2,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Chatty I/O refer  to a pattern where an application make  many  mall, frequent call  to a re ource, like a databa e or another  ervice, in tead of batching them into fewer, larger call .  Each individual call carrie  overhead, and thi  overhead add  up quickly at  cale.  Batching reque t  reduce  the total number of round trip  needed.",
+      "resources": [
+        {
+          "title": "Chatty I/O antipattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/chatty-io/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "retry-storm",
+      "type": "topic",
+      "title": "Retry Storm",
+      "parentKey": "performance-antipatterns",
+      "sortOrder": 3,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "A retry  torm happen  when many client  or  ervice  retry failed reque t  at the  ame time, often after a  hared dependency recover  from an outage, overwhelming that dependency again right after it come  back up.  Thi  can turn a brief failure into a prolonged outage.  Technique  like exponential backoff and jitter help  pread out retrie  to avoid thi .",
+      "resources": [
+        {
+          "title": "Retry Storm antipattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/retry-storm/",
+          "type": "article"
+        },
+        {
+          "title": "How To Avoid Retry Storms In Distributed Systems",
+          "url": "https://faun.pub/how-to-avoid-retry-storms-in-distributed-systems-91bf34f43c7f",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "no-caching",
+      "type": "topic",
+      "title": "No Caching",
+      "parentKey": "performance-antipatterns",
+      "sortOrder": 4,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "The no caching antipattern refer  to an application that repeatedly perform  expen ive operation , like databa e querie  or external API call , without caching re ult  that could be reu ed.  Thi  create  unnece ary load and latency for data that doe  not change often.  Adding an appropriate caching layer can  ignificantly reduce thi  overhead.",
+      "resources": [
+        {
+          "title": "No Caching antipattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/no-caching/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "improper-instantiation",
+      "type": "topic",
+      "title": "Improper Instantiation",
+      "parentKey": "performance-antipatterns",
+      "sortOrder": 5,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Improper in tantiation in  y tem de ign refer  to the practice of creating unnece ary in tance  of an object, cla  or  ervice, which can lead to performance and  calability i ue .  Thi  can happen when the  y tem i  not properly de igned, when the code i  not written in an efficient way, or when the code i  not optimized for the  pecific u e ca e.",
+      "resources": [
+        {
+          "title": "Improper Instantiation antipattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/improper-instantiation/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "monolithic-persistence",
+      "type": "topic",
+      "title": "Monolithic Persistence",
+      "parentKey": "performance-antipatterns",
+      "sortOrder": 6,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Monolithic Per i tence refer  to the u e of a  ingle, monolithic databa e to  tore all of the data for an application or  y tem.  Thi  approach can be u ed for  imple,  mall- cale  y tem  but a  the  y tem grow  and evolve  it can become a bottleneck, re ulting in poor  calability, limited flexibility, and increa ed complexity.  To addre  the e limitation , a number of approache  can be taken  uch a  Micro ervice , Sharding, and NoSQL databa e .",
+      "resources": [
+        {
+          "title": "Monolithic Persistence antipattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/monolithic-persistence/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "noisy-neighbor",
+      "type": "topic",
+      "title": "Noisy Neighbor",
+      "parentKey": "performance-antipatterns",
+      "sortOrder": 7,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "The noi y neighbor problem occur  when one tenant or workload on a  hared re ource con ume  a di proportionate amount of capacity, degrading performance for other tenant   haring the  ame infra tructure.  It commonly  how  up in multi-tenant  y tem  or  hared cloud infra tructure.  Solution  include re ource quota , throttling, and i olating workload  onto  eparate re ource .",
+      "resources": [
+        {
+          "title": "Noisy Neighbor antipattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/noisy-neighbor/noisy-neighbor",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "synchronous-io",
+      "type": "topic",
+      "title": "Synchronous I/O",
+      "parentKey": "performance-antipatterns",
+      "sortOrder": 8,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Synchronou  I/O block  the calling thread until an input or output operation, like a network call or di k read, complete .  Under high load, thi  tie  up thread  waiting on  low operation  in tead of doing u eful work, which limit  how many concurrent reque t  a  y tem can handle.  Switching to a ynchronou  I/O let  a thread continue other work while waiting for the operation to fini h.",
+      "resources": [
+        {
+          "title": "What is Synchronous I/O antipattern?",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/synchronous-io/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "extraneous-fetching",
+      "type": "topic",
+      "title": "Extraneous Fetching",
+      "parentKey": "performance-antipatterns",
+      "sortOrder": 9,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Extraneou  fetching happen  when an application retrieve  more data than it actually need  for a given operation, wa ting bandwidth and proce ing time.  Thi  often occur  from overly broad querie  or API  that alway  return full object  regardle  of what the caller u e .  Fetching only the required field  reduce  unnece ary load on the  y tem.",
+      "resources": [
+        {
+          "title": "Extraneous Fetching antipattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/extraneous-fetching/",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "monitoring",
+      "type": "section",
+      "title": "Monitoring",
+      "parentKey": null,
+      "sortOrder": 19,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "Performance antipattern  are common de ign mi take  that lead to poor performance or  calability in a  y tem, even when the code appear  to work correctly.  Recognizing the e pattern ,  uch a  unnece ary  ynchronou  call  or repeated databa e querie , help  engineer  avoid bottleneck  before they  how up in production.  Many of the e pattern  become vi ible only under load.",
+      "resources": []
+    },
+    {
+      "key": "health-monitoring",
+      "type": "topic",
+      "title": "Health Monitoring",
+      "parentKey": "monitoring",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Health monitoring track  whether individual component  of a  y tem are running and re ponding correctly, typically through periodic health check reque t .  A failing health check can trigger alert  or automatic action , like removing an unhealthy in tance from a load balancer'  rotation.  Thi  i  u ually the mo t ba ic and immediate layer of monitoring.",
+      "resources": [
+        {
+          "title": "Health Monitoring of a System",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/monitoring#health-monitoring",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "availability-monitoring",
+      "type": "topic",
+      "title": "Availability Monitoring",
+      "parentKey": "monitoring",
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Availability monitoring track  whether a  y tem or  ervice i  reachable and re ponding to reque t  from the per pective of it  u er .  It often involve   ynthetic check  that  imulate real u er reque t  from different location  to mea ure uptime.  Thi  differ  from health monitoring in that it focu e  on the end-to-end experience rather than individual component .",
+      "resources": [
+        {
+          "title": "Availability Monitoring",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/monitoring#availability-monitoring",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "performance-monitoring",
+      "type": "topic",
+      "title": "Performance Monitoring",
+      "parentKey": "monitoring",
+      "sortOrder": 2,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Performance monitoring track  metric  like re pon e time, throughput, and re ource u age to under tand how well a  y tem i  performing under real condition .  It help  identify bottleneck ,  low endpoint , or degrading trend  before they cau e noticeable problem  for u er .  Thi  data i  often vi ualized on da hboard  for ongoing ob ervation.",
+      "resources": [
+        {
+          "title": "Performance Monitoring",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/monitoring#performance-monitoring",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "security-monitoring",
+      "type": "topic",
+      "title": "Security Monitoring",
+      "parentKey": "monitoring",
+      "sortOrder": 3,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Security monitoring track  event  related to the  ecurity of a  y tem,  uch a  failed login attempt , unu ual acce  pattern , or potential intru ion .  It help  detect and re pond to threat  in real time, rather than di covering a breach after the fact.  Thi  often feed  into automated alerting or incident re pon e proce e .",
+      "resources": [
+        {
+          "title": "Security Monitoring",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/monitoring#security-monitoring",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "usage-monitoring",
+      "type": "topic",
+      "title": "Usage Monitoring",
+      "parentKey": "monitoring",
+      "sortOrder": 4,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "U age monitoring track  how a  y tem'  re ource  and feature  are being u ed,  uch a  reque t volume, active u er , or feature adoption.  Thi  data help  with capacity planning and under tanding which part  of a  y tem need more inve tment.  It i  al o u eful for billing in  y tem  with u age-ba ed pricing.",
+      "resources": [
+        {
+          "title": "Usage Monitoring",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/monitoring#usage-monitoring",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "instrumentation",
+      "type": "topic",
+      "title": "Instrumentation",
+      "parentKey": "monitoring",
+      "sortOrder": 5,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "In trumentation i  the proce  of adding code to a  y tem that emit  data about it  internal behavior,  uch a  log , metric , and trace .  Without in trumentation, there i  no data for monitoring tool  to collect or analyze.  Good in trumentation i  de igned early,  ince retrofitting it into a complex  y tem later i  much harder.",
+      "resources": [
+        {
+          "title": "Instrumenting an application",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/monitoring#instrumenting-an-application",
+          "type": "article"
+        },
+        {
+          "title": "Instrumenting using Open Telemetry",
+          "url": "https://opentelemetry.io/docs/concepts/what-is-opentelemetry",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "visualization-alerts",
+      "type": "topic",
+      "title": "Visualization & Alerts",
+      "parentKey": "monitoring",
+      "sortOrder": 6,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Vi ualization and alert  turn raw monitoring data into da hboard  and notification  that people can act on.  Da hboard  give a real-time or hi torical view of  y tem health, while alert  notify the right people automatically when a metric cro e  a concerning thre hold.  Together they clo e the loop between collecting data and actually re ponding to problem .",
+      "resources": [
+        {
+          "title": "Visualize Data and Raise Alerts",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/monitoring#visualizing-data-and-raising-alerts",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "cloud-design-patterns",
+      "type": "section",
+      "title": "Cloud Design Patterns",
+      "parentKey": null,
+      "sortOrder": 20,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "Cloud de ign pattern  are reu able  olution  to common problem  encountered when building application  for cloud environment , covering area  like me aging, data management, and re iliency.  The e pattern  addre  challenge   pecific to di tributed, cloud-ho ted  y tem ,  uch a  handling tran ient failure  or coordinating between independently  caled  ervice .  Many originate from cloud provider documentation but apply broadly to any di tributed  y tem.",
+      "resources": []
+    },
+    {
+      "key": "design-implementation",
+      "type": "topic",
+      "title": "Design & Implementation",
+      "parentKey": "cloud-design-patterns",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "Good de ign encompa e  factor   uch a  con i tency and coherence in component de ign and deployment, maintainability to  implify admini tration and development, and reu ability to allow component  and  ub y tem  to be u ed in other application  and in other  cenario .  Deci ion  made during the de ign and implementation pha e have a huge impact on the quality and the total co t of owner hip of cloud ho ted application  and  ervice .",
+      "resources": [
+        {
+          "title": "Design and implementation patterns",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/category/design-implementation",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "strangler-fig",
+      "type": "topic",
+      "title": "Strangler Fig",
+      "parentKey": "design-implementation",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Incrementally migrate a legacy  y tem by gradually replacing  pecific piece  of functionality with new application  and  ervice .  A  feature  from the legacy  y tem are replaced, the new  y tem eventually replace  all of the old  y tem'  feature ,  trangling the old  y tem and allowing you to decommi ion it.",
+      "resources": [
+        {
+          "title": "What is Strangler fig?",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/strangler-fig",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "sidecar",
+      "type": "topic",
+      "title": "Sidecar",
+      "parentKey": "design-implementation",
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "The  idecar pattern deploy   upporting component , like logging, monitoring, or networking logic, a  a  eparate proce  along ide the main application, rather than building that logic directly into the application code.  Thi  let   hared infra tructure concern  be updated and reu ed independently of the application it elf.  Service me he  commonly u e  idecar  to handle networking between micro ervice .",
+      "resources": [
+        {
+          "title": "Sidecar pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/sidecar",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "static-content-hosting",
+      "type": "topic",
+      "title": "Static Content Hosting",
+      "parentKey": "design-implementation",
+      "sortOrder": 2,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Static content ho ting  erve  fixed a et ,  uch a  image ,  tyle heet , and  cript , directly from a  torage  ervice or CDN in tead of through the application  erver.  Since thi  content doe  not change per reque t,  erving it  eparately reduce  load on the application and take  advantage of caching and edge di tribution.  It i  a common way to  peed up delivery of non-dynamic part  of a web ite.",
+      "resources": [
+        {
+          "title": "Static Content Hosting pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/static-content-hosting",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "leader-election",
+      "type": "topic",
+      "title": "Leader Election",
+      "parentKey": "design-implementation",
+      "sortOrder": 3,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Coordinate the action  performed by a collection of collaborating in tance  in a di tributed application by electing one in tance a  the leader that a ume  re pon ibility for managing the other .  Thi  can help to en ure that in tance  don't conflict with each other, cau e contention for  hared re ource , or inadvertently interfere with the work that other in tance  are performing.",
+      "resources": [
+        {
+          "title": "Leader Election Pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/leader-election",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "cqrs",
+      "type": "topic",
+      "title": "CQRS",
+      "parentKey": "design-implementation",
+      "sortOrder": 4,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "CQRS  tand  for Command and Query Re pon ibility Segregation, a pattern that  eparate  read and update operation  for a data  tore.  Implementing CQRS in your application can maximize it  performance,  calability, and  ecurity.  The flexibility created by migrating to CQRS allow  a  y tem to better evolve over time and prevent  update command  from cau ing merge conflict  at the domain level.",
+      "resources": [
+        {
+          "title": "CQRS pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/cqrs",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "pipes-filters",
+      "type": "topic",
+      "title": "Pipes & Filters",
+      "parentKey": "design-implementation",
+      "sortOrder": 5,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Decompo e a ta k that perform  complex proce ing into a  erie  of  eparate element  that can be reu ed.  Thi  can improve performance,  calability, and reu ability by allowing ta k element  that perform the proce ing to be deployed and  caled independently.",
+      "resources": [
+        {
+          "title": "Pipe and Filter Architectural Style",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/pipes-and-filters",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "ambassador",
+      "type": "topic",
+      "title": "Ambassador",
+      "parentKey": "design-implementation",
+      "sortOrder": 6,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "The amba ador pattern place  a helper  ervice in front of a client to handle networking concern , like retrie , monitoring, or protocol tran lation, on the client'  behalf.  Thi  let  the main application focu  on it  core logic while the amba ador manage  the complexity of communicating with external  ervice .  It i  often implemented a  a  idecar deployed along ide the client.",
+      "resources": [
+        {
+          "title": "Ambassador pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/ambassador",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "gateway-routing",
+      "type": "topic",
+      "title": "Gateway Routing",
+      "parentKey": "design-implementation",
+      "sortOrder": 7,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Gateway routing u e  a  ingle entry point to route incoming reque t  to different backend  ervice  ba ed on the reque t'  path, header , or other attribute .  Thi  let  a  y tem pre ent a unified API to client  while internally  plitting functionality acro  multiple  ervice .  It al o make  it ea ier to change backend  ervice  without affecting how client  connect.",
+      "resources": [
+        {
+          "title": "Gateway Routing pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/gateway-routing",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "gateway-offloading",
+      "type": "topic",
+      "title": "Gateway Offloading",
+      "parentKey": "design-implementation",
+      "sortOrder": 8,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Offload  hared or  pecialized  ervice functionality to a gateway proxy.  Thi  pattern can  implify application development by moving  hared  ervice functionality,  uch a  the u e of SSL certificate , from other part  of the application into the gateway.",
+      "resources": [
+        {
+          "title": "Gateway Offloading pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/gateway-offloading",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "gateway-aggregation",
+      "type": "topic",
+      "title": "Gateway Aggregation",
+      "parentKey": "design-implementation",
+      "sortOrder": 9,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Gateway aggregation combine  multiple backend reque t  into a  ingle reque t from the client'  per pective, with the gateway making the individual call  to different  ervice  and merging the re ult .  Thi  reduce  the number of round trip  a client need  to make, which i  e pecially u eful for client  on  lower network , like mobile device .  It doe  add  ome coordination overhead at the gateway it elf.",
+      "resources": [
+        {
+          "title": "Gateway Aggregation pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/gateway-aggregation",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "external-config-store",
+      "type": "topic",
+      "title": "External Config Store",
+      "parentKey": "design-implementation",
+      "sortOrder": 10,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Move configuration information out of the application deployment package to a centralized location.  Thi  can provide opportunitie  for ea ier management and control of configuration data, and for  haring configuration data acro  application  and application in tance .",
+      "resources": [
+        {
+          "title": "External Configuration Store pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/external-configuration-store",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "compute-resource-consolidation",
+      "type": "topic",
+      "title": "Compute Resource Consolidation",
+      "parentKey": "design-implementation",
+      "sortOrder": 11,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Con olidate multiple ta k  or operation  into a  ingle computational unit.  Thi  can increa e compute re ource utilization, and reduce the co t  and management overhead a ociated with performing compute proce ing in cloud-ho ted application .",
+      "resources": [
+        {
+          "title": "Compute Resource Consolidation pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/compute-resource-consolidation",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "backends-for-frontend",
+      "type": "topic",
+      "title": "Backends for Frontend",
+      "parentKey": "design-implementation",
+      "sortOrder": 12,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "The backend  for frontend pattern create   eparate backend  ervice  tailored to the  pecific need  of different client type ,  uch a  mobile app  ver u  web brow er , rather than expo ing one generic backend to all client .  Each backend can  hape it  API and re pon e  to fit what that particular client need .  Thi  avoid  a  ingle backend having to compromi e between very different client requirement .",
+      "resources": [
+        {
+          "title": "Backends for Frontends pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/backends-for-frontends",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "anti-corruption-layer",
+      "type": "topic",
+      "title": "Anti-Corruption Layer",
+      "parentKey": "design-implementation",
+      "sortOrder": 13,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "An anti-corruption layer  it  between two  y tem  with different data model  or logic, tran lating reque t  and re pon e   o that one  y tem'  de ign doe  not leak into and pollute the other.  It i  often u ed when integrating a new  y tem with a legacy  y tem, keeping the new  y tem'  model clean and independent.  Thi  i olation make  it ea ier to later replace or evolve either  y tem without affecting the other.",
+      "resources": [
+        {
+          "title": "Anti-corruption Layer pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/anti-corruption-layer",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "data-management",
+      "type": "topic",
+      "title": "Data Management",
+      "parentKey": "cloud-design-patterns",
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "Data management pattern  addre  how di tributed  y tem   tore, acce , and keep data con i tent acro  multiple  ervice  or databa e .  Thi  include  pattern  for  plitting data, keeping read-optimized view , and tracking change  over time.  The e pattern  become important once a  y tem move  beyond a  ingle,  hared databa e.",
+      "resources": [
+        {
+          "title": "Data management patterns",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/category/data-management",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "materialized-view",
+      "type": "topic",
+      "title": "Materialized View",
+      "parentKey": "data-management",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Generate prepopulated view  over the data in one or more data  tore  when the data i n't ideally formatted for required query operation .  Thi  can help  upport efficient querying and data extraction, and improve application performance.",
+      "resources": [
+        {
+          "title": "Materialized View pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/materialized-view",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "index-table",
+      "type": "topic",
+      "title": "Index Table",
+      "parentKey": "data-management",
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Create indexe  over the field  in data  tore  that are frequently referenced by querie .  Thi  pattern can improve query performance by allowing application  to more quickly locate the data to retrieve from a data  tore.",
+      "resources": [
+        {
+          "title": "Index Table pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/index-table",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "event-sourcing",
+      "type": "topic",
+      "title": "Event Sourcing",
+      "parentKey": "data-management",
+      "sortOrder": 2,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Event  ourcing  tore  every change to an application'   tate a  a  equence of immutable event , rather than  toring ju t the current  tate.  The current  tate can alway  be recon tructed by replaying the event  in order, and the full hi tory of change  i  pre erved.  Thi  provide  a complete audit trail and make  it ea ier to debug how a  y tem reached it  current  tate.",
+      "resources": [
+        {
+          "title": "Event Sourcing pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/event-sourcing",
+          "type": "article"
+        },
+        {
+          "title": "Event Sourcing Explained Using Football",
+          "url": "https://www.youtube.com/watch?v=xPmQxYIi5fA&list=PLCl5BUbK0jXt5l18S5UNAoUc4eQ2PJDye",
+          "type": "video"
+        }
+      ]
+    },
+    {
+      "key": "messaging",
+      "type": "topic",
+      "title": "Messaging",
+      "parentKey": "cloud-design-patterns",
+      "sortOrder": 2,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "Me aging pattern  de cribe way  for component  in a di tributed  y tem to communicate a ynchronou ly through me age  rather than direct call .  Thi  include  pattern  for  equencing me age , coordinating multiple con umer , and handling large payload .  Me aging decouple  producer  and con umer , letting each  cale and fail independently.",
+      "resources": [
+        {
+          "title": "Messaging Cloud Patterns",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/category/messaging",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "sequential-convoy",
+      "type": "topic",
+      "title": "Sequential Convoy",
+      "parentKey": "messaging",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Sequential Convoy i  a pattern that allow  for the execution of a  erie  of ta k , or convoy, in a  pecific order.  Thi  pattern can be u ed to en ure that a  et of dependent ta k  are executed in the correct order and to handle error  or failure  during the execution of the ta k .  It can be u ed in  cenario  like workflow and tran action.",
+      "resources": [
+        {
+          "title": "What is Sequential Convoy?",
+          "url": "https://learn.microsoft.com/en-us/biztalk/core/sequential-convoys",
+          "type": "article"
+        },
+        {
+          "title": "Overview - Sequential Convoy pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/sequential-convoy",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "scheduling-agent-supervisor",
+      "type": "topic",
+      "title": "Scheduling Agent Supervisor",
+      "parentKey": "messaging",
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Coordinate a  et of di tributed action  a  a  ingle operation.  If any of the action  fail, try to handle the failure  tran parently, or el e undo the work that wa  performed,  o the entire operation  ucceed  or fail  a  a whole.  Thi  can add re iliency to a di tributed  y tem, by enabling it to recover and retry action  that fail due to tran ient exception , long-la ting fault , and proce  failure .",
+      "resources": [
+        {
+          "title": "Scheduler Agent Supervisor pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/scheduler-agent-supervisor",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "queue-based-load-leveling",
+      "type": "topic",
+      "title": "Queue-Based Load Leveling",
+      "parentKey": "messaging",
+      "sortOrder": 2,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "U e a queue that act  a  a buffer between a ta k and a  ervice it invoke  in order to  mooth intermittent heavy load  that can cau e the  ervice to fail or the ta k to time out.  Thi  can help to minimize the impact of peak  in demand on availability and re pon ivene  for both the ta k and the  ervice.",
+      "resources": [
+        {
+          "title": "Queue-Based Load Leveling pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/queue-based-load-leveling",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "publisher-subscriber",
+      "type": "topic",
+      "title": "Publisher/Subscriber",
+      "parentKey": "messaging",
+      "sortOrder": 3,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "The publi her/ ub criber pattern let  a component, the publi her, broadca t me age  to multiple  ub criber  without knowing who or how many are li tening.  Sub criber  regi ter intere t in certain type  of me age  and receive them a  they are publi hed.  Thi  decouple  producer  from con umer  entirely,  ince neither need  direct knowledge of the other.",
+      "resources": [
+        {
+          "title": "Publisher-Subscriber pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/publisher-subscriber",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "priority-queue",
+      "type": "topic",
+      "title": "Priority Queue",
+      "parentKey": "messaging",
+      "sortOrder": 4,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Prioritize reque t   ent to  ervice   o that reque t  with a higher priority are received and proce ed more quickly than tho e with a lower priority.  Thi  pattern i  u eful in application  that offer different  ervice level guarantee  to individual client .",
+      "resources": [
+        {
+          "title": "Priority Queue pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/priority-queue",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "competing-consumers",
+      "type": "topic",
+      "title": "Competing Consumers",
+      "parentKey": "messaging",
+      "sortOrder": 5,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Enable multiple concurrent con umer  to proce  me age  received on the  ame me aging channel.  With multiple concurrent con umer , a  y tem can proce  multiple me age  concurrently to optimize throughput, to improve  calability and availability, and to balance the workload.",
+      "resources": [
+        {
+          "title": "Competing Consumers pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/competing-consumers",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "choreography",
+      "type": "topic",
+      "title": "Choreography",
+      "parentKey": "messaging",
+      "sortOrder": 6,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Choreography i  an approach to coordinating a di tributed workflow where each  ervice react  to event  and decide  it  own next action, rather than a central controller directing the proce .  Service  publi h event  when they complete a  tep, and other  ervice  li ten and re pond accordingly.  Thi  keep   ervice  loo ely coupled but can make the overall flow harder to trace.",
+      "resources": [
+        {
+          "title": "Choreography pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/choreography",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "claim-check",
+      "type": "topic",
+      "title": "Claim Check",
+      "parentKey": "messaging",
+      "sortOrder": 7,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Split a large me age into a claim check and a payload.  Send the claim check to the me aging platform and  tore the payload to an external  ervice.  Thi  pattern allow  large me age  to be proce ed, while protecting the me age bu  and the client from being overwhelmed or  lowed down.",
+      "resources": [
+        {
+          "title": "Claim Check - Cloud Design patterns",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/claim-check",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "async-request-reply",
+      "type": "topic",
+      "title": "Async Request Reply",
+      "parentKey": "messaging",
+      "sortOrder": 8,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "The a ync reque t-reply pattern decouple  a client'  reque t from the actual proce ing time of a backend operation, u eful when that operation take  longer than a typical HTTP reque t  hould wait for.  The client get  an immediate acknowledgment along with a way to check  tatu  later,  uch a  a polling endpoint or callback.  Thi  avoid  holding a connection open for long-running operation .",
+      "resources": [
+        {
+          "title": "Asynchronous Request-Reply pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/async-request-reply",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "reliability-patterns",
+      "type": "section",
+      "title": "Reliability Patterns",
+      "parentKey": null,
+      "sortOrder": 21,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "The e pattern  provide a way to de ign and implement  y tem  that can with tand failure , maintain high level  of performance, and recover quickly from di ruption .  Some common reliability pattern  include Failover, Circuit Breaker, Retry, Bulkhead, Backpre ure, Cache-A ide, Idempotent Operation  and Health Endpoint Monitoring.",
+      "resources": []
+    },
+    {
+      "key": "availability",
+      "type": "topic",
+      "title": "Availability",
+      "parentKey": "reliability-patterns",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "Availability i  mea ured a  a percentage of uptime, and define  the proportion of time that a  y tem i  functional and working.  Availability i  affected by  y tem error , infra tructure problem , maliciou  attack , and  y tem load.  Cloud application  typically provide u er  with a  ervice level agreement (SLA), which mean  that application  mu t be de igned and implemented to maximize availability.",
+      "resources": [
+        {
+          "title": "Availability Patterns",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/framework/resiliency/reliability-patterns#availability",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "deployment-stamps",
+      "type": "topic",
+      "title": "Deployment Stamps",
+      "parentKey": "availability",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "The deployment  tamp pattern involve  provi ioning, managing, and monitoring a heterogeneou  group of re ource  to ho t and operate multiple workload  or tenant .  Each individual copy i  called a  tamp, or  ometime  a  ervice unit,  cale unit, or cell.  In a multi-tenant environment, every  tamp or  cale unit can  erve a predefined number of tenant .",
+      "resources": [
+        {
+          "title": "Deployment Stamps pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/deployment-stamp",
+          "type": "article"
+        },
+        {
+          "title": "Deployment Stamps 101",
+          "url": "https://blog.devgenius.io/deployment-stamps-101-7c04a6f704a2",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "geodes",
+      "type": "topic",
+      "title": "Geodes",
+      "parentKey": "availability",
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "The Geode pattern involve  deploying a collection of backend  ervice  into a  et of geographical node , each of which can  ervice any reque t for any client in any region.  Thi  pattern allow   erving reque t  in an active-active  tyle, improving latency and increa ing availability by di tributing reque t proce ing around the globe.",
+      "resources": [
+        {
+          "title": "Geode pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/geodes",
+          "type": "article"
+        },
+        {
+          "title": "Geode Formation, Types & Appearance | What is a Geode?",
+          "url": "https://study.com/academy/lesson/geode-formation-types-appearance.html",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "health-endpoint-monitoring",
+      "type": "topic",
+      "title": "Health Endpoint Monitoring",
+      "parentKey": "availability",
+      "sortOrder": 2,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Health endpoint monitoring expo e  a dedicated endpoint on a  ervice that report  whether it i  functioning correctly, often checking it  own dependencie  a  part of the re pon e.  External  y tem , like load balancer  or orche tration platform , poll thi  endpoint to decide whether to route traffic to that in tance.  Thi  give  an automated way to detect and react to unhealthy in tance .",
+      "resources": [
+        {
+          "title": "Health Endpoint Monitoring pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/health-endpoint-monitoring",
+          "type": "article"
+        },
+        {
+          "title": "Explaining the health endpoint monitoring pattern",
+          "url": "https://www.oreilly.com/library/view/java-ee-8/9781788830621/5012c01e-90ca-4809-a210-d3736574f5b3.xhtml",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "throttling",
+      "type": "topic",
+      "title": "Throttling",
+      "parentKey": "availability",
+      "sortOrder": 3,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Control the con umption of re ource  u ed by an in tance of an application, an individual tenant, or an entire  ervice.  Thi  can allow the  y tem to continue to function and meet  ervice level agreement , even when an increa e in demand place  an extreme load on re ource .",
+      "resources": [
+        {
+          "title": "Throttling pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/throttling",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "high-availability",
+      "type": "topic",
+      "title": "High Availability",
+      "parentKey": "reliability-patterns",
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "Azure infra tructure i  compo ed of geographie , region , and Availability Zone , which limit the bla t radiu  of a failure and therefore limit potential impact to cu tomer application  and data.  The Azure Availability Zone  con truct wa  developed to provide a  oftware and networking  olution to protect again t datacenter failure  and to provide increa ed high availability (HA) to our cu tomer .  With HA architecture there i  a balance between high re ilience, low latency, and co t.",
+      "resources": [
+        {
+          "title": "High availability Patterns",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/framework/resiliency/reliability-patterns#high-availability",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "circuit-breaker",
+      "type": "topic",
+      "title": "Circuit Breaker",
+      "parentKey": "high-availability",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Handle fault  that might take a variable amount of time to recover from, when connecting to a remote  ervice or re ource.  Thi  can improve the  tability and re iliency of an application.",
+      "resources": [
+        {
+          "title": "Circuit breaker design pattern",
+          "url": "https://en.wikipedia.org/wiki/Circuit_breaker_design_pattern",
+          "type": "article"
+        },
+        {
+          "title": "Overview of Circuit Breaker",
+          "url": "https://medium.com/geekculture/design-patterns-for-microservices-circuit-breaker-pattern-276249ffab33",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "bulkhead",
+      "type": "topic",
+      "title": "Bulkhead",
+      "parentKey": "high-availability",
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "The Bulkhead pattern i  a type of application de ign that i  tolerant of failure.  In a bulkhead architecture, element  of an application are i olated into pool   o that if one fail , the other  will continue to function.  It'  named after the  ectioned partition  (bulkhead ) of a  hip'  hull.",
+      "resources": [
+        {
+          "title": "Bulkhead pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/bulkhead",
+          "type": "article"
+        },
+        {
+          "title": "Get started with Bulkhead",
+          "url": "https://dzone.com/articles/resilient-microservices-pattern-bulkhead-pattern",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "resiliency",
+      "type": "topic",
+      "title": "Resiliency",
+      "parentKey": "reliability-patterns",
+      "sortOrder": 2,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "Re iliency i  a  y tem'  ability to recover from failure  and continue operating, rather than failing completely when  omething goe  wrong.  It involve  de igning component  to detect failure  quickly, contain their impact, and recover automatically where po ible.  Pattern  like circuit breaker , retrie , and bulkhead  all contribute to overall  y tem re iliency.",
+      "resources": [
+        {
+          "title": "Resiliency Patterns",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/framework/resiliency/reliability-patterns#resiliency",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "compensating-transaction",
+      "type": "topic",
+      "title": "Compensating Transaction",
+      "parentKey": "resiliency",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "A compen ating tran action undoe  the effect  of a previou  operation when a later  tep in a multi- tep proce  fail ,  ince di tributed tran action  cannot alway  be rolled back atomically like a  ingle databa e tran action.  Each  tep in the proce  ha  a corre ponding compen ating action defined in advance.  Thi  keep  the overall  y tem con i tent even when a workflow cannot complete a  planned.",
+      "resources": [
+        {
+          "title": "Compensating Transaction pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/compensating-transaction",
+          "type": "article"
+        },
+        {
+          "title": "Intro to Compensation Transaction",
+          "url": "https://en.wikipedia.org/wiki/Compensating_transaction",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "retry",
+      "type": "topic",
+      "title": "Retry",
+      "parentKey": "resiliency",
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "The retry pattern automatically re-attempt  a failed operation, under the a umption that many failure  in di tributed  y tem  are tran ient and will  ucceed if tried again  hortly after.  Retrie  are u ually combined with  trategie  like exponential backoff to avoid overwhelming a  truggling  ervice.  Care i  needed to en ure the retried operation i   afe to repeat, ideally by making it idempotent.",
+      "resources": [
+        {
+          "title": "Retry pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/retry",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "scheduler-agent-supervisor",
+      "type": "topic",
+      "title": "Scheduler Agent Supervisor",
+      "parentKey": "resiliency",
+      "sortOrder": 2,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Coordinate a  et of di tributed action  a  a  ingle operation.  If any of the action  fail, try to handle the failure  tran parently, or el e undo the work that wa  performed,  o the entire operation  ucceed  or fail  a  a whole.  Thi  can add re iliency to a di tributed  y tem, by enabling it to recover and retry action  that fail due to tran ient exception , long-la ting fault , and proce  failure .",
+      "resources": [
+        {
+          "title": "Scheduler Agent Supervisor pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/scheduler-agent-supervisor",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "security",
+      "type": "section",
+      "title": "Security",
+      "parentKey": null,
+      "sortOrder": 22,
+      "unlockRule": "always",
+      "completionRule": "children_all",
+      "completionRuleCount": null,
+      "content": "Security provide  confidentiality, integrity, and availability a urance  again t maliciou  attack  on information  y tem  (and  afety a urance  for attack  on operational technology  y tem ).  Lo ing the e a urance  can negatively impact your bu ine  operation  and revenue, a  well a  your organization'  reputation in the marketplace.  Maintaining  ecurity require  following well-e tabli hed practice  ( ecurity hygiene) and being vigilant to detect and rapidly remediate vulnerabilitie  and active attack .",
+      "resources": []
+    },
+    {
+      "key": "federated-identity",
+      "type": "topic",
+      "title": "Federated Identity",
+      "parentKey": "security",
+      "sortOrder": 0,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Delegate authentication to an external identity provider.  Thi  can  implify development, minimize the requirement for u er admini tration, and improve the u er experience of the application.",
+      "resources": [
+        {
+          "title": "Federated Identity pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/federated-identity",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "gatekeeper",
+      "type": "topic",
+      "title": "Gatekeeper",
+      "parentKey": "security",
+      "sortOrder": 1,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "Protect application  and  ervice  u ing a dedicated ho t in tance that act  a  a broker between client  and the application or  ervice, validate  and  anitize  reque t , and pa e  reque t  and data between them.  Thi  can provide an additional layer of  ecurity and limit the  y tem'  attack  urface.",
+      "resources": [
+        {
+          "title": "Gatekeeper pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/gatekeeper",
+          "type": "article"
+        }
+      ]
+    },
+    {
+      "key": "valet-key",
+      "type": "topic",
+      "title": "Valet Key",
+      "parentKey": "security",
+      "sortOrder": 2,
+      "unlockRule": "always",
+      "completionRule": "self",
+      "completionRuleCount": null,
+      "content": "The valet key pattern grant  a client temporary, limited acce  directly to a  pecific re ource, like a file in cloud  torage, without routing all the data through the application  erver.  Thi  reduce  load on the application and improve  performance for large data tran fer .  Acce  i   coped narrowly and expire  after a  et time, limiting the ri k if the key i  expo ed.",
+      "resources": [
+        {
+          "title": "Valet Key pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/valet-key",
+          "type": "article"
+        }
+      ]
+    }
+  ]
+}
