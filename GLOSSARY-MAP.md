@@ -8,6 +8,7 @@ This repo is multi-context. Each context owns its own `GLOSSARY.md`.
 | Server (backend service) | `services/server/GLOSSARY.md` |
 | API package              | `packages/api/GLOSSARY.md`    |
 | Auth package             | `packages/auth/GLOSSARY.md`   |
+| Agent package            | `packages/agent/GLOSSARY.md`  |
 | DB package               | `packages/db/GLOSSARY.md`     |
 | Infra package            | `packages/infra/GLOSSARY.md`  |
 | Config package           | `packages/config/GLOSSARY.md` |
