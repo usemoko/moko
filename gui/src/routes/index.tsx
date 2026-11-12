@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { createRoute } from '@tanstack/react-router'
 import { useEffect, useReducer, useState } from 'react'
 
+import { ClaudeAuthSection } from '../components/ClaudeAuthSection'
 import { getToken, isPending, signOut, subscribe } from '../lib/auth'
 import { startGitHubSignIn } from '../lib/auth-flow'
 import { orpcQuery, serverUrl } from '../lib/orpc'
@@ -78,6 +79,7 @@ function Index() {
       <h1>Moko</h1>
       <ServerStats />
       {getToken() ? <SignedInPanel /> : <SignInPanel />}
+      <ClaudeAuthSection />
     </main>
   )
 }
