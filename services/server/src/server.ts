@@ -94,4 +94,10 @@ async function tryHandleApi(
   }
 }
 
-export { createApp, createServer }
+/**
+ * The composed HTTP app. Named here — at the module that builds it — so
+ * entry points and tests can depend on the type without re-deriving it.
+ */
+type App = Hono<EvlogVariables>
+
+export { createApp, createServer, type App }
