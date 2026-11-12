@@ -4,26 +4,26 @@ use tauri::Manager;
 
 use tauri_plugin_deep_link::DeepLinkExt;
 
-/// Keychain entry holding the bearer token. Service + username are the
-/// entry's identity on every platform (macOS Keychain, Windows Credential
-/// Manager, Linux Secret Service).
+/// Keychain entry identity: the service is shared by every moko credential,
+/// the `key` (entry username) distinguishes them (e.g. `auth-token`,
+/// `claude-oauth`). Identity works the same on every platform (macOS
+/// Keychain, Windows Credential Manager, Linux Secret Service).
 const KEYRING_SERVICE: &str = "moko";
-const KEYRING_USERNAME: &str = "auth-token";
 
-fn token_entry() -> keyring::v1::Result<Entry> {
-    Entry::new(KEYRING_SERVICE, KEYRING_USERNAME)
+fn token_entry(key: &str) -> keyring::v1::Result<Entry> {
+    Entry::new(KEYRING_SERVICE, key)
 }
 
 #[tauri::command]
-fn keychain_set_token(token: String) -> Result<(), String> {
-    token_entry()
+fn keychain_set_token(key: String, token: String) -> Result<(), String> {
+    token_entry(&key)
         .and_then(|entry| entry.set_password(&token))
         .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-fn keychain_get_token() -> Result<Option<String>, String> {
-    match token_entry().and_then(|entry| entry.get_password()) {
+fn keychain_get_token(key: String) -> Result<Option<String>, String> {
+    match token_entry(&key).and_then(|entry| entry.get_password()) {
         Ok(token) => Ok(Some(token)),
         // Signed out — no entry stored; this is not an error.
         Err(Error::NoEntry) => Ok(None),
@@ -32,8 +32,8 @@ fn keychain_get_token() -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
-fn keychain_delete_token() -> Result<(), String> {
-    match token_entry().and_then(|entry| entry.delete_credential()) {
+fn keychain_delete_token(key: String) -> Result<(), String> {
+    match token_entry(&key).and_then(|entry| entry.delete_credential()) {
         Ok(()) | Err(Error::NoEntry) => Ok(()),
         Err(error) => Err(error.to_string()),
     }
