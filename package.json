@@ -7,6 +7,7 @@
     "ready": "vp check && vp run -r test && vp run -r build",
     "dev:gui": "vp run @moko/gui#tauri dev",
     "dev:server": "pnpm --filter server dev",
+    "dev:agent": "pnpm --filter @moko/agent dev",
     "deploy": "pnpm --filter @moko/infra deploy",
     "build:gui": "vp run @moko/gui#tauri build",
     "lint": "oxlint --deny-warnings && node scripts/check-file-names.mjs",

@@ -1,0 +1,4 @@
+# typescript
+/src/env.ts
+/dist
+*.tsbuildinfo
