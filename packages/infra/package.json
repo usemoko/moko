@@ -3,22 +3,19 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check-types": "tsc --noEmit",
-    "dev": "alchemy dev",
-    "deploy": "alchemy deploy",
-    "destroy": "alchemy destroy"
+    "build": "tsc -p tsconfig.json",
+    "preview": "pnpm run build && varlock run -- pulumi preview",
+    "deploy": "varlock run -- node ./src/deploy.mjs",
+    "check-types": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "zod": "catalog:"
+    "@pulumi/cloudflare": "^6.23.3",
+    "@pulumi/pulumi": "^3.269.0",
+    "varlock": "catalog:"
   },
   "devDependencies": {
-    "@alchemy.run/cloudflare": "2.0.0-beta.84",
-    "@effect/platform-bun": "4.0.6",
-    "@effect/platform-node": "4.0.6",
     "@moko/config": "workspace:*",
-    "alchemy": "2.0.0-beta.84",
-    "effect": "4.0.6",
-    "typescript": "catalog:",
-    "varlock": "catalog:"
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
   }
 }

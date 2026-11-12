@@ -1,19 +1,17 @@
-import { defineConfig } from "vite-plus";
+import { defineConfig } from 'vite-plus'
 
 export default defineConfig({
   lint: {
-    jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
-    rules: { "vite-plus/prefer-vite-plus-imports": "error" },
+    jsPlugins: [{ name: 'vite-plus', specifier: 'vite-plus/oxlint-plugin' }],
+    rules: { 'vite-plus/prefer-vite-plus-imports': 'error' },
     ignorePatterns: [
-      "node_modules/**",
-      "**/node_modules/**",
-      "apps/server/dist/**",
-      "packages/db/dist/**",
-      "packages/api/dist/**",
-      "packages/auth/dist/**",
-      ".alchemy/**",
-      ".wrangler/**",
-      "**/.wrangler/**",
+      'node_modules/**',
+      '**/node_modules/**',
+      'services/server/dist/**',
+      'packages/db/dist/**',
+      'packages/auth/dist/**',
+      '.wrangler/**',
+      '**/.wrangler/**',
     ],
     options: {
       typeAware: false,
@@ -22,22 +20,24 @@ export default defineConfig({
   },
   fmt: {
     ignorePatterns: [
-      "node_modules/**",
-      "**/node_modules/**",
-      "apps/server/dist/**",
-      "packages/db/dist/**",
-      "packages/api/dist/**",
-      "packages/auth/dist/**",
-      ".alchemy/**",
-      ".wrangler/**",
-      "**/.wrangler/**",
+      'node_modules/**',
+      '**/node_modules/**',
+      'services/server/dist/**',
+      'packages/db/dist/**',
+      'packages/auth/dist/**',
+      '.wrangler/**',
+      '**/.wrangler/**',
     ],
-    singleQuote: false,
-    semi: true,
+    singleQuote: true,
+    semi: false,
+    printWidth: 100,
+    trailingComma: 'all',
+    insertFinalNewline: true,
+    sortImports: true,
     sortPackageJson: true,
   },
   staged: {
-    "*.{js,ts,jsx,tsx,vue,svelte,json,jsonc,css,md}": "vp check --fix",
+    '*.{js,ts,jsx,tsx,vue,svelte,json,jsonc,css,md}': 'vp check --fix',
   },
 
   run: {
@@ -46,11 +46,11 @@ export default defineConfig({
   // Keep vitest from descending into nix flake inputs and agent cache.
   test: {
     exclude: [
-      "**/node_modules/**",
-      "**/.direnv/**",
-      "**/.vp/**",
-      "**/.corepack/**",
-      "**/.agents/**",
+      '**/node_modules/**',
+      '**/.direnv/**',
+      '**/.vp/**',
+      '**/.corepack/**',
+      '**/.agents/**',
     ],
   },
-});
+})

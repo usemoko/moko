@@ -7,26 +7,34 @@ packages:
 catalogMode: prefer
 
 catalog:
-  "@fontsource-variable/geist": ^5.3.0
-  "@fontsource-variable/geist-mono": ^5.3.0
-  "@fontsource-variable/merriweather": ^5.3.0
-  "@shadcn/react": ^0.3.0
-  "@tanstack/react-query": ^5.107.1
-  "@tanstack/react-router": ^1.170.46
+  '@fontsource-variable/geist': ^5.3.0
+  '@fontsource-variable/geist-mono': ^5.3.0
+  '@fontsource-variable/merriweather': ^5.3.0
+  '@shadcn/react': ^0.3.0
+  '@tanstack/react-query': ^5.107.1
+  '@tanstack/react-router': ^1.170.46
   oxfmt: ^0.78.0
   oxlint: ^1.93.0
   typescript: ^7.0.2
   vite: npm:@voidzero-dev/vite-plus-core@1.6.0
   vite-plus: 1.6.0
   zod: ^4.5.4
-  "@types/node": ^26.4.1
+  '@types/node': ^26.4.1
   varlock: 1.23.0
-  "@cloudflare/workers-types": ^5.20260906.1
-  "@orpc/server": ^1.15.6
-  "@orpc/openapi": ^1.15.6
-  "@orpc/zod": ^1.15.6
+  '@cloudflare/workers-types': ^5.20260906.1
+  '@orpc/server': ^1.15.6
+  '@orpc/openapi': ^1.15.6
+  '@orpc/zod': ^1.15.6
+  '@orpc/client': ^1.15.6
+  '@orpc/contract': ^1.15.6
+  '@orpc/arktype': ^1.15.6
+  arktype: ^2.2.0
+  '@hono/node-server': ^2.1.7
   better-auth: 1.7.12
   drizzle-orm: 1.0.0-rc.5
+  '@tauri-apps/plugin-deep-link': ^2.6.3
+  '@moko/auth': workspace:*
+  '@moko/db': workspace:*
 
 overrides:
   vite@*: npm:@voidzero-dev/vite-plus-core@1.6.0
@@ -35,7 +43,7 @@ peerDependencyRules:
   allowAny:
     - vite
   allowedVersions:
-    vite: "*"
+    vite: '*'
 
 allowBuilds:
   esbuild: true
@@ -47,13 +55,26 @@ allowBuilds:
   lefthook: true
 
 minimumReleaseAgeExclude:
-  - "@voidzero-dev/vite-plus-core@1.6.0"
-  - "@voidzero-dev/vite-plus-darwin-arm64@1.6.0"
-  - "@voidzero-dev/vite-plus-darwin-x64@1.6.0"
-  - "@voidzero-dev/vite-plus-linux-arm64-gnu@1.6.0"
-  - "@voidzero-dev/vite-plus-linux-arm64-musl@1.6.0"
-  - "@voidzero-dev/vite-plus-linux-x64-gnu@1.6.0"
-  - "@voidzero-dev/vite-plus-linux-x64-musl@1.6.0"
-  - "@voidzero-dev/vite-plus-win32-arm64-msvc@1.6.0"
-  - "@voidzero-dev/vite-plus-win32-x64-msvc@1.6.0"
+  - '@voidzero-dev/vite-plus-core@1.6.0'
+  - '@voidzero-dev/vite-plus-darwin-arm64@1.6.0'
+  - '@voidzero-dev/vite-plus-darwin-x64@1.6.0'
+  - '@voidzero-dev/vite-plus-linux-arm64-gnu@1.6.0'
+  - '@voidzero-dev/vite-plus-linux-arm64-musl@1.6.0'
+  - '@voidzero-dev/vite-plus-linux-x64-gnu@1.6.0'
+  - '@voidzero-dev/vite-plus-linux-x64-musl@1.6.0'
+  - '@voidzero-dev/vite-plus-win32-arm64-msvc@1.6.0'
+  - '@voidzero-dev/vite-plus-win32-x64-msvc@1.6.0'
   - vite-plus@1.6.0
+  - '@hono/node-server@2.1.7'
+
+permissions:
+  '@tanstack/react-router':
+    skills: true
+  arktype:
+    skills: true
+  drizzle-kit:
+    skills: true
+  tsdown:
+    skills: true
+  varlock:
+    skills: true

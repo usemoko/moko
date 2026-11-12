@@ -1,24 +1,22 @@
-import type { Context as ApiContext } from "@moko/api/context";
-import type { Context as HonoContext } from "hono";
+import type { Session } from '@moko/auth'
+import type { Database } from '@moko/db'
+import type { Context as HonoContext } from 'hono'
 
-import { getDb } from "./services";
-import { createAuth } from "./services";
+import type { ServerServices } from './services'
 
-export type CreateContextOptions = {
-  context: HonoContext;
-};
-
-export async function createContext({ context }: CreateContextOptions): Promise<ApiContext> {
-  const db = await getDb();
-  const session = await (
-    await createAuth(db)
-  ).api.getSession({
-    headers: context.req.raw.headers,
-  });
-  return {
-    db,
-    session,
-  };
+export interface Context {
+  session: Session | null
+  db: Database
 }
 
-export type Context = Awaited<ReturnType<typeof createContext>>;
+async function createContext(services: ServerServices, context: HonoContext): Promise<Context> {
+  const session = await services.auth.api.getSession({
+    headers: context.req.raw.headers,
+  })
+  return {
+    db: services.db,
+    session,
+  }
+}
+
+export { createContext }

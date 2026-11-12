@@ -38,6 +38,7 @@
   ],
   "rules": {
     "react/react-in-jsx-scope": "off",
+    "no-duplicate-imports": ["error", { "allowSeparateTypeImports": true }],
     "import/exports-last": "off",
     "import/no-named-export": "off",
     "import/no-unassigned-import": "off",
@@ -59,6 +60,12 @@
       "rules": {
         "import/no-nodejs-modules": "off",
         "node/no-sync": "off"
+      }
+    },
+    {
+      "files": ["**/test/**", "**/*.test.ts"],
+      "rules": {
+        "import/no-nodejs-modules": "off"
       }
     }
   ]

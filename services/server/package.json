@@ -3,28 +3,31 @@
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
-    "build": "tsc -b ../../packages/api && tsdown",
-    "check-types": "tsc -b ../../packages/api && tsc --noEmit",
-    "compile": "bun build --compile --no-compile-autoload-dotenv --minify --sourcemap --bytecode ./src/index.ts --outfile server",
+    "build": "pnpm run env:generate && tsdown",
+    "check-types": "pnpm run env:generate && tsc --noEmit",
+    "dev": "pnpm run build && pnpm run start:local",
+    "test": "vp test run",
+    "start:local": "varlock run -- node ./dist/local.mjs",
     "env:generate": "varlock codegen"
   },
   "dependencies": {
-    "@moko/api": "workspace:*",
+    "@hono/node-server": "catalog:",
     "@moko/auth": "workspace:*",
+    "@moko/contract": "workspace:*",
     "@moko/db": "workspace:*",
+    "@orpc/arktype": "catalog:",
     "@orpc/openapi": "catalog:",
     "@orpc/server": "catalog:",
-    "@orpc/zod": "catalog:",
     "better-auth": "catalog:",
+    "drizzle-orm": "catalog:",
     "evlog": "^2.33.1",
     "hono": "^4.13.7",
-    "varlock": "catalog:",
-    "zod": "catalog:"
+    "varlock": "catalog:"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",
+    "@libsql/client": "0.18.0",
     "@moko/config": "workspace:*",
-    "@moko/infra": "workspace:*",
     "@types/node": "catalog:",
     "tsdown": "^0.23.0",
     "typescript": "catalog:"

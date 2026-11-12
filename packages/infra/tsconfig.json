@@ -1,4 +1,10 @@
 {
   "extends": "@moko/config/tsconfig.base.json",
-  "include": ["alchemy.run.ts"]
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src",
+    "sourceMap": true,
+    "types": ["node"]
+  },
+  "include": ["src/*.ts"]
 }
