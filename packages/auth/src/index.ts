@@ -63,7 +63,7 @@ async function getGitHubUserInfo(tokens: { accessToken?: string }) {
 }
 
 function createAuth(env: AuthConfig, database: Database, desktopOrigins: readonly string[] = []) {
-  // `secure: true` cookies are dropped by browsers over plain-http local dev,
+  // `secure: true` cookies are dropped by browsers over plain-http local mode,
   // so relax them unless the server is actually served over https.
   const secure = env.BETTER_AUTH_URL.startsWith('https://')
   return betterAuth({

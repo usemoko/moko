@@ -10,6 +10,7 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@moko/auth": "workspace:*",
     "@moko/contract": "workspace:*",
     "@orpc/client": "catalog:",
     "@tanstack/react-query": "catalog:",
