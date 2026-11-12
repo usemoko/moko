@@ -8,16 +8,20 @@ import path from 'node:path'
 import * as cloudflare from '@pulumi/cloudflare'
 import * as pulumi from '@pulumi/pulumi'
 
-// Stack config. `accountId`, `betterAuthUrl`, and `corsOrigin` are plain
-// values; `betterAuthSecret` is a Pulumi config secret (set with
-// `pulumi config set betterAuthSecret <value> --secret`) and is delivered
-// to the Worker as a `secret_text` binding, so it never appears in
-// plaintext code or state.
+// Stack config. `accountId`, `betterAuthUrl`, `corsOrigin`, `githubClientId`,
+// and `mokoDeepLinkScheme` are plain values; `betterAuthSecret` and
+// `githubClientSecret` are Pulumi config secrets (set with
+// `pulumi config set <name> <value> --secret`) and are delivered to the
+// Worker as `secret_text` bindings, so they never appear in plaintext code
+// or state.
 const config = new pulumi.Config()
 const accountId = config.require('accountId')
 const betterAuthSecret = config.requireSecret('betterAuthSecret')
 const betterAuthUrl = config.require('betterAuthUrl')
 const corsOrigin = config.require('corsOrigin')
+const githubClientId = config.require('githubClientId')
+const githubClientSecret = config.requireSecret('githubClientSecret')
+const mokoDeepLinkScheme = config.require('mokoDeepLinkScheme')
 
 const db = new cloudflare.D1Database('database', {
   accountId,
@@ -63,6 +67,9 @@ new cloudflare.WorkersScript('server', {
     { name: 'CORS_ORIGIN', type: 'plain_text', text: corsOrigin },
     { name: 'BETTER_AUTH_URL', type: 'plain_text', text: betterAuthUrl },
     { name: 'BETTER_AUTH_SECRET', type: 'secret_text', text: betterAuthSecret },
+    { name: 'GITHUB_CLIENT_ID', type: 'plain_text', text: githubClientId },
+    { name: 'GITHUB_CLIENT_SECRET', type: 'secret_text', text: githubClientSecret },
+    { name: 'MOKO_DEEP_LINK_SCHEME', type: 'plain_text', text: mokoDeepLinkScheme },
   ],
 })
 

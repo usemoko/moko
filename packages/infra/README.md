@@ -6,16 +6,19 @@ It replaces the former Alchemy stack (ADR 0001).
 
 ## Layout
 
-- `Pulumi.yaml` — project `moko-infra`, Node.js runtime, program entry `src/index.js`
-  (plain ESM JavaScript: Pulumi's vendored ts-node cannot load the workspace's
-  TypeScript 7, so `typescript: false` is set and the program is type-checked
-  via `checkJs` instead)
-- `src/index.js` — the Pulumi program (D1 database, Workers script, subdomain)
+- `Pulumi.yaml` — project `moko-infra`, Node.js runtime, program entry
+  `dist/index.js` (the compiled output of `src/index.ts`; `typescript: false`
+  because Pulumi's vendored ts-node cannot load the workspace's TypeScript 7,
+  so the program is compiled ahead of time by the package's `build` script)
+- `src/index.ts` — the Pulumi program (D1 database, Workers script, subdomain),
+  type-checked with the repo's `check-types` gate and compiled to `dist/`
 - `src/deploy.mjs` — the manual deploy chain (`pnpm deploy`)
 - `Pulumi.prod.yaml` — generated locally per machine (`pulumi stack init` +
   `pulumi config set`); secret values are ciphertext, never committed
   (gitignored along with `state/`)
 - `state/` — **not committed**; the local file state backend lives here
+- `.env.schema` — the varlock schema for the Pulumi CLI's own needs (the
+  passphrase); the Worker's env vars are Pulumi stack config, not varlock items
 
 ## State backend
 
@@ -40,13 +43,14 @@ encrypted `.env`, auto-loaded on every script run) and must be present in the
 shell for `stack init`, `preview`, `up`, and `config set --secret`.
 
 **Losing the passphrase makes the config secrets in `Pulumi.prod.yaml`
-unrecoverable** — the ciphertext (including `betterAuthSecret`) becomes garbage
-with no recovery path. Store it somewhere durable before setting real secrets.
+unrecoverable** — the ciphertext (including `betterAuthSecret` and
+`githubClientSecret`) becomes garbage with no recovery path. Store it somewhere
+durable before setting real secrets.
 
 ## Cloudflare credentials
 
 Only needed for real deploys, and only from the **deployer's shell** — never in
-local dev, never in this repo's env files.
+local mode, never in this repo's env files.
 
 - `pulumi up` needs `CLOUDFLARE_API_TOKEN` (env var; kept out of state/config)
   with account-level permissions:
@@ -73,7 +77,10 @@ Subdomain in the Cloudflare dashboard). Claiming it is a one-time manual act;
 pulumi config set accountId <cloudflare-account-id>
 pulumi config set betterAuthUrl https://moko-server.<account-subdomain>.workers.dev
 pulumi config set corsOrigin <origin>
+pulumi config set githubClientId <github-oauth-app-client-id>
+pulumi config set mokoDeepLinkScheme moko://auth/callback
 pulumi config set betterAuthSecret <secret> --secret
+pulumi config set githubClientSecret <secret> --secret
 ```
 
 ## Deploy
@@ -86,9 +93,11 @@ chains, in order:
 
 1. `pnpm --filter server build` — tsdown bundle → `services/server/dist` (entry
    module `index.mjs`, uploaded with its chunks as ES modules)
-2. `pulumi up` — create/update the D1 database and Workers script (bundle
+2. `pnpm run build` (infra) — compile the Pulumi program `src/index.ts` →
+   `dist/index.js`
+3. `pulumi up` — create/update the D1 database and Workers script (bundle
    uploaded as a content file with its SHA-256 for change detection)
-3. `pnpm db:migrate:deploy` — drizzle-kit migrate over the D1 HTTP driver,
+4. `pnpm db:migrate:deploy` — drizzle-kit migrate over the D1 HTTP driver,
    using the database UUID from `pulumi stack output databaseUuid` and the
    Cloudflare credentials from the deployer's shell
 
@@ -102,5 +111,6 @@ cd packages/infra
 pnpm preview
 ```
 
-The server bundle must exist first (`pnpm --filter server build`) because the
-provider reads `contentFile` during diffing.
+The `preview` script compiles the Pulumi program first. The server bundle must
+also exist (`pnpm --filter server build`) because the provider reads
+`contentFile` during diffing.

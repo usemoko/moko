@@ -16,7 +16,7 @@ const link = new RPCLink({
   },
 })
 
-/** Typed oRPC client for the app contract, served by the local dev server. */
+/** Typed oRPC client for the app contract, served by the server in local mode. */
 const orpc: AppContractClient = createORPCClient(link)
 
 export { orpc, serverUrl }

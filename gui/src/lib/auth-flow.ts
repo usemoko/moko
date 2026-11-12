@@ -1,3 +1,4 @@
+import { base64url, pkceChallenge } from '@moko/auth/pkce'
 import { invoke } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
 
@@ -33,22 +34,13 @@ interface PendingFlow {
 
 let pendingFlow = undefined as PendingFlow | undefined
 
-function base64url(buffer: ArrayBuffer | Uint8Array): string {
-  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer)
-  let binary = ''
-  for (const byte of bytes) {
-    binary += String.fromCodePoint(byte)
-  }
-  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/u, '')
-}
-
 /** RFC 7636 pair: verifier = 32 random bytes base64url; challenge = base64url(SHA-256(verifier)).
  * @returns {Promise<{ verifier: string; challenge: string }>} the PKCE pair.
  */
 async function createPkcePair(): Promise<{ verifier: string; challenge: string }> {
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
-  return { verifier, challenge: base64url(digest) }
+  const challenge = await pkceChallenge(verifier)
+  return { verifier, challenge }
 }
 
 async function exchangeCode(code: string, verifier: string): Promise<string> {

@@ -31,4 +31,4 @@ pnpm --filter @moko/db test
 
 `pnpm --filter @moko/db db:migrate:deploy` uses drizzle-kit's D1 HTTP driver.
 Cloudflare credentials (`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_DATABASE_ID`,
-`CLOUDFLARE_D1_TOKEN`) come from the deployer's shell, never from local dev.
+`CLOUDFLARE_D1_TOKEN`) come from the deployer's shell, never from local mode.

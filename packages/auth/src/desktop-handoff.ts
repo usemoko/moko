@@ -2,6 +2,8 @@ import type { BetterAuthPlugin } from 'better-auth'
 import { APIError, createAuthEndpoint, getSessionFromCtx } from 'better-auth/api'
 import { z } from 'zod'
 
+import { pkceChallenge } from './pkce'
+
 /** Handoff codes live for ~60 seconds — just long enough for the app to catch the deep link. */
 const HANDOFF_CODE_TTL_MS = 60_000
 
@@ -14,30 +16,6 @@ interface HandoffCodeRow {
   challenge: string
   sessionToken: string
   expiresAt: Date
-}
-
-/** Base64url-encode raw digest bytes (no padding).
- * @param {ArrayBuffer} buffer - the digest bytes.
- * @returns {string} base64url-encoded string.
- */
-function base64url(buffer: ArrayBuffer): string {
-  let binary = ''
-  for (const byte of new Uint8Array(buffer)) {
-    binary += String.fromCodePoint(byte)
-  }
-  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/u, '')
-}
-
-/**
- * RFC 7636 S256 challenge: base64url(SHA-256(verifier)), matching the app's
- * WebCrypto computation.
- *
- * @param {string} verifier - the PKCE verifier.
- * @returns {Promise<string>} the base64url-encoded challenge.
- */
-async function pkceChallenge(verifier: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
-  return base64url(digest)
 }
 
 /**

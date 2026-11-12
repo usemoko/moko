@@ -2,6 +2,10 @@ name: moko-infra
 runtime:
   name: nodejs
   options:
+    # The program is TypeScript compiled ahead of time by the package's build
+    # script (`pnpm --filter @moko/infra build` -> dist/). typescript: false
+    # keeps Pulumi's vendored ts-node out of the loop: it cannot load the
+    # workspace's TypeScript 7.
     typescript: false
 description: moko Cloudflare infra (D1 + Workers script) managed by Pulumi
-main: src/index.js
+main: dist/index.js

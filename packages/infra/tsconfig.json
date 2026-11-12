@@ -1,8 +1,10 @@
 {
   "extends": "@moko/config/tsconfig.base.json",
-  "include": ["src/index.js"],
   "compilerOptions": {
-    "allowJs": true,
-    "checkJs": true
-  }
+    "outDir": "dist",
+    "rootDir": "src",
+    "sourceMap": true,
+    "types": ["node"]
+  },
+  "include": ["src/*.ts"]
 }

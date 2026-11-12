@@ -11,9 +11,11 @@ import type { ServerEnv, ServerServices } from './services'
 import { createServices } from './services'
 
 /**
- * Composition root: builds the per-process singletons (db, auth) exactly once
- * from the injected env and wires them into the Hono app. Entry points must
- * call this exactly once per process.
+ * Composition root: the single place where the server's modules are
+ * constructed once per process and assembled with their environment and
+ * dependencies. Builds the per-process singletons (db, auth) from the
+ * injected env and returns the Hono app serving them. Entry points must call
+ * this exactly once per process.
  *
  * @param {ServerEnv} env - the injected server configuration
  * @returns {Hono} the Hono app
@@ -23,9 +25,9 @@ function createServer(env: ServerEnv) {
 }
 
 /**
- * Wires the shared services into the HTTP app. Exposed for the local entry
- * point, which also needs direct access to the services (e.g. to run local
- * SQLite migrations before serving).
+ * Assembles the HTTP app from the shared services. Exposed for the local
+ * entry point, which also needs direct access to the services (e.g. to run
+ * local SQLite migrations before serving).
  *
  * @param {ServerServices} services - the shared per-process services
  * @returns {Hono} the Hono app
