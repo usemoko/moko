@@ -34,7 +34,10 @@
     ".vp/**",
     ".corepack/**",
     ".direnv/**",
-    "**/bindings.ts"
+    "**/bindings.ts",
+    "platform/ui/src/components/**",
+    "platform/ui/src/hooks/**",
+    "platform/ui/src/lib/**"
   ],
   "rules": {
     "react/react-in-jsx-scope": "off",
