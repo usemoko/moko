@@ -58,6 +58,7 @@ catalog:
   react-resizable-panels: ^4.21.0
   recharts: 3.8.0
   shiki: ^4.6.0
+  '@tailwindcss/vite': ^4.3.5
 
 overrides:
   vite@*: npm:@voidzero-dev/vite-plus-core@1.6.0

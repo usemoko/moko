@@ -1,3 +1,4 @@
+import '@moko/ui/globals.css'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import React from 'react'
