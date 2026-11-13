@@ -11,7 +11,7 @@ import { getAgentAuthState, refreshAgentModels, subscribeAgentAuth } from '../li
 
 /**
  * The account keys, joined: a stable "account set changed" signal.
- * @returns The account keys joined by newlines.
+ * @returns {string} The account keys joined by newlines.
  */
 function accountSetKeys(): string {
   return getAgentAuthState()
