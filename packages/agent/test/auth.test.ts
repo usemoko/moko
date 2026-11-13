@@ -4,17 +4,18 @@ import { createCredentialStore } from '@moko/agent-auth'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { createAgentApp } from '../src/index'
+import type { AgentApp } from '../src/index'
 import {
   bootstrapResponse,
   completePasteLogin,
+  createTempCredentialStore,
   CREDENTIAL_STORE_PATH_ENV,
   expectAccounts,
   mockAnthropicEndpoints,
   postJson,
   tokenResponse,
-  useTempCredentialStore,
-  type TempCredentialStore,
 } from './helpers'
+import type { AnthropicEndpointCalls, TempCredentialStore } from './helpers'
 import {
   expectDoneAccount,
   expectError,
@@ -36,15 +37,15 @@ import type { SseEvent } from './sse'
 
 let temp = undefined as TempCredentialStore | undefined
 
-afterEach(() => {
+afterEach(async () => {
   vi.unstubAllGlobals()
-  temp?.cleanup()
+  await temp?.cleanup()
   temp = undefined
 })
 
 // Pins the credential store to a fresh temp file for the tests that need one.
-function tempStore(): string {
-  temp = useTempCredentialStore()
+async function tempStore(): Promise<string> {
+  temp = await createTempCredentialStore()
   return temp.path
 }
 
@@ -84,81 +85,106 @@ const LOGGED_IN_ACCOUNT = {
   orgName: 'Example Org',
 }
 
+// A fresh temp store plus an app whose token exchange and bootstrap identity
+// calls are mocked to succeed.
+async function appWithMockedLogin(
+  access = 'live-access',
+  refresh = 'live-refresh',
+): Promise<{ app: AgentApp; calls: AnthropicEndpointCalls }> {
+  await tempStore()
+  const calls = mockAnthropicEndpoints({
+    token: () => tokenResponse(access, refresh),
+    bootstrap: () => bootstrapResponse(),
+  })
+  return { app: createAgentApp(), calls }
+}
+
+// Drives a full successful paste login through to the done account event.
+async function loginToDone(app: AgentApp) {
+  const stream = await startLoginStream(app)
+  await completePasteLogin(app, stream.events, 'pasted-authorization-code')
+  await expectProgress(stream.events, 'Exchanging')
+  const account = await expectDoneAccount(stream.events, LOGGED_IN_ACCOUNT)
+  return { stream, account }
+}
+
+async function emitsDoneAccountOnCompletion(): Promise<void> {
+  const { app, calls } = await appWithMockedLogin()
+  const { stream, account } = await loginToDone(app)
+  expectSseOk(stream.response)
+  // The account exposes only the public provider/type/identity fields —
+  // no store row id or token expiry leaks to the gui.
+  expect(account).toEqual(LOGGED_IN_ACCOUNT)
+  // The bootstrap identity call went out with the fresh access token.
+  expect(calls.bootstraps).toEqual(['Bearer live-access'])
+  // The account persisted in the credential store.
+  await expectAccounts(app, [account])
+}
+
+async function emitsErrorOnTokenExchangeFailure(): Promise<void> {
+  await tempStore()
+  mockAnthropicEndpoints({
+    token: () =>
+      new Response('internal error', { status: 500, headers: { 'content-type': 'text/plain' } }),
+  })
+  const app = createAgentApp()
+  const stream = await startLoginStream(app)
+  await completePasteLogin(app, stream.events, 'pasted-authorization-code')
+  await expectEvent(stream.events, 'progress')
+  await expectError(stream.events, 'Token exchange')
+}
+
+// Mocks the token exchange so it never settles; a login stays in flight.
+function mockUnsettledTokenExchange(): void {
+  const { promise: unsettled } = Promise.withResolvers<Response>()
+  mockAnthropicEndpoints({ token: () => unsettled })
+}
+
+async function rejectsSecondConcurrentLogin(): Promise<void> {
+  await tempStore()
+  mockUnsettledTokenExchange()
+  const app = createAgentApp()
+
+  const first = await startLoginStream(app)
+  expect(first.response.status).toBe(200)
+  await expectPastePrompt(first.events)
+
+  const second = await app.request('http://127.0.0.1/auth/login', { method: 'POST' })
+  expect(second.status).toBe(409)
+
+  const pasteResponse = await postJson(app, '/auth/login/paste', { input: 'code' })
+  expect(pasteResponse.status).toBe(204)
+}
+
+async function cancelsMidFlow(): Promise<void> {
+  await tempStore()
+  mockUnsettledTokenExchange()
+  const app = createAgentApp()
+
+  const stream = await startLoginStream(app)
+  await expectPastePrompt(stream.events)
+
+  const cancel = await app.request('http://127.0.0.1/auth/login/cancel', { method: 'POST' })
+  expect(cancel.status).toBe(204)
+  await expectError(stream.events, 'cancelled')
+}
+
 describe('POST /auth/login', () => {
-  it('emits auth_url, then a done account event when the flow completes', async () => {
-    tempStore()
-    const calls = mockAnthropicEndpoints({
-      token: () => tokenResponse('live-access', 'live-refresh'),
-      bootstrap: () => bootstrapResponse(),
-    })
-    const app = createAgentApp()
-    const stream = await startLoginStream(app)
-    expectSseOk(stream.response)
-    // pi notifies the authorize URL; the gui opens this in the system browser.
-    // The manual-code prompt is raced in by pi; the sidecar surfaces it as a
-    // paste event but the gui decides when to show the UI. Simulate the
-    // browser completing login by pasting the authorization code.
-    await completePasteLogin(app, stream.events, 'pasted-authorization-code')
-    await expectProgress(stream.events, 'Exchanging')
-    const account = await expectDoneAccount(stream.events, LOGGED_IN_ACCOUNT)
-    // The account exposes only the public provider/type/identity fields —
-    // no store row id or token expiry leaks to the gui.
-    expect(account).toEqual(LOGGED_IN_ACCOUNT)
-    // The bootstrap identity call went out with the fresh access token.
-    expect(calls.bootstraps).toEqual(['Bearer live-access'])
-    // The account persisted in the credential store.
-    await expectAccounts(app, [account])
-  })
-
-  it('emits an error event when the token exchange fails', async () => {
-    tempStore()
-    mockAnthropicEndpoints({
-      token: () =>
-        new Response('internal error', { status: 500, headers: { 'content-type': 'text/plain' } }),
-    })
-    const app = createAgentApp()
-    const stream = await startLoginStream(app)
-    await completePasteLogin(app, stream.events, 'pasted-authorization-code')
-    await expectEvent(stream.events, 'progress')
-    await expectError(stream.events, 'Token exchange')
-  })
-
-  it('rejects a second concurrent login; paste feeds the pending prompt', async () => {
-    tempStore()
-    // Never let the token exchange settle; the first login stays in flight.
-    const { promise: unsettled } = Promise.withResolvers<Response>()
-    mockAnthropicEndpoints({ token: () => unsettled })
-    const app = createAgentApp()
-
-    const first = await startLoginStream(app)
-    expect(first.response.status).toBe(200)
-    await expectPastePrompt(first.events)
-
-    const second = await app.request('http://127.0.0.1/auth/login', { method: 'POST' })
-    expect(second.status).toBe(409)
-
-    const pasteResponse = await postJson(app, '/auth/login/paste', { input: 'code' })
-    expect(pasteResponse.status).toBe(204)
-  })
-
-  it('can be cancelled mid-flow', async () => {
-    tempStore()
-    const { promise: unsettled } = Promise.withResolvers<Response>()
-    mockAnthropicEndpoints({ token: () => unsettled })
-    const app = createAgentApp()
-
-    const stream = await startLoginStream(app)
-    await expectPastePrompt(stream.events)
-
-    const cancel = await app.request('http://127.0.0.1/auth/login/cancel', { method: 'POST' })
-    expect(cancel.status).toBe(204)
-    await expectError(stream.events, 'cancelled')
-  })
+  it(
+    'emits auth_url, then a done account event when the flow completes',
+    emitsDoneAccountOnCompletion,
+  )
+  it('emits an error event when the token exchange fails', emitsErrorOnTokenExchangeFailure)
+  it(
+    'rejects a second concurrent login; paste feeds the pending prompt',
+    rejectsSecondConcurrentLogin,
+  )
+  it('can be cancelled mid-flow', cancelsMidFlow)
 })
 
 describe('POST /auth/login loopback redirect', () => {
   it('completes via the browser redirect, with the account on done', async () => {
-    tempStore()
+    await tempStore()
     const calls = mockAnthropicEndpoints({
       token: () => tokenResponse('loopback-access', 'loopback-refresh'),
       bootstrap: () => bootstrapResponse(),
@@ -185,18 +211,10 @@ describe('POST /auth/login loopback redirect', () => {
 
 describe('credential store persistence', () => {
   it('reports logged-out initially, then survives a sidecar restart', async () => {
-    tempStore()
-    mockAnthropicEndpoints({
-      token: () => tokenResponse('live-access', 'live-refresh'),
-      bootstrap: () => bootstrapResponse(),
-    })
-    const app = createAgentApp()
+    const { app } = await appWithMockedLogin()
     await expectAccounts(app, [])
 
-    const stream = await startLoginStream(app)
-    await completePasteLogin(app, stream.events, 'pasted-authorization-code')
-    await expectProgress(stream.events, 'Exchanging')
-    const account = await expectDoneAccount(stream.events, LOGGED_IN_ACCOUNT)
+    const { account } = await loginToDone(app)
 
     // Simulate a sidecar restart: a brand-new app over the same credential
     // store file reports the account with no login and no keychain involved.
@@ -207,16 +225,8 @@ describe('credential store persistence', () => {
 
 describe('logout', () => {
   it('drops the provider accounts so status reports logged-out', async () => {
-    tempStore()
-    mockAnthropicEndpoints({
-      token: () => tokenResponse('live-access', 'live-refresh'),
-      bootstrap: () => bootstrapResponse(),
-    })
-    const app = createAgentApp()
-    const stream = await startLoginStream(app)
-    await completePasteLogin(app, stream.events, 'pasted-authorization-code')
-    await expectProgress(stream.events, 'Exchanging')
-    await expectDoneAccount(stream.events, LOGGED_IN_ACCOUNT)
+    const { app } = await appWithMockedLogin()
+    await loginToDone(app)
 
     const logout = await app.request('http://127.0.0.1/auth/logout', { method: 'POST' })
     expect(logout.status).toBe(204)
@@ -227,7 +237,7 @@ describe('logout', () => {
 
 describe('environment override', () => {
   it('honors MOKO_CREDENTIAL_STORE_PATH for the database location', async () => {
-    const { path, cleanup } = useTempCredentialStore({ suffix: 'moko-env-override-' })
+    const { path, cleanup } = await createTempCredentialStore({ suffix: 'moko-env-override-' })
     try {
       expect(process.env[CREDENTIAL_STORE_PATH_ENV]).toBe(path)
       const store = createCredentialStore()
@@ -244,7 +254,7 @@ describe('environment override', () => {
       const app = createAgentApp()
       await expectAccounts(app, [{ provider: 'anthropic', type: 'oauth' }])
     } finally {
-      cleanup()
+      await cleanup()
     }
   })
 })

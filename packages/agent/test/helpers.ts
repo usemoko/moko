@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -23,7 +23,7 @@ const BOOTSTRAP_URL = 'https://api.anthropic.com/api/claude_cli/bootstrap'
 const CREDENTIAL_STORE_PATH_ENV = 'MOKO_CREDENTIAL_STORE_PATH'
 
 /** Everything the mocked Anthropic endpoints observed, live. */
-interface AnthropicEndpointCalls {
+export interface AnthropicEndpointCalls {
   /** Recorded token endpoint request bodies. */
   readonly tokens: Record<string, unknown>[]
   /** Recorded bootstrap request authorization headers. */
@@ -45,6 +45,51 @@ function requestUrl(input: RequestInfo | URL): string {
 }
 
 /**
+ * Handles the token endpoint: records the parsed request body, then answers
+ * through the configured handler (the default fails the test).
+ *
+ * @param {AnthropicEndpointCalls} calls - the recorded-request sink.
+ * @param {AnthropicEndpointOptions} options - per-endpoint response handlers.
+ * @param {RequestInit} [init] - the observed fetch init.
+ * @returns {Response | Promise<Response>} the endpoint response.
+ */
+function handleToken(
+  calls: AnthropicEndpointCalls,
+  options: AnthropicEndpointOptions,
+  init?: RequestInit,
+): Response | Promise<Response> {
+  const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+  calls.tokens.push(body)
+  if (!options.token) {
+    throw new Error('unexpected fetch: token endpoint')
+  }
+  return options.token(body)
+}
+
+/**
+ * Handles the bootstrap endpoint: records the request's authorization
+ * header, then answers through the configured handler (the default fails
+ * the test).
+ *
+ * @param {AnthropicEndpointCalls} calls - the recorded-request sink.
+ * @param {AnthropicEndpointOptions} options - per-endpoint response handlers.
+ * @param {RequestInit} [init] - the observed fetch init.
+ * @returns {Response | Promise<Response>} the endpoint response.
+ */
+function handleBootstrap(
+  calls: AnthropicEndpointCalls,
+  options: AnthropicEndpointOptions,
+  init?: RequestInit,
+): Response | Promise<Response> {
+  const authorization = new Headers(init?.headers).get('authorization') ?? ''
+  calls.bootstraps.push(authorization)
+  if (!options.bootstrap) {
+    throw new Error('unexpected fetch: bootstrap endpoint')
+  }
+  return options.bootstrap(authorization)
+}
+
+/**
  * Mocks globalThis.fetch so Anthropic token and bootstrap requests are
  * handled locally; every other URL fails the test.
  *
@@ -59,16 +104,10 @@ function mockAnthropicEndpoints(options: AnthropicEndpointOptions = {}): Anthrop
     vi.fn((input: RequestInfo | URL, init?: RequestInit): Response | Promise<Response> => {
       const url = requestUrl(input)
       if (url === TOKEN_URL) {
-        const body = JSON.parse(String(init?.body)) as Record<string, unknown>
-        calls.tokens.push(body)
-        if (!options.token) throw new Error('unexpected fetch: token endpoint')
-        return options.token(body)
+        return handleToken(calls, options, init)
       }
       if (url.startsWith(BOOTSTRAP_URL)) {
-        const authorization = new Headers(init?.headers).get('authorization')
-        calls.bootstraps.push(authorization ?? '')
-        if (!options.bootstrap) throw new Error('unexpected fetch: bootstrap endpoint')
-        return options.bootstrap(authorization ?? '')
+        return handleBootstrap(calls, options, init)
       }
       throw new Error(`unexpected fetch: ${url}`)
     }),
@@ -113,7 +152,7 @@ interface TempCredentialStore {
   /** The pinned database path. */
   path: string
   /** Closes the given stores, removes the temp dir, unsets the env override. */
-  cleanup: (stores?: AuthCredentialStore[]) => void
+  cleanup: (stores?: AuthCredentialStore[]) => Promise<void>
 }
 
 /**
@@ -123,18 +162,22 @@ interface TempCredentialStore {
  *
  * @param {object} [options] - temp dir options.
  * @param {string} [options.suffix] - temp dir suffix for debugging.
- * @returns {TempCredentialStore} the pinned path and cleanup.
+ * @returns {Promise<TempCredentialStore>} the pinned path and cleanup.
  */
-function useTempCredentialStore(options?: { suffix?: string }): TempCredentialStore {
-  const dir = mkdtempSync(join(tmpdir(), options?.suffix ?? 'moko-agent-auth-'))
+async function createTempCredentialStore(options?: {
+  suffix?: string
+}): Promise<TempCredentialStore> {
+  const dir = await mkdtemp(join(tmpdir(), options?.suffix ?? 'moko-agent-auth-'))
   const path = join(dir, 'agent-auth.db')
   process.env[CREDENTIAL_STORE_PATH_ENV] = path
   return {
     path,
-    cleanup(stores = []) {
-      for (const store of stores) store.close()
+    async cleanup(stores = []) {
+      for (const store of stores) {
+        store.close()
+      }
       delete process.env[CREDENTIAL_STORE_PATH_ENV]
-      rmSync(dir, { recursive: true, force: true })
+      await rm(dir, { recursive: true, force: true })
     },
   }
 }
@@ -195,11 +238,11 @@ async function completePasteLogin(
 export {
   bootstrapResponse,
   completePasteLogin,
+  createTempCredentialStore,
   CREDENTIAL_STORE_PATH_ENV,
   expectAccounts,
   mockAnthropicEndpoints,
   postJson,
   tokenResponse,
-  useTempCredentialStore,
   type TempCredentialStore,
 }
