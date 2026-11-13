@@ -2,18 +2,20 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 
 import { refreshAgentAuth } from './agent-auth-refresh'
 import { request } from './agent-auth-sidecar'
-import { agentUrl, setAgentAuthState } from './agent-auth-state'
+import { agentUrl, getAgentAuthState, setAgentAuthState } from './agent-auth-state'
 import type { ProviderAccount } from './agent-auth-state'
 import { readSse } from './sse'
 import type { SseEvent } from './sse'
 
 /**
- * Provider OAuth login (spec #21, ticket #25): the sidecar runs pi's OAuth
- * flow and streams progress over SSE; this module consumes the stream, opens
- * the system browser from the `auth_url` event, surfaces the paste-code
- * fallback, and resolves with the new provider account. The credential never
- * reaches the gui — it stays in the sidecar's credential store. Progress and
- * errors are published to the global agent auth state.
+ * Provider login (spec #21, tickets #25/#29): the sidecar runs pi's login
+ * for the provider's auth type — OAuth (browser flow, or an API-key secret
+ * prompt) — and streams progress over SSE; this module consumes the stream,
+ * opens the system browser from the `auth_url` event, surfaces the
+ * paste/key input fallback, and resolves with the new provider account.
+ * The credential never reaches the gui — it stays in the sidecar's
+ * credential store. Progress and errors are published to the global agent
+ * auth state.
  */
 
 let loginAbort = undefined as AbortController | undefined
@@ -40,42 +42,65 @@ function isProviderAccount(value: unknown): value is ProviderAccount {
     return false
   }
   return (
-    value.type === 'oauth' && typeof value.provider === 'string' && typeof value.key === 'string'
+    (value.type === 'oauth' || value.type === 'api_key') &&
+    typeof value.provider === 'string' &&
+    typeof value.key === 'string'
   )
 }
 
 /**
- * Starts OAuth login: the sidecar runs the provider's flow and streams
- * progress. The system browser opens from the `auth_url` event. Resolves
- * with the new provider account on success; rejects with an Error on failure
- * or cancel; every rejection is converted to the `error` auth state (e.g.
- * when the sidecar is unreachable).
+ * Starts a provider login: the sidecar runs the provider's flow for the
+ * auth type ('oauth' or 'api_key') and streams progress. The system browser
+ * opens from the `auth_url` event; pasted input (OAuth code/redirect URL or
+ * the API key) goes through `submitAgentPaste`. Resolves with the new
+ * provider account on success; rejects with an Error on failure or cancel;
+ * every rejection is converted to the `error` auth state (e.g. when the
+ * sidecar is unreachable).
  *
+ * @param {string} provider - the provider id to log in to.
+ * @param {'oauth' | 'api_key'} authType - the login kind to run.
  * @returns {Promise<ProviderAccount>} the logged-in account.
  */
-function startAgentLogin(): Promise<ProviderAccount> {
+function startAgentLogin(
+  provider: string,
+  authType: 'oauth' | 'api_key',
+): Promise<ProviderAccount> {
   abortPendingLogin()
   const abort = new AbortController()
   loginAbort = abort
-  setAgentAuthState({ status: 'logging-in', accounts: [], reLogin: [] })
+  setAgentAuthState({ ...getAgentAuthState(), status: 'logging-in', progress: undefined })
 
   const { promise, resolve, reject } = Promise.withResolvers<ProviderAccount>()
   void persistLoginResult(promise)
-  void runLogin(abort, { resolve, reject })
+  void runLogin(abort, provider, authType, { resolve, reject })
   return promise
 }
 
-async function runLogin(abort: AbortController, sink: LoginSink): Promise<void> {
+async function runLogin(
+  abort: AbortController,
+  provider: string,
+  authType: 'oauth' | 'api_key',
+  sink: LoginSink,
+): Promise<void> {
   try {
-    const body = await openLoginStream(abort.signal)
+    const body = await openLoginStream(abort.signal, provider, authType)
     await consumeLoginStream(body, sink)
   } catch (error) {
     sink.reject(error instanceof Error ? error : new Error(String(error)))
   }
 }
 
-async function openLoginStream(signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
-  const response = await fetch(`${agentUrl}/auth/login`, { method: 'POST', signal })
+async function openLoginStream(
+  signal: AbortSignal,
+  provider: string,
+  authType: 'oauth' | 'api_key',
+): Promise<ReadableStream<Uint8Array>> {
+  const response = await fetch(`${agentUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ provider, type: authType }),
+    signal,
+  })
   if (!response.ok) {
     throw new Error(await failureMessage(response, `login failed: ${response.status}`))
   }
@@ -92,16 +117,15 @@ async function failureMessage(response: Response, fallback: string): Promise<str
 
 async function persistLoginResult(promise: Promise<ProviderAccount>): Promise<void> {
   try {
-    const account = await promise
-    setAgentAuthState({ status: 'logged-in', accounts: [account], reLogin: [] })
-    // Re-read the authoritative status (the resolved active selection) and
-    // the picker catalog now that the account set changed.
+    await promise
+    // Re-read the authoritative status: the full account list (a repeated
+    // login may add or replace an account beside the existing ones), the
+    // resolved active selection, and the picker catalog.
     await refreshAgentAuth()
   } catch (error) {
     setAgentAuthState({
+      ...getAgentAuthState(),
       status: 'error',
-      accounts: [],
-      reLogin: [],
       error: error instanceof Error ? error.message : String(error),
     })
   }
@@ -147,15 +171,14 @@ async function openBrowserFromEvent(event: SseEvent): Promise<void> {
 
 function reportProgress(event: SseEvent): void {
   const parsed: { message?: string } = JSON.parse(event.data)
-  setAgentAuthState({ status: 'logging-in', accounts: [], reLogin: [], progress: parsed.message })
+  setAgentAuthState({ ...getAgentAuthState(), status: 'logging-in', progress: parsed.message })
 }
 
 function reportPastePrompt(event: SseEvent): void {
   const parsed: { message?: string; placeholder?: string } = JSON.parse(event.data)
   setAgentAuthState({
+    ...getAgentAuthState(),
     status: 'logging-in',
-    accounts: [],
-    reLogin: [],
     pastePending: { message: parsed.message ?? '', placeholder: parsed.placeholder },
   })
 }

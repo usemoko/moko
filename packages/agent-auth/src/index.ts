@@ -18,7 +18,11 @@ export {
   type AnthropicIdentity,
   type FetchLike,
 } from './anthropic-identity.js'
-export { normalizeIdentityKey, resolveCredentialIdentityKey } from './identity.js'
+export {
+  normalizeIdentityKey,
+  resolveCredentialIdentityKey,
+  credentialAccountKey,
+} from './identity.js'
 export { matchesReplacementCredential, type CredentialReplacement } from './replacement.js'
 export {
   mergeRefreshedCredential,

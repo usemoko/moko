@@ -1,11 +1,11 @@
 import { createModels, InMemoryCredentialStore } from '@earendil-works/pi-ai'
-import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic'
 import { createCredentialStore } from '@moko/agent-auth'
 import type { AuthCredentialStore } from '@moko/agent-auth'
 
-import { listAccounts } from './session-accounts.js'
+import { deleteAccount, listAccounts } from './session-accounts.js'
 import { listAvailableModels } from './session-catalog.js'
 import { buildRefresher, login, logout } from './session-login.js'
+import { listProviderOptions, registerProviders } from './session-providers.js'
 import { getActiveSelection, setActiveSelection } from './session-selection.js'
 import { forceRefresh, prepareTurn } from './session-turn.js'
 import type { AgentSession, ReLoginAccount, SessionContext } from './session-types.js'
@@ -57,7 +57,7 @@ function createSession(options?: { credentialStore?: AuthCredentialStore }): Age
   const credentialStore = options?.credentialStore ?? createCredentialStore()
   const slot = new InMemoryCredentialStore()
   const models = createModels({ credentials: slot })
-  models.setProvider(anthropicProvider())
+  registerProviders(models)
   const reLogin: ReLoginAccount[] = []
   const refresher = buildRefresher({ models, store: credentialStore, reLogin })
   const ctx: SessionContext = { models, credentialStore, slot, refresher, reLogin }
@@ -71,8 +71,10 @@ function createSession(options?: { credentialStore?: AuthCredentialStore }): Age
     listAvailableModels: () => listAvailableModels(ctx),
     prepareTurn: () => prepareTurn(ctx),
     forceRefresh: (accountRowId) => forceRefresh(ctx, accountRowId),
-    login: (interaction) => login(ctx, interaction),
-    logout: () => logout(ctx),
+    login: (provider, authType, interaction) => login(ctx, provider, authType, interaction),
+    deleteAccount: (provider, account) => deleteAccount(ctx, provider, account),
+    logout: (provider) => logout(ctx, provider),
+    listProviders: () => Promise.resolve(listProviderOptions(models)),
     reLoginAccounts: () => [...ctx.reLogin],
   }
 }
@@ -82,6 +84,7 @@ export type {
   ActiveModelSelection,
   AgentSession,
   ProviderAccount,
+  ProviderDescriptor,
   ProviderModels,
   ReLoginAccount,
   TurnPreparation,

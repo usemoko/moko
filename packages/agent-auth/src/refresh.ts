@@ -17,8 +17,12 @@ const OAUTH_REFRESH_SKEW_MS = 60_000
 /** Provider refresh timeout, raced against the caller's AbortSignal. */
 const DEFAULT_OAUTH_REFRESH_TIMEOUT_MS = 10_000
 
-/** Provider refresh dispatch seam (in moko: pi-ai's per-provider refresh). */
-type OAuthRefreshFn = (credential: OAuthCredential, signal: AbortSignal) => Promise<OAuthCredential>
+/**
+ * Provider refresh dispatch seam (in moko: pi-ai's per-provider refresh).
+ * Receives the full stored row so the dispatch can target the credential's
+ * own provider.
+ */
+type OAuthRefreshFn = (row: StoredAuthCredential, signal: AbortSignal) => Promise<OAuthCredential>
 
 /**
  * Called once per stored credential when a refresh definitively fails (e.g.
@@ -177,7 +181,7 @@ class OAuthRefresher {
     const { row, credential } = this.#requireOAuthRow(id)
     const signal = withTimeout(options?.signal, DEFAULT_OAUTH_REFRESH_TIMEOUT_MS)
     try {
-      const refreshed = await this.#refresh(credential, signal)
+      const refreshed = await this.#refresh(row, signal)
       const merged = mergeRefreshedCredential(credential, refreshed)
       return this.#store.updateAuthCredential(id, merged)
     } catch (error) {

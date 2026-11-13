@@ -1,10 +1,12 @@
 import { useEffect, useReducer, useState } from 'react'
 
-import type { AgentAuthState, ProviderAccount } from '../lib/agent-auth'
+import type { AddableProvider, AgentAuthState, ProviderAccount } from '../lib/agent-auth'
 import {
   accountLabel,
   cancelAgentLogin,
   getAgentAuthState,
+  PROVIDER_LABELS,
+  removeAgentAccount,
   signOutAgent,
   startAgentLogin,
   submitAgentPaste,
@@ -12,34 +14,103 @@ import {
 } from '../lib/agent-auth'
 
 /**
- * Provider account auth surface (spec #21, ticket #25), mounted on the /chat
- * route: it renders the logged-out / logging-in / logged-in states and
- * drives the browser login flow plus the paste-code fallback. The panel is
- * provider-agnostic — the day-one provider set is anthropic (Claude), and
- * additional providers plug into the same panel.
+ * Provider account auth surface (spec #21, tickets #25/#29), mounted on the
+ * /chat route: it renders the logged-out / logging-in / logged-in states,
+ * drives the browser OAuth flow plus the paste-code and API-key input
+ * fallbacks, and manages the account list — adding accounts per provider
+ * and removing one account without disturbing its siblings. The panel is
+ * provider-agnostic; the addable provider set comes from the sidecar's
+ * /auth/providers.
  */
 
 /**
- * Signed-in state: shows the signed-in accounts and a sign-out button.
+ * Signed-in state: every account with a per-account remove button, plus the
+ * add-account controls.
  *
  * @param {object} props - the panel props.
  * @param {ProviderAccount[]} props.accounts - the signed-in accounts.
+ * @param {AddableProvider[]} [props.providers] - the addable providers.
  * @returns {React.JSX.Element} the logged-in panel.
  */
-function LoggedInPanel({ accounts }: { accounts: ProviderAccount[] }) {
+function LoggedInPanel({
+  accounts,
+  providers,
+}: {
+  accounts: ProviderAccount[]
+  providers: AddableProvider[] | undefined
+}) {
   return (
     <section aria-label="Provider accounts">
       <ul>
         {accounts.map((account) => (
-          <li key={account.key}>
+          <li key={`${account.provider}:${account.key}`}>
             {accountLabel(account)} ({account.provider})
+            <button
+              type="button"
+              onClick={() => void removeAgentAccount(account.provider, account.key)}
+            >
+              Remove
+            </button>
           </li>
         ))}
       </ul>
+      {providers ? <AddAccountForm providers={providers} /> : undefined}
       <button type="button" onClick={() => void signOutAgent()}>
-        Sign out
+        Sign out all
       </button>
     </section>
+  )
+}
+
+/**
+ * The add-account controls: pick a provider, then connect via subscription
+ * OAuth or by pasting an API key (the same paste form the OAuth fallback
+ * uses — the sidecar prompts for the key through the login stream).
+ *
+ * @param {object} props - the form props.
+ * @param {AddableProvider[]} props.providers - the addable providers.
+ * @returns {React.JSX.Element} the add-account form.
+ */
+function AddAccountForm({ providers }: { providers: AddableProvider[] }) {
+  const [providerId, setProviderId] = useState(providers[0]?.id ?? '')
+  const provider = providers.find((candidate) => candidate.id === providerId)
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault()
+      }}
+    >
+      <label>
+        Provider
+        <select value={providerId} onChange={(event) => setProviderId(event.target.value)}>
+          {providers.map((candidate) => (
+            <option key={candidate.id} value={candidate.id}>
+              {PROVIDER_LABELS[candidate.id] ?? candidate.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {provider?.authTypes.includes('oauth') ? (
+        <button
+          type="button"
+          onClick={() => {
+            void startAgentLogin(provider.id, 'oauth')
+          }}
+        >
+          Connect
+        </button>
+      ) : undefined}
+      {provider?.authTypes.includes('api_key') ? (
+        <button
+          type="button"
+          onClick={() => {
+            void startAgentLogin(provider.id, 'api_key')
+          }}
+        >
+          Connect API key
+        </button>
+      ) : undefined}
+    </form>
   )
 }
 
@@ -60,12 +131,12 @@ function PasteForm({ auth, pasteInput, onPasteInputChange }: PasteFormProps) {
     >
       <p>{auth.pastePending?.message}</p>
       <input
-        aria-label="Pasted authorization code or redirect URL"
+        aria-label="Pasted authorization code, redirect URL, or API key"
         placeholder={auth.pastePending?.placeholder ?? ''}
         value={pasteInput}
         onChange={(event) => onPasteInputChange(event.target.value)}
       />
-      <button type="submit">Submit code</button>
+      <button type="submit">Submit</button>
     </form>
   )
 }
@@ -89,14 +160,7 @@ function LoggedOutPanel({ auth }: { auth: AgentAuthState }) {
     <section aria-label="Provider accounts">
       <p>{auth.status === 'error' ? 'sign-in failed' : 'not signed in'}</p>
       {auth.error ? <p role="alert">{auth.error}</p> : undefined}
-      <button
-        type="button"
-        onClick={() => {
-          void startAgentLogin()
-        }}
-      >
-        Sign in with Claude
-      </button>
+      {auth.providers ? <AddAccountForm providers={auth.providers} /> : undefined}
     </section>
   )
 }
@@ -113,11 +177,11 @@ export function AgentAuthSection() {
   const auth = getAgentAuthState()
   const [pasteInput, setPasteInput] = useState('')
 
-  if (auth.status === 'logged-in') {
-    return <LoggedInPanel accounts={auth.accounts} />
-  }
   if (auth.status === 'logging-in') {
     return <LoggingInPanel auth={auth} pasteInput={pasteInput} onPasteInputChange={setPasteInput} />
+  }
+  if (auth.status === 'logged-in') {
+    return <LoggedInPanel accounts={auth.accounts} providers={auth.providers} />
   }
   return <LoggedOutPanel auth={auth} />
 }

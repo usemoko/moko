@@ -50,6 +50,13 @@ interface ProviderModels {
   models: ModelOption[]
 }
 
+/** A registered provider the gui can add an account for (from /auth/providers). */
+interface AddableProvider {
+  id: string
+  name: string
+  authTypes: ('oauth' | 'api_key')[]
+}
+
 /** The sidecar's auth status payload. */
 interface AgentAuthStatus {
   accounts: ProviderAccount[]
@@ -67,6 +74,8 @@ interface AgentAuthState {
   selection?: ActiveModelSelection | null
   /** The picker catalog (undefined until fetched from /auth/models). */
   models?: ProviderModels[]
+  /** The addable providers (undefined until fetched from /auth/providers). */
+  providers?: AddableProvider[]
   /** Progress line from the sidecar while status === 'logging-in'. */
   progress?: string
   /** Paste fallback is pending: `submitAgentPaste` will feed it. */
@@ -120,16 +129,28 @@ function setAgentAuthState(next: AgentAuthState): void {
 /** Human-readable provider label for sign-in UI. */
 const PROVIDER_LABELS: Record<string, string> = {
   anthropic: 'Claude',
+  openai: 'OpenAI',
+  openrouter: 'OpenRouter',
+  groq: 'Groq',
+  deepseek: 'DeepSeek',
+  xai: 'xAI',
+  google: 'Google',
+  mistral: 'Mistral',
+  together: 'Together',
 }
 
 /**
- * The label for one provider account: its email/org where exposed, else the
- * provider's display name.
+ * The label for one provider account: its email/org where exposed, a
+ * provider-named label for API-key accounts, else the provider's display
+ * name.
  *
  * @param {ProviderAccount} account - the account.
  * @returns {string} the display label.
  */
 function accountLabel(account: ProviderAccount): string {
+  if (account.type === 'api_key') {
+    return `${PROVIDER_LABELS[account.provider] ?? account.provider} API key`
+  }
   return account.email ?? account.orgName ?? PROVIDER_LABELS[account.provider] ?? account.provider
 }
 
@@ -141,6 +162,7 @@ export {
   setAgentAuthState,
   subscribeAgentAuth,
   type ActiveModelSelection,
+  type AddableProvider,
   type AgentAuthListener,
   type AgentAuthState,
   type AgentAuthStatus,
