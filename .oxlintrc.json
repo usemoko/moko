@@ -70,6 +70,13 @@
       "rules": {
         "import/no-nodejs-modules": "off"
       }
+    },
+    {
+      "files": ["packages/agent-auth/**"],
+      "rules": {
+        "import/no-nodejs-modules": "off",
+        "node/no-sync": "off"
+      }
     }
   ]
 }

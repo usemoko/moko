@@ -51,6 +51,9 @@ function isOAuthCredential(value: unknown): value is OAuthCredential {
  * Definitive OAuth failures: the refresh (and usually the whole grant
  * family) is dead and only a fresh interactive login recovers the account
  * (`invalid_grant: "Refresh token expired"` at the Anthropic grant TTL).
+ *
+ * @param {unknown} error - the thrown refresh error.
+ * @returns {boolean} true for definitive `invalid_grant` failures.
  */
 function isDefinitiveOAuthFailure(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)
@@ -67,6 +70,10 @@ function oauthExpiryMs(credential: OAuthCredential): number {
  * stored, and the org scope carries over only from the stored row — a
  * refresh never re-keys identity (upstream `mergeRefreshedCredential` /
  * `mergeRefreshedOrganizationScope`, trimmed).
+ *
+ * @param {OAuthCredential} stored - the stored credential row payload.
+ * @param {OAuthCredential} refreshed - the freshly refreshed credential.
+ * @returns {OAuthCredential} the merged credential.
  */
 function mergeRefreshedCredential(
   stored: OAuthCredential,
@@ -117,7 +124,7 @@ class OAuthRefresher {
    * @param {RefreshOptions} [options] - signal / rejected access token / reason.
    * @returns {Promise<StoredAuthCredential>} the usable row.
    */
-  async refreshIfNeeded(
+  refreshIfNeeded(
     row: StoredAuthCredential,
     options?: RefreshOptions,
   ): Promise<StoredAuthCredential> {
@@ -144,38 +151,69 @@ class OAuthRefresher {
    */
   refreshById(id: number, options?: RefreshOptions): Promise<StoredAuthCredential> {
     const inFlight = this.#inFlight.get(id)
-    if (inFlight) {
+    if (inFlight !== undefined) {
       return inFlight
     }
     const refresh = this.#refreshRow(id, options)
     this.#inFlight.set(id, refresh)
-    // The cleanup handlers never rethrow, so this derived promise cannot
-    // surface an unhandled rejection.
-    refresh.then(
-      () => this.#inFlight.delete(id),
-      () => this.#inFlight.delete(id),
-    )
+    // The shadow promise only clears the single-flight slot; the
+    // caller-facing promise stays `refresh`, so this cannot surface an
+    // unhandled rejection.
+    void this.#settleInFlight(id, refresh)
     return refresh
   }
 
-  async #refreshRow(id: number, options?: RefreshOptions): Promise<StoredAuthCredential> {
-    const rows = this.#store.listAuthCredentials()
-    const row = rows.find((candidate) => candidate.id === id)
-    if (!row || !isOAuthCredential(row.credential)) {
-      throw new Error(`No active OAuth credential row ${id}`)
+  async #settleInFlight(id: number, refresh: Promise<StoredAuthCredential>): Promise<void> {
+    try {
+      await refresh
+    } catch {
+      // Swallowed: the rejection is delivered to callers via `refresh`.
+    } finally {
+      this.#inFlight.delete(id)
     }
+  }
+
+  async #refreshRow(id: number, options?: RefreshOptions): Promise<StoredAuthCredential> {
+    const { row, credential } = this.#requireOAuthRow(id)
     const signal = withTimeout(options?.signal, DEFAULT_OAUTH_REFRESH_TIMEOUT_MS)
     try {
-      const refreshed = await this.#refresh(row.credential, signal)
-      const merged = mergeRefreshedCredential(row.credential, refreshed)
+      const refreshed = await this.#refresh(credential, signal)
+      const merged = mergeRefreshedCredential(credential, refreshed)
       return this.#store.updateAuthCredential(id, merged)
     } catch (error) {
-      if (isDefinitiveOAuthFailure(error)) {
-        const cause = `oauth refresh failed: ${error instanceof Error ? error.message : String(error)}`
-        this.#store.deleteAuthCredential(id, cause)
-        this.#onDefinitiveFailure?.(row, cause)
-      }
+      this.#disableDefinitively(id, row, error)
       throw error
+    }
+  }
+
+  /**
+   * The active OAuth row for a credential id, with its credential narrowed.
+   *
+   * @param {number} id - the credential row id.
+   * @returns {{ row: StoredAuthCredential; credential: OAuthCredential }} the active OAuth row.
+   */
+  #requireOAuthRow(id: number): { row: StoredAuthCredential; credential: OAuthCredential } {
+    const row = this.#store.listAuthCredentials().find((candidate) => candidate.id === id)
+    if (row !== undefined && isOAuthCredential(row.credential)) {
+      return { row, credential: row.credential }
+    }
+    throw new Error(`No active OAuth credential row ${id}`)
+  }
+
+  /**
+   * Soft-disables the row and notifies the listener on a definitive OAuth
+   * failure (the grant family is dead until a fresh interactive login).
+   *
+   * @param {number} id - the credential row id.
+   * @param {StoredAuthCredential} row - the row being refreshed.
+   * @param {unknown} error - the thrown refresh error.
+   * @returns {void}
+   */
+  #disableDefinitively(id: number, row: StoredAuthCredential, error: unknown): void {
+    if (isDefinitiveOAuthFailure(error)) {
+      const cause = `oauth refresh failed: ${error instanceof Error ? error.message : String(error)}`
+      this.#store.deleteAuthCredential(id, cause)
+      this.#onDefinitiveFailure?.(row, cause)
     }
   }
 }

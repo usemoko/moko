@@ -60,7 +60,8 @@ interface SerializedCredentialRecord {
   credentialType: 'api_key' | 'oauth'
   /** JSON payload. */
   data: string
-  identityKey: string | null
+  /** Identity key, or undefined (bound as SQL NULL) for identity-less rows. */
+  identityKey: string | undefined
 }
 
 /**
