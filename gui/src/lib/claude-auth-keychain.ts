@@ -32,7 +32,7 @@ function parseKeychainJson(raw: string): ClaudeCredential | undefined {
 async function writeClaudeCredential(credential: ClaudeCredential): Promise<void> {
   await invoke('keychain_set_token', {
     key: CLAUDE_KEYCHAIN_KEY,
-    token: JSON.stringify(credential),
+    value: JSON.stringify(credential),
   })
 }
 

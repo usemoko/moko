@@ -15,9 +15,9 @@ fn token_entry(key: &str) -> keyring::v1::Result<Entry> {
 }
 
 #[tauri::command]
-fn keychain_set_token(key: String, token: String) -> Result<(), String> {
+fn keychain_set_token(key: String, value: String) -> Result<(), String> {
     token_entry(&key)
-        .and_then(|entry| entry.set_password(&token))
+        .and_then(|entry| entry.set_password(&value))
         .map_err(|error| error.to_string())
 }
 
