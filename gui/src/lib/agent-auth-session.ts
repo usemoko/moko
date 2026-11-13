@@ -43,7 +43,6 @@ async function signOutAgent(): Promise<void> {
     status: 'logged-out',
     accounts: [],
     reLogin: [],
-    selection: null,
     models: [],
   })
 }

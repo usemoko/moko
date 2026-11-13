@@ -1,26 +1,18 @@
 import { Button } from '@moko/ui/components/button'
-import { Message, MessageContent, MessageGroup } from '@moko/ui/components/message'
-import { Spinner } from '@moko/ui/components/spinner'
 import { Textarea } from '@moko/ui/components/textarea'
 import { createRoute } from '@tanstack/react-router'
 import { useEffect, useReducer, useState } from 'react'
 
 import { AgentAuthSection } from '../components/agent-auth-section'
 import { AgentModelPicker } from '../components/agent-model-picker'
-import type { ActiveModelSelection, ProviderAccount } from '../lib/agent-auth'
-import {
-  accountLabel,
-  getAgentAuthState,
-  PROVIDER_LABELS,
-  subscribeAgentAuth,
-} from '../lib/agent-auth'
+import { ConversationView } from '../components/conversation-view'
+import { getAgentAuthState, subscribeAgentAuth } from '../lib/agent-auth'
 import {
   getConversationState,
   retryChatTurn,
   sendChatMessage,
   subscribeConversation,
 } from '../lib/chat-conversation'
-import type { ConversationMessage } from '../lib/chat-conversation'
 import { Route as rootRoute } from './__root'
 
 export const Route = createRoute({
@@ -28,54 +20,6 @@ export const Route = createRoute({
   path: '/chat',
   component: Chat,
 })
-
-/**
- * The (provider, account, model) badge on an assistant message: the
- * selection that produced the reply, kept per message across later
- * selection switches.
- */
-function AttributionBadge({
-  attribution,
-  accounts,
-}: {
-  attribution: ActiveModelSelection
-  accounts: ProviderAccount[]
-}) {
-  const account = accounts.find((candidate) => candidate.key === attribution.account)
-  const provider = PROVIDER_LABELS[attribution.provider] ?? attribution.provider
-  const label = [provider, account ? accountLabel(account) : null, attribution.model]
-    .filter((part) => part !== null)
-    .join(' · ')
-  return <span className="model-badge">{label}</span>
-}
-
-interface ConversationViewProps {
-  messages: ConversationMessage[]
-  streaming: boolean
-  accounts: ProviderAccount[]
-}
-
-function ConversationView({ messages, streaming, accounts }: ConversationViewProps) {
-  return (
-    <MessageGroup aria-label="Conversation">
-      {messages.map((message) => (
-        <Message key={message.id} align={message.role === 'user' ? 'end' : 'start'}>
-          {message.attribution ? (
-            <AttributionBadge attribution={message.attribution} accounts={accounts} />
-          ) : undefined}
-          <MessageContent>{message.content}</MessageContent>
-        </Message>
-      ))}
-      {streaming ? (
-        <Message align="start">
-          <MessageContent aria-label="Assistant is typing">
-            <Spinner /> Thinking…
-          </MessageContent>
-        </Message>
-      ) : undefined}
-    </MessageGroup>
-  )
-}
 
 interface ChatErrorProps {
   message: string

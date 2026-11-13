@@ -93,7 +93,7 @@ async function failureMessage(response: Response, fallback: string): Promise<str
 async function persistLoginResult(promise: Promise<ProviderAccount>): Promise<void> {
   try {
     const account = await promise
-    setAgentAuthState({ status: 'logged-in', accounts: [account], reLogin: [], selection: null })
+    setAgentAuthState({ status: 'logged-in', accounts: [account], reLogin: [] })
     // Re-read the authoritative status (the resolved active selection) and
     // the picker catalog now that the account set changed.
     await refreshAgentAuth()

@@ -1,6 +1,7 @@
 import { request } from './agent-auth-sidecar'
 import type { ActiveModelSelection } from './agent-auth-state'
 import { readSse } from './sse'
+import type { SseEvent } from './sse'
 
 /**
  * Chat client (spec #19, spec #21 ticket #26): streams the selected
@@ -60,29 +61,42 @@ function doneAttribution(data: DoneAttribution): ActiveModelSelection | undefine
 
 async function consumeChatStream(response: Response, handlers: ChatHandlers): Promise<void> {
   for await (const event of readSse(response.body as ReadableStream<Uint8Array>)) {
-    const data = JSON.parse(event.data) as {
-      text?: unknown
-      message?: unknown
-      provider?: unknown
-      account?: unknown
-      model?: unknown
-    }
-    if (event.event === 'delta' && typeof data.text === 'string') {
-      handlers.onDelta(data.text)
-    } else if (event.event === 'done' && typeof data.text === 'string') {
-      const attribution = doneAttribution(data)
-      if (attribution) {
-        handlers.onDone(data.text, attribution)
-      } else {
-        handlers.onError('chat stream ended without attribution')
-      }
-      return
-    } else if (event.event === 'error') {
-      handlers.onError(typeof data.message === 'string' ? data.message : 'unknown chat error')
+    if (handleChatEvent(event, handlers)) {
       return
     }
   }
   handlers.onError('chat stream ended without a terminal event')
+}
+
+// Dispatches one chat SSE event to the turn's handlers; true once a
+// terminal event (done/error) was handled. Malformed JSON frames reject
+// the stream, like before the split.
+function handleChatEvent(event: SseEvent, handlers: ChatHandlers): boolean {
+  const data = JSON.parse(event.data) as {
+    text?: unknown
+    message?: unknown
+    provider?: unknown
+    account?: unknown
+    model?: unknown
+  }
+  if (event.event === 'delta' && typeof data.text === 'string') {
+    handlers.onDelta(data.text)
+    return false
+  }
+  if (event.event === 'done' && typeof data.text === 'string') {
+    const attribution = doneAttribution(data)
+    if (attribution) {
+      handlers.onDone(data.text, attribution)
+    } else {
+      handlers.onError('chat stream ended without attribution')
+    }
+    return true
+  }
+  if (event.event === 'error') {
+    handlers.onError(typeof data.message === 'string' ? data.message : 'unknown chat error')
+    return true
+  }
+  return false
 }
 
 function chatErrorMessage(error: unknown): string {
