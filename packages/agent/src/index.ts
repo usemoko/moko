@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { cors } from 'hono/cors'
 
 import { registerAuthRoutes } from './routes/auth.js'
 import { registerChatRoutes } from './routes/chat.js'
@@ -19,6 +20,17 @@ export type AgentApp = Hono
 export function createAgentApp(options?: { session?: AgentSession }): AgentApp {
   const app = new Hono()
   const session = options?.session ?? createSession()
+
+  // The gui webview (Vite dev origin / Tauri origins) is cross-origin to the
+  // sidecar, so the browser needs CORS headers to read any response.
+  app.use(
+    '*',
+    cors({
+      origin: ['http://localhost:1420', 'tauri://localhost', 'http://tauri.localhost'],
+      allowMethods: ['GET', 'POST', 'OPTIONS'],
+      allowHeaders: ['Content-Type'],
+    }),
+  )
 
   app.get('/health', (c) => c.json({ ok: true }))
 
