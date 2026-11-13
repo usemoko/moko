@@ -129,13 +129,13 @@ class OAuthRefresher {
     options?: RefreshOptions,
   ): Promise<StoredAuthCredential> {
     if (!isOAuthCredential(row.credential)) {
-      return row
+      return Promise.resolve(row)
     }
     const expires = oauthExpiryMs(row.credential)
     const rejected =
       options?.rejectedAccess !== undefined && options.rejectedAccess === row.credential.access
     if (!rejected && expires > Date.now() + OAUTH_REFRESH_SKEW_MS) {
-      return row
+      return Promise.resolve(row)
     }
     return this.refreshById(row.id, options)
   }
