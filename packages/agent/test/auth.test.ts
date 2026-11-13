@@ -1,3 +1,5 @@
+import { request } from 'node:http'
+
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { createAgentApp } from '../src/index'
@@ -22,6 +24,7 @@ import {
   openRotationsStream,
   startLoginStream,
 } from './sse'
+import type { SseEvent } from './sse'
 
 /**
  * Seam tests: the real Hono app in-process, pi's real OAuth flow driving a
@@ -33,6 +36,35 @@ import {
 afterEach(() => {
   vi.unstubAllGlobals()
 })
+
+// Issues a real GET against pi's loopback callback server, bypassing the
+// global fetch mock (which only knows the platform token endpoint).
+async function getLoopback(url: URL): Promise<void> {
+  const { promise, resolve, reject } = Promise.withResolvers<void>()
+  const req = request(url, (res) => {
+    res.resume()
+    res.on('end', resolve)
+  })
+  req.on('error', reject)
+  req.end()
+  await promise
+}
+
+// Simulates the browser half of the flow: reads the authorize URL event,
+// then redirects to its loopback redirect_uri carrying a code and the PKCE
+// state, as claude.ai would after the user authorizes.
+async function completeLoopbackRedirect(
+  events: AsyncGenerator<SseEvent>,
+  code: string,
+): Promise<void> {
+  const authUrl = await expectEvent(events, 'auth_url')
+  const { url } = JSON.parse(authUrl.data) as { url: string }
+  const authorize = new URL(url)
+  const redirect = new URL(authorize.searchParams.get('redirect_uri') ?? 'http://invalid')
+  redirect.searchParams.set('code', code)
+  redirect.searchParams.set('state', authorize.searchParams.get('state') ?? '')
+  await getLoopback(redirect)
+}
 
 describe('POST /auth/login', () => {
   it('emits auth_url, then a done credential event when the flow completes', async () => {
@@ -82,6 +114,35 @@ describe('POST /auth/login', () => {
 
     const pasteResponse = await postJson(app, '/auth/login/paste', { input: 'code' })
     expect(pasteResponse.status).toBe(204)
+  })
+})
+
+describe('POST /auth/login loopback redirect', () => {
+  it('completes via the browser redirect, with the credential on done', async () => {
+    const calls = mockAnthropicTokenEndpoint(() =>
+      tokenResponse('loopback-access', 'loopback-refresh'),
+    )
+    const app = createAgentApp()
+    const stream = await startLoginStream(app)
+
+    // pi's real loopback callback server is already listening; the mocked
+    // authorize redirect "browser" completes it (token exchange stays mocked).
+    await completeLoopbackRedirect(stream.events, 'loopback-authorization-code')
+
+    // pi races the manual-code prompt in alongside the loopback wait; it is
+    // cancelled once the callback wins.
+    await expectEvent(stream.events, 'paste')
+    await expectProgress(stream.events, 'Exchanging')
+    await expectDoneCredential(stream.events, {
+      type: 'oauth',
+      access: 'loopback-access',
+      refresh: 'loopback-refresh',
+    })
+    expect(calls[0]).toMatchObject({
+      grant_type: 'authorization_code',
+      code: 'loopback-authorization-code',
+    })
+    await expectStatus(app, true)
   })
 })
 
