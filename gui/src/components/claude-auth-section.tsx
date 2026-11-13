@@ -11,10 +11,9 @@ import {
 } from '../lib/claude-auth'
 
 /**
- * Claude auth surface for the future /chat entry (spec #18). Temporary home
- * on the index route until the /chat route lands in ticket #19; it renders
- * the logged-out / logging-in / logged-in states and drives the browser
- * login flow plus the paste fallback.
+ * Claude auth surface (spec #18), mounted on the /chat route: it renders the
+ * logged-out / logging-in / logged-in states and drives the browser login
+ * flow plus the paste fallback.
  */
 
 /**

@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 
 import { registerAuthRoutes } from './routes/auth.js'
+import { registerChatRoutes } from './routes/chat.js'
 import { createSession } from './session.js'
 import type { AgentSession } from './session.js'
 
@@ -22,6 +23,7 @@ export function createAgentApp(options?: { session?: AgentSession }): AgentApp {
   app.get('/health', (c) => c.json({ ok: true }))
 
   registerAuthRoutes(app, session)
+  registerChatRoutes(app, session)
 
   return app
 }

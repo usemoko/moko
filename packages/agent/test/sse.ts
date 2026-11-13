@@ -164,6 +164,31 @@ async function expectPastePrompt(events: AsyncGenerator<SseEvent>): Promise<void
 }
 
 /**
+ * Asserts the next event is a `delta` event carrying exactly the given text.
+ *
+ * @param {AsyncGenerator<SseEvent>} events - the chat stream to read from.
+ * @param {string} text - the expected delta text.
+ * @returns {Promise<void>}
+ */
+async function expectDelta(events: AsyncGenerator<SseEvent>, text: string): Promise<void> {
+  const delta = await expectEvent(events, 'delta')
+  expect(JSON.parse(delta.data)).toEqual({ text })
+}
+
+/**
+ * Asserts the next event is a terminal `done` event carrying the full reply
+ * text.
+ *
+ * @param {AsyncGenerator<SseEvent>} events - the chat stream to read from.
+ * @param {string} text - the expected full reply text.
+ * @returns {Promise<void>}
+ */
+async function expectDoneText(events: AsyncGenerator<SseEvent>, text: string): Promise<void> {
+  const done = await expectEvent(events, 'done')
+  expect(JSON.parse(done.data)).toEqual({ text })
+}
+
+/**
  * Asserts a login/rotation response looks like an SSE stream.
  *
  * @param {Response} response - the route response to check.
@@ -202,13 +227,16 @@ async function openRotationsStream(app: AgentApp): Promise<AsyncGenerator<SseEve
 
 export {
   expectCredentialData,
+  expectDelta,
   expectDoneCredential,
+  expectDoneText,
   expectError,
   expectEvent,
   expectPastePrompt,
   expectProgress,
   expectSseOk,
   openRotationsStream,
+  readSse,
   startLoginStream,
   type SseEvent,
 }
