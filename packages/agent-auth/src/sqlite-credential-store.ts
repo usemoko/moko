@@ -41,7 +41,8 @@ import {
 import type { AuthRow } from './credential-serde.js'
 import { readActiveSelection, writeActiveSelection } from './credential-settings.js'
 import { credentialStorePath } from './credential-store-path.js'
-import { matchesReplacementCredential, normalizeIdentityKey } from './identity.js'
+import { normalizeIdentityKey } from './identity.js'
+import { matchesReplacementCredential } from './replacement.js'
 import type { AuthCredentialStore } from './store.js'
 import type {
   ActiveSelection,
