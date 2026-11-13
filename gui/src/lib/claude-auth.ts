@@ -26,5 +26,4 @@ export {
   getClaudeAuthState,
   subscribeClaudeAuth,
 } from './claude-auth-state'
-export type { ClaudeLoginHandlers } from './claude-auth-login'
 export type { ClaudeAuthState, ClaudeCredential } from './claude-auth-state'

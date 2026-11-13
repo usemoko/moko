@@ -11,25 +11,19 @@ import type { SseEvent } from './sse'
  * Claude OAuth login (spec #18): the sidecar runs pi's stock Anthropic flow
  * and streams progress over SSE; this module consumes the stream, opens the
  * system browser from the `auth_url` event, surfaces the paste fallback, and
- * persists the terminal credential to the keychain.
+ * persists the terminal credential to the keychain. Progress and errors are
+ * published to the global Claude auth state.
  */
 
 let loginAbort = undefined as AbortController | undefined
-
-interface ClaudeLoginHandlers {
-  onProgress?: (message: string) => void
-  /** Called when the paste fallback is pending; show UI on demand. */
-  onPastePrompt?: (prompt: { message: string; placeholder?: string }) => void
-}
 
 /** Aborts the in-flight login stream, if any (idempotent, synchronous). */
 function abortPendingLogin(): void {
   loginAbort?.abort()
 }
 
-/** Terminal callbacks and UI handlers the login stream consumer drives. */
+/** Terminal callbacks the login stream consumer drives. */
 interface LoginSink {
-  handlers: ClaudeLoginHandlers
   resolve: (credential: ClaudeCredential) => void
   reject: (error: Error) => void
 }
@@ -38,37 +32,41 @@ interface LoginSink {
  * Starts Claude OAuth login: the sidecar runs pi's stock Anthropic flow and
  * streams progress. The system browser opens from the `auth_url` event.
  * Resolves with the credential on success (also written to the keychain);
- * rejects with an Error on failure or cancel.
+ * rejects with an Error on failure or cancel; every rejection is converted
+ * to the `error` auth state (e.g. when the sidecar is unreachable).
  *
- * @param {ClaudeLoginHandlers} [handlers] - UI callbacks for progress and the
- *   paste fallback.
  * @returns {Promise<ClaudeCredential>} the logged-in credential.
  */
-async function startClaudeLogin(handlers: ClaudeLoginHandlers = {}): Promise<ClaudeCredential> {
+function startClaudeLogin(): Promise<ClaudeCredential> {
   abortPendingLogin()
   const abort = new AbortController()
   loginAbort = abort
   setClaudeAuthState({ status: 'logging-in' })
 
-  const response = await openLoginStream(abort.signal)
   const { promise, resolve, reject } = Promise.withResolvers<ClaudeCredential>()
   void persistLoginResult(promise)
-  await consumeLoginStream(response.body, { handlers, resolve, reject })
+  void runLogin(abort, { resolve, reject })
   return promise
 }
 
-async function openLoginStream(signal: AbortSignal): Promise<Response> {
+async function runLogin(abort: AbortController, sink: LoginSink): Promise<void> {
+  try {
+    const body = await openLoginStream(abort.signal)
+    await consumeLoginStream(body, sink)
+  } catch (error) {
+    sink.reject(error instanceof Error ? error : new Error(String(error)))
+  }
+}
+
+async function openLoginStream(signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
   const response = await fetch(`${agentUrl}/auth/login`, { method: 'POST', signal })
   if (!response.ok) {
-    const message = await failureMessage(response, `login failed: ${response.status}`)
-    setClaudeAuthState({ status: 'error', error: message })
-    throw new Error(message)
+    throw new Error(await failureMessage(response, `login failed: ${response.status}`))
   }
   if (!response.body) {
-    setClaudeAuthState({ status: 'error', error: 'login stream unavailable' })
     throw new Error('login stream unavailable')
   }
-  return response
+  return response.body
 }
 
 async function failureMessage(response: Response, fallback: string): Promise<string> {
@@ -108,9 +106,9 @@ async function handleLoginEvent(event: SseEvent, sink: LoginSink): Promise<void>
   if (event.event === 'auth_url') {
     await openBrowserFromEvent(event)
   } else if (event.event === 'progress') {
-    reportProgress(event, sink.handlers)
+    reportProgress(event)
   } else if (event.event === 'paste') {
-    reportPastePrompt(event, sink.handlers)
+    reportPastePrompt(event)
   } else if (event.event === 'done') {
     resolveDoneCredential(event, sink)
   } else if (event.event === 'error') {
@@ -127,17 +125,17 @@ async function openBrowserFromEvent(event: SseEvent): Promise<void> {
   }
 }
 
-function reportProgress(event: SseEvent, handlers: ClaudeLoginHandlers): void {
+function reportProgress(event: SseEvent): void {
   const parsed: { message?: string } = JSON.parse(event.data)
-  handlers.onProgress?.(parsed.message ?? '')
   setClaudeAuthState({ status: 'logging-in', progress: parsed.message })
 }
 
-function reportPastePrompt(event: SseEvent, handlers: ClaudeLoginHandlers): void {
+function reportPastePrompt(event: SseEvent): void {
   const parsed: { message?: string; placeholder?: string } = JSON.parse(event.data)
-  const prompt = { message: parsed.message ?? '', placeholder: parsed.placeholder }
-  handlers.onPastePrompt?.(prompt)
-  setClaudeAuthState({ status: 'logging-in', pastePending: prompt })
+  setClaudeAuthState({
+    status: 'logging-in',
+    pastePending: { message: parsed.message ?? '', placeholder: parsed.placeholder },
+  })
 }
 
 function resolveDoneCredential(event: SseEvent, sink: LoginSink): void {
@@ -178,10 +176,4 @@ async function cancelClaudeLogin(): Promise<void> {
   await request('/auth/login/cancel', { method: 'POST' }).catch(() => {})
 }
 
-export {
-  abortPendingLogin,
-  cancelClaudeLogin,
-  startClaudeLogin,
-  submitClaudePaste,
-  type ClaudeLoginHandlers,
-}
+export { abortPendingLogin, cancelClaudeLogin, startClaudeLogin, submitClaudePaste }
