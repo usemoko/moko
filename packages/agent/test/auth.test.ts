@@ -81,8 +81,17 @@ async function completeLoopbackRedirect(
 const LOGGED_IN_ACCOUNT = {
   provider: 'anthropic',
   type: 'oauth',
+  key: 'email:ada@example.com|org:org-uuid-1',
   email: 'ada@example.com',
   orgName: 'Example Org',
+}
+
+// The default active selection with exactly one account: that account plus
+// the provider's first catalog model (the generated registry's order).
+const DEFAULT_SELECTION = {
+  provider: 'anthropic',
+  account: LOGGED_IN_ACCOUNT.key,
+  model: 'claude-fable-5',
 }
 
 // A fresh temp store plus an app whose token exchange and bootstrap identity
@@ -117,8 +126,9 @@ async function emitsDoneAccountOnCompletion(): Promise<void> {
   expect(account).toEqual(LOGGED_IN_ACCOUNT)
   // The bootstrap identity call went out with the fresh access token.
   expect(calls.bootstraps).toEqual(['Bearer live-access'])
-  // The account persisted in the credential store.
-  await expectAccounts(app, [account])
+  // The account persisted in the credential store, with the single-account
+  // default selection resolved for it.
+  await expectAccounts(app, [account], DEFAULT_SELECTION)
 }
 
 async function emitsErrorOnTokenExchangeFailure(): Promise<void> {
@@ -205,7 +215,7 @@ describe('POST /auth/login loopback redirect', () => {
       grant_type: 'authorization_code',
       code: 'loopback-authorization-code',
     })
-    await expectAccounts(app, [LOGGED_IN_ACCOUNT])
+    await expectAccounts(app, [LOGGED_IN_ACCOUNT], DEFAULT_SELECTION)
   })
 })
 
@@ -219,7 +229,7 @@ describe('credential store persistence', () => {
     // Simulate a sidecar restart: a brand-new app over the same credential
     // store file reports the account with no login and no keychain involved.
     const restarted = createAgentApp()
-    await expectAccounts(restarted, [account])
+    await expectAccounts(restarted, [account], DEFAULT_SELECTION)
   })
 })
 
@@ -252,7 +262,11 @@ describe('environment override', () => {
 
       // The same path through the sidecar's default session sees the row.
       const app = createAgentApp()
-      await expectAccounts(app, [{ provider: 'anthropic', type: 'oauth' }])
+      await expectAccounts(app, [{ provider: 'anthropic', type: 'oauth', key: 'oauth' }], {
+        provider: 'anthropic',
+        account: 'oauth',
+        model: 'claude-fable-5',
+      })
     } finally {
       await cleanup()
     }

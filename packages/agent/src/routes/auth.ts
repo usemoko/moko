@@ -4,20 +4,27 @@ import type { SSEStreamingApi } from 'hono/streaming'
 import { streamSSE } from 'hono/streaming'
 
 import type { AgentApp } from '../index.js'
-import type { AgentSession, ProviderAccount } from '../session.js'
+import type { ActiveModelSelection, AgentSession, ProviderAccount } from '../session.js'
 
 /**
- * Auth HTTP surface for the gui (spec #21, ticket #25).
+ * Auth HTTP surface for the gui (spec #21, tickets #25/#26).
  *
  * The sidecar owns the credential store; these routes are the gui's only
  * window into it:
  *
- *   GET  /auth/status        accounts + re-login state (the gui's bootstrap)
+ *   GET  /auth/status        accounts + re-login state + the resolved active
+ *                            model selection (the gui's bootstrap)
  *   POST /auth/login         SSE login stream (browser flow with paste-code
  *                            fallback); terminal `done` carries the new account
  *   POST /auth/login/paste   feeds the pending manual-code prompt
  *   POST /auth/login/cancel  aborts the in-flight login
  *   POST /auth/logout        drops the provider's accounts
+ *   GET  /auth/models        the picker catalog: chat models per provider
+ *                            with configured auth
+ *   POST /auth/selection     validates and persists the active model
+ *                            selection {provider, account, model}; the
+ *                            account is the public key from /auth/status —
+ *                            no credential-store row id crosses the seam
  *
  * Login SSE events:
  *   auth_url  {url, instructions?}  — gui opens `url` in the system browser
@@ -63,7 +70,51 @@ function loginFailureMessage(error: unknown, aborted: boolean): string {
 function registerStatusRoute(app: AgentApp, session: AgentSession): void {
   app.get('/auth/status', async (c) => {
     const accounts = await session.listAccounts()
-    return c.json({ accounts, reLogin: session.reLoginAccounts() })
+    const selection = await session.getActiveSelection()
+    return c.json({ accounts, reLogin: session.reLoginAccounts(), selection: selection ?? null })
+  })
+}
+
+// Validates the selection request body: a flat {provider, account, model}
+// triple of non-empty strings.
+function parseSelectionBody(body: unknown): ActiveModelSelection | undefined {
+  if (typeof body !== 'object' || body === null) {
+    return undefined
+  }
+  const { provider, account, model } = body as Record<string, unknown>
+  if (
+    typeof provider !== 'string' ||
+    !provider ||
+    typeof account !== 'string' ||
+    !account ||
+    typeof model !== 'string' ||
+    !model
+  ) {
+    return undefined
+  }
+  return { provider, account, model }
+}
+
+function registerModelsRoute(app: AgentApp, session: AgentSession): void {
+  app.get('/auth/models', async (c) => {
+    const providers = await session.listAvailableModels()
+    return c.json({ providers })
+  })
+}
+
+function registerSelectionRoute(app: AgentApp, session: AgentSession): void {
+  app.post('/auth/selection', async (c) => {
+    const selection = parseSelectionBody(await readJsonBody(c))
+    if (!selection) {
+      return c.json({ error: 'expected {provider, account, model}' }, 400)
+    }
+    try {
+      await session.setActiveSelection(selection)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      return c.json({ error: message }, 404)
+    }
+    return noContent(c)
   })
 }
 
@@ -195,6 +246,8 @@ function registerAuthRoutes(app: AgentApp, session: AgentSession): void {
   registerPasteRoute(app, login)
   registerCancelRoute(app, login)
   registerLoginRoute(app, session, login)
+  registerModelsRoute(app, session)
+  registerSelectionRoute(app, session)
 }
 
 export { registerAuthRoutes }

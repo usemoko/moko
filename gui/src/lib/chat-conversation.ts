@@ -1,18 +1,25 @@
+import type { ActiveModelSelection } from './agent-auth-state'
 import { streamChat } from './chat'
 import type { ChatMessage, ChatRequest } from './chat'
 
 /**
- * In-memory conversation store (spec #19): the /chat route keeps the whole
- * conversation in memory and resends it to the sidecar on every turn. The
- * sidecar request carries the history up to and including the latest user
- * message; the empty assistant placeholder is local render state only and
- * never crosses the wire. There is deliberately no persistence.
+ * In-memory conversation store (spec #19, spec #21 ticket #26): the /chat
+ * route keeps the whole conversation in memory and resends it to the
+ * sidecar on every turn. The sidecar request carries the history up to and
+ * including the latest user message; the empty assistant placeholder is
+ * local render state only and never crosses the wire. Each completed
+ * assistant message records the (provider, account, model) selection that
+ * produced it — the badge data — and resends its provider/model with the
+ * history so the sidecar rebuilds prior turns faithfully. There is
+ * deliberately no persistence.
  */
 
 interface ConversationMessage {
   id: number
   role: 'user' | 'assistant'
   content: string
+  /** The selection that produced this reply (assistant messages only). */
+  attribution?: ActiveModelSelection
 }
 
 interface ConversationState {
@@ -65,8 +72,12 @@ function appendDelta(id: number, delta: string): void {
   })
 }
 
-function setContent(id: number, content: string): void {
-  setState({ messages: state.messages.map((m) => (m.id === id ? { ...m, content } : m)) })
+function setContent(id: number, content: string, attribution?: ActiveModelSelection): void {
+  setState({
+    messages: state.messages.map((m) =>
+      m.id === id ? { ...m, content, ...(attribution ? { attribution } : {}) } : m,
+    ),
+  })
 }
 
 function dropLast(): void {
@@ -75,15 +86,24 @@ function dropLast(): void {
 
 // Streams one turn for the trailing (empty) assistant placeholder. The
 // history sent to the sidecar is everything before it: up to and including
-// the user message.
+// the user message. Assistant messages carry their recorded provider/model
+// attribution so the sidecar rebuilds each prior turn with the model that
+// produced it.
 function startTurn(assistantId: number): void {
-  const history: ChatMessage[] = state.messages
-    .slice(0, -1)
-    .map(({ role, content }) => ({ role, content }))
+  const history: ChatMessage[] = state.messages.slice(0, -1).map((message) =>
+    message.role === 'assistant' && message.attribution
+      ? {
+          role: message.role,
+          content: message.content,
+          provider: message.attribution.provider,
+          model: message.attribution.model,
+        }
+      : { role: message.role, content: message.content },
+  )
   request = streamChat(history, {
     onDelta: (delta) => appendDelta(assistantId, delta),
-    onDone: (reply) => {
-      setContent(assistantId, reply)
+    onDone: (reply, attribution) => {
+      setContent(assistantId, reply, attribution)
       setState({ streaming: false })
     },
     onError: (message) => {

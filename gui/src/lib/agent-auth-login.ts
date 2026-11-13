@@ -1,5 +1,6 @@
 import { openUrl } from '@tauri-apps/plugin-opener'
 
+import { refreshAgentAuth } from './agent-auth-refresh'
 import { request } from './agent-auth-sidecar'
 import { agentUrl, setAgentAuthState } from './agent-auth-state'
 import type { ProviderAccount } from './agent-auth-state'
@@ -32,7 +33,9 @@ function isProviderAccount(value: unknown): value is ProviderAccount {
   if (typeof value !== 'object' || value === null || !('type' in value) || !('provider' in value)) {
     return false
   }
-  return value.type === 'oauth' && typeof value.provider === 'string'
+  return (
+    value.type === 'oauth' && typeof value.provider === 'string' && typeof value.key === 'string'
+  )
 }
 
 /**
@@ -84,7 +87,10 @@ async function failureMessage(response: Response, fallback: string): Promise<str
 async function persistLoginResult(promise: Promise<ProviderAccount>): Promise<void> {
   try {
     const account = await promise
-    setAgentAuthState({ status: 'logged-in', accounts: [account], reLogin: [] })
+    setAgentAuthState({ status: 'logged-in', accounts: [account], reLogin: [], selection: null })
+    // Re-read the authoritative status (the resolved active selection) and
+    // the picker catalog now that the account set changed.
+    await refreshAgentAuth()
   } catch (error) {
     setAgentAuthState({
       status: 'error',

@@ -48,7 +48,10 @@ function createAgentApp(options?: { session?: AgentSession }): AgentApp {
 export { createAgentApp, GUI_WEBVIEW_ORIGINS }
 export {
   createSession,
+  type ActiveModelSelection,
   type AgentSession,
   type ProviderAccount,
+  type ProviderModels,
   type ReLoginAccount,
+  type TurnPreparation,
 } from './session.js'

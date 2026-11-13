@@ -200,15 +200,25 @@ function postJson(app: AgentApp, path: string, body: unknown): Promise<Response>
 
 /**
  * Asserts `/auth/status` reports exactly the expected accounts (matched
- * object-wise) and no re-login state.
+ * object-wise), no re-login state, and the expected active selection (null
+ * when omitted).
  *
  * @param {AgentApp} app - the in-process app.
  * @param {Record<string, unknown>[]} accounts - the expected accounts.
+ * @param {Record<string, unknown>} [selection] - the expected selection.
  * @returns {Promise<void>}
  */
-async function expectAccounts(app: AgentApp, accounts: Record<string, unknown>[]): Promise<void> {
+async function expectAccounts(
+  app: AgentApp,
+  accounts: Record<string, unknown>[],
+  selection?: Record<string, unknown>,
+): Promise<void> {
   const status = await app.request('http://127.0.0.1/auth/status')
-  expect(await status.json()).toEqual({ accounts, reLogin: [] })
+  expect(await status.json()).toEqual({
+    accounts,
+    reLogin: [],
+    selection: selection ?? null,
+  })
 }
 
 /**

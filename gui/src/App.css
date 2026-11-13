@@ -95,6 +95,19 @@ button {
   margin-right: 5px;
 }
 
+/* The (provider · account · model) attribution badge on assistant messages. */
+.model-badge {
+  display: inline-block;
+  align-self: flex-start;
+  margin-bottom: 0.25em;
+  padding: 0.1em 0.6em;
+  border-radius: 999px;
+  border: 1px solid #396cd8;
+  font-size: 0.75em;
+  line-height: 1.6;
+  color: #396cd8;
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     color: #f6f6f6;

@@ -1,46 +1,60 @@
 import { Agent } from '@earendil-works/pi-agent-core'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import type { Message, Model } from '@earendil-works/pi-ai'
+import type { Api, Message, Model } from '@earendil-works/pi-ai'
 import type { Context } from 'hono'
 import type { SSEStreamingApi } from 'hono/streaming'
 import { streamSSE } from 'hono/streaming'
 
 import type { AgentApp } from '../index.js'
-import type { AgentSession } from '../session.js'
+import type { ActiveModelSelection, AgentSession } from '../session.js'
 
 /**
- * Chat HTTP surface for the gui (spec #19).
+ * Chat HTTP surface for the gui (spec #19, spec #21 ticket #26).
  *
  * `POST /chat` accepts the conversation so far and streams the model's reply
- * over Server-Sent Events. pi-agent-core's Agent runs the turn cycle with a
- * fixed model and pi's default system prompt (no custom prompt is set). The
- * gui owns the history: it keeps the conversation in memory and resends it on
- * every turn, so the sidecar holds no chat state (no persistence, no tools).
+ * over Server-Sent Events. Every turn runs on the *active model selection* —
+ * the sidecar-resolved (provider, account, model) triple: no provider or
+ * model is hardcoded here. pi-agent-core's Agent runs the turn cycle with
+ * the selected model and pi's default system prompt (no custom prompt is
+ * set). The gui owns the history: it keeps the conversation in memory and
+ * resends it on every turn, so the sidecar holds no chat state (no
+ * persistence, no tools).
  *
  * SSE events:
  *   delta   {text}     — one assistant text delta
- *   done    {text}     — terminal; the full reply text
+ *   done    {text, provider, account, model} — terminal; the full reply
+ *            text plus the attribution of the selection that produced it
  *   error   {message}  — terminal; the turn failed
  *
- * Auth: no provider account → 401 JSON. Anthropic answering 401 mid-turn
- * (expired access token) → force a refresh-token rotation through the
- * credential store and retry the turn once.
+ * Auth: no provider account → 401 JSON; accounts but no selection → 409.
+ * Anthropic answering 401 mid-turn (expired access token) → force a
+ * refresh-token rotation through the credential store and retry the turn
+ * once.
  */
-
-const PROVIDER = 'anthropic'
-const CHAT_MODEL = 'claude-sonnet-5-5'
 
 /** One caller-supplied conversation message. */
 interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
+  /**
+   * Assistant messages may carry the attribution of the turn that produced
+   * them ({@link ActiveModelSelection} fields); the sidecar rebuilds the
+   * provider-side history faithfully from it. Absent fields fall back to
+   * the current turn's selection.
+   */
+  provider?: string
+  model?: string
 }
 
 /** Everything one streaming turn needs, threaded through the helpers. */
 interface TurnContext {
   stream: SSEStreamingApi
   session: AgentSession
-  model: Model<string>
+  model: Model<Api>
+  /** The selection this turn runs on (done-event attribution). */
+  selection: ActiveModelSelection
+  /** The selected account's store row: the 401-refresh target. */
+  accountRowId: number
   history: ChatMessage[]
   /** Assistant text already emitted to the client (across attempts). */
   committed: number
@@ -56,9 +70,16 @@ function isChatMessage(value: unknown): value is ChatMessage {
     return false
   }
   const candidate = value as Record<string, unknown>
+  if (
+    (candidate.role !== 'user' && candidate.role !== 'assistant') ||
+    typeof candidate.content !== 'string'
+  ) {
+    return false
+  }
+  // Attribution is all-or-nothing: provider and model ride together.
   return (
-    (candidate.role === 'user' || candidate.role === 'assistant') &&
-    typeof candidate.content === 'string'
+    (candidate.provider === undefined && candidate.model === undefined) ||
+    (typeof candidate.provider === 'string' && typeof candidate.model === 'string')
   )
 }
 
@@ -82,16 +103,22 @@ function parseChatBody(body: unknown): ChatMessage[] | undefined {
   return valid ? (messages as ChatMessage[]) : undefined
 }
 
-function toPiMessage(message: ChatMessage): Message {
+function toPiMessage(message: ChatMessage, ctx: TurnContext): Message {
   if (message.role === 'user') {
     return { role: 'user', content: message.content, timestamp: Date.now() }
   }
+  // History attribution: the recorded triple when the gui supplied one,
+  // else the current turn's selection. The catalog lookup keeps api and
+  // canonical model id faithful to the turn that produced the message.
+  const provider = message.provider ?? ctx.selection.provider
+  const modelId = message.model ?? ctx.selection.model
+  const recorded = ctx.session.models.getModel(provider, modelId) ?? ctx.model
   return {
     role: 'assistant',
     content: [{ type: 'text', text: message.content }],
-    api: 'anthropic-messages',
-    provider: PROVIDER,
-    model: CHAT_MODEL,
+    api: recorded.api,
+    provider: recorded.provider,
+    model: recorded.id,
     usage: {
       input: 0,
       output: 0,
@@ -117,7 +144,11 @@ async function writeError(stream: SSEStreamingApi, message: string): Promise<voi
 }
 
 async function writeDone(ctx: TurnContext, text: string): Promise<void> {
-  await ctx.stream.writeSSE({ event: 'done', data: JSON.stringify({ text }) })
+  const { provider, account, model } = ctx.selection
+  await ctx.stream.writeSSE({
+    event: 'done',
+    data: JSON.stringify({ text, provider, account, model }),
+  })
 }
 
 // Forwards one delta, skipping text the client already received before an
@@ -164,9 +195,9 @@ function turnOutcome(message: AgentMessage): TurnResult {
 async function runTurn(ctx: TurnContext): Promise<TurnResult> {
   let text = ''
   let outcome = undefined as TurnResult | undefined
-  // pi-agent-core runs the turn cycle: fixed model, pi's default system
-  // prompt (none is set), transcript supplied per request. A fresh agent per
-  // attempt keeps the sidecar free of chat state.
+  // pi-agent-core runs the turn cycle: the selected model, pi's default
+  // system prompt (none is set), transcript supplied per request. A fresh
+  // agent per attempt keeps the sidecar free of chat state.
   const agent = new Agent({
     initialState: { model: ctx.model },
     streamFn: ctx.session.models.streamSimple.bind(ctx.session.models),
@@ -178,7 +209,7 @@ async function runTurn(ctx: TurnContext): Promise<TurnResult> {
       outcome = turnOutcome(event.message)
     }
   })
-  await agent.prompt(ctx.history.map((message) => toPiMessage(message)))
+  await agent.prompt(ctx.history.map((message) => toPiMessage(message, ctx)))
   unsubscribe()
   return outcome ?? { outcome: 'error', message: 'stream ended without a terminal event' }
 }
@@ -187,7 +218,7 @@ async function runTurn(ctx: TurnContext): Promise<TurnResult> {
 // persisted into the credential store by the session layer.
 async function refreshAfterAuthFailure(ctx: TurnContext): Promise<boolean> {
   try {
-    await ctx.session.forceRefresh()
+    await ctx.session.forceRefresh(ctx.accountRowId)
     return true
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
@@ -223,19 +254,31 @@ async function chatHandler(c: Context, session: AgentSession): Promise<Response>
   if (!history) {
     return c.json({ error: 'expected {messages: [{role: "user"|"assistant", content}]}' }, 400)
   }
-  // Per-turn credential injection: the active account's credential moves
+  // Per-turn credential injection: the selected account's credential moves
   // from the credential store into pi-ai's single slot here (transparent
-  // refresh included); no account (or a dead one) means the turn cannot run.
-  const credential = await session.prepareTurn()
-  if (!credential) {
+  // refresh included); the turn runs on the resolved active selection.
+  const preparation = await session.prepareTurn()
+  if (preparation.status === 'no-account') {
     return c.json({ error: 'sign in before chatting' }, 401)
   }
-  const model = session.models.getModel(PROVIDER, CHAT_MODEL)
+  if (preparation.status === 'no-selection') {
+    return c.json({ error: 'select a model before chatting' }, 409)
+  }
+  const { selection } = preparation
+  const model = session.models.getModel(selection.provider, selection.model)
   if (!model) {
-    return c.json({ error: `chat model ${CHAT_MODEL} is unavailable` }, 500)
+    return c.json({ error: `model ${selection.provider}/${selection.model} is unavailable` }, 500)
   }
   return streamSSE(c, async (stream) => {
-    const ctx: TurnContext = { stream, session, model, history, committed: 0 }
+    const ctx: TurnContext = {
+      stream,
+      session,
+      model,
+      selection,
+      accountRowId: preparation.accountRowId,
+      history,
+      committed: 0,
+    }
     try {
       await streamChat(ctx)
     } catch (error) {

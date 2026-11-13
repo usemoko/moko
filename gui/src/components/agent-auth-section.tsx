@@ -2,7 +2,6 @@ import { useEffect, useReducer, useState } from 'react'
 
 import type { AgentAuthState, ProviderAccount } from '../lib/agent-auth'
 import {
-  accountKey,
   accountLabel,
   cancelAgentLogin,
   getAgentAuthState,
@@ -32,7 +31,7 @@ function LoggedInPanel({ accounts }: { accounts: ProviderAccount[] }) {
     <section aria-label="Provider accounts">
       <ul>
         {accounts.map((account) => (
-          <li key={accountKey(account)}>
+          <li key={account.key}>
             {accountLabel(account)} ({account.provider})
           </li>
         ))}
