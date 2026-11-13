@@ -60,4 +60,15 @@ function writeActiveSelection(db: DatabaseSync, selection: ActiveSelection): voi
   ).run(ACTIVE_SELECTION_SETTINGS_KEY, JSON.stringify(selection))
 }
 
-export { readActiveSelection, writeActiveSelection }
+/**
+ * Removes the persisted active model selection (signed-out / no usable
+ * account left): the gui reads the absence as "no selection".
+ *
+ * @param {DatabaseSync} db - the credential store database.
+ * @returns {void}
+ */
+function clearActiveSelection(db: DatabaseSync): void {
+  db.prepare('DELETE FROM settings WHERE key = ?').run(ACTIVE_SELECTION_SETTINGS_KEY)
+}
+
+export { clearActiveSelection, readActiveSelection, writeActiveSelection }

@@ -19,8 +19,8 @@ const DEFAULT_OAUTH_REFRESH_TIMEOUT_MS = 10_000
 
 /**
  * Provider refresh dispatch seam (in moko: pi-ai's per-provider refresh).
- * Receives the whole stored row — not just the credential — so the dispatch
- * can route on the row's provider.
+ * Receives the full stored row so the dispatch can target the credential's
+ * own provider.
  */
 type OAuthRefreshFn = (row: StoredAuthCredential, signal: AbortSignal) => Promise<OAuthCredential>
 

@@ -39,7 +39,11 @@ import {
   toStoredAuthCredential,
 } from './credential-serde.js'
 import type { AuthRow } from './credential-serde.js'
-import { readActiveSelection, writeActiveSelection } from './credential-settings.js'
+import {
+  clearActiveSelection as clearPersistedActiveSelection,
+  readActiveSelection,
+  writeActiveSelection,
+} from './credential-settings.js'
 import { credentialStorePath } from './credential-store-path.js'
 import { normalizeIdentityKey } from './identity.js'
 import { matchesReplacementCredential } from './replacement.js'
@@ -168,6 +172,10 @@ class SqliteCredentialStore implements AuthCredentialStore {
 
   setActiveSelection(selection: ActiveSelection): void {
     writeActiveSelection(this.#db, selection)
+  }
+
+  clearActiveSelection(): void {
+    clearPersistedActiveSelection(this.#db)
   }
 
   close(): void {

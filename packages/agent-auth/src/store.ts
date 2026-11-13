@@ -40,6 +40,8 @@ interface AuthCredentialStore {
   getActiveSelection: () => ActiveSelection | undefined
   /** Persist the active model selection. */
   setActiveSelection: (selection: ActiveSelection) => void
+  /** Remove the persisted active model selection (no usable account left). */
+  clearActiveSelection: () => void
 }
 
 export type { AuthCredentialStore }

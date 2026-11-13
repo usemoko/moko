@@ -52,4 +52,24 @@ async function signOutAgent(provider: string): Promise<void> {
   })
 }
 
-export { restoreAgentSession, signOutAgent }
+/**
+ * Removes one provider account by its public key: the sidecar drops the
+ * account's credential row, re-homes the active selection when it pointed
+ * at the removed account, and the remaining accounts stay signed in. The
+ * API key itself never reaches the gui — accounts are referenced by their
+ * public key.
+ *
+ * @param {string} provider - the account's provider id.
+ * @param {string} account - the account's public key.
+ * @returns {Promise<void>}
+ */
+async function removeAgentAccount(provider: string, account: string): Promise<void> {
+  await request('/auth/accounts/delete', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ provider, account }),
+  })
+  await refreshAgentAuth()
+}
+
+export { removeAgentAccount, restoreAgentSession, signOutAgent }

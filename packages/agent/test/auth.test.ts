@@ -222,7 +222,7 @@ describe('POST /auth/login', () => {
     expect(missing.status).toBe(400)
 
     const unknown = await startLoginStream(app, 'not-a-provider')
-    expect(unknown.response.status).toBe(400)
+    expect(unknown.response.status).toBe(404)
   })
 })
 
