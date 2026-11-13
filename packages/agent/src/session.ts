@@ -163,18 +163,14 @@ async function forceCredentialRefresh(models: Models, store: CredentialStore): P
 /**
  * Create the sidecar session: one in-memory Claude credential, rotation
  * forwarding, and pi's stock Anthropic OAuth login/refresh machinery.
+ * Credential writes are observed by subscribing via
+ * {@link AgentSession.onCredentialWrite}.
  *
- * @param {object} [options] - optional listeners.
- * @param {(credential: Credential | undefined) => void} [options.onCredentialWrite] -
- *   called for every anthropic credential write (login, rotation, injection,
- *   delete). Rotations observed here MUST reach the gui so the keychain
- *   entry rotates too.
  * @returns {AgentSession} the session.
  */
-function createSession(options?: { onCredentialWrite?: CredentialWriteListener }): AgentSession {
+function createSession(): AgentSession {
   const fanout = createWriteFanout()
   const store = new NotifyingCredentialStore((credential) => {
-    options?.onCredentialWrite?.(credential)
     fanout.notify(credential)
   })
   const models = createModels({ credentials: store })
