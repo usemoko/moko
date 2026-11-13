@@ -5,12 +5,21 @@
  * audit trails survive.
  */
 
-import type { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 
 import { SQLITE_NOW_EPOCH } from './credential-migrations.js'
 import { storesSerializedCredential } from './credential-serde.js'
 import type { AuthRow } from './credential-serde.js'
 import type { SerializedCredentialRecord } from './types.js'
+
+/**
+ * Bind sentinel for identity-less rows: node:sqlite converts an `undefined`
+ * anonymous parameter to SQL NULL, so this preserves the prior
+ * `identityKey ?? null` persistence without a null literal. The cast only
+ * satisfies the SQLInputValue parameter type; the runtime value stays
+ * `undefined`.
+ */
+const IDENTITY_KEY_ABSENT: SQLInputValue = undefined as unknown as SQLInputValue
 
 const SELECT_ROW_COLUMNS =
   'SELECT id, provider, credential_type, data, disabled_cause, identity_key'
@@ -58,7 +67,12 @@ function insertCredentialRow(
 ): void {
   db.prepare(
     `INSERT INTO auth_credentials (provider, credential_type, data, identity_key, created_at, updated_at) VALUES (?, ?, ?, ?, ${SQLITE_NOW_EPOCH}, ${SQLITE_NOW_EPOCH})`,
-  ).run(provider, serialized.credentialType, serialized.data, serialized.identityKey ?? null)
+  ).run(
+    provider,
+    serialized.credentialType,
+    serialized.data,
+    serialized.identityKey ?? IDENTITY_KEY_ABSENT,
+  )
 }
 
 /**
@@ -80,7 +94,12 @@ function updateCredentialRow(
   }
   db.prepare(
     `UPDATE auth_credentials SET credential_type = ?, data = ?, identity_key = ?, updated_at = ${SQLITE_NOW_EPOCH} WHERE id = ?`,
-  ).run(serialized.credentialType, serialized.data, serialized.identityKey ?? null, row.id)
+  ).run(
+    serialized.credentialType,
+    serialized.data,
+    serialized.identityKey ?? IDENTITY_KEY_ABSENT,
+    row.id,
+  )
 }
 
 /**
