@@ -101,8 +101,9 @@ describe('POST /auth/login', () => {
     await completePasteLogin(app, stream.events, 'pasted-authorization-code')
     await expectProgress(stream.events, 'Exchanging')
     const account = await expectDoneAccount(stream.events, LOGGED_IN_ACCOUNT)
-    expect(typeof account.expires).toBe('number')
-    expect(typeof account.id).toBe('number')
+    // The account exposes only the public provider/type/identity fields —
+    // no store row id or token expiry leaks to the gui.
+    expect(account).toEqual(LOGGED_IN_ACCOUNT)
     // The bootstrap identity call went out with the fresh access token.
     expect(calls.bootstraps).toEqual(['Bearer live-access'])
     // The account persisted in the credential store.

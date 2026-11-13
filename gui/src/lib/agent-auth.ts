@@ -11,6 +11,7 @@
 export { cancelAgentLogin, startAgentLogin, submitAgentPaste } from './agent-auth-login'
 export { restoreAgentSession, signOutAgent } from './agent-auth-session'
 export {
+  accountKey,
   accountLabel,
   agentUrl,
   getAgentAuthState,

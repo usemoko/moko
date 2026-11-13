@@ -27,13 +27,10 @@ const ANTHROPIC = 'anthropic'
 
 /** Secret-free account descriptor for status surfaces and the gui. */
 interface ProviderAccount {
-  id: number
   provider: string
   type: 'oauth' | 'api_key'
   email?: string
   orgName?: string
-  /** Epoch milliseconds; present on OAuth credentials. */
-  expires?: number
 }
 
 /** An account whose refresh failed definitively: only a re-login recovers it. */
@@ -85,15 +82,13 @@ interface AgentSession {
 function toProviderAccount(row: StoredAuthCredential): ProviderAccount {
   const { credential } = row
   if (credential.type === 'api_key') {
-    return { id: row.id, provider: row.provider, type: 'api_key' }
+    return { provider: row.provider, type: 'api_key' }
   }
   return {
-    id: row.id,
     provider: row.provider,
     type: 'oauth',
     ...(credential.email ? { email: credential.email } : {}),
     ...(credential.orgName ? { orgName: credential.orgName } : {}),
-    expires: credential.expires,
   }
 }
 

@@ -144,8 +144,11 @@ async function applyAnthropicIdentity(
   fetchImpl?: FetchLike,
 ): Promise<OAuthCredential> {
   const includeOrg = phase === 'login'
-  const orgSatisfied = !includeOrg || credential.orgId !== undefined
-  if (credential.accountId && credential.email && orgSatisfied) {
+  // The email is the primary identity: when it is already known there is
+  // nothing to recover. A refresh with stored identity must not bootstrap at
+  // all (a bootstrap org/account must never re-key or overwrite the stored
+  // row), and a login missing only the account id is still fully identified.
+  if (nonEmpty(credential.email) !== undefined && (!includeOrg || credential.orgId !== undefined)) {
     return credential
   }
   let bootstrap: AnthropicIdentity
@@ -157,7 +160,9 @@ async function applyAnthropicIdentity(
   return {
     ...credential,
     accountId: credential.accountId ?? bootstrap.accountId,
-    email: credential.email ?? bootstrap.email,
+    // The applied email is trimmed: provider payloads are known to pad the
+    // address with whitespace, and the stored value feeds the identity key.
+    email: credential.email ?? nonEmpty(bootstrap.email?.trim()),
     ...(includeOrg
       ? {
           orgId: credential.orgId ?? bootstrap.orgId,
@@ -229,10 +234,13 @@ function resolveCredentialIdentityKey(provider: string, credential: AuthCredenti
  * Whether upserting `incoming` replaces the active row holding `existing`
  * (stored under `existingIdentityKey`) instead of inserting a new row beside
  * it. API keys match by exact key equality. OAuth matches on equal identity
- * keys plus a one-way org-scoped upgrade: an incoming org-qualified key
- * claims org-only rows, base-only legacy rows, and same-org rows whose
- * stored credential shares a base identifier. The reverse never matches —
- * an org-less credential must never clobber an org-scoped row.
+ * keys — except an incoming credential whose account id merely repeats the
+ * org qualifier's id while the key's base is a different identifier claims a
+ * conflicting identity and is rejected — plus a one-way org-scoped upgrade:
+ * an incoming org-qualified key claims org-only rows, base-only legacy rows,
+ * and same-org rows whose stored credential shares a base identifier. The
+ * reverse never matches — an org-less credential must never clobber an
+ * org-scoped row.
  */
 function matchesReplacementCredential(
   provider: string,
@@ -247,7 +255,40 @@ function matchesReplacementCredential(
   const incomingIdentifiers = extractOAuthCredentialIdentifiers(incoming)
   const incomingIdentityKey = resolveProviderCredentialIdentityKey(provider, incomingIdentifiers)
   if (incomingIdentityKey === null) return false
-  if (incomingIdentityKey === existingIdentityKey) return true
+  if (incomingIdentityKey === existingIdentityKey) {
+    // Equal keys are not automatically the same identity: the incoming
+    // credential must not assert a conflicting account identity. A base
+    // identifier that merely repeats the org qualifier's id (a workspace id
+    // duplicated into the account slot) carries no per-user identity, so an
+    // incoming credential whose key was established by a different, real
+    // base (an email) while also claiming that junk account id conflicts
+    // with the stored row and must not replace it. When the repeated
+    // identifier IS the key's own base the replacement stands — the whole
+    // identity is the shared workspace id, so both rows denote the same
+    // subscription.
+    const pipe = incomingIdentityKey.indexOf('|')
+    const keyBase = pipe >= 0 ? incomingIdentityKey.slice(0, pipe) : incomingIdentityKey
+    const orgMarker = '|org:'
+    const markerAt = incomingIdentityKey.lastIndexOf(orgMarker)
+    const orgQualifierId =
+      markerAt >= 0
+        ? incomingIdentityKey.slice(markerAt + orgMarker.length)
+        : incomingIdentityKey.startsWith('org:')
+          ? incomingIdentityKey.slice('org:'.length)
+          : null
+    if (orgQualifierId !== null) {
+      for (const identifier of incomingIdentifiers) {
+        const isBase =
+          identifier.startsWith('email:') ||
+          identifier.startsWith('account:') ||
+          identifier.startsWith('project:')
+        if (!isBase) continue
+        if (identifier.slice(identifier.indexOf(':') + 1) !== orgQualifierId) continue
+        if (identifier !== keyBase) return false
+      }
+    }
+    return true
+  }
   if (existingIdentityKey === null) return false
   if (ORG_SCOPED_PROVIDERS[provider] !== true) return false
 

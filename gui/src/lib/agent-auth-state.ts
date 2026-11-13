@@ -10,12 +10,10 @@ const agentUrl: string = import.meta.env.VITE_AGENT_URL ?? 'http://127.0.0.1:878
 
 /** Secret-free account descriptor from the sidecar's /auth/status. */
 interface ProviderAccount {
-  id: number
   provider: string
   type: 'oauth' | 'api_key'
   email?: string
   orgName?: string
-  expires?: number
 }
 
 /** An account whose refresh failed definitively: only a re-login recovers it. */
@@ -104,7 +102,26 @@ function accountLabel(account: ProviderAccount): string {
   return account.email ?? account.orgName ?? PROVIDER_LABELS[account.provider] ?? account.provider
 }
 
+/**
+ * Stable list key for one provider account, mirroring the sidecar's identity
+ * key semantics: the (trimmed) email is the primary identity, the org name
+ * qualifies it, and an account with no public identity (e.g. an API key)
+ * falls back to its provider and credential type.
+ *
+ * @param {ProviderAccount} account - the account.
+ * @returns {string} the stable identity key.
+ */
+function accountKey(account: ProviderAccount): string {
+  const email = account.email?.trim()
+  const org = account.orgName?.trim()
+  if (email && org) return `${account.provider}:email:${email}|org:${org}`
+  if (email) return `${account.provider}:email:${email}`
+  if (org) return `${account.provider}:org:${org}`
+  return `${account.provider}:${account.type}`
+}
+
 export {
+  accountKey,
   accountLabel,
   agentUrl,
   getAgentAuthState,
