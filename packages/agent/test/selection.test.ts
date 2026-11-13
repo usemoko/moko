@@ -22,7 +22,7 @@ afterEach(async () => {
 
 const { appWithAccounts, accountCredential, authStatus } = selection
 
-describe('GET /auth/status selection exposure', () => {
+describe('GET /auth/status default selection', () => {
   it('reports no selection while no account exists', async () => {
     const { app } = await appWithAccounts([])
 
@@ -44,7 +44,9 @@ describe('GET /auth/status selection exposure', () => {
     })
     expect(typeof status.accounts[0]?.key).toBe('string')
   })
+})
 
+describe('GET /auth/status with multiple accounts', () => {
   it('reports no default when several accounts exist and none is persisted', async () => {
     const { app } = await appWithAccounts([
       accountCredential('ada@example.com'),
@@ -93,7 +95,7 @@ describe('active selection persistence', () => {
 
     // Simulate a sidecar restart: a brand-new session over the same
     // credential store file reports the persisted selection.
-    const restarted = await selection.reopen()
+    const restarted = selection.reopen()
 
     const status = await authStatus(restarted)
     expect(status.selection).toEqual({
