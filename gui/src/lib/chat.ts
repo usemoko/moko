@@ -1,8 +1,8 @@
-import { request } from './claude-auth-sidecar'
+import { request } from './agent-auth-sidecar'
 import { readSse } from './sse'
 
 /**
- * Chat client (spec #19): streams a Claude reply from the sidecar's
+ * Chat client (spec #19): streams the signed-in provider's reply from the sidecar's
  * `POST /chat` endpoint. The caller owns the conversation history and
  * resends it in full on every turn; this module only transports one turn.
  */

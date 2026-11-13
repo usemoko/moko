@@ -22,9 +22,9 @@ import type { AgentSession } from '../session.js'
  *   done    {text}     — terminal; the full reply text
  *   error   {message}  — terminal; the turn failed
  *
- * Auth: no credential → 401 JSON. Anthropic answering 401 mid-turn (expired
- * access token) → force a refresh-token rotation and retry the turn once;
- * the rotated credential reaches the gui on the /auth/rotations stream.
+ * Auth: no provider account → 401 JSON. Anthropic answering 401 mid-turn
+ * (expired access token) → force a refresh-token rotation through the
+ * credential store and retry the turn once.
  */
 
 const PROVIDER = 'anthropic'
@@ -184,14 +184,14 @@ async function runTurn(ctx: TurnContext): Promise<TurnResult> {
 }
 
 // Force a rotation after an auth failure; the rotated credential is
-// forwarded to the gui on the /auth/rotations stream by the session layer.
+// persisted into the credential store by the session layer.
 async function refreshAfterAuthFailure(ctx: TurnContext): Promise<boolean> {
   try {
     await ctx.session.forceRefresh()
     return true
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    await writeError(ctx.stream, `Claude credential refresh failed: ${message}`)
+    await writeError(ctx.stream, `provider credential refresh failed: ${message}`)
     return false
   }
 }
@@ -201,7 +201,7 @@ async function retryOnce(ctx: TurnContext): Promise<void> {
   if (retry.outcome === 'done') {
     await writeDone(ctx, retry.text)
   } else if (retry.outcome === 'auth-expired') {
-    await writeError(ctx.stream, 'Claude credential is still rejected after refresh')
+    await writeError(ctx.stream, 'provider credential is still rejected after refresh')
   } else {
     await writeError(ctx.stream, retry.message)
   }
@@ -223,8 +223,12 @@ async function chatHandler(c: Context, session: AgentSession): Promise<Response>
   if (!history) {
     return c.json({ error: 'expected {messages: [{role: "user"|"assistant", content}]}' }, 400)
   }
-  if (!(await session.hasCredential())) {
-    return c.json({ error: 'sign in to Claude before chatting' }, 401)
+  // Per-turn credential injection: the active account's credential moves
+  // from the credential store into pi-ai's single slot here (transparent
+  // refresh included); no account (or a dead one) means the turn cannot run.
+  const credential = await session.prepareTurn()
+  if (!credential) {
+    return c.json({ error: 'sign in before chatting' }, 401)
   }
   const model = session.models.getModel(PROVIDER, CHAT_MODEL)
   if (!model) {

@@ -423,12 +423,24 @@ importers:
       '@hono/node-server':
         specifier: 'catalog:'
         version: 2.1.7(hono@4.13.17)
+      '@moko/agent-auth':
+        specifier: workspace:*
+        version: link:../agent-auth
       hono:
         specifier: 'catalog:'
         version: 4.13.17
       varlock:
         specifier: 'catalog:'
         version: 1.23.0
+    devDependencies:
+      '@moko/config':
+        specifier: workspace:*
+        version: link:../config
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
+  packages/agent-auth:
     devDependencies:
       '@moko/config':
         specifier: workspace:*

@@ -119,36 +119,21 @@ async function expectError(events: AsyncGenerator<SseEvent>, containing: string)
 }
 
 /**
- * Asserts the next event is a `credential` event matching the given shape.
- *
- * @param {AsyncGenerator<SseEvent>} events - the rotation stream to read from.
- * @param {Record<string, unknown>} expected - fields the credential must match.
- * @returns {Promise<void>}
- */
-async function expectCredentialData(
-  events: AsyncGenerator<SseEvent>,
-  expected: Record<string, unknown>,
-): Promise<void> {
-  const event = await expectEvent(events, 'credential')
-  expect(JSON.parse(event.data)).toMatchObject(expected)
-}
-
-/**
- * Asserts the next event is a `done` event carrying a credential that matches
- * the given shape (and has a numeric expiry).
+ * Asserts the next event is a `done` event carrying a provider account that
+ * matches the given shape (the terminal login success event).
  *
  * @param {AsyncGenerator<SseEvent>} events - the login stream to read from.
- * @param {Record<string, unknown>} expected - fields the credential must match.
- * @returns {Promise<void>}
+ * @param {Record<string, unknown>} expected - fields the account must match.
+ * @returns {Promise<Record<string, unknown>>} the parsed account.
  */
-async function expectDoneCredential(
+async function expectDoneAccount(
   events: AsyncGenerator<SseEvent>,
   expected: Record<string, unknown>,
-): Promise<void> {
+): Promise<Record<string, unknown>> {
   const done = await expectEvent(events, 'done')
-  const { credential } = JSON.parse(done.data) as { credential: Record<string, unknown> }
-  expect(typeof credential.expires).toBe('number')
-  expect(credential).toMatchObject(expected)
+  const { account } = JSON.parse(done.data) as { account: Record<string, unknown> }
+  expect(account).toMatchObject(expected)
+  return account
 }
 
 /**
@@ -214,28 +199,15 @@ async function startLoginStream(app: AgentApp): Promise<{
   return { response, events: readSse(response.body as ReadableStream<Uint8Array>) }
 }
 
-/**
- * Opens the long-lived rotation SSE stream and returns its parsed events.
- *
- * @param {AgentApp} app - the in-process app.
- * @returns {Promise<AsyncGenerator<SseEvent>>} the rotation event stream.
- */
-async function openRotationsStream(app: AgentApp): Promise<AsyncGenerator<SseEvent>> {
-  const stream = await app.request('http://127.0.0.1/auth/rotations')
-  return readSse(stream.body as ReadableStream<Uint8Array>)
-}
-
 export {
-  expectCredentialData,
   expectDelta,
-  expectDoneCredential,
+  expectDoneAccount,
   expectDoneText,
   expectError,
   expectEvent,
   expectPastePrompt,
   expectProgress,
   expectSseOk,
-  openRotationsStream,
   readSse,
   startLoginStream,
   type SseEvent,
