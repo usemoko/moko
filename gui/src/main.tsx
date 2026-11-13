@@ -3,9 +3,9 @@ import { RouterProvider } from '@tanstack/react-router'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 
-import { initDeepLink } from './deep-link'
 import { restoreSession } from './lib/auth'
 import { restoreClaudeSession } from './lib/claude-auth'
+import { initDeepLink } from './lib/deep-link'
 import { router } from './router'
 
 const queryClient = new QueryClient()
