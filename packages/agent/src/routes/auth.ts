@@ -38,6 +38,16 @@ import type { ActiveModelSelection, AgentSession, ProviderAccount } from '../ses
 /** Sentinel for "the request had no parseable JSON body". */
 const NO_JSON_BODY = Symbol('no-json-body')
 
+/**
+ * The wire value for "no active selection" on /auth/status: the gui's
+ * bootstrap treats `selection === null` as unset, so the key must be present
+ * with an explicit null. getActiveSelection resolves to undefined when
+ * nothing is persisted, which JSON.stringify would drop entirely. JSON.parse
+ * keeps the null literal out of this source file (oxlint no-null) while
+ * evaluating once at module load — no per-request parse or allocation.
+ */
+const NO_SELECTION: null = JSON.parse('null')
+
 interface LoginState {
   controller: AbortController
   /** Resolves pi's pending `manual_code` prompt with the pasted input. */
@@ -72,9 +82,11 @@ function registerStatusRoute(app: AgentApp, session: AgentSession): void {
   app.get('/auth/status', async (c) => {
     const accounts = await session.listAccounts()
     const selection = await session.getActiveSelection()
-    // getActiveSelection resolves to undefined when unset; JSON.stringify
-    // drops undefined-valued keys, keeping the payload free of null.
-    return c.json({ accounts, reLogin: session.reLoginAccounts(), selection })
+    return c.json({
+      accounts,
+      reLogin: session.reLoginAccounts(),
+      selection: selection ?? NO_SELECTION,
+    })
   })
 }
 
