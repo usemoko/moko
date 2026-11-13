@@ -71,6 +71,13 @@ interface AgentAuthState {
   progress?: string
   /** Paste fallback is pending: `submitAgentPaste` will feed it. */
   pastePending?: { message: string; placeholder?: string }
+  /** A login-method select is pending: `submitAgentLoginSelect` answers it. */
+  selectPrompt?: {
+    message: string
+    options: { id: string; label: string; description?: string }[]
+  }
+  /** Device-code login is pending: show the code and where to enter it. */
+  deviceCode?: { userCode: string; verificationUri: string }
   error?: string
 }
 
@@ -120,6 +127,7 @@ function setAgentAuthState(next: AgentAuthState): void {
 /** Human-readable provider label for sign-in UI. */
 const PROVIDER_LABELS: Record<string, string> = {
   anthropic: 'Claude',
+  'openai-codex': 'Codex (ChatGPT)',
 }
 
 /**

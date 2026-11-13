@@ -191,17 +191,45 @@ function expectSseOk(response: Response): void {
 }
 
 /**
- * Opens the login SSE stream.
+ * Asserts the next event is a `select` event whose options match the given
+ * {id, label} pairs (in order), and returns the parsed event.
+ *
+ * @param {AsyncGenerator<SseEvent>} events - the login stream to read from.
+ * @param {{ id: string; label: string }[]} options - the expected options.
+ * @returns {Promise<SseEvent>} the matched select event.
+ */
+async function expectSelect(
+  events: AsyncGenerator<SseEvent>,
+  options: { id: string; label: string }[],
+): Promise<SseEvent> {
+  const select = await expectEvent(events, 'select')
+  const { options: actual } = JSON.parse(select.data) as {
+    options: { id: string; label: string }[]
+  }
+  expect(actual.map((option) => ({ id: option.id, label: option.label }))).toEqual(options)
+  return select
+}
+
+/**
+ * Opens the login SSE stream for the provider.
  *
  * @param {AgentApp} app - the in-process app.
+ * @param {string} [provider] - the OAuth provider to log in with.
  * @returns {Promise<{ response: Response; events: AsyncGenerator<SseEvent> }>} the
  *   raw response plus its parsed event stream.
  */
-async function startLoginStream(app: AgentApp): Promise<{
+async function startLoginStream(
+  app: AgentApp,
+  provider = 'anthropic',
+): Promise<{
   response: Response
   events: AsyncGenerator<SseEvent>
 }> {
-  const response = await app.request('http://127.0.0.1/auth/login', { method: 'POST' })
+  const response = await app.request('http://127.0.0.1/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ provider }),
+  })
   return { response, events: readSse(response.body as ReadableStream<Uint8Array>) }
 }
 
@@ -213,6 +241,7 @@ export {
   expectEvent,
   expectPastePrompt,
   expectProgress,
+  expectSelect,
   expectSseOk,
   readSse,
   startLoginStream,

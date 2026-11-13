@@ -95,19 +95,25 @@ interface AgentSession {
    */
   forceRefresh: (accountRowId: number) => Promise<Credential>
   /**
-   * Run pi's stock Anthropic OAuth login. The returned credential is passed
-   * through the Anthropic identity-capture hook (bootstrap account/org
-   * identity) and upserted into the credential store as a provider account.
+   * Run pi's stock OAuth login for the provider. The returned credential is
+   * passed through the provider's identity-capture hook (Anthropic's
+   * bootstrap account/org call, OpenAI Codex's JWT claim decode) and
+   * upserted into the credential store as a provider account.
    */
-  login: (interaction: {
-    signal?: AbortSignal
-    prompt: (prompt: AuthPrompt) => Promise<string>
-    notify: (event: unknown) => void
-  }) => Promise<ProviderAccount>
-  /** Drop all accounts for the signed-in provider and pi-ai's slot copy. */
-  logout: () => Promise<void>
+  login: (
+    provider: string,
+    interaction: {
+      signal?: AbortSignal
+      prompt: (prompt: AuthPrompt) => Promise<string>
+      notify: (event: unknown) => void
+    },
+  ) => Promise<ProviderAccount>
+  /** Drop all accounts for the provider and pi-ai's slot copy. */
+  logout: (provider: string) => Promise<void>
   /** Accounts whose refresh failed definitively since the last login/logout. */
   reLoginAccounts: () => ReLoginAccount[]
+  /** The providers an OAuth login can be started for. */
+  oauthProviders: () => readonly string[]
 }
 
 /** Shared state every session operation closes over. */

@@ -5,28 +5,33 @@ import {
   accountLabel,
   cancelAgentLogin,
   getAgentAuthState,
+  PROVIDER_LABELS,
   signOutAgent,
   startAgentLogin,
+  submitAgentLoginSelect,
   submitAgentPaste,
   subscribeAgentAuth,
 } from '../lib/agent-auth'
 
 /**
- * Provider account auth surface (spec #21, ticket #25), mounted on the /chat
- * route: it renders the logged-out / logging-in / logged-in states and
- * drives the browser login flow plus the paste-code fallback. The panel is
- * provider-agnostic — the day-one provider set is anthropic (Claude), and
- * additional providers plug into the same panel.
+ * Provider account auth surface (spec #21, tickets #25/#27), mounted on the
+ * /chat route: it renders the logged-out / logging-in / logged-in states and
+ * drives the provider OAuth flows through the shared login SSE machinery —
+ * the login-method select, the browser flow with paste-code fallback, and
+ * the device-code flow. The panel is provider-agnostic: the day-one
+ * providers (Claude, Codex) plug into the same panel.
  */
 
 /**
- * Signed-in state: shows the signed-in accounts and a sign-out button.
+ * Signed-in state: shows the signed-in accounts grouped by provider, with a
+ * sign-out button per provider.
  *
  * @param {object} props - the panel props.
  * @param {ProviderAccount[]} props.accounts - the signed-in accounts.
  * @returns {React.JSX.Element} the logged-in panel.
  */
 function LoggedInPanel({ accounts }: { accounts: ProviderAccount[] }) {
+  const providers = [...new Set(accounts.map((account) => account.provider))]
   return (
     <section aria-label="Provider accounts">
       <ul>
@@ -36,9 +41,11 @@ function LoggedInPanel({ accounts }: { accounts: ProviderAccount[] }) {
           </li>
         ))}
       </ul>
-      <button type="button" onClick={() => void signOutAgent()}>
-        Sign out
-      </button>
+      {providers.map((provider) => (
+        <button key={provider} type="button" onClick={() => void signOutAgent(provider)}>
+          Sign out of {PROVIDER_LABELS[provider] ?? provider}
+        </button>
+      ))}
     </section>
   )
 }
@@ -70,6 +77,31 @@ function PasteForm({ auth, pasteInput, onPasteInputChange }: PasteFormProps) {
   )
 }
 
+/**
+ * The forwarded login-method select (e.g. browser vs device code): each
+ * option is a button whose id answers the flow's pending prompt.
+ *
+ * @param {object} props - the select props.
+ * @param {AgentAuthState} props.auth - the auth state holding the select.
+ * @returns {React.JSX.Element} the select prompt.
+ */
+function LoginMethodSelect({ auth }: { auth: AgentAuthState }) {
+  return (
+    <div>
+      <p>{auth.selectPrompt?.message}</p>
+      {(auth.selectPrompt?.options ?? []).map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          onClick={() => void submitAgentLoginSelect(option.id)}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 function LoggingInPanel({ auth, pasteInput, onPasteInputChange }: PasteFormProps) {
   return (
     <section aria-label="Provider accounts">
@@ -77,6 +109,13 @@ function LoggingInPanel({ auth, pasteInput, onPasteInputChange }: PasteFormProps
       <button type="button" onClick={() => void cancelAgentLogin()}>
         Cancel
       </button>
+      {auth.selectPrompt ? <LoginMethodSelect auth={auth} /> : undefined}
+      {auth.deviceCode ? (
+        <p>
+          Enter code <strong>{auth.deviceCode.userCode}</strong> at{' '}
+          {auth.deviceCode.verificationUri}
+        </p>
+      ) : undefined}
       {auth.pastePending ? (
         <PasteForm auth={auth} pasteInput={pasteInput} onPasteInputChange={onPasteInputChange} />
       ) : undefined}
@@ -89,14 +128,17 @@ function LoggedOutPanel({ auth }: { auth: AgentAuthState }) {
     <section aria-label="Provider accounts">
       <p>{auth.status === 'error' ? 'sign-in failed' : 'not signed in'}</p>
       {auth.error ? <p role="alert">{auth.error}</p> : undefined}
-      <button
-        type="button"
-        onClick={() => {
-          void startAgentLogin()
-        }}
-      >
-        Sign in with Claude
-      </button>
+      {Object.entries(PROVIDER_LABELS).map(([provider, label]) => (
+        <button
+          key={provider}
+          type="button"
+          onClick={() => {
+            void startAgentLogin(provider)
+          }}
+        >
+          Sign in with {label}
+        </button>
+      ))}
     </section>
   )
 }

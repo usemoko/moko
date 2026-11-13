@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createAgentApp } from '../src/index'
 import type { AgentApp } from '../src/index'
 import {
+  answerLoginSelect,
   bootstrapResponse,
   completePasteLogin,
   createTempCredentialStore,
@@ -22,6 +23,7 @@ import {
   expectEvent,
   expectPastePrompt,
   expectProgress,
+  expectSelect,
   expectSseOk,
   startLoginStream,
 } from './sse'
@@ -157,11 +159,13 @@ async function rejectsSecondConcurrentLogin(): Promise<void> {
 
   const first = await startLoginStream(app)
   expect(first.response.status).toBe(200)
-  await expectPastePrompt(first.events)
+  await expectEvent(first.events, 'select')
 
   const second = await app.request('http://127.0.0.1/auth/login', { method: 'POST' })
   expect(second.status).toBe(409)
 
+  await answerLoginSelect(app, first.events, 'browser')
+  await expectPastePrompt(first.events)
   const pasteResponse = await postJson(app, '/auth/login/paste', { input: 'code' })
   expect(pasteResponse.status).toBe(204)
 }
@@ -172,6 +176,7 @@ async function cancelsMidFlow(): Promise<void> {
   const app = createAgentApp()
 
   const stream = await startLoginStream(app)
+  await answerLoginSelect(app, stream.events, 'browser')
   await expectPastePrompt(stream.events)
 
   const cancel = await app.request('http://127.0.0.1/auth/login/cancel', { method: 'POST' })
@@ -190,6 +195,35 @@ describe('POST /auth/login', () => {
     rejectsSecondConcurrentLogin,
   )
   it('can be cancelled mid-flow', cancelsMidFlow)
+  it('forwards the login-method select with the browser/copy-code options', async () => {
+    await tempStore()
+    mockUnsettledTokenExchange()
+    const app = createAgentApp()
+
+    const stream = await startLoginStream(app)
+    const select = await expectSelect(stream.events, [
+      { id: 'browser', label: 'Browser login (default)' },
+      { id: 'copy_code', label: 'Copy code login (headless)' },
+    ])
+    const { message } = JSON.parse(select.data) as { message: string }
+    expect(message).toContain('Anthropic')
+    await app.request('http://127.0.0.1/auth/login/cancel', { method: 'POST' })
+    await expectError(stream.events, 'cancelled')
+  })
+  it('rejects a login without a provider or with an unknown provider', async () => {
+    await tempStore()
+    const app = createAgentApp()
+
+    const missing = await app.request('http://127.0.0.1/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+    expect(missing.status).toBe(400)
+
+    const unknown = await startLoginStream(app, 'not-a-provider')
+    expect(unknown.response.status).toBe(400)
+  })
 })
 
 describe('POST /auth/login loopback redirect', () => {
@@ -201,6 +235,10 @@ describe('POST /auth/login loopback redirect', () => {
     })
     const app = createAgentApp()
     const stream = await startLoginStream(app)
+
+    // The flow opens with the forwarded login-method select; the browser
+    // choice starts pi's real loopback callback server.
+    await answerLoginSelect(app, stream.events, 'browser')
 
     // pi's real loopback callback server is already listening; the mocked
     // authorize redirect "browser" completes it (token exchange stays mocked).
@@ -238,7 +276,7 @@ describe('logout', () => {
     const { app } = await appWithMockedLogin()
     await loginToDone(app)
 
-    const logout = await app.request('http://127.0.0.1/auth/logout', { method: 'POST' })
+    const logout = await postJson(app, '/auth/logout', { provider: 'anthropic' })
     expect(logout.status).toBe(204)
 
     await expectAccounts(app, [])

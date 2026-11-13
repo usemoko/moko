@@ -1,5 +1,6 @@
 import { createModels, InMemoryCredentialStore } from '@earendil-works/pi-ai'
 import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic'
+import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex'
 import { createCredentialStore } from '@moko/agent-auth'
 import type { AuthCredentialStore } from '@moko/agent-auth'
 
@@ -11,7 +12,8 @@ import { forceRefresh, prepareTurn } from './session-turn.js'
 import type { AgentSession, ReLoginAccount, SessionContext } from './session-types.js'
 
 /**
- * Provider account session layer for the sidecar (spec #21, tickets #25/#26).
+ * Provider account session layer for the sidecar (spec #21, tickets
+ * #25/#26/#27).
  *
  * Custody contract:
  * - Provider credentials live in the SQLite credential store (the
@@ -57,7 +59,12 @@ function createSession(options?: { credentialStore?: AuthCredentialStore }): Age
   const credentialStore = options?.credentialStore ?? createCredentialStore()
   const slot = new InMemoryCredentialStore()
   const models = createModels({ credentials: slot })
+  // The day-one OAuth providers (spec #21): Anthropic (Claude Pro/Max) and
+  // OpenAI Codex (ChatGPT Plus/Pro, browser + device code). pi-ai's
+  // provider objects carry the OAuth flows; the multi-account store sits
+  // above pi-ai's single-slot credential store.
   models.setProvider(anthropicProvider())
+  models.setProvider(openaiCodexProvider())
   const reLogin: ReLoginAccount[] = []
   const refresher = buildRefresher({ models, store: credentialStore, reLogin })
   const ctx: SessionContext = { models, credentialStore, slot, refresher, reLogin }
@@ -71,9 +78,13 @@ function createSession(options?: { credentialStore?: AuthCredentialStore }): Age
     listAvailableModels: () => listAvailableModels(ctx),
     prepareTurn: () => prepareTurn(ctx),
     forceRefresh: (accountRowId) => forceRefresh(ctx, accountRowId),
-    login: (interaction) => login(ctx, interaction),
-    logout: () => logout(ctx),
+    login: (provider, interaction) => login(ctx, provider, interaction),
+    logout: (provider) => logout(ctx, provider),
     reLoginAccounts: () => [...ctx.reLogin],
+    oauthProviders: () =>
+      [...models.getProviders()]
+        .filter((provider) => provider.auth.oauth !== undefined)
+        .map((provider) => provider.id),
   }
 }
 
