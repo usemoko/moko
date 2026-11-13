@@ -91,16 +91,15 @@ function parseChatBody(body: unknown): ChatMessage[] | undefined {
   return valid ? (messages as ChatMessage[]) : undefined
 }
 
-// Parses the request and resolves the turn's credential injection: the
-// selected account's credential moves from the credential store into pi-ai's
-// single slot here (transparent refresh included); the turn runs on the
-// resolved active selection. Returns the error Response when the request or
-// the selection is not usable.
-async function prepareChat(c: Context, session: AgentSession): Promise<PreparedChat | Response> {
-  const history = parseChatBody(await readJsonBody(c))
-  if (!history) {
-    return c.json({ error: 'expected {messages: [{role: "user"|"assistant", content}]}' }, 400)
-  }
+// Resolves the turn's credential injection: the selected account's
+// credential moves from the credential store into pi-ai's single slot here
+// (transparent refresh included). Returns the error Response when the
+// selection is not usable.
+async function resolveTurn(
+  c: Context,
+  session: AgentSession,
+  history: ChatMessage[],
+): Promise<PreparedChat | Response> {
   const preparation = await session.prepareTurn()
   if (preparation.status === 'no-account') {
     return c.json({ error: 'sign in before chatting' }, 401)
@@ -114,6 +113,14 @@ async function prepareChat(c: Context, session: AgentSession): Promise<PreparedC
     return c.json({ error: `model ${selection.provider}/${selection.model} is unavailable` }, 500)
   }
   return { history, model, selection, accountRowId: preparation.accountRowId }
+}
+
+async function prepareChat(c: Context, session: AgentSession): Promise<PreparedChat | Response> {
+  const history = parseChatBody(await readJsonBody(c))
+  if (!history) {
+    return c.json({ error: 'expected {messages: [{role: "user"|"assistant", content}]}' }, 400)
+  }
+  return resolveTurn(c, session, history)
 }
 
 async function chatHandler(c: Context, session: AgentSession): Promise<Response> {
