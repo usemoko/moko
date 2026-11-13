@@ -162,15 +162,21 @@ async function expectDelta(events: AsyncGenerator<SseEvent>, text: string): Prom
 
 /**
  * Asserts the next event is a terminal `done` event carrying the full reply
- * text.
+ * text, and returns the parsed event data (including the turn's
+ * (provider, account, model) attribution).
  *
  * @param {AsyncGenerator<SseEvent>} events - the chat stream to read from.
  * @param {string} text - the expected full reply text.
- * @returns {Promise<void>}
+ * @returns {Promise<Record<string, unknown>>} the parsed done payload.
  */
-async function expectDoneText(events: AsyncGenerator<SseEvent>, text: string): Promise<void> {
+async function expectDoneText(
+  events: AsyncGenerator<SseEvent>,
+  text: string,
+): Promise<Record<string, unknown>> {
   const done = await expectEvent(events, 'done')
-  expect(JSON.parse(done.data)).toEqual({ text })
+  const data = JSON.parse(done.data) as Record<string, unknown>
+  expect(data).toMatchObject({ text })
+  return data
 }
 
 /**

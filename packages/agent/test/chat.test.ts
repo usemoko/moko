@@ -49,11 +49,13 @@ async function appWithAccount(
 async function authStatus(app: AgentApp): Promise<{
   accounts: unknown[]
   reLogin: { provider: string; cause: string }[]
+  selection: unknown
 }> {
   const status = await app.request('http://127.0.0.1/auth/status')
   return (await status.json()) as {
     accounts: unknown[]
     reLogin: { provider: string; cause: string }[]
+    selection: unknown
   }
 }
 
@@ -70,8 +72,10 @@ describe('POST /chat streaming', () => {
     await expectDelta(chat.events, 'Hel')
     await expectDelta(chat.events, 'lo')
     await expectDoneText(chat.events, 'Hello')
+    // The turn runs on the active selection's default: the only account's
+    // provider with the first model of the provider's catalog.
     const [first] = api.messages
-    expect(first?.body.model).toBe('claude-sonnet-5-5')
+    expect(first?.body.model).toBe('claude-fable-5')
   })
 
   it('carries the full conversation history to Anthropic on multi-turn chats', async () => {

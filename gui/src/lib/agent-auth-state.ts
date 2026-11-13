@@ -1,8 +1,9 @@
 /**
- * Agent auth state store (spec #21, ticket #25): the observable state machine
- * the UI subscribes to, plus the sidecar URL and the provider-account types
- * shared by the login, session, and chat modules. Provider credentials live
- * in the sidecar's credential store; the gui never touches them.
+ * Agent auth state store (spec #21, tickets #25/#26): the observable state
+ * machine the UI subscribes to, plus the sidecar URL, the provider-account
+ * types, and the active model selection + picker catalog shared by the
+ * login, session, picker, and chat modules. Provider credentials live in
+ * the sidecar's credential store; the gui never touches them.
  */
 
 /** Base URL of the local agent sidecar. */
@@ -12,6 +13,8 @@ const agentUrl: string = import.meta.env.VITE_AGENT_URL ?? 'http://127.0.0.1:878
 interface ProviderAccount {
   provider: string
   type: 'oauth' | 'api_key'
+  /** Stable public account key (identity key, else credential type). */
+  key: string
   email?: string
   orgName?: string
 }
@@ -24,10 +27,34 @@ interface ReLoginAccount {
   cause: string
 }
 
+/**
+ * The active model selection: the (provider, account, model) triple the
+ * sidecar applies to the next turn of any conversation. `account` is the
+ * account's public key — no credential-store row id crosses the seam.
+ */
+interface ActiveModelSelection {
+  provider: string
+  account: string
+  model: string
+}
+
+/** One picker model entry (id + display name). */
+interface ModelOption {
+  id: string
+  name: string
+}
+
+/** One provider's entry in the picker catalog from /auth/models. */
+interface ProviderModels {
+  provider: string
+  models: ModelOption[]
+}
+
 /** The sidecar's auth status payload. */
 interface AgentAuthStatus {
   accounts: ProviderAccount[]
   reLogin: ReLoginAccount[]
+  selection: ActiveModelSelection | null
 }
 
 interface AgentAuthState {
@@ -36,6 +63,10 @@ interface AgentAuthState {
   accounts: ProviderAccount[]
   /** Accounts needing a re-login after a failed refresh. */
   reLogin: ReLoginAccount[]
+  /** The resolved active selection (null while none resolves). */
+  selection?: ActiveModelSelection | null
+  /** The picker catalog (undefined until fetched from /auth/models). */
+  models?: ProviderModels[]
   /** Progress line from the sidecar while status === 'logging-in'. */
   progress?: string
   /** Paste fallback is pending: `submitAgentPaste` will feed it. */
@@ -102,41 +133,19 @@ function accountLabel(account: ProviderAccount): string {
   return account.email ?? account.orgName ?? PROVIDER_LABELS[account.provider] ?? account.provider
 }
 
-/**
- * Stable list key for one provider account, mirroring the sidecar's identity
- * key semantics: the (trimmed) email is the primary identity, the org name
- * qualifies it, and an account with no public identity (e.g. an API key)
- * falls back to its provider and credential type.
- *
- * @param {ProviderAccount} account - the account.
- * @returns {string} the stable identity key.
- */
-function accountKey(account: ProviderAccount): string {
-  const email = account.email?.trim()
-  const org = account.orgName?.trim()
-  if (email && org) {
-    return `${account.provider}:email:${email}|org:${org}`
-  }
-  if (email) {
-    return `${account.provider}:email:${email}`
-  }
-  if (org) {
-    return `${account.provider}:org:${org}`
-  }
-  return `${account.provider}:${account.type}`
-}
-
 export {
-  accountKey,
   accountLabel,
   agentUrl,
   getAgentAuthState,
   PROVIDER_LABELS,
   setAgentAuthState,
   subscribeAgentAuth,
+  type ActiveModelSelection,
   type AgentAuthListener,
   type AgentAuthState,
   type AgentAuthStatus,
+  type ModelOption,
   type ProviderAccount,
+  type ProviderModels,
   type ReLoginAccount,
 }
