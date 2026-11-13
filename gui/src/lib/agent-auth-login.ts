@@ -30,7 +30,13 @@ interface LoginSink {
 }
 
 function isProviderAccount(value: unknown): value is ProviderAccount {
-  if (typeof value !== 'object' || value === null || !('type' in value) || !('provider' in value)) {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('type' in value) ||
+    !('provider' in value) ||
+    !('key' in value)
+  ) {
     return false
   }
   return (
