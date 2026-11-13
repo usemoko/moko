@@ -5,7 +5,8 @@ import { Textarea } from '@moko/ui/components/textarea'
 import { createRoute } from '@tanstack/react-router'
 import { useEffect, useReducer, useState } from 'react'
 
-import { ClaudeAuthSection } from '../components/claude-auth-section'
+import { AgentAuthSection } from '../components/agent-auth-section'
+import { getAgentAuthState, subscribeAgentAuth } from '../lib/agent-auth'
 import {
   getConversationState,
   retryChatTurn,
@@ -13,7 +14,6 @@ import {
   subscribeConversation,
 } from '../lib/chat-conversation'
 import type { ConversationMessage } from '../lib/chat-conversation'
-import { getClaudeAuthState, subscribeClaudeAuth } from '../lib/claude-auth'
 import { Route as rootRoute } from './__root'
 
 export const Route = createRoute({
@@ -37,7 +37,7 @@ function ConversationView({ messages, streaming }: ConversationViewProps) {
       ))}
       {streaming ? (
         <Message align="start">
-          <MessageContent aria-label="Claude is typing">
+          <MessageContent aria-label="Assistant is typing">
             <Spinner /> Thinking…
           </MessageContent>
         </Message>
@@ -81,7 +81,7 @@ function Composer({ disabled, onSubmit }: ComposerProps) {
       }}
     >
       <Textarea
-        aria-label="Message Claude"
+        aria-label="Message"
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
       />
@@ -93,22 +93,23 @@ function Composer({ disabled, onSubmit }: ComposerProps) {
 }
 
 /**
- * Chat route (spec #19): an in-memory conversation with Claude, streamed over
+ * Chat route (spec #19): an in-memory conversation with the signed-in
+ * provider's model, streamed over
  * the sidecar's POST /chat SSE. Reachable at /chat but not linked from
- * navigation. Logged-out users get the Claude auth section instead of the
+ * navigation. Logged-out users get the provider account auth section instead of the
  * composer.
  *
  * @returns {React.JSX.Element} the chat page.
  */
 function Chat() {
   const [, bump] = useReducer((count: number) => count + 1, 0)
-  useEffect(() => subscribeClaudeAuth(bump), [])
+  useEffect(() => subscribeAgentAuth(bump), [])
   useEffect(() => subscribeConversation(bump), [])
   const { messages, streaming, error } = getConversationState()
-  const loggedIn = getClaudeAuthState().status === 'logged-in'
+  const loggedIn = getAgentAuthState().status === 'logged-in'
   return (
     <main className="container">
-      <h1>Chat with Claude</h1>
+      <h1>Chat</h1>
       {loggedIn ? (
         <>
           <ConversationView messages={messages} streaming={streaming} />
@@ -116,7 +117,7 @@ function Chat() {
           <Composer disabled={streaming} onSubmit={sendChatMessage} />
         </>
       ) : (
-        <ClaudeAuthSection />
+        <AgentAuthSection />
       )}
     </main>
   )

@@ -14,4 +14,4 @@ pi's Claude OAuth flow needs a loopback callback server built on `node:http` to 
 
 ## Consequences
 
-The channel is bound to `127.0.0.1` and carries **no authentication in v1** — it is localhost-only scaffolding, not a security boundary; anything on the machine can reach it. The sidecar is started manually as a dev process; Tauri-spawned sidecar lifecycle, bundling a Node runtime, and production packaging are out of scope. Credential custody stays asymmetric: the webview remains the keychain gateway, the sidecar holds the Claude credential in memory only and never writes pi's `auth.json`.
+The channel is bound to `127.0.0.1` and carries **no authentication in v1** — it is localhost-only scaffolding, not a security boundary; anything on the machine can reach it. The sidecar is started manually as a dev process; Tauri-spawned sidecar lifecycle, bundling a Node runtime, and production packaging are out of scope. Credential custody moved with ADR 0002: the sidecar owns the SQLite credential store (plaintext, owner-only permissions), and the keychain holds only the moko auth token.

@@ -1,4 +1,4 @@
-import { agentUrl } from './claude-auth-state'
+import { agentUrl } from './agent-auth-state'
 
 /**
  * Sidecar HTTP API: thin fetch wrapper that surfaces the sidecar's `error`

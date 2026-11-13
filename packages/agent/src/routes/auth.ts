@@ -1,31 +1,32 @@
-import type { AuthPrompt, Credential } from '@earendil-works/pi-ai'
+import type { AuthPrompt } from '@earendil-works/pi-ai'
 import type { Context } from 'hono'
 import type { SSEStreamingApi } from 'hono/streaming'
 import { streamSSE } from 'hono/streaming'
 
 import type { AgentApp } from '../index.js'
-import type { AgentSession } from '../session.js'
+import type { AgentSession, ProviderAccount } from '../session.js'
 
 /**
- * Auth HTTP surface for the gui (spec #18).
+ * Auth HTTP surface for the gui (spec #21, ticket #25).
  *
- * ## Rotation forwarding (consumed by the gui keychain mirror)
- * pi exposes no rotation event; the session layer's store `modify` hook is the
- * only observation point. Rotations (and logins and injections and logout)
- * are forwarded on `GET /auth/rotations` as Server-Sent Events:
+ * The sidecar owns the credential store; these routes are the gui's only
+ * window into it:
  *
- *   event: credential   data: {"type":"oauth","refresh":…,"access":…,"expires":…}
- *   event: deleted      data: {}
+ *   GET  /auth/status        accounts + re-login state (the gui's bootstrap)
+ *   POST /auth/login         SSE login stream (browser flow with paste-code
+ *                            fallback); terminal `done` carries the new account
+ *   POST /auth/login/paste   feeds the pending manual-code prompt
+ *   POST /auth/login/cancel  aborts the in-flight login
+ *   POST /auth/logout        drops the provider's accounts
  *
- * The gui keeps one long-lived rotation stream open and mirrors every
- * `credential` event into the OS keychain under `claude-oauth` (JSON
- * stringified); `deleted` removes the entry. The login stream's terminal
- * `done` event carries the same credential, so a gui that only logs in and
- * never rotates can skip the rotation stream — but keeping it open is what
- * makes refresh-token rotation survive across restarts.
+ * Login SSE events:
+ *   auth_url  {url, instructions?}  — gui opens `url` in the system browser
+ *   progress  {message}
+ *   paste     {message, placeholder?} — paste fallback is pending; POST the
+ *                                       pasted code to /auth/login/paste
+ *   done      {account}             — terminal; login succeeded
+ *   error     {message}             — terminal; login failed or cancelled
  */
-
-const ANTHROPIC = 'anthropic'
 
 /** Sentinel for "the request had no parseable JSON body". */
 const NO_JSON_BODY = Symbol('no-json-body')
@@ -39,19 +40,6 @@ interface LoginState {
 
 interface LoginRegistry {
   current: LoginState | undefined
-}
-
-function isOAuthCredential(value: unknown): value is Credential {
-  if (typeof value !== 'object' || value === null) {
-    return false
-  }
-  const candidate = value as Record<string, unknown>
-  return (
-    candidate.type === 'oauth' &&
-    typeof candidate.refresh === 'string' &&
-    typeof candidate.access === 'string' &&
-    typeof candidate.expires === 'number'
-  )
 }
 
 async function readJsonBody(c: Context): Promise<unknown> {
@@ -74,22 +62,8 @@ function loginFailureMessage(error: unknown, aborted: boolean): string {
 
 function registerStatusRoute(app: AgentApp, session: AgentSession): void {
   app.get('/auth/status', async (c) => {
-    const authenticated = await session.hasCredential()
-    return c.json({ authenticated, provider: authenticated ? ANTHROPIC : undefined })
-  })
-}
-
-function registerSessionRoute(app: AgentApp, session: AgentSession): void {
-  app.post('/auth/session', async (c) => {
-    const body = await readJsonBody(c)
-    if (!isOAuthCredential(body)) {
-      return c.json(
-        { error: 'expected an OAuth credential {type:"oauth",refresh,access,expires}' },
-        400,
-      )
-    }
-    await session.injectCredential(body)
-    return noContent(c)
+    const accounts = await session.listAccounts()
+    return c.json({ accounts, reLogin: session.reLoginAccounts() })
   })
 }
 
@@ -173,13 +147,6 @@ function answerPrompt(
   return Promise.reject(new Error(`unsupported prompt type: ${prompt.type}`))
 }
 
-// SSE login stream. Events:
-//   auth_url  {url, instructions?}  — gui opens `url` in the system browser
-//   progress  {message}
-//   paste     {message, placeholder?} — paste fallback is pending; POST the
-//                                       pasted code to /auth/login/paste
-//   done      {credential}            — terminal; login succeeded
-//   error     {message}               — terminal; login failed or cancelled
 function registerLoginRoute(app: AgentApp, session: AgentSession, login: LoginRegistry): void {
   app.post('/auth/login', (c) => {
     if (login.current) {
@@ -193,7 +160,7 @@ function registerLoginRoute(app: AgentApp, session: AgentSession, login: LoginRe
     login.current = state
     return streamSSE(c, async (stream) => {
       try {
-        const credential = await session.login({
+        const account: ProviderAccount = await session.login({
           signal: state.controller.signal,
           notify(event) {
             notifyLoginEvent(stream, event)
@@ -202,7 +169,7 @@ function registerLoginRoute(app: AgentApp, session: AgentSession, login: LoginRe
             return answerPrompt(stream, state, prompt)
           },
         })
-        await stream.writeSSE({ event: 'done', data: JSON.stringify({ credential }) })
+        await stream.writeSSE({ event: 'done', data: JSON.stringify({ account }) })
       } catch (error) {
         const message = loginFailureMessage(error, state.controller.signal.aborted)
         await stream.writeSSE({ event: 'error', data: JSON.stringify({ message }) })
@@ -212,66 +179,6 @@ function registerLoginRoute(app: AgentApp, session: AgentSession, login: LoginRe
       }
     })
   })
-}
-
-function forwardRotations(stream: SSEStreamingApi, session: AgentSession): () => void {
-  return session.onCredentialWrite(async (credential) => {
-    try {
-      await writeRotationEvent(stream, credential)
-    } catch {
-      // client disconnected mid-write
-    }
-  })
-}
-
-async function writeRotationEvent(
-  stream: SSEStreamingApi,
-  credential: Credential | undefined,
-): Promise<void> {
-  const message = credential
-    ? { event: 'credential', data: JSON.stringify(credential) }
-    : { event: 'deleted', data: '{}' }
-  await stream.writeSSE(message)
-}
-
-async function replayCurrentCredential(
-  stream: SSEStreamingApi,
-  session: AgentSession,
-): Promise<void> {
-  const initial = await session.currentCredential()
-  if (!initial) {
-    return
-  }
-  try {
-    await stream.writeSSE({ event: 'credential', data: JSON.stringify(initial) })
-  } catch {
-    // client disconnected before the replay landed
-  }
-}
-
-function streamRotations(c: Context, session: AgentSession): Response {
-  // streamSSE closes the body when this callback returns, so keep it alive
-  // until the client disconnects (reader cancel → stream.abort).
-  const { promise: aborted, resolve: markAborted } = Promise.withResolvers<void>()
-  return streamSSE(c, async (stream) => {
-    const unsubscribe = forwardRotations(stream, session)
-    stream.onAbort(() => {
-      unsubscribe()
-      markAborted()
-    })
-
-    // Replay the current credential (if any) on connect so late subscribers
-    // converge immediately.
-    await replayCurrentCredential(stream, session)
-
-    await aborted
-  })
-}
-
-// Long-lived rotation stream (see module doc comment). On connect, the
-// current credential (if any) is replayed so late subscribers converge.
-function registerRotationsRoute(app: AgentApp, session: AgentSession): void {
-  app.get('/auth/rotations', (c) => streamRotations(c, session))
 }
 
 /**
@@ -284,12 +191,10 @@ function registerRotationsRoute(app: AgentApp, session: AgentSession): void {
 function registerAuthRoutes(app: AgentApp, session: AgentSession): void {
   const login: LoginRegistry = { current: undefined }
   registerStatusRoute(app, session)
-  registerSessionRoute(app, session)
   registerLogoutRoute(app, session, login)
   registerPasteRoute(app, login)
   registerCancelRoute(app, login)
   registerLoginRoute(app, session, login)
-  registerRotationsRoute(app, session)
 }
 
 export { registerAuthRoutes }

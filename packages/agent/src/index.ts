@@ -24,8 +24,8 @@ export const GUI_WEBVIEW_ORIGINS = [
  *
  * @param {object} [options] - optional dependencies.
  * @param {AgentSession} [options.session] - credential session to serve;
- *   defaults to a fresh in-memory session (memory-only custody, never
- *   auth.json).
+ *   defaults to a fresh session over the SQLite credential store (path from
+ *   `MOKO_CREDENTIAL_STORE_PATH`, else the platform app-data dir).
  * @returns {AgentApp} the Hono app, ready to serve or exercise in-process.
  */
 export function createAgentApp(options?: { session?: AgentSession }): AgentApp {
@@ -50,4 +50,4 @@ export function createAgentApp(options?: { session?: AgentSession }): AgentApp {
 }
 
 export { createSession } from './session.js'
-export type { AgentSession, CredentialWriteListener } from './session.js'
+export type { AgentSession, ProviderAccount, ReLoginAccount } from './session.js'

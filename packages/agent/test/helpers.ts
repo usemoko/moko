@@ -1,3 +1,8 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import type { AuthCredentialStore } from '@moko/agent-auth'
 import { expect, vi } from 'vite-plus/test'
 
 import type { AgentApp } from '../src/index'
@@ -6,11 +11,31 @@ import type { SseEvent } from './sse'
 
 /**
  * Driving helpers for the agent auth tests: fetch mocks for the Anthropic
- * token endpoint, credential payloads, and small request/assertion helpers
- * shared by the login, injection, logout, and rotation tests.
+ * token + bootstrap endpoints, credential-store seeding through the
+ * agent-auth package's public API, and small request/assertion helpers
+ * shared by the login, persistence, logout, and refresh tests.
  */
 
 const TOKEN_URL = 'https://platform.claude.com/v1/oauth/token'
+const BOOTSTRAP_URL = 'https://api.anthropic.com/api/claude_cli/bootstrap'
+
+/** Env var pinning the credential store to a temp file (never a real user DB). */
+const CREDENTIAL_STORE_PATH_ENV = 'MOKO_CREDENTIAL_STORE_PATH'
+
+/** Everything the mocked Anthropic endpoints observed, live. */
+interface AnthropicEndpointCalls {
+  /** Recorded token endpoint request bodies. */
+  readonly tokens: Record<string, unknown>[]
+  /** Recorded bootstrap request authorization headers. */
+  readonly bootstraps: string[]
+}
+
+interface AnthropicEndpointOptions {
+  /** Produces the token endpoint response for each request body. */
+  token?: (body: Record<string, unknown>) => Response | Promise<Response>
+  /** Produces the bootstrap identity response for each request. */
+  bootstrap?: (authorization: string) => Response | Promise<Response>
+}
 
 function requestUrl(input: RequestInfo | URL): string {
   if (typeof input === 'string') {
@@ -20,25 +45,30 @@ function requestUrl(input: RequestInfo | URL): string {
 }
 
 /**
- * Mocks globalThis.fetch so token requests to the platform token endpoint are
+ * Mocks globalThis.fetch so Anthropic token and bootstrap requests are
  * handled locally; every other URL fails the test.
  *
- * @param {(body: Record<string, unknown>) => Response | Promise<Response>} handler -
- *   produces the token endpoint response for each request body.
- * @returns {Record<string, unknown>[]} the request bodies seen, live.
+ * @param {AnthropicEndpointOptions} [options] - per-endpoint response
+ *   handlers (defaults fail the test).
+ * @returns {AnthropicEndpointCalls} the observed requests, live.
  */
-function mockAnthropicTokenEndpoint(
-  handler: (body: Record<string, unknown>) => Response | Promise<Response>,
-): Record<string, unknown>[] {
-  const calls: Record<string, unknown>[] = []
+function mockAnthropicEndpoints(options: AnthropicEndpointOptions = {}): AnthropicEndpointCalls {
+  const calls: AnthropicEndpointCalls = { tokens: [], bootstraps: [] }
   vi.stubGlobal(
     'fetch',
     vi.fn((input: RequestInfo | URL, init?: RequestInit): Response | Promise<Response> => {
       const url = requestUrl(input)
       if (url === TOKEN_URL) {
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>
-        calls.push(body)
-        return handler(body)
+        calls.tokens.push(body)
+        if (!options.token) throw new Error('unexpected fetch: token endpoint')
+        return options.token(body)
+      }
+      if (url.startsWith(BOOTSTRAP_URL)) {
+        const authorization = new Headers(init?.headers).get('authorization')
+        calls.bootstraps.push(authorization ?? '')
+        if (!options.bootstrap) throw new Error('unexpected fetch: bootstrap endpoint')
+        return options.bootstrap(authorization ?? '')
       }
       throw new Error(`unexpected fetch: ${url}`)
     }),
@@ -60,13 +90,54 @@ function tokenResponse(accessToken: string, refreshToken: string): Response {
   )
 }
 
-/** A valid injected credential (fresh expiry). */
-const CREDENTIAL = {
-  type: 'oauth',
-  refresh: 'injected-refresh',
-  access: 'injected-access',
-  expires: Date.now() + 3_600_000,
-} as const
+/**
+ * The recorded Anthropic bootstrap identity payload: the account/org slice
+ * claude.ai reports for a Claude Pro/Max seat.
+ *
+ * @param {string} [email] - the account email to report.
+ * @returns {Response} the JSON bootstrap response.
+ */
+function bootstrapResponse(email = 'ada@example.com'): Response {
+  return Response.json({
+    oauth_account: {
+      account_uuid: 'account-uuid-1',
+      account_email: email,
+      organization_uuid: 'org-uuid-1',
+      organization_name: 'Example Org',
+    },
+  })
+}
+
+/** Handle on a temp-file credential store pinned via the env override. */
+interface TempCredentialStore {
+  /** The pinned database path. */
+  path: string
+  /** Closes the given stores, removes the temp dir, unsets the env override. */
+  cleanup: (stores?: AuthCredentialStore[]) => void
+}
+
+/**
+ * Points the credential store at a fresh temp file for the duration of a
+ * test; returns cleanup that closes the given stores, removes the temp dir,
+ * and unsets the env override.
+ *
+ * @param {object} [options] - temp dir options.
+ * @param {string} [options.suffix] - temp dir suffix for debugging.
+ * @returns {TempCredentialStore} the pinned path and cleanup.
+ */
+function useTempCredentialStore(options?: { suffix?: string }): TempCredentialStore {
+  const dir = mkdtempSync(join(tmpdir(), options?.suffix ?? 'moko-agent-auth-'))
+  const path = join(dir, 'agent-auth.db')
+  process.env[CREDENTIAL_STORE_PATH_ENV] = path
+  return {
+    path,
+    cleanup(stores = []) {
+      for (const store of stores) store.close()
+      delete process.env[CREDENTIAL_STORE_PATH_ENV]
+      rmSync(dir, { recursive: true, force: true })
+    },
+  }
+}
 
 /**
  * POSTs a JSON body to a sidecar route.
@@ -85,29 +156,16 @@ function postJson(app: AgentApp, path: string, body: unknown): Promise<Response>
 }
 
 /**
- * POSTs a credential to `/auth/session` (the gui's keychain-restore injection).
+ * Asserts `/auth/status` reports exactly the expected accounts (matched
+ * object-wise) and no re-login state.
  *
  * @param {AgentApp} app - the in-process app.
- * @param {unknown} credential - the credential payload.
- * @returns {Promise<Response>} the route response.
- */
-function injectCredential(app: AgentApp, credential: unknown): Promise<Response> {
-  return postJson(app, '/auth/session', credential)
-}
-
-/**
- * Asserts `/auth/status` reports the expected authentication state.
- *
- * @param {AgentApp} app - the in-process app.
- * @param {boolean} authenticated - the expected authenticated flag.
+ * @param {Record<string, unknown>[]} accounts - the expected accounts.
  * @returns {Promise<void>}
  */
-async function expectStatus(app: AgentApp, authenticated: boolean): Promise<void> {
+async function expectAccounts(app: AgentApp, accounts: Record<string, unknown>[]): Promise<void> {
   const status = await app.request('http://127.0.0.1/auth/status')
-  expect(await status.json()).toEqual({
-    authenticated,
-    provider: authenticated ? 'anthropic' : undefined,
-  })
+  expect(await status.json()).toEqual({ accounts, reLogin: [] })
 }
 
 /**
@@ -135,11 +193,13 @@ async function completePasteLogin(
 }
 
 export {
+  bootstrapResponse,
   completePasteLogin,
-  CREDENTIAL,
-  expectStatus,
-  injectCredential,
-  mockAnthropicTokenEndpoint,
+  CREDENTIAL_STORE_PATH_ENV,
+  expectAccounts,
+  mockAnthropicEndpoints,
   postJson,
   tokenResponse,
+  useTempCredentialStore,
+  type TempCredentialStore,
 }

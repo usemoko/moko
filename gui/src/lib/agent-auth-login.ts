@@ -1,18 +1,18 @@
 import { openUrl } from '@tauri-apps/plugin-opener'
 
-import { writeClaudeCredential } from './claude-auth-keychain'
-import { request } from './claude-auth-sidecar'
-import { agentUrl, isClaudeCredential, setClaudeAuthState } from './claude-auth-state'
-import type { ClaudeCredential } from './claude-auth-state'
+import { request } from './agent-auth-sidecar'
+import { agentUrl, setAgentAuthState } from './agent-auth-state'
+import type { ProviderAccount } from './agent-auth-state'
 import { readSse } from './sse'
 import type { SseEvent } from './sse'
 
 /**
- * Claude OAuth login (spec #18): the sidecar runs pi's stock Anthropic flow
- * and streams progress over SSE; this module consumes the stream, opens the
- * system browser from the `auth_url` event, surfaces the paste fallback, and
- * persists the terminal credential to the keychain. Progress and errors are
- * published to the global Claude auth state.
+ * Provider OAuth login (spec #21, ticket #25): the sidecar runs pi's OAuth
+ * flow and streams progress over SSE; this module consumes the stream, opens
+ * the system browser from the `auth_url` event, surfaces the paste-code
+ * fallback, and resolves with the new provider account. The credential never
+ * reaches the gui — it stays in the sidecar's credential store. Progress and
+ * errors are published to the global agent auth state.
  */
 
 let loginAbort = undefined as AbortController | undefined
@@ -24,26 +24,37 @@ function abortPendingLogin(): void {
 
 /** Terminal callbacks the login stream consumer drives. */
 interface LoginSink {
-  resolve: (credential: ClaudeCredential) => void
+  resolve: (account: ProviderAccount) => void
   reject: (error: Error) => void
 }
 
+function isProviderAccount(value: unknown): value is ProviderAccount {
+  if (typeof value !== 'object' || value === null || !('type' in value) || !('provider' in value)) {
+    return false
+  }
+  return (
+    value.type === 'oauth' &&
+    typeof value.provider === 'string' &&
+    (!('id' in value) || typeof value.id === 'number')
+  )
+}
+
 /**
- * Starts Claude OAuth login: the sidecar runs pi's stock Anthropic flow and
- * streams progress. The system browser opens from the `auth_url` event.
- * Resolves with the credential on success (also written to the keychain);
- * rejects with an Error on failure or cancel; every rejection is converted
- * to the `error` auth state (e.g. when the sidecar is unreachable).
+ * Starts OAuth login: the sidecar runs the provider's flow and streams
+ * progress. The system browser opens from the `auth_url` event. Resolves
+ * with the new provider account on success; rejects with an Error on failure
+ * or cancel; every rejection is converted to the `error` auth state (e.g.
+ * when the sidecar is unreachable).
  *
- * @returns {Promise<ClaudeCredential>} the logged-in credential.
+ * @returns {Promise<ProviderAccount>} the logged-in account.
  */
-function startClaudeLogin(): Promise<ClaudeCredential> {
+function startAgentLogin(): Promise<ProviderAccount> {
   abortPendingLogin()
   const abort = new AbortController()
   loginAbort = abort
-  setClaudeAuthState({ status: 'logging-in' })
+  setAgentAuthState({ status: 'logging-in', accounts: [], reLogin: [] })
 
-  const { promise, resolve, reject } = Promise.withResolvers<ClaudeCredential>()
+  const { promise, resolve, reject } = Promise.withResolvers<ProviderAccount>()
   void persistLoginResult(promise)
   void runLogin(abort, { resolve, reject })
   return promise
@@ -74,14 +85,15 @@ async function failureMessage(response: Response, fallback: string): Promise<str
   return body?.error ?? fallback
 }
 
-async function persistLoginResult(promise: Promise<ClaudeCredential>): Promise<void> {
+async function persistLoginResult(promise: Promise<ProviderAccount>): Promise<void> {
   try {
-    const credential = await promise
-    await writeClaudeCredential(credential).catch(() => {})
-    setClaudeAuthState({ status: 'logged-in' })
+    const account = await promise
+    setAgentAuthState({ status: 'logged-in', accounts: [account], reLogin: [] })
   } catch (error) {
-    setClaudeAuthState({
+    setAgentAuthState({
       status: 'error',
+      accounts: [],
+      reLogin: [],
       error: error instanceof Error ? error.message : String(error),
     })
   }
@@ -110,7 +122,7 @@ async function handleLoginEvent(event: SseEvent, sink: LoginSink): Promise<void>
   } else if (event.event === 'paste') {
     reportPastePrompt(event)
   } else if (event.event === 'done') {
-    resolveDoneCredential(event, sink)
+    resolveDoneAccount(event, sink)
   } else if (event.event === 'error') {
     rejectLoginError(event, sink.reject)
   }
@@ -127,23 +139,25 @@ async function openBrowserFromEvent(event: SseEvent): Promise<void> {
 
 function reportProgress(event: SseEvent): void {
   const parsed: { message?: string } = JSON.parse(event.data)
-  setClaudeAuthState({ status: 'logging-in', progress: parsed.message })
+  setAgentAuthState({ status: 'logging-in', accounts: [], reLogin: [], progress: parsed.message })
 }
 
 function reportPastePrompt(event: SseEvent): void {
   const parsed: { message?: string; placeholder?: string } = JSON.parse(event.data)
-  setClaudeAuthState({
+  setAgentAuthState({
     status: 'logging-in',
+    accounts: [],
+    reLogin: [],
     pastePending: { message: parsed.message ?? '', placeholder: parsed.placeholder },
   })
 }
 
-function resolveDoneCredential(event: SseEvent, sink: LoginSink): void {
-  const parsed: { credential?: unknown } = JSON.parse(event.data)
-  if (isClaudeCredential(parsed.credential)) {
-    sink.resolve(parsed.credential)
+function resolveDoneAccount(event: SseEvent, sink: LoginSink): void {
+  const parsed: { account?: unknown } = JSON.parse(event.data)
+  if (isProviderAccount(parsed.account)) {
+    sink.resolve(parsed.account)
   } else {
-    sink.reject(new Error('login completed without a credential'))
+    sink.reject(new Error('login completed without an account'))
   }
 }
 
@@ -158,7 +172,7 @@ function rejectLoginError(event: SseEvent, reject: (error: Error) => void): void
  * @param {string} input - the pasted authorization code or redirect URL.
  * @returns {Promise<void>}
  */
-async function submitClaudePaste(input: string): Promise<void> {
+async function submitAgentPaste(input: string): Promise<void> {
   await request('/auth/login/paste', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -171,9 +185,9 @@ async function submitClaudePaste(input: string): Promise<void> {
  *
  * @returns {Promise<void>}
  */
-async function cancelClaudeLogin(): Promise<void> {
+async function cancelAgentLogin(): Promise<void> {
   abortPendingLogin()
   await request('/auth/login/cancel', { method: 'POST' }).catch(() => {})
 }
 
-export { abortPendingLogin, cancelClaudeLogin, startClaudeLogin, submitClaudePaste }
+export { abortPendingLogin, cancelAgentLogin, startAgentLogin, submitAgentPaste }
