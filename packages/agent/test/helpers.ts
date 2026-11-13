@@ -198,6 +198,9 @@ function postJson(app: AgentApp, path: string, body: unknown): Promise<Response>
   })
 }
 
+/** The selection value `/auth/status` reports when none is persisted. */
+const NO_SELECTION = JSON.parse('null') as null
+
 /**
  * Asserts `/auth/status` reports exactly the expected accounts (matched
  * object-wise), no re-login state, and the expected active selection (null
@@ -217,7 +220,7 @@ async function expectAccounts(
   expect(await status.json()).toEqual({
     accounts,
     reLogin: [],
-    selection: selection ?? null,
+    selection: selection ?? NO_SELECTION,
   })
 }
 
