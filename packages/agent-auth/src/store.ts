@@ -13,30 +13,33 @@ import type { ActiveSelection, AuthCredential, StoredAuthCredential } from './ty
 /** Persisted credential rows and their transactional writes. */
 interface AuthCredentialStore {
   /** Close the underlying database handle. */
-  close(): void
+  close: () => void
   /** Active (not soft-disabled) rows, optionally filtered by provider. */
-  listAuthCredentials(provider?: string): StoredAuthCredential[]
+  listAuthCredentials: (provider?: string) => StoredAuthCredential[]
   /**
    * Upsert a credential in one transaction: a matching active row is updated
    * in place, extra matches are soft-disabled, otherwise a new row is
    * inserted. Returns the provider's full active row list.
    */
-  upsertAuthCredential(provider: string, credential: AuthCredential): StoredAuthCredential[]
+  upsertAuthCredential: (provider: string, credential: AuthCredential) => StoredAuthCredential[]
   /**
    * Transactional replace-all for a provider (API-key login): unmatched
    * existing rows are soft-disabled. Returns the provider's active rows.
    */
-  replaceAuthCredentials(provider: string, credentials: AuthCredential[]): StoredAuthCredential[]
+  replaceAuthCredentials: (
+    provider: string,
+    credentials: AuthCredential[],
+  ) => StoredAuthCredential[]
   /** Update one row in place; throws when the row is missing or disabled. */
-  updateAuthCredential(id: number, credential: AuthCredential): StoredAuthCredential
+  updateAuthCredential: (id: number, credential: AuthCredential) => StoredAuthCredential
   /** Soft-delete one active row; returns false when already absent/disabled. */
-  deleteAuthCredential(id: number, disabledCause: string): boolean
+  deleteAuthCredential: (id: number, disabledCause: string) => boolean
   /** Soft-delete all active rows for a provider (logout). */
-  deleteAuthCredentials(provider: string, disabledCause: string): void
+  deleteAuthCredentials: (provider: string, disabledCause: string) => void
   /** The persisted active model selection, if one has been set. */
-  getActiveSelection(): ActiveSelection | undefined
+  getActiveSelection: () => ActiveSelection | undefined
   /** Persist the active model selection. */
-  setActiveSelection(selection: ActiveSelection): void
+  setActiveSelection: (selection: ActiveSelection) => void
 }
 
 export type { AuthCredentialStore }

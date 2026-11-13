@@ -2,182 +2,55 @@
  * SQLite credential store for the multi-account credential store (spec #21).
  *
  * Skimmed from oh-my-pi `packages/ai/src/auth/sqlite-credential-store.ts`
- * (MIT): schema, version-gated migration ladder, (de)serialization, identity
- * keys, upsert/replace, and soft delete — trimmed of fleet telemetry,
- * cross-process change-revision triggers, refresh leases, and broker-mirror
- * machinery. The driver is ported from upstream's `bun:sqlite` to Node's
- * built-in `node:sqlite` (see ADR 0002): `DatabaseSync` for `Database`,
- * `exec` for multi-statement DDL, and explicit BEGIN/COMMIT transactions in
- * place of Bun's `db.transaction` helper.
+ * (MIT): transactional writes, identity-keyed upsert/replace, and soft
+ * delete — trimmed of fleet telemetry, cross-process change-revision
+ * triggers, refresh leases, and broker-mirror machinery. The driver is
+ * ported from upstream's `bun:sqlite` to Node's built-in `node:sqlite`
+ * (see ADR 0002): `DatabaseSync` for `Database`, `exec` for multi-statement
+ * DDL, and explicit BEGIN/COMMIT transactions in place of Bun's
+ * `db.transaction` helper. Supporting modules: path resolution in
+ * `credential-store-path.ts`, database setup in `credential-database.ts`,
+ * row (de)serialization in `credential-serde.ts`, raw row SQL in
+ * `credential-rows.ts`, the active selection in `credential-settings.ts`,
+ * and the migration ladder in `credential-migrations.ts`.
  *
  * Custody: one row per provider account in `auth_credentials`, keyed by
  * `(provider, identity_key)`; the active model selection lives in a
  * `settings` row. The database is a plaintext file with owner-only (0600)
- * permissions at a platform app-data path, overridable through the
- * `MOKO_CREDENTIAL_STORE_PATH` environment variable so tests and local mode
- * never touch a real user database.
+ * permissions at a platform app-data path.
  */
 
-import { chmodSync, mkdirSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync } from 'node:sqlite'
 
+import { prepareCredentialDatabase } from './credential-database.js'
 import {
-  matchesReplacementCredential,
-  normalizeIdentityKey,
-  resolveCredentialIdentityKey,
-} from './identity.js'
+  findCredentialRow,
+  insertCredentialRow,
+  listActiveCredentialRows,
+  softDeleteCredential,
+  softDeleteCredentialRow,
+  softDeleteProviderCredentialRows,
+  softDeleteProviderCredentials,
+  updateCredentialRow,
+} from './credential-rows.js'
+import {
+  deserializeCredential,
+  serializeCredential,
+  toStoredAuthCredential,
+} from './credential-serde.js'
+import type { AuthRow } from './credential-serde.js'
+import { readActiveSelection, writeActiveSelection } from './credential-settings.js'
+import { credentialStorePath } from './credential-store-path.js'
+import { matchesReplacementCredential, normalizeIdentityKey } from './identity.js'
 import type { AuthCredentialStore } from './store.js'
 import type {
   ActiveSelection,
   AuthCredential,
-  OAuthCredential,
   SerializedCredentialRecord,
   StoredAuthCredential,
 } from './types.js'
 
-/** Environment variable overriding the credential store database path. */
-const CREDENTIAL_STORE_PATH_ENV = 'MOKO_CREDENTIAL_STORE_PATH'
-
-const AUTH_SCHEMA_VERSION = 1
-const SQLITE_NOW_EPOCH = "CAST(strftime('%s','now') AS INTEGER)"
-const ACTIVE_SELECTION_SETTINGS_KEY = 'active_selection'
 const DEFAULT_DISABLED_CAUSE = 'disabled'
-
-/** One raw `auth_credentials` row as selected from the database. */
-interface AuthRow {
-  id: number
-  provider: string
-  credential_type: string
-  data: string
-  disabled_cause: string | null
-  identity_key: string | null
-}
-
-/**
- * The migration ladder: index `n` migrates the schema from version `n` to
- * `n + 1`, so a fresh database runs every step in order. Version 1 is the
- * initial schema (upstream's 0→8 ladder is intentionally not inherited —
- * this package starts its own lineage, per spec #21).
- */
-const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
-  (db) => {
-    db.exec(`
-      CREATE TABLE auth_credentials (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        provider TEXT NOT NULL,
-        credential_type TEXT NOT NULL,
-        data TEXT NOT NULL,
-        disabled_cause TEXT DEFAULT NULL,
-        identity_key TEXT DEFAULT NULL,
-        created_at INTEGER NOT NULL DEFAULT (${SQLITE_NOW_EPOCH}),
-        updated_at INTEGER NOT NULL DEFAULT (${SQLITE_NOW_EPOCH})
-      );
-      CREATE INDEX idx_auth_provider ON auth_credentials(provider);
-      CREATE INDEX idx_auth_provider_identity
-        ON auth_credentials(provider, identity_key) WHERE identity_key IS NOT NULL;
-      CREATE TABLE settings (
-        key TEXT PRIMARY KEY,
-        value TEXT NOT NULL
-      );
-    `)
-  },
-]
-
-/** The credential store database path: env override, else the platform default. */
-function credentialStorePath(): string {
-  const override = process.env[CREDENTIAL_STORE_PATH_ENV]
-  if (override && override.trim().length > 0) {
-    return override
-  }
-  return defaultCredentialStorePath()
-}
-
-function defaultCredentialStorePath(): string {
-  switch (process.platform) {
-    case 'darwin':
-      return join(homedir(), 'Library', 'Application Support', 'moko', 'agent-auth.db')
-    case 'win32':
-      return join(
-        process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'),
-        'moko',
-        'agent-auth.db',
-      )
-    default:
-      return join(
-        process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'),
-        'moko',
-        'agent-auth.db',
-      )
-  }
-}
-
-/**
- * Whether a row already stores exactly the serialized record (skip-write
- * optimization: unchanged refreshes never touch `updated_at`).
- */
-function storesSerializedCredential(row: AuthRow, serialized: SerializedCredentialRecord): boolean {
-  return (
-    row.data === serialized.data &&
-    row.credential_type === serialized.credentialType &&
-    (row.identity_key ?? null) === serialized.identityKey
-  )
-}
-
-/** Serializes a credential into the row payload columns. */
-function serializeCredential(
-  provider: string,
-  credential: AuthCredential,
-): SerializedCredentialRecord {
-  if (credential.type === 'api_key') {
-    const data =
-      credential.source === 'login'
-        ? { key: credential.key, source: 'login' }
-        : { key: credential.key }
-    return { credentialType: 'api_key', data: JSON.stringify(data), identityKey: null }
-  }
-  const { type: _type, ...rest } = credential
-  return {
-    credentialType: 'oauth',
-    data: JSON.stringify(rest),
-    identityKey: resolveCredentialIdentityKey(provider, credential),
-  }
-}
-
-/** Deserializes one row payload; null (never throws) on malformed data. */
-function deserializeCredential(row: AuthRow): AuthCredential | null {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(row.data)
-  } catch {
-    return null
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return null
-  }
-  if (row.credential_type === 'api_key') {
-    const data = parsed as Record<string, unknown>
-    if (typeof data.key === 'string') {
-      const source = data.source === 'login' ? 'login' : undefined
-      return source
-        ? { type: 'api_key', key: data.key, source }
-        : { type: 'api_key', key: data.key }
-    }
-    return null
-  }
-  if (row.credential_type === 'oauth') {
-    return { type: 'oauth', ...(parsed as Record<string, unknown>) } as OAuthCredential
-  }
-  return null
-}
-
-function toStoredAuthCredential(row: AuthRow): StoredAuthCredential | null {
-  const credential = deserializeCredential(row)
-  return credential
-    ? { id: row.id, provider: row.provider, credential, disabledCause: row.disabled_cause }
-    : null
-}
 
 /**
  * SQLite-backed {@link AuthCredentialStore} on `node:sqlite`.
@@ -186,6 +59,12 @@ class SqliteCredentialStore implements AuthCredentialStore {
   readonly #db: DatabaseSync
   readonly #dbPath: string
 
+  /**
+   * Creates a store over an open database.
+   *
+   * @param {DatabaseSync} db - the open database handle.
+   * @param {string} dbPath - the database file path.
+   */
   private constructor(db: DatabaseSync, dbPath: string) {
     this.#db = db
     this.#dbPath = dbPath
@@ -193,36 +72,22 @@ class SqliteCredentialStore implements AuthCredentialStore {
 
   /**
    * Opens (creating if needed) the credential store at the resolved path and
-   * runs the migration ladder to {@link AUTH_SCHEMA_VERSION}.
+   * runs the migration ladder to the supported schema version.
    *
    * @param {string} [dbPath] - explicit path (defaults to the env-overridden
    *   or platform app-data location).
    * @returns {SqliteCredentialStore} the open store.
    */
   static open(dbPath: string = credentialStorePath()): SqliteCredentialStore {
-    mkdirSync(dirname(dbPath), { recursive: true })
-    const db = new DatabaseSync(dbPath)
-    try {
-      chmodSync(dbPath, 0o600)
-    } catch {
-      // Best-effort owner-only permissions (e.g. ignored on Windows).
-    }
-    // busy_timeout must be installed BEFORE the first lock-taking statement
-    // (the WAL pragma below); upstream issue can1357/oh-my-pi#2421.
-    db.exec('PRAGMA busy_timeout = 5000')
-    db.exec(`
-      PRAGMA journal_mode=WAL;
-      PRAGMA synchronous=NORMAL;
-      CREATE TABLE IF NOT EXISTS auth_schema_version (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
-        version INTEGER NOT NULL
-      );
-    `)
-    migrateSchema(db)
+    const db = prepareCredentialDatabase(dbPath)
     return new SqliteCredentialStore(db, dbPath)
   }
 
-  /** The database file path this store opened. */
+  /**
+   * The database file path this store opened.
+   *
+   * @returns {string} the database file path.
+   */
   get path(): string {
     return this.#dbPath
   }
@@ -241,35 +106,18 @@ class SqliteCredentialStore implements AuthCredentialStore {
           .all() as unknown as AuthRow[])
     return rows.flatMap((row) => {
       const stored = toStoredAuthCredential(row)
-      return stored ? [stored] : []
+      return stored === undefined ? [] : [stored]
     })
   }
 
   upsertAuthCredential(provider: string, credential: AuthCredential): StoredAuthCredential[] {
     const serialized = serializeCredential(provider, credential)
     return this.#transaction(() => {
-      if (credential.type === 'oauth') {
-        // An OAuth login supersedes API-key rows for the same provider.
-        this.#softDeleteByProvider(provider, 'api_key', 'replaced by oauth login')
-      }
-      const rows = this.#activeRows(provider)
-      const matches = rows.filter((row) =>
-        matchesReplacementCredential(
-          provider,
-          deserializeCredential(row),
-          normalizeIdentityKey(row.identity_key),
-          credential,
-        ),
+      this.#supersedeApiKeysOnOAuthLogin(provider, credential)
+      const matches = listActiveCredentialRows(this.#db, provider).filter((row) =>
+        this.#isReplacement(row, provider, credential),
       )
-      const [first, ...extras] = matches
-      if (first) {
-        this.#updateRow(first, serialized)
-        for (const extra of extras) {
-          this.#softDeleteRow(extra.id, 'replaced by newer credential')
-        }
-      } else {
-        this.#insertRow(provider, serialized)
-      }
+      this.#applyReplacement(matches, provider, serialized)
       return this.listAuthCredentials(provider)
     })
   }
@@ -277,152 +125,145 @@ class SqliteCredentialStore implements AuthCredentialStore {
   replaceAuthCredentials(provider: string, credentials: AuthCredential[]): StoredAuthCredential[] {
     return this.#transaction(() => {
       const remaining = new Map<number, AuthRow>(
-        this.#activeRows(provider).map((row) => [row.id, row]),
+        listActiveCredentialRows(this.#db, provider).map((row) => [row.id, row]),
       )
       for (const credential of credentials) {
-        const serialized = serializeCredential(provider, credential)
-        const match = [...remaining.values()].find((row) =>
-          matchesReplacementCredential(
-            provider,
-            deserializeCredential(row),
-            normalizeIdentityKey(row.identity_key),
-            credential,
-          ),
-        )
-        if (match) {
-          this.#updateRow(match, serialized)
-          remaining.delete(match.id)
-        } else {
-          this.#insertRow(provider, serialized)
-        }
+        this.#replaceOne(remaining, provider, credential)
       }
-      for (const row of remaining.values()) {
-        this.#softDeleteRow(row.id, 'replaced by newer credential')
-      }
+      this.#softDeleteRemaining(remaining)
       return this.listAuthCredentials(provider)
     })
   }
 
   updateAuthCredential(id: number, credential: AuthCredential): StoredAuthCredential {
-    const row = this.#rowById(id)
-    if (!row || row.disabled_cause !== null) {
+    const row = findCredentialRow(this.#db, id)
+    if (row === undefined || row.disabled_cause !== null) {
       throw new Error(`No active credential row ${id}`)
     }
-    this.#updateRow(row, serializeCredential(row.provider, credential))
-    const refreshedRow = this.#rowById(id)
-    const updated = refreshedRow ? toStoredAuthCredential(refreshedRow) : null
-    if (!updated) {
+    updateCredentialRow(this.#db, row, serializeCredential(row.provider, credential))
+    const refreshedRow = findCredentialRow(this.#db, id)
+    const updated = refreshedRow === undefined ? undefined : toStoredAuthCredential(refreshedRow)
+    if (updated === undefined) {
       throw new Error(`Credential row ${id} is unparseable`)
     }
     return updated
   }
 
   deleteAuthCredential(id: number, disabledCause: string): boolean {
-    const result = this.#db
-      .prepare(
-        `UPDATE auth_credentials SET disabled_cause = ?, updated_at = ${SQLITE_NOW_EPOCH} WHERE id = ? AND disabled_cause IS NULL`,
-      )
-      .run(disabledCause.trim() || DEFAULT_DISABLED_CAUSE, id)
-    return result.changes > 0
+    return softDeleteCredential(this.#db, id, disabledCause.trim() || DEFAULT_DISABLED_CAUSE)
   }
 
   deleteAuthCredentials(provider: string, disabledCause: string): void {
-    this.#db
-      .prepare(
-        `UPDATE auth_credentials SET disabled_cause = ?, updated_at = ${SQLITE_NOW_EPOCH} WHERE provider = ? AND disabled_cause IS NULL`,
-      )
-      .run(disabledCause.trim() || DEFAULT_DISABLED_CAUSE, provider)
+    softDeleteProviderCredentials(
+      this.#db,
+      provider,
+      disabledCause.trim() || DEFAULT_DISABLED_CAUSE,
+    )
   }
 
   getActiveSelection(): ActiveSelection | undefined {
-    const row = this.#db
-      .prepare('SELECT value FROM settings WHERE key = ?')
-      .get(ACTIVE_SELECTION_SETTINGS_KEY) as { value: string } | undefined
-    if (!row) {
-      return undefined
-    }
-    try {
-      const parsed: unknown = JSON.parse(row.value)
-      if (typeof parsed !== 'object' || parsed === null) return undefined
-      const selection = parsed as Record<string, unknown>
-      if (
-        typeof selection.provider === 'string' &&
-        typeof selection.accountId === 'number' &&
-        typeof selection.model === 'string'
-      ) {
-        return {
-          provider: selection.provider,
-          accountId: selection.accountId,
-          model: selection.model,
-        }
-      }
-      return undefined
-    } catch {
-      return undefined
-    }
+    return readActiveSelection(this.#db)
   }
 
   setActiveSelection(selection: ActiveSelection): void {
-    this.#db
-      .prepare(
-        'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-      )
-      .run(ACTIVE_SELECTION_SETTINGS_KEY, JSON.stringify(selection))
+    writeActiveSelection(this.#db, selection)
   }
 
   close(): void {
     this.#db.close()
   }
 
-  #activeRows(provider: string): AuthRow[] {
-    return this.#db
-      .prepare(
-        'SELECT id, provider, credential_type, data, disabled_cause, identity_key FROM auth_credentials WHERE provider = ? AND disabled_cause IS NULL ORDER BY id ASC',
-      )
-      .all(provider) as unknown as AuthRow[]
+  /**
+   * An OAuth login supersedes API-key rows for the same provider.
+   *
+   * @param {string} provider - the provider id.
+   * @param {AuthCredential} credential - the incoming credential.
+   * @returns {void}
+   */
+  #supersedeApiKeysOnOAuthLogin(provider: string, credential: AuthCredential): void {
+    if (credential.type === 'oauth') {
+      softDeleteProviderCredentialRows(this.#db, {
+        provider,
+        credentialType: 'api_key',
+        cause: 'replaced by oauth login',
+      })
+    }
   }
 
-  #rowById(id: number): AuthRow | undefined {
-    return this.#db
-      .prepare(
-        'SELECT id, provider, credential_type, data, disabled_cause, identity_key FROM auth_credentials WHERE id = ?',
-      )
-      .get(id) as AuthRow | undefined
+  /**
+   * Whether one active row is claimed by the incoming credential.
+   *
+   * @param {AuthRow} row - the active stored row.
+   * @param {string} provider - the provider id.
+   * @param {AuthCredential} credential - the incoming credential.
+   * @returns {boolean} true when the incoming credential replaces the row.
+   */
+  #isReplacement(row: AuthRow, provider: string, credential: AuthCredential): boolean {
+    return matchesReplacementCredential({
+      provider,
+      existing: deserializeCredential(row),
+      existingIdentityKey: normalizeIdentityKey(row.identity_key),
+      incoming: credential,
+    })
   }
 
-  #insertRow(provider: string, serialized: SerializedCredentialRecord): void {
-    this.#db
-      .prepare(
-        `INSERT INTO auth_credentials (provider, credential_type, data, identity_key, created_at, updated_at) VALUES (?, ?, ?, ?, ${SQLITE_NOW_EPOCH}, ${SQLITE_NOW_EPOCH})`,
-      )
-      .run(provider, serialized.credentialType, serialized.data, serialized.identityKey)
+  /**
+   * Updates the claimed row in place and soft-deletes extra matches, or
+   * inserts a new row when nothing matched.
+   *
+   * @param {AuthRow[]} matches - the active rows claimed by the incoming credential.
+   * @param {string} provider - the provider id.
+   * @param {SerializedCredentialRecord} serialized - the incoming row payload.
+   * @returns {void}
+   */
+  #applyReplacement(
+    matches: AuthRow[],
+    provider: string,
+    serialized: SerializedCredentialRecord,
+  ): void {
+    const [first, ...extras] = matches
+    if (first === undefined) {
+      insertCredentialRow(this.#db, provider, serialized)
+    } else {
+      updateCredentialRow(this.#db, first, serialized)
+      for (const extra of extras) {
+        softDeleteCredentialRow(this.#db, extra.id, 'replaced by newer credential')
+      }
+    }
   }
 
-  #updateRow(row: AuthRow, serialized: SerializedCredentialRecord): void {
-    if (storesSerializedCredential(row, serialized)) {
+  /**
+   * Matches one incoming credential against the remaining rows: updates the
+   * claimed row, or inserts when nothing matched.
+   *
+   * @param {Map<number, AuthRow>} remaining - the not-yet-matched active rows.
+   * @param {string} provider - the provider id.
+   * @param {AuthCredential} credential - one incoming credential.
+   * @returns {void}
+   */
+  #replaceOne(remaining: Map<number, AuthRow>, provider: string, credential: AuthCredential): void {
+    const serialized = serializeCredential(provider, credential)
+    const match = [...remaining.values()].find((row) =>
+      this.#isReplacement(row, provider, credential),
+    )
+    if (match === undefined) {
+      insertCredentialRow(this.#db, provider, serialized)
       return
     }
-    this.#db
-      .prepare(
-        `UPDATE auth_credentials SET credential_type = ?, data = ?, identity_key = ?, updated_at = ${SQLITE_NOW_EPOCH} WHERE id = ?`,
-      )
-      .run(serialized.credentialType, serialized.data, serialized.identityKey, row.id)
+    updateCredentialRow(this.#db, match, serialized)
+    remaining.delete(match.id)
   }
 
-  #softDeleteRow(id: number, cause: string): void {
-    this.#db
-      .prepare(
-        `UPDATE auth_credentials SET disabled_cause = ?, updated_at = ${SQLITE_NOW_EPOCH} WHERE id = ? AND disabled_cause IS NULL`,
-      )
-      .run(cause, id)
-  }
-
-  #softDeleteByProvider(provider: string, credentialType: string, cause: string): void {
-    this.#db
-      .prepare(
-        `UPDATE auth_credentials SET disabled_cause = ?, updated_at = ${SQLITE_NOW_EPOCH} WHERE provider = ? AND credential_type = ? AND disabled_cause IS NULL`,
-      )
-      .run(cause, provider, credentialType)
+  /**
+   * Soft-deletes every row a replace-all left unmatched.
+   *
+   * @param {Map<number, AuthRow>} remaining - the unmatched active rows.
+   * @returns {void}
+   */
+  #softDeleteRemaining(remaining: Map<number, AuthRow>): void {
+    for (const row of remaining.values()) {
+      softDeleteCredentialRow(this.#db, row.id, 'replaced by newer credential')
+    }
   }
 
   #transaction<T>(fn: () => T): T {
@@ -435,27 +276,6 @@ class SqliteCredentialStore implements AuthCredentialStore {
       this.#db.exec('ROLLBACK')
       throw error
     }
-  }
-}
-
-function migrateSchema(db: DatabaseSync): void {
-  const row = db.prepare('SELECT version FROM auth_schema_version WHERE id = 1').get() as
-    | { version: number }
-    | undefined
-  let version = row?.version ?? 0
-  while (version < MIGRATIONS.length) {
-    const migration = MIGRATIONS[version]
-    if (!migration) break
-    migration(db)
-    version += 1
-    db.prepare(
-      'INSERT INTO auth_schema_version (id, version) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET version = excluded.version',
-    ).run(version)
-  }
-  if (version > AUTH_SCHEMA_VERSION) {
-    throw new Error(
-      `Credential store schema version ${version} is newer than supported ${AUTH_SCHEMA_VERSION}`,
-    )
   }
 }
 
@@ -472,5 +292,7 @@ function createCredentialStore(dbPath?: string): AuthCredentialStore {
   return SqliteCredentialStore.open(dbPath)
 }
 
-export { createCredentialStore, credentialStorePath, AUTH_SCHEMA_VERSION }
-export type { AuthCredentialStore } from './store.js'
+export { AUTH_SCHEMA_VERSION } from './credential-migrations.js'
+export { credentialStorePath } from './credential-store-path.js'
+export { createCredentialStore }
+export { type AuthCredentialStore } from './store.js'

@@ -11,31 +11,37 @@
  * single credential slot at the start of each agent loop turn.
  */
 
-export { ANTHROPIC_OAUTH_GRANT_TTL_MS } from './identity.js'
 export {
+  ANTHROPIC_OAUTH_GRANT_TTL_MS,
   applyAnthropicIdentity,
   fetchAnthropicBootstrapIdentity,
-  matchesReplacementCredential,
-  normalizeIdentityKey,
-  resolveCredentialIdentityKey,
-} from './identity.js'
-export type { AnthropicIdentity, FetchLike } from './identity.js'
-export { OAuthRefresher, OAUTH_REFRESH_SKEW_MS, mergeRefreshedCredential } from './refresh.js'
-export type { DefinitiveFailureListener, OAuthRefreshFn, RefreshOptions } from './refresh.js'
-export type { AuthCredentialStore } from './store.js'
+  type AnthropicIdentity,
+  type FetchLike,
+} from './anthropic-identity.js'
+export { normalizeIdentityKey, resolveCredentialIdentityKey } from './identity.js'
+export { matchesReplacementCredential, type CredentialReplacement } from './replacement.js'
+export {
+  mergeRefreshedCredential,
+  OAuthRefresher,
+  OAUTH_REFRESH_SKEW_MS,
+  type DefinitiveFailureListener,
+  type OAuthRefreshFn,
+  type RefreshOptions,
+} from './refresh.js'
+export { type AuthCredentialStore } from './store.js'
 export {
   AUTH_SCHEMA_VERSION,
   createCredentialStore,
   credentialStorePath,
 } from './sqlite-credential-store.js'
-export type {
-  ActiveSelection,
-  ApiKeyCredential,
-  AuthCredential,
-  AuthCredentialEntry,
-  AuthStorageData,
-  OAuthCredential,
-  OAuthRefreshReason,
-  SerializedCredentialRecord,
-  StoredAuthCredential,
+export {
+  type ActiveSelection,
+  type ApiKeyCredential,
+  type AuthCredential,
+  type AuthCredentialEntry,
+  type AuthStorageData,
+  type OAuthCredential,
+  type OAuthRefreshReason,
+  type SerializedCredentialRecord,
+  type StoredAuthCredential,
 } from './types.js'
