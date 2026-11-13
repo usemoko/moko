@@ -114,9 +114,15 @@ function accountLabel(account: ProviderAccount): string {
 function accountKey(account: ProviderAccount): string {
   const email = account.email?.trim()
   const org = account.orgName?.trim()
-  if (email && org) return `${account.provider}:email:${email}|org:${org}`
-  if (email) return `${account.provider}:email:${email}`
-  if (org) return `${account.provider}:org:${org}`
+  if (email && org) {
+    return `${account.provider}:email:${email}|org:${org}`
+  }
+  if (email) {
+    return `${account.provider}:email:${email}`
+  }
+  if (org) {
+    return `${account.provider}:org:${org}`
+  }
   return `${account.provider}:${account.type}`
 }
 
