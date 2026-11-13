@@ -109,18 +109,24 @@ describe('GET /auth/models picker catalog', () => {
  * Runs one chat turn and asserts the reply is streamed and attributed to
  * the given active selection.
  *
- * @param {AgentApp} app - the in-process app.
- * @param {unknown[]} messages - the conversation messages.
- * @param {string} account - the expected account public key.
- * @param {string} model - the expected active model.
+ * @param {object} options - the turn inputs.
+ * @param {AgentApp} options.app - the in-process app.
+ * @param {unknown[]} options.messages - the conversation messages.
+ * @param {string} options.account - the expected account public key.
+ * @param {string} options.model - the expected active model.
  * @returns {Promise<{ model: string }>} the turn's attribution payload.
  */
-async function runTurnOnModel(
-  app: AgentApp,
-  messages: unknown[],
-  account: string,
-  model: string,
-): Promise<{ model: string }> {
+async function runTurnOnModel({
+  app,
+  messages,
+  account,
+  model,
+}: {
+  app: AgentApp
+  messages: unknown[]
+  account: string
+  model: string
+}): Promise<{ model: string }> {
   const stream = await startChatStream(app, messages)
   expectSseOk(stream.response)
   await expectDelta(stream.events, 'Hello')
@@ -167,13 +173,13 @@ describe('chat on the active selection', () => {
     const account = await onlyAccountKey(app)
 
     // First turn runs on the default selection (first catalog model).
-    const first = await runTurnOnModel(app, USER_HI, account, 'claude-fable-5')
+    const first = await runTurnOnModel({ app, messages: USER_HI, account, model: 'claude-fable-5' })
 
     // Switch the selection mid-conversation: only the next turn changes.
     await switchSelection(app, account, 'claude-haiku-4-5')
 
     const history = [...USER_HI, { role: 'assistant', content: 'Hello' }]
-    await runTurnOnModel(app, history, account, 'claude-haiku-4-5')
+    await runTurnOnModel({ app, messages: history, account, model: 'claude-haiku-4-5' })
     expectTurnModel(api, 0, 'claude-fable-5')
     expectTurnModel(api, 1, 'claude-haiku-4-5')
     // The first turn's recorded attribution is unaffected by the switch.
