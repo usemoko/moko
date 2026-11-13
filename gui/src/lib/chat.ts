@@ -68,32 +68,53 @@ async function consumeChatStream(response: Response, handlers: ChatHandlers): Pr
   handlers.onError('chat stream ended without a terminal event')
 }
 
-// Dispatches one chat SSE event to the turn's handlers; true once a
-// terminal event (done/error) was handled. Malformed JSON frames reject
-// the stream, like before the split.
-function handleChatEvent(event: SseEvent, handlers: ChatHandlers): boolean {
-  const data = JSON.parse(event.data) as {
-    text?: unknown
-    message?: unknown
-    provider?: unknown
-    account?: unknown
-    model?: unknown
-  }
-  if (event.event === 'delta' && typeof data.text === 'string') {
-    handlers.onDelta(data.text)
+/** One chat SSE event's parsed data frame. */
+interface ChatEventData {
+  text?: unknown
+  message?: unknown
+  provider?: unknown
+  account?: unknown
+  model?: unknown
+}
+
+function handleDeltaEvent(data: ChatEventData, handlers: ChatHandlers): boolean {
+  if (typeof data.text !== 'string') {
     return false
   }
-  if (event.event === 'done' && typeof data.text === 'string') {
-    const attribution = doneAttribution(data)
-    if (attribution) {
-      handlers.onDone(data.text, attribution)
-    } else {
-      handlers.onError('chat stream ended without attribution')
-    }
-    return true
+  handlers.onDelta(data.text)
+  return false
+}
+
+function handleDoneEvent(data: ChatEventData, handlers: ChatHandlers): boolean {
+  if (typeof data.text !== 'string') {
+    return false
+  }
+  const attribution = doneAttribution(data)
+  if (attribution) {
+    handlers.onDone(data.text, attribution)
+  } else {
+    handlers.onError('chat stream ended without attribution')
+  }
+  return true
+}
+
+function handleErrorEvent(data: ChatEventData, handlers: ChatHandlers): void {
+  handlers.onError(typeof data.message === 'string' ? data.message : 'unknown chat error')
+}
+
+// Dispatches one chat SSE event to the turn's handlers; true once a
+// terminal event (done/error) was handled. Malformed JSON frames reject
+// the stream at the parse, like before the split.
+function handleChatEvent(event: SseEvent, handlers: ChatHandlers): boolean {
+  const data = JSON.parse(event.data) as ChatEventData
+  if (event.event === 'delta') {
+    return handleDeltaEvent(data, handlers)
+  }
+  if (event.event === 'done') {
+    return handleDoneEvent(data, handlers)
   }
   if (event.event === 'error') {
-    handlers.onError(typeof data.message === 'string' ? data.message : 'unknown chat error')
+    handleErrorEvent(data, handlers)
     return true
   }
   return false
