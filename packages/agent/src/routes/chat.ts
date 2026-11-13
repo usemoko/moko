@@ -1,3 +1,5 @@
+import { Agent } from '@earendil-works/pi-agent-core'
+import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { Message, Model } from '@earendil-works/pi-ai'
 import type { Context } from 'hono'
 import type { SSEStreamingApi } from 'hono/streaming'
@@ -10,9 +12,10 @@ import type { AgentSession } from '../session.js'
  * Chat HTTP surface for the gui (spec #19).
  *
  * `POST /chat` accepts the conversation so far and streams the model's reply
- * over Server-Sent Events. The gui owns the history: it keeps the
- * conversation in memory and resends it on every turn, so the sidecar holds
- * no chat state (no persistence, no tools, fixed model, stock system prompt).
+ * over Server-Sent Events. pi-agent-core's Agent runs the turn cycle with a
+ * fixed model and pi's default system prompt (no custom prompt is set). The
+ * gui owns the history: it keeps the conversation in memory and resends it on
+ * every turn, so the sidecar holds no chat state (no persistence, no tools).
  *
  * SSE events:
  *   delta   {text}     — one assistant text delta
@@ -26,7 +29,6 @@ import type { AgentSession } from '../session.js'
 
 const PROVIDER = 'anthropic'
 const CHAT_MODEL = 'claude-sonnet-5-5'
-const CHAT_SYSTEM_PROMPT = 'You are a helpful assistant.'
 
 /** One caller-supplied conversation message. */
 interface ChatMessage {
@@ -133,8 +135,24 @@ async function emitDelta(ctx: TurnContext, text: string, delta: string): Promise
   return full
 }
 
-async function finishErrorTurn(ctx: TurnContext, message: string): Promise<void> {
-  await writeError(ctx.stream, message)
+// Maps the terminal assistant message of a turn cycle to the turn result:
+// a completed message yields the reply text; an error/aborted stop carries
+// the failure (a 401 means the credential was rejected).
+function turnOutcome(message: AgentMessage): TurnResult {
+  if (message.role !== 'assistant') {
+    return { outcome: 'error', message: 'turn ended without an assistant message' }
+  }
+  if (message.stopReason === 'error' || message.stopReason === 'aborted') {
+    const detail = message.errorMessage ?? 'unknown error'
+    return isAuthFailure(detail)
+      ? { outcome: 'auth-expired' }
+      : { outcome: 'error', message: detail }
+  }
+  const text = message.content
+    .filter((block) => block.type === 'text')
+    .map((block) => block.text)
+    .join('')
+  return { outcome: 'done', text }
 }
 
 /**
@@ -144,23 +162,25 @@ async function finishErrorTurn(ctx: TurnContext, message: string): Promise<void>
  * @returns {Promise<TurnResult>} how the turn ended.
  */
 async function runTurn(ctx: TurnContext): Promise<TurnResult> {
-  const events = ctx.session.models.streamSimple(ctx.model, {
-    systemPrompt: CHAT_SYSTEM_PROMPT,
-    messages: ctx.history.map((message) => toPiMessage(message)),
-  })
   let text = ''
-  for await (const event of events) {
-    if (event.type === 'text_delta') {
-      // oxlint-disable-next-line no-await-in-loop -- deltas must be forwarded strictly in stream order
-      text = await emitDelta(ctx, text, event.delta)
-    } else if (event.type === 'done') {
-      return { outcome: 'done', text }
-    } else if (event.type === 'error') {
-      const message = event.error.errorMessage ?? 'unknown error'
-      return isAuthFailure(message) ? { outcome: 'auth-expired' } : { outcome: 'error', message }
+  let outcome = undefined as TurnResult | undefined
+  // pi-agent-core runs the turn cycle: fixed model, pi's default system
+  // prompt (none is set), transcript supplied per request. A fresh agent per
+  // attempt keeps the sidecar free of chat state.
+  const agent = new Agent({
+    initialState: { model: ctx.model },
+    streamFn: ctx.session.models.streamSimple.bind(ctx.session.models),
+  })
+  const unsubscribe = agent.subscribe(async (event) => {
+    if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
+      text = await emitDelta(ctx, text, event.assistantMessageEvent.delta)
+    } else if (event.type === 'turn_end') {
+      outcome = turnOutcome(event.message)
     }
-  }
-  return { outcome: 'error', message: 'stream ended without a terminal event' }
+  })
+  await agent.prompt(ctx.history.map((message) => toPiMessage(message)))
+  unsubscribe()
+  return outcome ?? { outcome: 'error', message: 'stream ended without a terminal event' }
 }
 
 // Force a rotation after an auth failure; the rotated credential is
@@ -171,7 +191,7 @@ async function refreshAfterAuthFailure(ctx: TurnContext): Promise<boolean> {
     return true
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    await finishErrorTurn(ctx, `Claude credential refresh failed: ${message}`)
+    await writeError(ctx.stream, `Claude credential refresh failed: ${message}`)
     return false
   }
 }
@@ -181,9 +201,9 @@ async function retryOnce(ctx: TurnContext): Promise<void> {
   if (retry.outcome === 'done') {
     await writeDone(ctx, retry.text)
   } else if (retry.outcome === 'auth-expired') {
-    await finishErrorTurn(ctx, 'Claude credential is still rejected after refresh')
+    await writeError(ctx.stream, 'Claude credential is still rejected after refresh')
   } else {
-    await finishErrorTurn(ctx, retry.message)
+    await writeError(ctx.stream, retry.message)
   }
 }
 
@@ -192,7 +212,7 @@ async function streamChat(ctx: TurnContext): Promise<void> {
   if (first.outcome === 'done') {
     await writeDone(ctx, first.text)
   } else if (first.outcome === 'error') {
-    await finishErrorTurn(ctx, first.message)
+    await writeError(ctx.stream, first.message)
   } else if (await refreshAfterAuthFailure(ctx)) {
     await retryOnce(ctx)
   }
