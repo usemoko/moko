@@ -146,7 +146,10 @@ function registerPasteRoute(app: AgentApp, login: LoginRegistry): void {
 }
 
 function registerCancelRoute(app: AgentApp, login: LoginRegistry): void {
-  app.post('/auth/login/cancel', () => noContent())
+  app.post('/auth/login/cancel', () => {
+    login.current?.controller.abort()
+    return noContent()
+  })
 }
 
 function notifyLoginEvent(stream: SSEStreamingApi, event: unknown): void {
