@@ -58,7 +58,7 @@ function insertCredentialRow(
 ): void {
   db.prepare(
     `INSERT INTO auth_credentials (provider, credential_type, data, identity_key, created_at, updated_at) VALUES (?, ?, ?, ?, ${SQLITE_NOW_EPOCH}, ${SQLITE_NOW_EPOCH})`,
-  ).run(provider, serialized.credentialType, serialized.data, serialized.identityKey)
+  ).run(provider, serialized.credentialType, serialized.data, serialized.identityKey ?? null)
 }
 
 /**
@@ -80,7 +80,7 @@ function updateCredentialRow(
   }
   db.prepare(
     `UPDATE auth_credentials SET credential_type = ?, data = ?, identity_key = ?, updated_at = ${SQLITE_NOW_EPOCH} WHERE id = ?`,
-  ).run(serialized.credentialType, serialized.data, serialized.identityKey, row.id)
+  ).run(serialized.credentialType, serialized.data, serialized.identityKey ?? null, row.id)
 }
 
 /**
