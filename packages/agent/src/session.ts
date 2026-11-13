@@ -1,6 +1,7 @@
 import { createModels, InMemoryCredentialStore } from '@earendil-works/pi-ai'
 import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic'
-import { createCredentialStore } from '@moko/agent-auth'
+import { kimiCodingProvider } from '@earendil-works/pi-ai/providers/kimi-coding'
+import { createCredentialStore, installKimiFingerprintFetch } from '@moko/agent-auth'
 import type { AuthCredentialStore } from '@moko/agent-auth'
 
 import { listAccounts } from './session-accounts.js'
@@ -11,7 +12,8 @@ import { forceRefresh, prepareTurn } from './session-turn.js'
 import type { AgentSession, ReLoginAccount, SessionContext } from './session-types.js'
 
 /**
- * Provider account session layer for the sidecar (spec #21, tickets #25/#26).
+ * Provider account session layer for the sidecar (spec #21, tickets
+ * #25/#26/#28).
  *
  * Custody contract:
  * - Provider credentials live in the SQLite credential store (the
@@ -58,6 +60,11 @@ function createSession(options?: { credentialStore?: AuthCredentialStore }): Age
   const slot = new InMemoryCredentialStore()
   const models = createModels({ credentials: slot })
   models.setProvider(anthropicProvider())
+  models.setProvider(kimiCodingProvider())
+  // pi-ai's Kimi flow sends no fingerprint headers and exposes no header
+  // seam; the wrapper injects the vendored KimiCLI-compatible X-Msh-* set
+  // (persisted device UUID included) on Kimi auth and API requests.
+  installKimiFingerprintFetch()
   const reLogin: ReLoginAccount[] = []
   const refresher = buildRefresher({ models, store: credentialStore, reLogin })
   const ctx: SessionContext = { models, credentialStore, slot, refresher, reLogin }
@@ -71,8 +78,8 @@ function createSession(options?: { credentialStore?: AuthCredentialStore }): Age
     listAvailableModels: () => listAvailableModels(ctx),
     prepareTurn: () => prepareTurn(ctx),
     forceRefresh: (accountRowId) => forceRefresh(ctx, accountRowId),
-    login: (interaction) => login(ctx, interaction),
-    logout: () => logout(ctx),
+    login: (provider, interaction) => login(ctx, provider, interaction),
+    logout: (provider?) => logout(ctx, provider),
     reLoginAccounts: () => [...ctx.reLogin],
   }
 }

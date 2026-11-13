@@ -7,18 +7,21 @@ import type { AgentApp } from '../index.js'
 import type { ActiveModelSelection, AgentSession, ProviderAccount } from '../session.js'
 
 /**
- * Auth HTTP surface for the gui (spec #21, tickets #25/#26).
+ * Auth HTTP surface for the gui (spec #21, tickets #25/#26/#28).
  *
  * The sidecar owns the credential store; these routes are the gui's only
  * window into it:
  *
  *   GET  /auth/status        accounts + re-login state + the resolved active
  *                            model selection (the gui's bootstrap)
- *   POST /auth/login         SSE login stream (browser flow with paste-code
- *                            fallback); terminal `done` carries the new account
+ *   POST /auth/login         SSE login stream; optional {provider} body
+ *                            (default anthropic; kimi-coding runs the RFC
+ *                            8628 device-code flow); terminal `done` carries
+ *                            the new account
  *   POST /auth/login/paste   feeds the pending manual-code prompt
- *   POST /auth/login/cancel  aborts the in-flight login
- *   POST /auth/logout        drops the provider's accounts
+ *   POST /auth/login/cancel  aborts the in-flight login (device poll included)
+ *   POST /auth/logout        drops one provider's accounts ({provider} body)
+ *                            or, without a body, every signed-in provider
  *   GET  /auth/models        the picker catalog: chat models per provider
  *                            with configured auth
  *   POST /auth/selection     validates and persists the active model
@@ -27,12 +30,14 @@ import type { ActiveModelSelection, AgentSession, ProviderAccount } from '../ses
  *                            no credential-store row id crosses the seam
  *
  * Login SSE events:
- *   auth_url  {url, instructions?}  — gui opens `url` in the system browser
- *   progress  {message}
- *   paste     {message, placeholder?} — paste fallback is pending; POST the
+ *   auth_url    {url, instructions?}  — gui opens `url` in the system browser
+ *   device_code {userCode, verificationUri, intervalSeconds?, expiresInSeconds?}
+ *                                       — device flow: show the code, open the URI
+ *   progress    {message}
+ *   paste       {message, placeholder?} — paste fallback is pending; POST the
  *                                       pasted code to /auth/login/paste
- *   done      {account}             — terminal; login succeeded
- *   error     {message}             — terminal; login failed or cancelled
+ *   done        {account}             — terminal; login succeeded
+ *   error       {message}             — terminal; login failed or cancelled
  */
 
 /** Sentinel for "the request had no parseable JSON body". */
@@ -134,9 +139,12 @@ function registerSelectionRoute(app: AgentApp, session: AgentSession): void {
 }
 
 function registerLogoutRoute(app: AgentApp, session: AgentSession, login: LoginRegistry): void {
-  app.post('/auth/logout', async () => {
+  app.post('/auth/logout', async (c) => {
     login.current?.controller.abort()
-    await session.logout()
+    const body = await readJsonBody(c)
+    const provider =
+      typeof body === 'object' && body !== null && 'provider' in body ? body.provider : undefined
+    await session.logout(typeof provider === 'string' && provider ? provider : undefined)
     return noContent()
   })
 }
@@ -169,12 +177,31 @@ function registerCancelRoute(app: AgentApp, login: LoginRegistry): void {
 function notifyLoginEvent(stream: SSEStreamingApi, event: unknown): void {
   const authEvent = event as
     | { type: 'auth_url'; url: string; instructions?: string }
+    | {
+        type: 'device_code'
+        userCode: string
+        verificationUri: string
+        intervalSeconds?: number
+        expiresInSeconds?: number
+      }
     | { type: 'progress'; message: string }
     | { type: 'info'; message: string }
   if (authEvent.type === 'auth_url') {
     void stream.writeSSE({
       event: 'auth_url',
       data: JSON.stringify({ url: authEvent.url, instructions: authEvent.instructions }),
+    })
+  } else if (authEvent.type === 'device_code') {
+    // RFC 8628 device flow (Kimi): the gui shows the user code and opens
+    // the verification URI while the sidecar polls for completion.
+    void stream.writeSSE({
+      event: 'device_code',
+      data: JSON.stringify({
+        userCode: authEvent.userCode,
+        verificationUri: authEvent.verificationUri,
+        intervalSeconds: authEvent.intervalSeconds,
+        expiresInSeconds: authEvent.expiresInSeconds,
+      }),
     })
   } else if (authEvent.type === 'progress' || authEvent.type === 'info') {
     void stream.writeSSE({
@@ -213,10 +240,25 @@ function answerPrompt(
   return Promise.reject(new Error(`unsupported prompt type: ${prompt.type}`))
 }
 
+// Validates the optional login request body: a {provider} string naming a
+// registered pi-ai provider. Absent body (or absent key) → anthropic, so
+// legacy gui clients keep working.
+function parseLoginBody(body: unknown): string | undefined {
+  if (typeof body !== 'object' || body === null) {
+    return undefined
+  }
+  const provider = 'provider' in body ? body.provider : undefined
+  return typeof provider === 'string' && provider ? provider : undefined
+}
+
 function registerLoginRoute(app: AgentApp, session: AgentSession, login: LoginRegistry): void {
-  app.post('/auth/login', (c) => {
+  app.post('/auth/login', async (c) => {
     if (login.current) {
       return c.json({ error: 'a login is already in progress' }, 409)
+    }
+    const provider = parseLoginBody(await readJsonBody(c)) ?? 'anthropic'
+    if (!session.models.getProvider(provider)) {
+      return c.json({ error: `unknown provider: ${provider}` }, 400)
     }
     const state: LoginState = {
       controller: new AbortController(),
@@ -226,7 +268,7 @@ function registerLoginRoute(app: AgentApp, session: AgentSession, login: LoginRe
     login.current = state
     return streamSSE(c, async (stream) => {
       try {
-        const account: ProviderAccount = await session.login({
+        const account: ProviderAccount = await session.login(provider, {
           signal: state.controller.signal,
           notify(event) {
             notifyLoginEvent(stream, event)

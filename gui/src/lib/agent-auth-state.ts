@@ -69,6 +69,8 @@ interface AgentAuthState {
   models?: ProviderModels[]
   /** Progress line from the sidecar while status === 'logging-in'. */
   progress?: string
+  /** Device flow is polling: show the user code, open the verification URI. */
+  deviceCodePending?: { userCode: string; verificationUri: string }
   /** Paste fallback is pending: `submitAgentPaste` will feed it. */
   pastePending?: { message: string; placeholder?: string }
   error?: string
@@ -120,6 +122,7 @@ function setAgentAuthState(next: AgentAuthState): void {
 /** Human-readable provider label for sign-in UI. */
 const PROVIDER_LABELS: Record<string, string> = {
   anthropic: 'Claude',
+  'kimi-coding': 'Kimi',
 }
 
 /**

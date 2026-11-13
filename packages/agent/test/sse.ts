@@ -191,17 +191,30 @@ function expectSseOk(response: Response): void {
 }
 
 /**
- * Opens the login SSE stream.
+ * Opens the login SSE stream, optionally naming the provider to log in to
+ * (default anthropic).
  *
  * @param {AgentApp} app - the in-process app.
+ * @param {string} [provider] - the pi-ai provider id to log in to.
  * @returns {Promise<{ response: Response; events: AsyncGenerator<SseEvent> }>} the
  *   raw response plus its parsed event stream.
  */
-async function startLoginStream(app: AgentApp): Promise<{
+async function startLoginStream(
+  app: AgentApp,
+  provider?: string,
+): Promise<{
   response: Response
   events: AsyncGenerator<SseEvent>
 }> {
-  const response = await app.request('http://127.0.0.1/auth/login', { method: 'POST' })
+  const response = await app.request('http://127.0.0.1/auth/login', {
+    method: 'POST',
+    ...(provider !== undefined
+      ? {
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ provider }),
+        }
+      : {}),
+  })
   return { response, events: readSse(response.body as ReadableStream<Uint8Array>) }
 }
 

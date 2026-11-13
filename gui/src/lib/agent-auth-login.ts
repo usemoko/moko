@@ -8,12 +8,14 @@ import { readSse } from './sse'
 import type { SseEvent } from './sse'
 
 /**
- * Provider OAuth login (spec #21, ticket #25): the sidecar runs pi's OAuth
- * flow and streams progress over SSE; this module consumes the stream, opens
- * the system browser from the `auth_url` event, surfaces the paste-code
- * fallback, and resolves with the new provider account. The credential never
- * reaches the gui — it stays in the sidecar's credential store. Progress and
- * errors are published to the global agent auth state.
+ * Provider OAuth login (spec #21, tickets #25/#28): the sidecar runs pi's
+ * OAuth flow for the chosen provider and streams progress over SSE; this
+ * module consumes the stream, opens the system browser from the `auth_url`
+ * event (or the device flow's verification URI), surfaces the paste-code
+ * fallback and the device user code, and resolves with the new provider
+ * account. The credential never reaches the gui — it stays in the sidecar's
+ * credential store. Progress and errors are published to the global agent
+ * auth state.
  */
 
 let loginAbort = undefined as AbortController | undefined
@@ -45,15 +47,17 @@ function isProviderAccount(value: unknown): value is ProviderAccount {
 }
 
 /**
- * Starts OAuth login: the sidecar runs the provider's flow and streams
- * progress. The system browser opens from the `auth_url` event. Resolves
- * with the new provider account on success; rejects with an Error on failure
- * or cancel; every rejection is converted to the `error` auth state (e.g.
- * when the sidecar is unreachable).
+ * Starts OAuth login for a provider: the sidecar runs the provider's flow
+ * (anthropic's browser flow, kimi-coding's device-code flow) and streams
+ * progress. The system browser opens from the `auth_url` / `device_code`
+ * event. Resolves with the new provider account on success; rejects with an
+ * Error on failure or cancel; every rejection is converted to the `error`
+ * auth state (e.g. when the sidecar is unreachable).
  *
+ * @param {string} provider - the pi-ai provider id to log in to.
  * @returns {Promise<ProviderAccount>} the logged-in account.
  */
-function startAgentLogin(): Promise<ProviderAccount> {
+function startAgentLogin(provider: string): Promise<ProviderAccount> {
   abortPendingLogin()
   const abort = new AbortController()
   loginAbort = abort
@@ -61,21 +65,29 @@ function startAgentLogin(): Promise<ProviderAccount> {
 
   const { promise, resolve, reject } = Promise.withResolvers<ProviderAccount>()
   void persistLoginResult(promise)
-  void runLogin(abort, { resolve, reject })
+  void runLogin(provider, abort, { resolve, reject })
   return promise
 }
 
-async function runLogin(abort: AbortController, sink: LoginSink): Promise<void> {
+async function runLogin(provider: string, abort: AbortController, sink: LoginSink): Promise<void> {
   try {
-    const body = await openLoginStream(abort.signal)
+    const body = await openLoginStream(provider, abort.signal)
     await consumeLoginStream(body, sink)
   } catch (error) {
     sink.reject(error instanceof Error ? error : new Error(String(error)))
   }
 }
 
-async function openLoginStream(signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
-  const response = await fetch(`${agentUrl}/auth/login`, { method: 'POST', signal })
+async function openLoginStream(
+  provider: string,
+  signal: AbortSignal,
+): Promise<ReadableStream<Uint8Array>> {
+  const response = await fetch(`${agentUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ provider }),
+    signal,
+  })
   if (!response.ok) {
     throw new Error(await failureMessage(response, `login failed: ${response.status}`))
   }
@@ -125,6 +137,8 @@ async function consumeLoginStream(
 async function handleLoginEvent(event: SseEvent, sink: LoginSink): Promise<void> {
   if (event.event === 'auth_url') {
     await openBrowserFromEvent(event)
+  } else if (event.event === 'device_code') {
+    await showDeviceCode(event)
   } else if (event.event === 'progress') {
     reportProgress(event)
   } else if (event.event === 'paste') {
@@ -143,6 +157,26 @@ async function openBrowserFromEvent(event: SseEvent): Promise<void> {
     // the forwarded auth_url event.
     await openUrl(parsed.url)
   }
+}
+
+// RFC 8628 device flow (Kimi): surface the user code + verification URI and
+// open the URI in the system browser (it pre-fills the code) while the
+// sidecar polls. The user confirms with the Cancel button, not by closing
+// the browser tab.
+async function showDeviceCode(event: SseEvent): Promise<void> {
+  const parsed: { userCode?: string; verificationUri?: string } = JSON.parse(event.data)
+  if (!parsed.userCode || !parsed.verificationUri) {
+    return
+  }
+  setAgentAuthState({
+    status: 'logging-in',
+    accounts: [],
+    reLogin: [],
+    deviceCodePending: { userCode: parsed.userCode, verificationUri: parsed.verificationUri },
+  })
+  await openUrl(parsed.verificationUri).catch(() => {
+    // Browser unavailable: the code + URI stay visible for manual entry.
+  })
 }
 
 function reportProgress(event: SseEvent): void {

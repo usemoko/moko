@@ -5,6 +5,7 @@ import {
   accountLabel,
   cancelAgentLogin,
   getAgentAuthState,
+  PROVIDER_LABELS,
   signOutAgent,
   startAgentLogin,
   submitAgentPaste,
@@ -12,11 +13,12 @@ import {
 } from '../lib/agent-auth'
 
 /**
- * Provider account auth surface (spec #21, ticket #25), mounted on the /chat
- * route: it renders the logged-out / logging-in / logged-in states and
- * drives the browser login flow plus the paste-code fallback. The panel is
- * provider-agnostic — the day-one provider set is anthropic (Claude), and
- * additional providers plug into the same panel.
+ * Provider account auth surface (spec #21, tickets #25/#28), mounted on the
+ * /chat route: it renders the logged-out / logging-in / logged-in states and
+ * drives the per-provider login flows — Claude's browser OAuth (with
+ * paste-code fallback) and Kimi's RFC 8628 device-code flow (user code +
+ * verification URI, cancellable) — plus the model picker behind the same
+ * panel family.
  */
 
 /**
@@ -74,6 +76,14 @@ function LoggingInPanel({ auth, pasteInput, onPasteInputChange }: PasteFormProps
   return (
     <section aria-label="Provider accounts">
       <p>Signing in… {auth.progress ?? ''}</p>
+      {auth.deviceCodePending ? (
+        <p>
+          Enter code <strong>{auth.deviceCodePending.userCode}</strong> at{' '}
+          <a href={auth.deviceCodePending.verificationUri}>
+            {auth.deviceCodePending.verificationUri}
+          </a>
+        </p>
+      ) : undefined}
       <button type="button" onClick={() => void cancelAgentLogin()}>
         Cancel
       </button>
@@ -89,14 +99,17 @@ function LoggedOutPanel({ auth }: { auth: AgentAuthState }) {
     <section aria-label="Provider accounts">
       <p>{auth.status === 'error' ? 'sign-in failed' : 'not signed in'}</p>
       {auth.error ? <p role="alert">{auth.error}</p> : undefined}
-      <button
-        type="button"
-        onClick={() => {
-          void startAgentLogin()
-        }}
-      >
-        Sign in with Claude
-      </button>
+      {Object.entries(PROVIDER_LABELS).map(([provider, label]) => (
+        <button
+          key={provider}
+          type="button"
+          onClick={() => {
+            void startAgentLogin(provider)
+          }}
+        >
+          Sign in with {label}
+        </button>
+      ))}
     </section>
   )
 }

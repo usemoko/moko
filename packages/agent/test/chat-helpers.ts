@@ -218,11 +218,13 @@ async function startChatStream(
 
 export {
   assistantReply,
+  AnthropicMock,
   CHAT_CREDENTIAL,
   jsonError,
   mockAnthropicApi,
   sseResponse,
   startChatStream,
   type AnthropicCalls,
+  type AnthropicMockOptions,
   type MessagesRequest,
 }
