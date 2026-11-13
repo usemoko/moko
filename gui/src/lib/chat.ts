@@ -109,10 +109,10 @@ async function runChat(
 async function runChatSafely(
   messages: ChatMessage[],
   handlers: ChatHandlers,
-  controller: AbortController,
+  signal: AbortSignal,
 ): Promise<void> {
   try {
-    await runChat(messages, handlers, controller.signal)
+    await runChat(messages, handlers, signal)
   } catch (error) {
     handlers.onError(chatErrorMessage(error))
   }
