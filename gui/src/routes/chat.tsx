@@ -6,8 +6,13 @@ import { createRoute } from '@tanstack/react-router'
 import { useEffect, useReducer, useState } from 'react'
 
 import { ClaudeAuthSection } from '../components/claude-auth-section'
-import { streamChat } from '../lib/chat'
-import type { ChatRequest } from '../lib/chat'
+import {
+  getConversationState,
+  retryChatTurn,
+  sendChatMessage,
+  subscribeConversation,
+} from '../lib/chat-conversation'
+import type { ConversationMessage } from '../lib/chat-conversation'
 import { getClaudeAuthState, subscribeClaudeAuth } from '../lib/claude-auth'
 import { Route as rootRoute } from './__root'
 
@@ -16,96 +21,6 @@ export const Route = createRoute({
   path: '/chat',
   component: Chat,
 })
-
-interface ConversationMessage {
-  id: number
-  role: 'user' | 'assistant'
-  content: string
-}
-
-interface ChatState {
-  messages: ConversationMessage[]
-  streaming: boolean
-  error: string | undefined
-}
-
-/**
- * In-memory conversation store (spec #19): the /chat route keeps the whole
- * conversation in memory and resends it to the sidecar on every turn. There
- * is deliberately no persistence.
- */
-
-let state: ChatState = { messages: [], streaming: false, error: undefined }
-let nextId = 0
-let pendingUser = undefined as string | undefined
-let request = undefined as ChatRequest | undefined
-
-const listeners = new Set<() => void>()
-
-function emit(): void {
-  for (const listener of listeners) {
-    listener()
-  }
-}
-
-function setState(patch: Partial<ChatState>): void {
-  state = { ...state, ...patch }
-  emit()
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
-
-function getState(): ChatState {
-  return state
-}
-
-function appendDelta(id: number, delta: string): void {
-  setState({
-    messages: state.messages.map((m) => (m.id === id ? { ...m, content: m.content + delta } : m)),
-  })
-}
-
-function setContent(id: number, content: string): void {
-  setState({ messages: state.messages.map((m) => (m.id === id ? { ...m, content } : m)) })
-}
-
-function dropLast(): void {
-  setState({ messages: state.messages.slice(0, -1) })
-}
-
-function send(text: string): void {
-  request?.abort()
-  setState({ error: undefined, streaming: true })
-  pendingUser = text
-  nextId += 2
-  const messages: ConversationMessage[] = [
-    ...state.messages,
-    { id: nextId - 1, role: 'user', content: text },
-    { id: nextId, role: 'assistant', content: '' },
-  ]
-  setState({ messages })
-  const history = messages.map(({ role, content }) => ({ role, content }))
-  request = streamChat(history, {
-    onDelta: (delta) => appendDelta(nextId, delta),
-    onDone: (reply) => {
-      setContent(nextId, reply)
-      setState({ streaming: false })
-    },
-    onError: (message) => {
-      dropLast()
-      setState({ error: message, streaming: false })
-    },
-  })
-}
-
-function retry(): void {
-  if (pendingUser !== undefined) {
-    send(pendingUser)
-  }
-}
 
 interface ConversationViewProps {
   messages: ConversationMessage[]
@@ -188,8 +103,8 @@ function Composer({ disabled, onSubmit }: ComposerProps) {
 function Chat() {
   const [, bump] = useReducer((count: number) => count + 1, 0)
   useEffect(() => subscribeClaudeAuth(bump), [])
-  useEffect(() => subscribe(bump), [])
-  const { messages, streaming, error } = getState()
+  useEffect(() => subscribeConversation(bump), [])
+  const { messages, streaming, error } = getConversationState()
   const loggedIn = getClaudeAuthState().status === 'logged-in'
   return (
     <main className="container">
@@ -197,8 +112,8 @@ function Chat() {
       {loggedIn ? (
         <>
           <ConversationView messages={messages} streaming={streaming} />
-          {error ? <ChatError message={error} onRetry={retry} /> : undefined}
-          <Composer disabled={streaming} onSubmit={send} />
+          {error ? <ChatError message={error} onRetry={retryChatTurn} /> : undefined}
+          <Composer disabled={streaming} onSubmit={sendChatMessage} />
         </>
       ) : (
         <ClaudeAuthSection />

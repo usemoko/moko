@@ -27,8 +27,6 @@ interface ChatHandlers {
 interface ChatRequest {
   /** Aborts the turn; the pending handlers' onError runs with the abort message. */
   abort: () => void
-  /** Settles once the terminal handler has run. */
-  finished: Promise<void>
 }
 
 async function consumeChatStream(response: Response, handlers: ChatHandlers): Promise<void> {
@@ -82,19 +80,17 @@ async function runChatSafely(
 
 /**
  * Starts one chat turn: POSTs the full conversation to the sidecar and
- * streams the reply through the handlers. The returned `finished` promise
- * never rejects; failures arrive via `onError`.
+ * streams the reply through the handlers. Failures arrive via `onError`;
+ * the returned handle only aborts.
  *
  * @param {ChatMessage[]} messages - the full conversation, caller-owned.
  * @param {ChatHandlers} handlers - terminal and delta callbacks.
- * @returns {ChatRequest} the abort handle and completion promise.
+ * @returns {ChatRequest} the abort handle.
  */
 function streamChat(messages: ChatMessage[], handlers: ChatHandlers): ChatRequest {
   const controller = new AbortController()
-  return {
-    abort: () => controller.abort(),
-    finished: runChatSafely(messages, handlers, controller),
-  }
+  void runChatSafely(messages, handlers, controller)
+  return { abort: () => controller.abort() }
 }
 
 export { streamChat, type ChatHandlers, type ChatMessage, type ChatRequest }
