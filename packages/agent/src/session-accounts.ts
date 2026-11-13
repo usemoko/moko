@@ -90,6 +90,13 @@ function fallbackSelection(
   return { provider: row.provider, account: accountKeyOf(row), model: model.id }
 }
 
+// Active (not disabled) provider accounts, secret-free.
+function listAccounts(ctx: SessionContext): Promise<ProviderAccount[]> {
+  return Promise.resolve(
+    ctx.credentialStore.listAuthCredentials().map((row) => toProviderAccount(row)),
+  )
+}
+
 /**
  * Removes one provider account: soft-deletes its row, re-homes the active
  * model selection to a sensible remaining account when it pointed at the

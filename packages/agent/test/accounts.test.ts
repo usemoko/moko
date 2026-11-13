@@ -19,6 +19,7 @@ import {
   expectDoneAccount,
   expectDoneText,
   expectEvent,
+  expectProgress,
   expectSseOk,
   readSse,
 } from './sse'
@@ -141,6 +142,9 @@ async function loginAnthropic(
   const stream = await startJsonLoginStream(app, { provider: 'anthropic', type: 'oauth' })
   expectSseOk(stream.response)
   await completePasteLogin(app, stream.events, `code-${String(expected.email ?? '')}`)
+  // pi reports the token exchange as progress between the paste and done
+  // (same wire contract as auth.test.ts's loginToDone).
+  await expectProgress(stream.events, 'Exchanging')
   return expectDoneAccount(stream.events, expected)
 }
 
