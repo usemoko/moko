@@ -1,0 +1,9 @@
+# typescript
+/src/env.ts
+/dist
+*.tsbuildinfo
+
+# varlock
+.env
+.env.*
+!.env.schema

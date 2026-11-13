@@ -1,0 +1,27 @@
+{
+  "name": "@moko/agent",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "dev": "pnpm run build && pnpm run start:local",
+    "build": "pnpm run env:generate && tsc -b",
+    "check-types": "pnpm run env:generate && tsc -b",
+    "start:local": "varlock run -- node ./dist/local.js",
+    "env:generate": "varlock codegen",
+    "test": "vp test run"
+  },
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "catalog:",
+    "@earendil-works/pi-ai": "catalog:",
+    "@hono/node-server": "catalog:",
+    "hono": "catalog:",
+    "varlock": "catalog:"
+  },
+  "devDependencies": {
+    "@moko/config": "workspace:*",
+    "typescript": "catalog:"
+  }
+}

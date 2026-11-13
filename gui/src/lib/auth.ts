@@ -48,7 +48,7 @@ async function restoreSession(): Promise<void> {
     return
   }
   restored = true
-  token = (await invoke<string | null>('keychain_get_token')) ?? undefined
+  token = (await invoke<string | null>('keychain_get_token', { key: 'auth-token' })) ?? undefined
   emit()
 }
 
@@ -81,7 +81,7 @@ async function signOut(serverUrl: string): Promise<void> {
     }
   }
   token = undefined
-  await invoke('keychain_delete_token')
+  await invoke('keychain_delete_token', { key: 'auth-token' })
   emit()
 }
 

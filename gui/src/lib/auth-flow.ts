@@ -141,7 +141,7 @@ async function completeFlow(flow: PendingFlow, code: string | null): Promise<voi
       throw new Error('deep link missing code')
     }
     const token = await exchangeCode(code, flow.verifier)
-    await invoke('keychain_set_token', { token })
+    await invoke('keychain_set_token', { key: 'auth-token', value: token })
     setSession(token)
     flow.resolve()
   } catch (error) {

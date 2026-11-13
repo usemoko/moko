@@ -12,6 +12,7 @@
   "dependencies": {
     "@moko/auth": "workspace:*",
     "@moko/contract": "workspace:*",
+    "@moko/ui": "workspace:*",
     "@orpc/client": "catalog:",
     "@orpc/tanstack-query": "catalog:",
     "@tanstack/react-query": "catalog:",
