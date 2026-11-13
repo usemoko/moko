@@ -1,5 +1,6 @@
 import { createCredentialStore } from '@moko/agent-auth'
 import type { AuthCredentialStore } from '@moko/agent-auth'
+import { expect } from 'vite-plus/test'
 
 import { createAgentApp } from '../src/index'
 import type { AgentApp } from '../src/index'
