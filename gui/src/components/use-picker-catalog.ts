@@ -9,7 +9,10 @@ import { getAgentAuthState, refreshAgentModels, subscribeAgentAuth } from '../li
  * an unreachable sidecar leaves the previous catalog standing.
  */
 
-// The account keys, joined: a stable "account set changed" signal.
+/**
+ * The account keys, joined: a stable "account set changed" signal.
+ * @returns The account keys joined by newlines.
+ */
 function accountSetKeys(): string {
   return getAgentAuthState()
     .accounts.map((account) => account.key)
