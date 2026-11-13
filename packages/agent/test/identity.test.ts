@@ -122,7 +122,8 @@ describe('applyAnthropicIdentity', () => {
     expect(calls).toHaveLength(1)
     expect(refreshed).toMatchObject({
       accountId: 'b3d4...uuid',
-      email: 'Ada@Example.com ',
+      // The applied email is trimmed; the raw fetch stays provider-verbatim.
+      email: 'Ada@Example.com',
     })
     expect(refreshed.orgId).toBeUndefined()
     expect(refreshed.orgName).toBeUndefined()
