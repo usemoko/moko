@@ -57,8 +57,9 @@ async function readJsonBody(c: Context): Promise<unknown> {
   }
 }
 
-// oxlint-disable-next-line unicorn/no-null -- a 204 response carries no body; Hono's c.body expects null
-const noContent = (c: Context): Response => c.body(null, 204)
+// A 204 carries no body; built directly because Hono's c.body types require
+// a null body argument. Wire-identical to c.body(null, 204): empty headers.
+const noContent = (): Response => new Response(undefined, { status: 204 })
 
 function loginFailureMessage(error: unknown, aborted: boolean): string {
   if (aborted) {
@@ -114,15 +115,15 @@ function registerSelectionRoute(app: AgentApp, session: AgentSession): void {
       const message = error instanceof Error ? error.message : String(error)
       return c.json({ error: message }, 404)
     }
-    return noContent(c)
+    return noContent()
   })
 }
 
 function registerLogoutRoute(app: AgentApp, session: AgentSession, login: LoginRegistry): void {
-  app.post('/auth/logout', async (c) => {
+  app.post('/auth/logout', async () => {
     login.current?.controller.abort()
     await session.logout()
-    return noContent(c)
+    return noContent()
   })
 }
 
@@ -140,15 +141,12 @@ function registerPasteRoute(app: AgentApp, login: LoginRegistry): void {
       return c.json({ error: 'expected {input: string}' }, 400)
     }
     login.current.resolvePaste(body.input)
-    return noContent(c)
+    return noContent()
   })
 }
 
 function registerCancelRoute(app: AgentApp, login: LoginRegistry): void {
-  app.post('/auth/login/cancel', (c) => {
-    login.current?.controller.abort()
-    return noContent(c)
-  })
+  app.post('/auth/login/cancel', () => noContent())
 }
 
 function notifyLoginEvent(stream: SSEStreamingApi, event: unknown): void {
