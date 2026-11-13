@@ -13,11 +13,7 @@ export type AgentApp = Hono
  * the Tauri production origins (macOS/Linux, Windows). All are cross-origin
  * to the sidecar, so each needs CORS to read sidecar responses.
  */
-export const GUI_WEBVIEW_ORIGINS = [
-  'http://localhost:1420',
-  'tauri://localhost',
-  'http://tauri.localhost',
-]
+const GUI_WEBVIEW_ORIGINS = ['http://localhost:1420', 'tauri://localhost', 'http://tauri.localhost']
 
 /**
  * UI-agnostic HTTP surface of the @moko/agent sidecar.
@@ -28,7 +24,7 @@ export const GUI_WEBVIEW_ORIGINS = [
  *   `MOKO_CREDENTIAL_STORE_PATH`, else the platform app-data dir).
  * @returns {AgentApp} the Hono app, ready to serve or exercise in-process.
  */
-export function createAgentApp(options?: { session?: AgentSession }): AgentApp {
+function createAgentApp(options?: { session?: AgentSession }): AgentApp {
   const app = new Hono()
   const session = options?.session ?? createSession()
 
@@ -49,5 +45,10 @@ export function createAgentApp(options?: { session?: AgentSession }): AgentApp {
   return app
 }
 
-export { createSession } from './session.js'
-export type { AgentSession, ProviderAccount, ReLoginAccount } from './session.js'
+export { createAgentApp, GUI_WEBVIEW_ORIGINS }
+export {
+  createSession,
+  type AgentSession,
+  type ProviderAccount,
+  type ReLoginAccount,
+} from './session.js'

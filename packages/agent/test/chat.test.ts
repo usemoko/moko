@@ -13,7 +13,7 @@ import {
   sseResponse,
   startChatStream,
 } from './chat-helpers'
-import { postJson, tokenResponse, useTempCredentialStore } from './helpers'
+import { createTempCredentialStore, postJson, tokenResponse } from './helpers'
 import type { TempCredentialStore } from './helpers'
 import { expectDelta, expectDoneText, expectError, expectSseOk } from './sse'
 
@@ -28,19 +28,33 @@ import { expectDelta, expectDoneText, expectError, expectSseOk } from './sse'
 let temp = undefined as TempCredentialStore | undefined
 const stores: AuthCredentialStore[] = []
 
-afterEach(() => {
+afterEach(async () => {
   vi.unstubAllGlobals()
-  temp?.cleanup(stores.splice(0))
+  await temp?.cleanup(stores.splice(0))
   temp = undefined
 })
 
 // Seeds one provider account and serves it through a fresh session/app.
-function appWithAccount(credential: typeof CHAT_CREDENTIAL = CHAT_CREDENTIAL): AgentApp {
-  temp = useTempCredentialStore()
+async function appWithAccount(
+  credential: typeof CHAT_CREDENTIAL = CHAT_CREDENTIAL,
+): Promise<{ app: AgentApp; store: AuthCredentialStore }> {
+  temp = await createTempCredentialStore()
   const store = createCredentialStore(temp.path)
   stores.push(store)
   store.upsertAuthCredential('anthropic', credential)
-  return createAgentApp({ session: createSession({ credentialStore: store }) })
+  return { app: createAgentApp({ session: createSession({ credentialStore: store }) }), store }
+}
+
+// Reads /auth/status as a typed body.
+async function authStatus(app: AgentApp): Promise<{
+  accounts: unknown[]
+  reLogin: { provider: string; cause: string }[]
+}> {
+  const status = await app.request('http://127.0.0.1/auth/status')
+  return (await status.json()) as {
+    accounts: unknown[]
+    reLogin: { provider: string; cause: string }[]
+  }
 }
 
 const USER_HI = [{ role: 'user', content: 'Hi' }]
@@ -48,7 +62,7 @@ const USER_HI = [{ role: 'user', content: 'Hi' }]
 describe('POST /chat streaming', () => {
   it('streams text deltas then a terminal done with the full reply', async () => {
     const api = mockAnthropicApi({ messages: () => sseResponse(assistantReply('Hel', 'lo')) })
-    const app = appWithAccount()
+    const { app } = await appWithAccount()
 
     const chat = await startChatStream(app, USER_HI)
     expectSseOk(chat.response)
@@ -62,7 +76,7 @@ describe('POST /chat streaming', () => {
 
   it('carries the full conversation history to Anthropic on multi-turn chats', async () => {
     const api = mockAnthropicApi({ messages: () => sseResponse(assistantReply('Fine, thanks')) })
-    const app = appWithAccount()
+    const { app } = await appWithAccount()
     const history = [
       { role: 'user', content: 'Hi' },
       { role: 'assistant', content: 'Hello!' },
@@ -93,7 +107,7 @@ describe('POST /chat transparent refresh', () => {
       token: () => tokenResponse('sk-ant-oat01-refreshed', 'refreshed-refresh'),
     })
     const expired = { ...CHAT_CREDENTIAL, expires: Date.now() - 1000 }
-    const app = appWithAccount(expired)
+    const { app } = await appWithAccount(expired)
 
     const chat = await startChatStream(app, USER_HI)
     await expectDelta(chat.events, 'fresh')
@@ -118,17 +132,13 @@ describe('POST /chat transparent refresh', () => {
         ),
     })
     const expired = { ...CHAT_CREDENTIAL, expires: Date.now() - 1000 }
-    const app = appWithAccount(expired)
+    const { app } = await appWithAccount(expired)
 
     const chat = await postJson(app, '/chat', { messages: USER_HI })
     expect(chat.status).toBe(401)
 
-    const status = await app.request('http://127.0.0.1/auth/status')
-    const body = (await status.json()) as {
-      accounts: unknown[]
-      reLogin: { provider: string; cause: string }[]
-    }
     // The dead account is soft-disabled and reported as needing a re-login.
+    const body = await authStatus(app)
     expect(body.accounts).toEqual([])
     expect(body.reLogin).toHaveLength(1)
     expect(body.reLogin[0]?.provider).toBe('anthropic')
@@ -145,11 +155,7 @@ describe('POST /chat 401 refresh and retry', () => {
           : sseResponse(assistantReply('Back again')),
       token: () => tokenResponse('sk-ant-oat01-rotated', 'rotated-refresh'),
     })
-    temp = useTempCredentialStore()
-    const store = createCredentialStore(temp.path)
-    stores.push(store)
-    store.upsertAuthCredential('anthropic', CHAT_CREDENTIAL)
-    const app = createAgentApp({ session: createSession({ credentialStore: store }) })
+    const { app, store } = await appWithAccount()
 
     const chat = await startChatStream(app, USER_HI)
     await expectDelta(chat.events, 'Back again')
@@ -173,7 +179,7 @@ describe('POST /chat 401 refresh and retry', () => {
           : sseResponse(assistantReply('ok')),
       token: () => tokenResponse('sk-ant-oat01-rotated', 'rotated-refresh'),
     })
-    const app = appWithAccount()
+    const { app } = await appWithAccount()
 
     const chat = await startChatStream(app, USER_HI)
     await expectDelta(chat.events, 'ok')
@@ -186,7 +192,7 @@ describe('POST /chat 401 refresh and retry', () => {
 describe('POST /chat request validation', () => {
   it('returns a 401 JSON error when no provider account is stored', async () => {
     mockAnthropicApi({ messages: () => sseResponse(assistantReply('unreachable')) })
-    const app = appWithAccount()
+    const { app } = await appWithAccount()
     await app.request('http://127.0.0.1/auth/logout', { method: 'POST' })
 
     const response = await postJson(app, '/chat', { messages: USER_HI })
@@ -196,7 +202,7 @@ describe('POST /chat request validation', () => {
   })
 
   it('rejects malformed conversation payloads with 400', async () => {
-    const app = appWithAccount()
+    const { app } = await appWithAccount()
     const noMessages = await postJson(app, '/chat', {})
     expect(noMessages.status).toBe(400)
     const badRole = await postJson(app, '/chat', {
@@ -209,7 +215,7 @@ describe('POST /chat request validation', () => {
 describe('POST /chat upstream errors', () => {
   it('emits a terminal error event when Anthropic fails mid-request', async () => {
     mockAnthropicApi({ messages: () => jsonError(500, 'api_error', 'upstream exploded') })
-    const app = appWithAccount()
+    const { app } = await appWithAccount()
 
     const chat = await startChatStream(app, USER_HI)
     expectSseOk(chat.response)

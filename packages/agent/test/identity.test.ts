@@ -24,13 +24,25 @@ const RECORDED_BOOTSTRAP_PAYLOAD = {
   },
 }
 
-/** A stub fetch returning the recorded bootstrap payload, recording the call. */
+/**
+ * A stub fetch returning the recorded bootstrap payload, recording the call.
+ *
+ * @param {{ url: string; init?: RequestInit }[]} recording - observed-call sink.
+ * @returns {FetchLike} the stub fetch.
+ */
 function stubFetch(recording: { url: string; init?: RequestInit }[]): FetchLike {
   return (url, init) => {
     recording.push({ url, init })
     return Promise.resolve(Response.json(RECORDED_BOOTSTRAP_PAYLOAD))
   }
 }
+
+// A stub fetch answering with a non-ok (401) response.
+const unauthorizedFetch: FetchLike = () =>
+  Promise.resolve(new Response('nope', { status: 401, headers: { 'content-type': 'text/plain' } }))
+
+// A stub fetch rejecting with a network error.
+const networkDownFetch: FetchLike = () => Promise.reject(new Error('network down'))
 
 function oauth(overrides: Partial<OAuthCredential> = {}): OAuthCredential {
   return {
@@ -68,74 +80,81 @@ describe('fetchAnthropicBootstrapIdentity', () => {
   })
 
   it('throws on a non-ok bootstrap response', async () => {
-    const failing: FetchLike = () =>
-      Promise.resolve(
-        new Response('nope', { status: 401, headers: { 'content-type': 'text/plain' } }),
-      )
-    await expect(fetchAnthropicBootstrapIdentity('access-1', failing)).rejects.toThrow('status=401')
+    await expect(fetchAnthropicBootstrapIdentity('access-1', unauthorizedFetch)).rejects.toThrow(
+      'status=401',
+    )
   })
 })
 
+async function fillsIdentityAtLogin(): Promise<void> {
+  const calls: { url: string; init?: RequestInit }[] = []
+  const withIdentity = await applyAnthropicIdentity(oauth(), 'login', stubFetch(calls))
+
+  expect(withIdentity).toMatchObject({
+    accountId: 'b3d4...uuid',
+    email: 'Ada@Example.com',
+    orgId: '7c9e...uuid',
+    orgName: 'Example Org',
+  })
+  expect(calls).toHaveLength(1)
+}
+
+async function skipsBootstrapWhenIdentityComplete(): Promise<void> {
+  const calls: { url: string; init?: RequestInit }[] = []
+  const complete = oauth({
+    accountId: 'existing',
+    email: 'existing@example.com',
+    orgId: 'existing-org',
+  })
+  const result = await applyAnthropicIdentity(complete, 'login', stubFetch(calls))
+  expect(result).toBe(complete)
+  expect(calls).toHaveLength(0)
+}
+
+async function neverCapturesOrgDuringRefresh(): Promise<void> {
+  const calls: { url: string; init?: RequestInit }[] = []
+  const stored = oauth({ email: 'me@example.com', orgId: 'stored-org', orgName: 'Stored Org' })
+  const refreshed = await applyAnthropicIdentity(stored, 'refresh', stubFetch(calls))
+
+  // The stored org carries forward; the bootstrap org is NOT applied.
+  expect(refreshed).toMatchObject({ orgId: 'stored-org', orgName: 'Stored Org' })
+  // email already present → no bootstrap call needed
+  expect(calls).toHaveLength(0)
+}
+
+async function fillsAccountButNotOrgAtRefresh(): Promise<void> {
+  const calls: { url: string; init?: RequestInit }[] = []
+  const stored = oauth()
+  const refreshed = await applyAnthropicIdentity(stored, 'refresh', stubFetch(calls))
+
+  // Identity-less stored credential: refresh recovers account/email but
+  // deliberately does not capture org (re-keying on refresh is avoided).
+  expect(calls).toHaveLength(1)
+  expect(refreshed).toMatchObject({
+    accountId: 'b3d4...uuid',
+    // The applied email is trimmed; the raw fetch stays provider-verbatim.
+    email: 'Ada@Example.com',
+  })
+  expect(refreshed.orgId).toBeUndefined()
+  expect(refreshed.orgName).toBeUndefined()
+}
+
+async function returnsInputOnBootstrapFailure(): Promise<void> {
+  const credential = oauth()
+  const result = await applyAnthropicIdentity(credential, 'login', networkDownFetch)
+  expect(result).toBe(credential)
+  expect(result.accountId).toBeUndefined()
+}
+
 describe('applyAnthropicIdentity', () => {
-  it('fills account and org identity at login when the token omitted it', async () => {
-    const calls: { url: string; init?: RequestInit }[] = []
-    const withIdentity = await applyAnthropicIdentity(oauth(), 'login', stubFetch(calls))
-
-    expect(withIdentity).toMatchObject({
-      accountId: 'b3d4...uuid',
-      email: 'Ada@Example.com',
-      orgId: '7c9e...uuid',
-      orgName: 'Example Org',
-    })
-    expect(calls).toHaveLength(1)
-  })
-
-  it('skips the bootstrap call when identity is already complete', async () => {
-    const calls: { url: string; init?: RequestInit }[] = []
-    const complete = oauth({
-      accountId: 'existing',
-      email: 'existing@example.com',
-      orgId: 'existing-org',
-    })
-    const result = await applyAnthropicIdentity(complete, 'login', stubFetch(calls))
-    expect(result).toBe(complete)
-    expect(calls).toHaveLength(0)
-  })
-
-  it('never captures org identity during refresh', async () => {
-    const calls: { url: string; init?: RequestInit }[] = []
-    const stored = oauth({ email: 'me@example.com', orgId: 'stored-org', orgName: 'Stored Org' })
-    const refreshed = await applyAnthropicIdentity(stored, 'refresh', stubFetch(calls))
-
-    // The stored org carries forward; the bootstrap org is NOT applied.
-    expect(refreshed).toMatchObject({ orgId: 'stored-org', orgName: 'Stored Org' })
-    expect(calls).toHaveLength(0) // email already present → no bootstrap call needed
-  })
-
-  it('fills account identity but never org at refresh', async () => {
-    const calls: { url: string; init?: RequestInit }[] = []
-    const stored = oauth()
-    const refreshed = await applyAnthropicIdentity(stored, 'refresh', stubFetch(calls))
-
-    // Identity-less stored credential: refresh recovers account/email but
-    // deliberately does not capture org (re-keying on refresh is avoided).
-    expect(calls).toHaveLength(1)
-    expect(refreshed).toMatchObject({
-      accountId: 'b3d4...uuid',
-      // The applied email is trimmed; the raw fetch stays provider-verbatim.
-      email: 'Ada@Example.com',
-    })
-    expect(refreshed.orgId).toBeUndefined()
-    expect(refreshed.orgName).toBeUndefined()
-  })
-
-  it('returns the input unchanged when the bootstrap call fails', async () => {
-    const failing: FetchLike = () => Promise.reject(new Error('network down'))
-    const credential = oauth()
-    const result = await applyAnthropicIdentity(credential, 'login', failing)
-    expect(result).toBe(credential)
-    expect(result.accountId).toBeUndefined()
-  })
+  it('fills account and org identity at login when the token omitted it', fillsIdentityAtLogin)
+  it(
+    'skips the bootstrap call when identity is already complete',
+    skipsBootstrapWhenIdentityComplete,
+  )
+  it('never captures org identity during refresh', neverCapturesOrgDuringRefresh)
+  it('fills account identity but never org at refresh', fillsAccountButNotOrgAtRefresh)
+  it('returns the input unchanged when the bootstrap call fails', returnsInputOnBootstrapFailure)
 })
 
 describe('resolveCredentialIdentityKey', () => {
@@ -161,58 +180,76 @@ describe('resolveCredentialIdentityKey', () => {
     ).toBe('account:acc-1')
   })
 
-  it('is null for api keys and identity-less oauth', () => {
-    expect(resolveCredentialIdentityKey('anthropic', { type: 'api_key', key: 'sk-1' })).toBeNull()
-    expect(resolveCredentialIdentityKey('anthropic', oauth())).toBeNull()
+  it('is undefined for api keys and identity-less oauth', () => {
+    expect(
+      resolveCredentialIdentityKey('anthropic', { type: 'api_key', key: 'sk-1' }),
+    ).toBeUndefined()
+    expect(resolveCredentialIdentityKey('anthropic', oauth())).toBeUndefined()
   })
 })
 
+function matchesApiKeysOnExactKeyEquality(): void {
+  const existing = { type: 'api_key' as const, key: 'sk-1' }
+  expect(
+    matchesReplacementCredential({
+      provider: 'anthropic',
+      existing,
+      incoming: { type: 'api_key', key: 'sk-1' },
+    }),
+  ).toBe(true)
+  expect(
+    matchesReplacementCredential({
+      provider: 'anthropic',
+      existing,
+      incoming: { type: 'api_key', key: 'sk-2' },
+    }),
+  ).toBe(false)
+}
+
+function matchesOauthOnEqualIdentityKeysOnly(): void {
+  const existing = oauth({ email: 'me@example.com', orgId: 'org-1' })
+  const existingIdentityKey = 'email:me@example.com|org:org-1'
+  expect(
+    matchesReplacementCredential({
+      provider: 'anthropic',
+      existing,
+      existingIdentityKey,
+      incoming: oauth({ email: 'me@example.com', orgId: 'org-1' }),
+    }),
+  ).toBe(true)
+  expect(
+    matchesReplacementCredential({
+      provider: 'anthropic',
+      existing,
+      existingIdentityKey,
+      incoming: oauth({ email: 'me@example.com', orgId: 'org-2' }),
+    }),
+  ).toBe(false)
+  // A base identifier that merely repeats the org id claims nothing.
+  expect(
+    matchesReplacementCredential({
+      provider: 'anthropic',
+      existing,
+      existingIdentityKey,
+      incoming: oauth({ email: 'me@example.com', accountId: 'org-1', orgId: 'org-1' }),
+    }),
+  ).toBe(false)
+}
+
+function matchesOnlyWhenTypesMatch(): void {
+  expect(
+    matchesReplacementCredential({
+      provider: 'anthropic',
+      existing: { type: 'api_key', key: 'sk-1' },
+      incoming: oauth(),
+    }),
+  ).toBe(false)
+}
+
 describe('matchesReplacementCredential', () => {
-  it('api keys match only on exact key equality', () => {
-    const existing = { type: 'api_key' as const, key: 'sk-1' }
-    expect(
-      matchesReplacementCredential('anthropic', existing, null, { type: 'api_key', key: 'sk-1' }),
-    ).toBe(true)
-    expect(
-      matchesReplacementCredential('anthropic', existing, null, { type: 'api_key', key: 'sk-2' }),
-    ).toBe(false)
-  })
-
-  it('oauth matches on equal identity keys only', () => {
-    const existing = oauth({ email: 'me@example.com', orgId: 'org-1' })
-    const key = 'email:me@example.com|org:org-1'
-    expect(
-      matchesReplacementCredential(
-        'anthropic',
-        existing,
-        key,
-        oauth({ email: 'me@example.com', orgId: 'org-1' }),
-      ),
-    ).toBe(true)
-    expect(
-      matchesReplacementCredential(
-        'anthropic',
-        existing,
-        key,
-        oauth({ email: 'me@example.com', orgId: 'org-2' }),
-      ),
-    ).toBe(false)
-    // A base identifier that merely repeats the org id claims nothing.
-    expect(
-      matchesReplacementCredential(
-        'anthropic',
-        existing,
-        key,
-        oauth({ email: 'me@example.com', accountId: 'org-1', orgId: 'org-1' }),
-      ),
-    ).toBe(false)
-  })
-
-  it('types must match', () => {
-    expect(
-      matchesReplacementCredential('anthropic', { type: 'api_key', key: 'sk-1' }, null, oauth()),
-    ).toBe(false)
-  })
+  it('api keys match only on exact key equality', matchesApiKeysOnExactKeyEquality)
+  it('oauth matches on equal identity keys only', matchesOauthOnEqualIdentityKeysOnly)
+  it('types must match', matchesOnlyWhenTypesMatch)
 })
 
 describe('grant TTL constant', () => {
