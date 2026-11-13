@@ -72,7 +72,9 @@ function registerStatusRoute(app: AgentApp, session: AgentSession): void {
   app.get('/auth/status', async (c) => {
     const accounts = await session.listAccounts()
     const selection = await session.getActiveSelection()
-    return c.json({ accounts, reLogin: session.reLoginAccounts(), selection: selection ?? null })
+    // getActiveSelection resolves to undefined when unset; JSON.stringify
+    // drops undefined-valued keys, keeping the payload free of null.
+    return c.json({ accounts, reLogin: session.reLoginAccounts(), selection })
   })
 }
 
