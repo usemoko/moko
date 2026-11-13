@@ -9,6 +9,17 @@ import type { AgentSession } from './session.js'
 export type AgentApp = Hono
 
 /**
+ * Origins the gui webview loads from: the Vite dev server (`tauri dev`) and
+ * the Tauri production origins (macOS/Linux, Windows). All are cross-origin
+ * to the sidecar, so each needs CORS to read sidecar responses.
+ */
+export const GUI_WEBVIEW_ORIGINS = [
+  'http://localhost:1420',
+  'tauri://localhost',
+  'http://tauri.localhost',
+]
+
+/**
  * UI-agnostic HTTP surface of the @moko/agent sidecar.
  *
  * @param {object} [options] - optional dependencies.
@@ -21,12 +32,10 @@ export function createAgentApp(options?: { session?: AgentSession }): AgentApp {
   const app = new Hono()
   const session = options?.session ?? createSession()
 
-  // The gui webview (Vite dev origin / Tauri origins) is cross-origin to the
-  // sidecar, so the browser needs CORS headers to read any response.
   app.use(
-    '*',
+    '/*',
     cors({
-      origin: ['http://localhost:1420', 'tauri://localhost', 'http://tauri.localhost'],
+      origin: GUI_WEBVIEW_ORIGINS,
       allowMethods: ['GET', 'POST', 'OPTIONS'],
       allowHeaders: ['Content-Type'],
     }),
