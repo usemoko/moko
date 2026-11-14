@@ -121,17 +121,20 @@ async function deleteAccount(
   const deletedId = row.id
   ctx.credentialStore.deleteAuthCredential(deletedId, 'removed')
   const persisted = ctx.credentialStore.getActiveSelection()
-  if (persisted?.accountId === deletedId) {
+  // Re-home when the selection pointed at the removed row, or when none was
+  // persisted: with several accounts the single-account default does not
+  // resolve, so deleting one would otherwise strand the chat on a null
+  // selection while accounts remain.
+  if (persisted === undefined || persisted.accountId === deletedId) {
     const fallback = fallbackSelection(ctx, deletedId, provider)
-    if (fallback) {
-      const fallbackRow = findAccountRow(ctx, fallback.provider, fallback.account)
-      if (fallbackRow) {
-        ctx.credentialStore.setActiveSelection({
-          provider: fallback.provider,
-          accountId: fallbackRow.id,
-          model: fallback.model,
-        })
-      }
+    const fallbackRow =
+      fallback === undefined ? undefined : findAccountRow(ctx, fallback.provider, fallback.account)
+    if (fallback && fallbackRow) {
+      ctx.credentialStore.setActiveSelection({
+        provider: fallback.provider,
+        accountId: fallbackRow.id,
+        model: fallback.model,
+      })
     } else {
       ctx.credentialStore.clearActiveSelection()
     }
