@@ -11,13 +11,13 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
 })
 
-export async function tempDbPath(): Promise<string> {
+async function tempDbPath(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'moko-store-test-'))
   dirs.push(dir)
   return join(dir, 'agent-auth.db')
 }
 
-export function oauth(overrides: Partial<Extract<AuthCredential, { type: 'oauth' }>> = {}) {
+function oauth(overrides: Partial<Extract<AuthCredential, { type: 'oauth' }>> = {}) {
   return {
     type: 'oauth' as const,
     refresh: 'refresh-1',
@@ -27,10 +27,12 @@ export function oauth(overrides: Partial<Extract<AuthCredential, { type: 'oauth'
   }
 }
 
-export function identityOf(row: StoredAuthCredential): string {
+function identityOf(row: StoredAuthCredential): string {
   const { credential } = row
   if (credential.type !== 'oauth') {
     throw new Error('expected an oauth row')
   }
   return `${credential.email ?? 'no-email'}|${credential.orgId ?? 'no-org'}`
 }
+
+export { identityOf, oauth, tempDbPath }
