@@ -38,10 +38,29 @@ afterEach(async () => {
   temp = undefined
 })
 
+function rawUrl(input: RequestInfo | URL): string {
+  if (typeof input === 'string') {
+    return input
+  }
+  return input instanceof URL ? input.href : input.url
+}
+
 function requestUrl(input: RequestInfo | URL): string {
-  const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
   // The Anthropic SDK appends beta query flags; match on the path only.
-  return raw.split('?')[0]
+  return rawUrl(input).split('?')[0]
+}
+
+// Answers the token endpoint: refresh grants are dead (invalid_grant),
+// logins exchange codes for the live identity's tokens.
+function tokenResponseFor(body: unknown): Response {
+  const parsed = JSON.parse(String(body)) as Record<string, unknown>
+  if (parsed.grant_type === 'refresh_token') {
+    return Response.json(
+      { error: 'invalid_grant', error_description: 'Refresh token expired' },
+      { status: 400 },
+    )
+  }
+  return tokenResponse(`sk-ant-oat-${identity.email}`, `${identity.email}-refresh`)
 }
 
 // Mocks claude.ai: logins exchange codes for the live identity's tokens,
@@ -52,14 +71,7 @@ function mockClaudeApiWithDeadGrants(): void {
     vi.fn((input: RequestInfo | URL, init?: RequestInit): Response => {
       const url = requestUrl(input)
       if (url === TOKEN_URL) {
-        const body = JSON.parse(String(init?.body)) as Record<string, unknown>
-        if (body.grant_type === 'refresh_token') {
-          return Response.json(
-            { error: 'invalid_grant', error_description: 'Refresh token expired' },
-            { status: 400 },
-          )
-        }
-        return tokenResponse(`sk-ant-oat-${identity.email}`, `${identity.email}-refresh`)
+        return tokenResponseFor(init?.body)
       }
       if (url.startsWith(BOOTSTRAP_URL)) {
         return bootstrapResponse(identity.email)
@@ -125,39 +137,49 @@ async function expectTurnFails(
   expect(chat.status).toBe(status)
 }
 
+// Both accounts hit the dead refresh through real turns and land in the
+// re-login report, soft-disabled. Ada dies first (grace still stands,
+// so the turn stops at no-selection); grace's failure empties the
+// store (no-account).
+async function failBothAccounts(
+  app: AgentApp,
+): Promise<{ ada: Record<string, unknown>; grace: Record<string, unknown> }> {
+  const ada = anthropicAccount('ada@example.com')
+  const grace = anthropicAccount('grace@example.com')
+  await expectTurnFails(app, ada, 409)
+  await expectTurnFails(app, grace, 401)
+  const status = await authStatus(app)
+  expect(status.accounts).toEqual([])
+  expect(status.reLogin.map((entry) => entry.email)).toEqual([
+    'ada@example.com',
+    'grace@example.com',
+  ])
+  return { ada, grace }
+}
+
+// …clears only ada's entry: grace's disabled account is still reported.
+async function expectOnlyGraceReported(app: AgentApp, ada: Record<string, unknown>): Promise<void> {
+  const status = await authStatus(app)
+  expect(status.accounts).toEqual([ada])
+  expect(status.reLogin).toHaveLength(1)
+  expect(status.reLogin[0]).toMatchObject({
+    provider: 'anthropic',
+    email: 'grace@example.com',
+  })
+  expect(status.reLogin[0]?.cause).toContain('invalid_grant')
+}
+
 describe('re-login reporting after a successful login', () => {
   it('clears only the re-authenticated account; unrelated accounts stay reported', async () => {
     mockClaudeApiWithDeadGrants()
     const { app } = await appWithTwoDeadAccounts()
-
-    // Both accounts hit the dead refresh through real turns and land in the
-    // re-login report, soft-disabled. Ada dies first (grace still stands,
-    // so the turn stops at no-selection); grace's failure empties the
-    // store (no-account).
-    const ada = anthropicAccount('ada@example.com')
-    const grace = anthropicAccount('grace@example.com')
-    await expectTurnFails(app, ada, 409)
-    await expectTurnFails(app, grace, 401)
-    let status = await authStatus(app)
-    expect(status.accounts).toEqual([])
-    expect(status.reLogin.map((entry) => entry.email)).toEqual([
-      'ada@example.com',
-      'grace@example.com',
-    ])
+    const { ada } = await failBothAccounts(app)
 
     // Re-authenticating ada through the real login flow…
     identity.email = 'ada@example.com'
     const again = await loginAnthropic(app, ada)
     expect(again).toEqual(ada)
 
-    // …clears only ada's entry: grace's disabled account is still reported.
-    status = await authStatus(app)
-    expect(status.accounts).toEqual([ada])
-    expect(status.reLogin).toHaveLength(1)
-    expect(status.reLogin[0]).toMatchObject({
-      provider: 'anthropic',
-      email: 'grace@example.com',
-    })
-    expect(status.reLogin[0]?.cause).toContain('invalid_grant')
+    await expectOnlyGraceReported(app, ada)
   })
 })
