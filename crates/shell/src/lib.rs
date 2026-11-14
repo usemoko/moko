@@ -15,6 +15,7 @@ fn token_entry(key: &str) -> keyring::v1::Result<Entry> {
 }
 
 #[tauri::command]
+#[specta::specta]
 fn keychain_set_token(key: String, value: String) -> Result<(), String> {
     token_entry(&key)
         .and_then(|entry| entry.set_password(&value))
@@ -22,6 +23,7 @@ fn keychain_set_token(key: String, value: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+#[specta::specta]
 fn keychain_get_token(key: String) -> Result<Option<String>, String> {
     match token_entry(&key).and_then(|entry| entry.get_password()) {
         Ok(token) => Ok(Some(token)),
@@ -32,11 +34,22 @@ fn keychain_get_token(key: String) -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
+#[specta::specta]
 fn keychain_delete_token(key: String) -> Result<(), String> {
     match token_entry(&key).and_then(|entry| entry.delete_credential()) {
         Ok(()) | Err(Error::NoEntry) => Ok(()),
         Err(error) => Err(error.to_string()),
     }
+}
+
+fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
+    tauri_specta::Builder::new()
+        .commands(tauri_specta::collect_commands![
+            keychain_set_token,
+            keychain_get_token,
+            keychain_delete_token
+        ])
+        .error_handling(tauri_specta::ErrorHandlingMode::Throw)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -64,11 +77,7 @@ pub fn run() {
     builder = builder
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![
-            keychain_set_token,
-            keychain_get_token,
-            keychain_delete_token
-        ])
+        .invoke_handler(specta_builder().invoke_handler())
         .setup(|app| {
             #[cfg(any(windows, target_os = "linux"))]
             {
@@ -85,4 +94,38 @@ pub fn run() {
     builder
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, path::PathBuf};
+
+    fn bindings_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../gui/src/lib/bindings.ts")
+    }
+
+    #[test]
+    #[ignore = "generates the committed TypeScript bindings"]
+    fn export_bindings() {
+        super::specta_builder()
+            .export(specta_typescript::Typescript::default(), bindings_path())
+            .expect("failed to export TypeScript bindings");
+    }
+
+    #[test]
+    fn bindings_are_current() {
+        let generated =
+            std::env::temp_dir().join(format!("moko-bindings-{}.ts", std::process::id()));
+        super::specta_builder()
+            .export(specta_typescript::Typescript::default(), &generated)
+            .expect("failed to export TypeScript bindings");
+        let actual = fs::read(&generated).expect("failed to read generated TypeScript bindings");
+        fs::remove_file(&generated).expect("failed to remove temporary TypeScript bindings");
+        let committed =
+            fs::read(bindings_path()).expect("bindings are missing; run pnpm bindings:generate");
+        assert!(
+            actual == committed,
+            "bindings are stale; run pnpm bindings:generate"
+        );
+    }
 }

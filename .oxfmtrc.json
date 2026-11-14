@@ -10,6 +10,7 @@
     "**/node_modules/**",
     "**/dist/**",
     "gui/dist/**",
+    "gui/src/lib/bindings.ts",
     "target/**",
     "crates/**",
     ".vp/**",

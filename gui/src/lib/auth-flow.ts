@@ -1,8 +1,8 @@
 import { base64url, pkceChallenge } from '@moko/auth/pkce'
-import { invoke } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
 
 import { setPending, setSession } from './auth'
+import { commands } from './bindings'
 import { serverUrl } from './orpc'
 
 /**
@@ -141,7 +141,7 @@ async function completeFlow(flow: PendingFlow, code: string | null): Promise<voi
       throw new Error('deep link missing code')
     }
     const token = await exchangeCode(code, flow.verifier)
-    await invoke('keychain_set_token', { key: 'auth-token', value: token })
+    await commands.keychainSetToken('auth-token', token)
     setSession(token)
     flow.resolve()
   } catch (error) {

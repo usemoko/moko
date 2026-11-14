@@ -17,6 +17,9 @@ tauri-plugin-opener = "2"
 keyring = "4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+specta.workspace = true
+specta-typescript.workspace = true
+tauri-specta.workspace = true
 
 # On desktop, a second instance's CLI args (deep links on Windows/Linux) must
 # be forwarded to the running instance before anything else runs; the

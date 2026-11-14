@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { commands } from './bindings'
 
 /**
  * Session token store: the bearer token lives in memory (this module) and in
@@ -48,7 +48,7 @@ async function restoreSession(): Promise<void> {
     return
   }
   restored = true
-  token = (await invoke<string | null>('keychain_get_token', { key: 'auth-token' })) ?? undefined
+  token = (await commands.keychainGetToken('auth-token')) ?? undefined
   emit()
 }
 
@@ -81,7 +81,7 @@ async function signOut(serverUrl: string): Promise<void> {
     }
   }
   token = undefined
-  await invoke('keychain_delete_token', { key: 'auth-token' })
+  await commands.keychainDeleteToken('auth-token')
   emit()
 }
 
