@@ -35,6 +35,7 @@ catalog:
   '@earendil-works/pi-ai': 1.5.2
   '@earendil-works/pi-agent-core': 1.5.2
   hono: ^4.13.7
+  '@hono/arktype-validator': 2.0.1
   '@cloudflare/workers-types': ^5.20260906.1
   '@orpc/server': ^1.15.6
   '@orpc/openapi': ^1.15.6

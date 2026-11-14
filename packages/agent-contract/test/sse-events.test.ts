@@ -1,0 +1,191 @@
+import { type } from 'arktype'
+import { describe, expect, it } from 'vite-plus/test'
+
+import {
+  ChatDeltaPayload,
+  ChatDonePayload,
+  ChatErrorPayload,
+  ChatEvent,
+  LoginAuthUrlPayload,
+  LoginDeviceCodePayload,
+  LoginDonePayload,
+  LoginErrorPayload,
+  LoginEvent,
+  LoginPastePayload,
+  LoginProgressPayload,
+  LoginSelectPayload,
+  ProviderAccount,
+} from '../src/index'
+import { expectRejected, expectRoundTrip } from './roundtrip'
+
+/**
+ * SSE seam: each event variant is the DECODED {event, data} half of an SSE
+ * frame (actual event:/data: framing is the transport's concern and is
+ * covered by the sidecar's HTTP tests). Every chat and login variant
+ * round-trips a literal known wire sample; plausible malformed combinations
+ * of discriminator and payload are rejected.
+ */
+
+describe('chat SSE events', () => {
+  it('round-trips a delta frame', () => {
+    const sample = { event: 'delta', data: { text: 'Hello' } } as const
+    expectRoundTrip(ChatEvent, sample)
+    const parsed = ChatEvent(sample)
+    if (parsed instanceof type.errors) throw new Error('delta rejected')
+    expect(parsed.event).toBe('delta')
+    expect(parsed.data.text).toBe('Hello')
+  })
+
+  it('round-trips a done frame with full attribution', () => {
+    const sample = {
+      event: 'done',
+      data: {
+        text: 'Full reply.',
+        provider: 'anthropic',
+        account: 'user@example.com',
+        model: 'claude-sonnet-4-5',
+      },
+    } as const
+    expectRoundTrip(ChatEvent, sample)
+  })
+
+  it('round-trips an error frame', () => {
+    const sample = { event: 'error', data: { message: 'credential rejected' } } as const
+    expectRoundTrip(ChatEvent, sample)
+  })
+
+  it('rejects an unknown event name', () => {
+    expectRejected(ChatEvent, { event: 'cancel', data: { text: 'x' } })
+  })
+
+  it('rejects a known event name with the wrong payload shape', () => {
+    expectRejected(ChatEvent, { event: 'delta', data: { message: 'not a delta' } })
+    expectRejected(ChatEvent, { event: 'error', data: { text: 'not an error payload' } })
+  })
+
+  it('rejects a done frame with incomplete attribution', () => {
+    expectRejected(ChatEvent, {
+      event: 'done',
+      data: { text: 'x', provider: 'anthropic', account: 'user@example.com' },
+    })
+    expectRejected(ChatEvent, {
+      event: 'done',
+      data: { text: 'x', provider: 'anthropic', model: 'claude-sonnet-4-5' },
+    })
+    expectRejected(ChatDonePayload, { text: 'x', provider: 'anthropic', account: 'a' })
+  })
+
+  it('rejects non-object payloads', () => {
+    expectRejected(ChatEvent, { event: 'delta', data: 'Hello' })
+    expectRejected(ChatEvent, null)
+    expectRejected(ChatEvent, 'delta')
+  })
+})
+
+describe('chat SSE payload schemas', () => {
+  it('accept each payload without the frame envelope', () => {
+    expectRoundTrip(ChatDeltaPayload, { text: 'chunk' })
+    expectRoundTrip(ChatErrorPayload, { message: 'boom' })
+  })
+})
+
+describe('login SSE events', () => {
+  it('round-trips a select frame', () => {
+    const sample = {
+      event: 'select',
+      data: {
+        message: 'Pick an account',
+        options: [
+          { id: 'work', label: 'Work' },
+          { id: 'personal', label: 'Personal', description: 'Home account' },
+        ],
+      },
+    } as const
+    expectRoundTrip(LoginEvent, sample)
+  })
+
+  it('round-trips an auth_url frame', () => {
+    expectRoundTrip(LoginEvent, {
+      event: 'auth_url',
+      data: { url: 'https://example.com/authorize', instructions: 'Open the URL in a browser' },
+    })
+    expectRoundTrip(LoginAuthUrlPayload, { url: 'https://example.com/authorize' })
+  })
+
+  it('round-trips a device_code frame', () => {
+    const sample = {
+      event: 'device_code',
+      data: {
+        userCode: 'ABCD-1234',
+        verificationUri: 'https://example.com/device',
+        intervalSeconds: 5,
+        expiresInSeconds: 900,
+      },
+    } as const
+    expectRoundTrip(LoginEvent, sample)
+  })
+
+  it('round-trips a progress frame', () => {
+    expectRoundTrip(LoginEvent, {
+      event: 'progress',
+      data: { message: 'Waiting for approval' },
+    })
+  })
+
+  it('round-trips a paste frame', () => {
+    expectRoundTrip(LoginEvent, {
+      event: 'paste',
+      data: { message: 'Paste your API key', placeholder: 'sk-...' },
+    })
+    expectRoundTrip(LoginPastePayload, { message: 'Paste your API key' })
+  })
+
+  it('round-trips a done frame carrying an account', () => {
+    const sample = {
+      event: 'done',
+      data: {
+        account: {
+          provider: 'anthropic',
+          type: 'oauth',
+          key: 'acct-1',
+          email: 'user@example.com',
+          orgName: 'Acme',
+        },
+      },
+    } as const
+    expectRoundTrip(LoginEvent, sample)
+  })
+
+  it('round-trips an error frame', () => {
+    expectRoundTrip(LoginEvent, { event: 'error', data: { message: 'login failed' } })
+    expectRoundTrip(LoginErrorPayload, { message: 'login failed' })
+  })
+
+  it('rejects an unknown event name', () => {
+    expectRejected(LoginEvent, { event: 'cancelled', data: { message: 'x' } })
+    expectRejected(LoginEvent, { event: 'delta', data: { text: 'x' } })
+  })
+
+  it('rejects a done frame whose account fields are malformed', () => {
+    expectRejected(LoginEvent, {
+      event: 'done',
+      data: { account: { provider: 'anthropic', type: 'oauth' } },
+    })
+    expectRejected(LoginEvent, {
+      event: 'done',
+      data: { account: { provider: 'anthropic', type: 'other', key: 'k' } },
+    })
+    expectRejected(LoginDonePayload, { account: { provider: 'anthropic' } })
+    expectRejected(ProviderAccount, { provider: 'anthropic', type: 'oauth' })
+  })
+
+  it('rejects variant payloads missing required fields', () => {
+    expectRejected(LoginEvent, {
+      event: 'device_code',
+      data: { userCode: 'ABCD-1234' },
+    })
+    expectRejected(LoginDeviceCodePayload, { verificationUri: 'https://example.com/device' })
+    expectRejected(LoginSelectPayload, { message: 'Pick', options: [{ id: 'work' }] })
+    expectRejected(LoginProgressPayload, {})
+  })
+})

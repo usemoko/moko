@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
+import { HTTPException } from 'hono/http-exception'
 
 import { createHandlers } from './handlers.js'
 import type { AgentEnv, AgentServices } from './services.js'
@@ -13,34 +14,32 @@ import { createAgentServices } from './services.js'
 const GUI_WEBVIEW_ORIGINS = ['http://localhost:1420', 'tauri://localhost', 'http://tauri.localhost']
 
 /**
- * The composed HTTP app. Named here — at the module that builds it — so
- * entry points and tests can depend on the type without re-deriving it.
- */
-type AgentApp = Hono
-
-/**
  * Composition root: the single place where the sidecar's services are
  * constructed once per process and assembled with their environment.
  * Entry points must call this exactly once per process.
  *
  * @param {AgentEnv} [env] - the injected sidecar configuration
- * @returns {AgentApp} the Hono app, ready to serve or exercise in-process
+ * @returns the Hono app, ready to serve or exercise in-process
  */
-function createAgentServer(env: AgentEnv = {}): AgentApp {
+function createAgentServer(env: AgentEnv = {}) {
   return createApp(createAgentServices(env))
 }
 
 /**
  * Assembles the HTTP app from the shared services: the CORS middleware and
  * every route (health, chat SSE, and the full auth surface) mounted on the
- * factory-created handlers.
+ * factory-created handler tuples. The routes are chained so the returned
+ * type keeps every route's input/output inference — the gui's typed hono
+ * client (`hc<AgentApp>`) reads the API surface straight off this type, and
+ * a contract rename breaks the gui's typecheck. No widened `Hono`
+ * annotation is allowed here: it would erase the route types.
  *
  * @param {AgentServices} services - the shared per-process services
- * @returns {AgentApp} the Hono app, ready to serve or exercise in-process
+ * @returns the Hono app, ready to serve or exercise in-process
  */
-function createApp(services: AgentServices): AgentApp {
-  const app = new Hono()
+function createApp(services: AgentServices) {
   const handlers = createHandlers(services)
+  const app = new Hono()
 
   app.use(
     '/*',
@@ -51,22 +50,46 @@ function createApp(services: AgentServices): AgentApp {
     }),
   )
 
-  app.get('/health', handlers.health)
-  app.post('/chat', handlers.chat.chat)
-
-  app.get('/auth/status', handlers.auth.status)
-  app.get('/auth/providers', handlers.auth.providers)
-  app.get('/auth/models', handlers.auth.models)
-  app.post('/auth/selection', handlers.auth.selection)
-  app.post('/auth/logout', handlers.auth.logout)
-  app.post('/auth/accounts/delete', handlers.auth.deleteAccount)
-  app.post('/auth/login', handlers.auth.login)
-  app.post('/auth/login/paste', handlers.auth.loginPaste)
-  app.post('/auth/login/select', handlers.auth.loginSelect)
-  app.post('/auth/login/cancel', handlers.auth.loginCancel)
+  // The arktype validator throws HTTPException 400 for malformed input; map
+  // precisely that case onto the contract ErrorResponse envelope. Everything
+  // else mirrors hono's default errorHandler: objects exposing a
+  // `getResponse()` protocol (HTTPException of any other status included)
+  // keep their own response, and unknown errors still log and return the
+  // plain-text 500.
+  app.onError((err, c) => {
+    if (err instanceof HTTPException && err.status === 400) {
+      return c.json({ error: err.message }, 400)
+    }
+    if ('getResponse' in err && typeof err.getResponse === 'function') {
+      const res = err.getResponse()
+      return c.newResponse(res.body, res)
+    }
+    console.error(err)
+    return c.text('Internal Server Error', 500)
+  })
 
   return app
+    .get('/health', ...handlers.health)
+    .post('/chat', ...handlers.chat.chat)
+    .get('/auth/status', ...handlers.auth.status)
+    .get('/auth/providers', ...handlers.auth.providers)
+    .get('/auth/models', ...handlers.auth.models)
+    .post('/auth/selection', ...handlers.auth.selection)
+    .post('/auth/logout', ...handlers.auth.logout)
+    .post('/auth/accounts/delete', ...handlers.auth.deleteAccount)
+    .post('/auth/login', ...handlers.auth.login)
+    .post('/auth/login/paste', ...handlers.auth.loginPaste)
+    .post('/auth/login/select', ...handlers.auth.loginSelect)
+    .post('/auth/login/cancel', ...handlers.auth.loginCancel)
 }
+
+/**
+ * The composed app type: derived from the actual chained route
+ * registration above. The gui imports this type-only (from `@moko/agent`)
+ * to parameterize `hc`; nothing Node-specific is referenced by the type, so
+ * the webview bundle stays browser-safe.
+ */
+type AgentApp = ReturnType<typeof createApp>
 
 export { createAgentServer, createApp, GUI_WEBVIEW_ORIGINS }
 export type { AgentApp }

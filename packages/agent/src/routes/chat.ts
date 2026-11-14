@@ -1,10 +1,14 @@
 import type { Api, Model } from '@earendil-works/pi-ai'
+import { arktypeValidator } from '@hono/arktype-validator'
+import type { ChatMessage } from '@moko/agent-contract'
+import { ChatRequest } from '@moko/agent-contract'
 import type { Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
 
 import type { ActiveModelSelection, AgentSession } from '../session.js'
 import { streamChat, writeError } from './chat-turn.js'
 import type { TurnContext } from './chat-turn.js'
+import { factory, failOnInvalid, normalizeJsonBody } from './shared.js'
 
 /**
  * Chat HTTP surface for the gui (spec #19, spec #21 ticket #26).
@@ -17,6 +21,11 @@ import type { TurnContext } from './chat-turn.js'
  * set). The gui owns the history: it keeps the conversation in memory and
  * resends it on every turn, so the sidecar holds no chat state (no
  * persistence, no tools).
+ *
+ * The request body is validated by the shared contract's {@link ChatRequest}
+ * schema at the route boundary (spec #22 ticket #31): malformed bodies fail
+ * with a 400 carrying arktype's message. The message shapes themselves
+ * (attribution both-or-narrowed) live in the contract, not here.
  *
  * SSE events:
  *   delta   {text}     — one assistant text delta
@@ -31,64 +40,12 @@ import type { TurnContext } from './chat-turn.js'
  * lives in `chat-turn.ts`.
  */
 
-/** One caller-supplied conversation message. */
-interface ChatMessage {
-  role: 'user' | 'assistant'
-  content: string
-  /**
-   * Assistant messages may carry the attribution of the turn that produced
-   * them ({@link ActiveModelSelection} fields); the sidecar rebuilds the
-   * provider-side history faithfully from it. Absent fields fall back to
-   * the current turn's selection.
-   */
-  provider?: string
-  model?: string
-}
-
 /** A validated chat request: the turn inputs the SSE stream closes over. */
 interface PreparedChat {
   history: ChatMessage[]
   model: Model<Api>
   selection: ActiveModelSelection
   accountRowId: number
-}
-
-async function readJsonBody(c: Context): Promise<unknown> {
-  try {
-    return await c.req.json()
-  } catch {
-    return undefined
-  }
-}
-
-function isChatMessage(value: unknown): value is ChatMessage {
-  if (typeof value !== 'object' || value === null) {
-    return false
-  }
-  const candidate = value as Record<string, unknown>
-  if (
-    (candidate.role !== 'user' && candidate.role !== 'assistant') ||
-    typeof candidate.content !== 'string'
-  ) {
-    return false
-  }
-  // Attribution is all-or-nothing: provider and model ride together.
-  return (
-    (candidate.provider === undefined && candidate.model === undefined) ||
-    (typeof candidate.provider === 'string' && typeof candidate.model === 'string')
-  )
-}
-
-function parseChatBody(body: unknown): ChatMessage[] | undefined {
-  if (typeof body !== 'object' || body === null) {
-    return undefined
-  }
-  const { messages } = body as Record<string, unknown>
-  if (!Array.isArray(messages) || messages.length === 0) {
-    return undefined
-  }
-  const valid = messages.every((item) => isChatMessage(item))
-  return valid ? (messages as ChatMessage[]) : undefined
 }
 
 // Resolves the turn's credential injection: the selected account's
@@ -115,48 +72,40 @@ async function resolveTurn(
   return { history, model, selection, accountRowId: preparation.accountRowId }
 }
 
-async function prepareChat(c: Context, session: AgentSession): Promise<PreparedChat | Response> {
-  const history = parseChatBody(await readJsonBody(c))
-  if (!history) {
-    return c.json({ error: 'expected {messages: [{role: "user"|"assistant", content}]}' }, 400)
-  }
-  return resolveTurn(c, session, history)
-}
-
-async function chatHandler(c: Context, session: AgentSession): Promise<Response> {
-  const prepared = await prepareChat(c, session)
-  if (prepared instanceof Response) {
-    return prepared
-  }
-  return streamSSE(c, async (stream) => {
-    const ctx: TurnContext = { stream, session, ...prepared, committed: 0 }
-    try {
-      await streamChat(ctx)
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      await writeError(stream, message)
-    } finally {
-      stream.close()
-    }
-  })
-}
-
-interface ChatHandlers {
-  chat: (c: Context) => Promise<Response>
-}
-
 /**
  * Builds the chat route handlers with their dependencies injected. Called
  * once by the composition root with the shared services; the returned
- * handler closes over the session, so no module-level state is needed.
+ * handler tuple closes over the session, so no module-level state is
+ * needed. The first tuple element validates the request against the shared
+ * contract; the handler only ever sees a {@link ChatRequest}.
  *
  * @param {AgentSession} session - the credential session.
- * @returns {ChatHandlers} the chat route handlers.
+ * @returns the chat route handler tuple for POST /chat.
  */
-function createChatHandlers(session: AgentSession): ChatHandlers {
-  return { chat: (c) => chatHandler(c, session) }
+function createChatHandlers(session: AgentSession) {
+  return {
+    chat: factory.createHandlers(
+      normalizeJsonBody,
+      arktypeValidator('json', ChatRequest, failOnInvalid),
+      async (c) => {
+        const prepared = await resolveTurn(c, session, c.req.valid('json').messages)
+        if (prepared instanceof Response) {
+          return prepared
+        }
+        return streamSSE(c, async (stream) => {
+          const ctx: TurnContext = { stream, session, ...prepared, committed: 0 }
+          try {
+            await streamChat(ctx)
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error)
+            await writeError(stream, message)
+          } finally {
+            stream.close()
+          }
+        })
+      },
+    ),
+  }
 }
 
 export { createChatHandlers }
-export type { ChatHandlers }
-export type { ChatMessage }

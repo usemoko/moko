@@ -1,0 +1,27 @@
+{
+  "name": "@moko/agent-contract",
+  "description": "Shared arktype contract for the @moko/agent sidecar HTTP API: the request/response schemas and the chat/auth-login SSE event unions, consumed by the sidecar (validation) and the gui (hc typing + SSE decoding).",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "check-types": "tsc -b",
+    "test": "vp test run"
+  },
+  "dependencies": {
+    "arktype": "catalog:"
+  },
+  "devDependencies": {
+    "@moko/config": "workspace:*",
+    "typescript": "catalog:"
+  }
+}

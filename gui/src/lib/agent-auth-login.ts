@@ -1,22 +1,25 @@
+import { LoginEvent } from '@moko/agent-contract'
 import { openUrl } from '@tauri-apps/plugin-opener'
 
 import { refreshAgentAuth } from './agent-auth-refresh'
-import { request } from './agent-auth-sidecar'
-import { agentUrl, getAgentAuthState, setAgentAuthState } from './agent-auth-state'
+import { getAgentAuthState, setAgentAuthState } from './agent-auth-state'
 import type { ProviderAccount } from './agent-auth-state'
+import { agentClient, ensureOk, sidecarError } from './agent-client'
 import { readSse } from './sse'
 import type { SseEvent } from './sse'
 
 /**
- * Provider login (spec #21, tickets #25/#28/#29): the sidecar runs pi's
- * login for the provider's auth type — OAuth (browser flow, Kimi's RFC 8628
- * device-code flow, or an API-key secret prompt) — and streams progress
- * over SSE; this module consumes the stream, opens the system browser from
- * the `auth_url` / `device_code` events, surfaces the paste/key input
- * and resolves with the new provider account. The credential is accepted
- * once, pasted inward at login; it is never returned on any status surface
- * and never read back into the gui — it stays in the sidecar's credential
- * store. Progress and errors are published to the global agent auth state.
+ * Provider login (spec #21, tickets #25/#28/#29; typed against the shared
+ * contract in #31): the sidecar runs pi's login for the provider's auth
+ * type — OAuth (browser flow, Kimi's RFC 8628 device-code flow, or an
+ * API-key secret prompt) — and streams progress over SSE; this module
+ * consumes the stream through the typed `hc` client, opens the system
+ * browser from the `auth_url` / `device_code` events, surfaces the
+ * paste/key input and resolves with the new provider account. The
+ * credential is accepted once, pasted inward at login; it is never returned
+ * on any status surface and never read back into the gui — it stays in the
+ * sidecar's credential store. Progress and errors are published to the
+ * global agent auth state.
  */
 
 let loginAbort = undefined as AbortController | undefined
@@ -30,23 +33,6 @@ function abortPendingLogin(): void {
 interface LoginSink {
   resolve: (account: ProviderAccount) => void
   reject: (error: Error) => void
-}
-
-function isProviderAccount(value: unknown): value is ProviderAccount {
-  if (
-    typeof value !== 'object' ||
-    value === null ||
-    !('type' in value) ||
-    !('provider' in value) ||
-    !('key' in value)
-  ) {
-    return false
-  }
-  return (
-    (value.type === 'oauth' || value.type === 'api_key') &&
-    typeof value.provider === 'string' &&
-    typeof value.key === 'string'
-  )
 }
 
 /**
@@ -98,25 +84,18 @@ async function openLoginStream(
   signal: AbortSignal,
   provider: string,
   authType: 'oauth' | 'api_key',
-): Promise<ReadableStream<Uint8Array>> {
-  const response = await fetch(`${agentUrl}/auth/login`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ provider, type: authType }),
-    signal,
-  })
+): Promise<ReadableStream> {
+  const response = await agentClient.auth.login.$post(
+    { json: { provider, type: authType } },
+    { init: { signal } },
+  )
   if (!response.ok) {
-    throw new Error(await failureMessage(response, `login failed: ${response.status}`))
+    throw await sidecarError(response)
   }
-  if (!response.body) {
+  if (response.body === null) {
     throw new Error('login stream unavailable')
   }
   return response.body
-}
-
-async function failureMessage(response: Response, fallback: string): Promise<string> {
-  const body = (await response.json().catch(() => ({}))) as { error?: string } | undefined
-  return body?.error ?? fallback
 }
 
 async function persistLoginResult(promise: Promise<ProviderAccount>): Promise<void> {
@@ -135,10 +114,7 @@ async function persistLoginResult(promise: Promise<ProviderAccount>): Promise<vo
   }
 }
 
-async function consumeLoginStream(
-  stream: ReadableStream<Uint8Array>,
-  sink: LoginSink,
-): Promise<void> {
+async function consumeLoginStream(stream: ReadableStream, sink: LoginSink): Promise<void> {
   try {
     for await (const event of readSse(stream)) {
       // oxlint-disable-next-line no-await-in-loop -- login SSE events must be handled strictly in order
@@ -150,30 +126,38 @@ async function consumeLoginStream(
   }
 }
 
+// Dispatches one login SSE frame; frames that fail contract validation
+// reject the stream, like malformed JSON did before the typed client.
 async function handleLoginEvent(event: SseEvent, sink: LoginSink): Promise<void> {
-  if (event.event === 'auth_url') {
-    await openBrowserFromEvent(event)
-  } else if (event.event === 'device_code') {
-    await showDeviceCode(event)
-  } else if (event.event === 'select') {
-    showSelectPrompt(event)
-  } else if (event.event === 'progress') {
-    reportProgress(event)
-  } else if (event.event === 'paste') {
-    reportPastePrompt(event)
-  } else if (event.event === 'done') {
-    resolveDoneAccount(event, sink)
-  } else if (event.event === 'error') {
-    rejectLoginError(event, sink.reject)
-  }
-}
-
-async function openBrowserFromEvent(event: SseEvent): Promise<void> {
-  const parsed: { url?: string } = JSON.parse(event.data)
-  if (parsed.url) {
-    // pi never opens a browser itself; the gui opens the system browser from
-    // the forwarded auth_url event.
-    await openUrl(parsed.url)
+  const decoded = LoginEvent.assert({ event: event.event, data: JSON.parse(event.data) })
+  switch (decoded.event) {
+    case 'auth_url':
+      // pi never opens a browser itself; the gui opens the system browser
+      // from the forwarded auth_url event.
+      await openUrl(decoded.data.url)
+      break
+    case 'device_code':
+      await showDeviceCode(decoded.data)
+      break
+    case 'select':
+      showSelectPrompt(decoded.data)
+      break
+    case 'progress':
+      reportProgress(decoded.data.message)
+      break
+    case 'paste':
+      reportPastePrompt(decoded.data)
+      break
+    case 'done':
+      sink.resolve(decoded.data.account)
+      break
+    case 'error':
+      sink.reject(new Error(decoded.data.message))
+      break
+    default: {
+      const exhaustive: never = decoded
+      sink.reject(new Error(`unknown login event: ${JSON.stringify(exhaustive)}`))
+    }
   }
 }
 
@@ -181,62 +165,39 @@ async function openBrowserFromEvent(event: SseEvent): Promise<void> {
 // open the URI in the system browser (it pre-fills the code) while the
 // sidecar polls. The user backs out with the Cancel button, not by closing
 // the browser tab.
-async function showDeviceCode(event: SseEvent): Promise<void> {
-  const parsed: { userCode?: string; verificationUri?: string } = JSON.parse(event.data)
-  if (!parsed.userCode || !parsed.verificationUri) {
-    return
-  }
+type DeviceCodeData = Extract<LoginEvent, { event: 'device_code' }>['data']
+type SelectPromptData = Extract<LoginEvent, { event: 'select' }>['data']
+type PastePromptData = Extract<LoginEvent, { event: 'paste' }>['data']
+
+async function showDeviceCode(data: DeviceCodeData): Promise<void> {
   setAgentAuthState({
     ...getAgentAuthState(),
     status: 'logging-in',
-    deviceCodePending: { userCode: parsed.userCode, verificationUri: parsed.verificationUri },
+    deviceCodePending: { userCode: data.userCode, verificationUri: data.verificationUri },
   })
-  await openUrl(parsed.verificationUri).catch(() => {
+  await openUrl(data.verificationUri).catch(() => {
     // Browser unavailable: the code + URI stay visible for manual entry.
   })
 }
 
-function showSelectPrompt(event: SseEvent): void {
-  const parsed: {
-    message?: string
-    options?: { id: string; label: string; description?: string }[]
-  } = JSON.parse(event.data)
+function showSelectPrompt(data: SelectPromptData): void {
   setAgentAuthState({
     ...getAgentAuthState(),
     status: 'logging-in',
-    selectPrompt: {
-      message: parsed.message ?? '',
-      options: parsed.options ?? [],
-    },
+    selectPrompt: { message: data.message, options: data.options },
   })
 }
 
-function reportProgress(event: SseEvent): void {
-  const parsed: { message?: string } = JSON.parse(event.data)
-  setAgentAuthState({ ...getAgentAuthState(), status: 'logging-in', progress: parsed.message })
+function reportProgress(message: string): void {
+  setAgentAuthState({ ...getAgentAuthState(), status: 'logging-in', progress: message })
 }
 
-function reportPastePrompt(event: SseEvent): void {
-  const parsed: { message?: string; placeholder?: string } = JSON.parse(event.data)
+function reportPastePrompt(data: PastePromptData): void {
   setAgentAuthState({
     ...getAgentAuthState(),
     status: 'logging-in',
-    pastePending: { message: parsed.message ?? '', placeholder: parsed.placeholder },
+    pastePending: { message: data.message, placeholder: data.placeholder },
   })
-}
-
-function resolveDoneAccount(event: SseEvent, sink: LoginSink): void {
-  const parsed: { account?: unknown } = JSON.parse(event.data)
-  if (isProviderAccount(parsed.account)) {
-    sink.resolve(parsed.account)
-  } else {
-    sink.reject(new Error('login completed without an account'))
-  }
-}
-
-function rejectLoginError(event: SseEvent, reject: (error: Error) => void): void {
-  const parsed: { message?: string } = JSON.parse(event.data)
-  reject(new Error(parsed.message ?? 'login failed'))
 }
 
 /**
@@ -246,11 +207,7 @@ function rejectLoginError(event: SseEvent, reject: (error: Error) => void): void
  * @returns {Promise<void>}
  */
 async function submitAgentPaste(input: string): Promise<void> {
-  await request('/auth/login/paste', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ input }),
-  })
+  await ensureOk(agentClient.auth.login.paste.$post({ json: { input } }))
 }
 
 /**
@@ -260,11 +217,7 @@ async function submitAgentPaste(input: string): Promise<void> {
  * @returns {Promise<void>}
  */
 async function submitAgentLoginSelect(option: string): Promise<void> {
-  await request('/auth/login/select', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ option }),
-  })
+  await ensureOk(agentClient.auth.login.select.$post({ json: { option } }))
 }
 
 /**
@@ -274,7 +227,7 @@ async function submitAgentLoginSelect(option: string): Promise<void> {
  */
 async function cancelAgentLogin(): Promise<void> {
   abortPendingLogin()
-  await request('/auth/login/cancel', { method: 'POST' }).catch(() => {})
+  await ensureOk(agentClient.auth.login.cancel.$post({ json: null })).catch(() => {})
 }
 
 export {

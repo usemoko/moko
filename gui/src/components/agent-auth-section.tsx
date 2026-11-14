@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-import type { AddableProvider, AgentAuthState, ProviderAccount } from '../lib/agent-auth'
+import type { ProviderDescriptor, AgentAuthState, ProviderAccount } from '../lib/agent-auth'
 import {
   accountLabel,
   cancelAgentLogin,
@@ -31,7 +31,7 @@ import { useAgentAuthSnapshot } from './use-agent-auth-snapshot'
  *
  * @param {object} props - the panel props.
  * @param {ProviderAccount[]} props.accounts - the signed-in accounts.
- * @param {AddableProvider[]} [props.providers] - the addable providers.
+ * @param {ProviderDescriptor[]} [props.providers] - the addable providers.
  * @returns {React.JSX.Element} the logged-in panel.
  */
 function LoggedInPanel({
@@ -39,7 +39,7 @@ function LoggedInPanel({
   providers,
 }: {
   accounts: ProviderAccount[]
-  providers: AddableProvider[] | undefined
+  providers: ProviderDescriptor[] | undefined
 }) {
   return (
     <section aria-label="Provider accounts">
@@ -70,10 +70,10 @@ function LoggedInPanel({
  * uses — the sidecar prompts for the key through the login stream).
  *
  * @param {object} props - the form props.
- * @param {AddableProvider[]} props.providers - the addable providers.
+ * @param {ProviderDescriptor[]} props.providers - the addable providers.
  * @returns {React.JSX.Element} the add-account form.
  */
-function AddAccountForm({ providers }: { providers: AddableProvider[] }) {
+function AddAccountForm({ providers }: { providers: ProviderDescriptor[] }) {
   const [providerId, setProviderId] = useState(providers[0]?.id ?? '')
   const provider = providers.find((candidate) => candidate.id === providerId)
   return (

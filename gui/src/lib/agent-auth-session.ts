@@ -1,14 +1,15 @@
 import { abortPendingLogin } from './agent-auth-login'
 import { refreshAgentAuth } from './agent-auth-refresh'
-import { request } from './agent-auth-sidecar'
 import { setAgentAuthState } from './agent-auth-state'
+import { agentClient, ensureOk } from './agent-client'
 
 /**
- * App-start wiring for provider auth (spec #21, tickets #25/#26): the
- * sidecar owns the credential store, so bootstrap is a single status fetch —
- * no keychain reads, no credential injection, no rotation mirror. Idempotent
- * and best-effort: the app must start cleanly when the sidecar is not up
- * yet (the login flow retries implicitly).
+ * App-start wiring for provider auth (spec #21, tickets #25/#26; typed
+ * against the shared contract in #31): the sidecar owns the credential
+ * store, so bootstrap is a single status fetch through the typed `hc`
+ * client — no keychain reads, no credential injection, no rotation mirror.
+ * Idempotent and best-effort: the app must start cleanly when the sidecar
+ * is not up yet (the login flow retries implicitly).
  */
 
 let restored = false
@@ -39,11 +40,14 @@ async function restoreAgentSession(): Promise<void> {
  */
 async function signOutAgent(provider?: string): Promise<void> {
   abortPendingLogin()
-  await request('/auth/logout', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: provider === undefined ? undefined : JSON.stringify({ provider }),
-  }).catch(() => {})
+  // The validated route input makes `json` required, so the no-argument
+  // shape can't be expressed client-side; `null` is the contract's explicit
+  // "absent body" value and hits the same sign-out-all default (the wire
+  // body is the JSON literal `null`, which the boundary pre-seeds for
+  // bodyless requests too).
+  await ensureOk(
+    agentClient.auth.logout.$post({ json: provider === undefined ? null : { provider } }),
+  ).catch(() => {})
   setAgentAuthState({
     status: 'logged-out',
     accounts: [],
@@ -64,11 +68,7 @@ async function signOutAgent(provider?: string): Promise<void> {
  * @returns {Promise<void>}
  */
 async function removeAgentAccount(provider: string, account: string): Promise<void> {
-  await request('/auth/accounts/delete', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ provider, account }),
-  })
+  await ensureOk(agentClient.auth.accounts.delete.$post({ json: { provider, account } }))
   await refreshAgentAuth()
 }
 

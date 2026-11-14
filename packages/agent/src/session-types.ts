@@ -1,47 +1,20 @@
 import type { AuthPrompt, Credential, Models, InMemoryCredentialStore } from '@earendil-works/pi-ai'
 import type { AuthCredentialStore, OAuthRefresher, StoredAuthCredential } from '@moko/agent-auth'
-
-/** Secret-free account descriptor for status surfaces and the gui. */
-interface ProviderAccount {
-  provider: string
-  type: 'oauth' | 'api_key'
-  /** Stable public account key: the identity key, else the credential type. */
-  key: string
-  email?: string
-  orgName?: string
-}
-
-/** An account whose refresh failed definitively: only a re-login recovers it. */
-interface ReLoginAccount {
-  provider: string
-  email?: string
-  orgName?: string
-  cause: string
-}
+import type {
+  ActiveModelSelection,
+  ProviderAccount,
+  ProviderDescriptor,
+  ProviderModels,
+  ReLoginAccount,
+} from '@moko/agent-contract'
 
 /**
- * The active model selection as exposed to the gui: the (provider, account,
- * model) triple applied to the next turn of any conversation. `account` is
- * the account's public key — no credential-store row id crosses the seam.
+ * The wire-facing shapes (provider accounts, re-login state, the active
+ * model selection, provider/catalog descriptors) are the shared contract's
+ * inferred types — defined once in `@moko/agent-contract`, never maintained
+ * again here (spec #22, ticket #31). This module owns only the session
+ * machinery built on top of them.
  */
-interface ActiveModelSelection {
-  provider: string
-  account: string
-  model: string
-}
-
-/** One provider's entry in the picker catalog. */
-interface ProviderModels {
-  provider: string
-  models: { id: string; name: string }[]
-}
-
-/** A registered provider the gui can add an account for. */
-interface ProviderDescriptor {
-  id: string
-  name: string
-  authTypes: ('oauth' | 'api_key')[]
-}
 
 /** The login surface a provider's auth method is driven with. */
 interface LoginInteraction {
