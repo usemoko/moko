@@ -11,9 +11,9 @@
  */
 
 export { cancelAgentLogin, startAgentLogin, submitAgentPaste } from './agent-auth-login'
-export { refreshAgentAuth, refreshAgentModels } from './agent-auth-refresh'
+export { refreshAgentAuth, refreshAgentModels, refreshAgentProviders } from './agent-auth-refresh'
 export { setActiveSelection } from './agent-auth-selection'
-export { restoreAgentSession, signOutAgent } from './agent-auth-session'
+export { removeAgentAccount, restoreAgentSession, signOutAgent } from './agent-auth-session'
 export {
   accountLabel,
   agentUrl,
@@ -23,6 +23,7 @@ export {
 } from './agent-auth-state'
 export type {
   ActiveModelSelection,
+  AddableProvider,
   AgentAuthState,
   AgentAuthStatus,
   ModelOption,

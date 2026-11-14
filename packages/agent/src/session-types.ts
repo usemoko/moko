@@ -36,6 +36,13 @@ interface ProviderModels {
   models: { id: string; name: string }[]
 }
 
+/** A registered provider the gui can add an account for. */
+interface ProviderDescriptor {
+  id: string
+  name: string
+  authTypes: ('oauth' | 'api_key')[]
+}
+
 /** How a turn's credential injection resolved. */
 type TurnPreparation =
   | {
@@ -95,14 +102,16 @@ interface AgentSession {
    */
   forceRefresh: (accountRowId: number) => Promise<Credential>
   /**
-   * Run pi's stock OAuth login for a registered provider (day one:
-   * anthropic's browser flow and kimi-coding's RFC 8628 device-code flow).
-   * The returned credential passes through the provider's identity-capture
-   * hook (Anthropic bootstrap / Kimi access-token claims) and is upserted
-   * into the credential store as a provider account.
+   * Run pi's login for a registered provider and auth type ('oauth' or
+   * 'api_key') and store the result as a provider account. OAuth results
+   * pass through the provider's identity-capture hook (Anthropic's
+   * bootstrap account/org identity); repeating the flow adds a distinct
+   * identity-keyed account while the same identity replaces its row in
+   * place.
    */
   login: (
     provider: string,
+    authType: 'oauth' | 'api_key',
     interaction: {
       signal?: AbortSignal
       prompt: (prompt: AuthPrompt) => Promise<string>
@@ -110,11 +119,18 @@ interface AgentSession {
     },
   ) => Promise<ProviderAccount>
   /**
-   * Drop accounts for one provider (per-provider sign-out), or for every
-   * provider with stored accounts when omitted (sign out entirely), plus
-   * pi-ai's slot copies.
+   * Remove one provider account by its public key, re-homing the active
+   * model selection when it pointed at the removed row. Resolves false when
+   * no such active account exists.
    */
-  logout: (provider?: string) => Promise<void>
+  deleteAccount: (provider: string, account: string) => Promise<boolean>
+  /** Drop all accounts for one provider and pi-ai's slot copy. */
+  logout: (provider: string) => Promise<void>
+  /**
+   * The registered providers the gui can add accounts for: id, display
+   * name, and supported auth types (driving the OAuth vs API-key choice).
+   */
+  listProviders: () => Promise<ProviderDescriptor[]>
   /** Accounts whose refresh failed definitively since the last login/logout. */
   reLoginAccounts: () => ReLoginAccount[]
 }
@@ -138,6 +154,7 @@ export type {
   ActiveModelSelection,
   AgentSession,
   ProviderAccount,
+  ProviderDescriptor,
   ProviderModels,
   ReLoginAccount,
   ResolvedSelection,

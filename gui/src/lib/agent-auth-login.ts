@@ -2,20 +2,20 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 
 import { refreshAgentAuth } from './agent-auth-refresh'
 import { request } from './agent-auth-sidecar'
-import { agentUrl, setAgentAuthState } from './agent-auth-state'
+import { agentUrl, getAgentAuthState, setAgentAuthState } from './agent-auth-state'
 import type { ProviderAccount } from './agent-auth-state'
 import { readSse } from './sse'
 import type { SseEvent } from './sse'
 
 /**
- * Provider OAuth login (spec #21, tickets #25/#28): the sidecar runs pi's
- * OAuth flow for the chosen provider and streams progress over SSE; this
- * module consumes the stream, opens the system browser from the `auth_url`
- * event (or the device flow's verification URI), surfaces the paste-code
- * fallback and the device user code, and resolves with the new provider
- * account. The credential never reaches the gui — it stays in the sidecar's
- * credential store. Progress and errors are published to the global agent
- * auth state.
+ * Provider login (spec #21, tickets #25/#28/#29): the sidecar runs pi's
+ * login for the provider's auth type — OAuth (browser flow, Kimi's RFC 8628
+ * device-code flow, or an API-key secret prompt) — and streams progress
+ * over SSE; this module consumes the stream, opens the system browser from
+ * the `auth_url` / `device_code` events, surfaces the paste/key input
+ * fallback, and resolves with the new provider account. The credential
+ * never reaches the gui — it stays in the sidecar's credential store.
+ * Progress and errors are published to the global agent auth state.
  */
 
 let loginAbort = undefined as AbortController | undefined
@@ -42,36 +42,48 @@ function isProviderAccount(value: unknown): value is ProviderAccount {
     return false
   }
   return (
-    value.type === 'oauth' && typeof value.provider === 'string' && typeof value.key === 'string'
+    (value.type === 'oauth' || value.type === 'api_key') &&
+    typeof value.provider === 'string' &&
+    typeof value.key === 'string'
   )
 }
 
 /**
- * Starts OAuth login for a provider: the sidecar runs the provider's flow
- * (anthropic's browser flow, kimi-coding's device-code flow) and streams
- * progress. The system browser opens from the `auth_url` / `device_code`
- * event. Resolves with the new provider account on success; rejects with an
- * Error on failure or cancel; every rejection is converted to the `error`
- * auth state (e.g. when the sidecar is unreachable).
+ * Starts a provider login: the sidecar runs the provider's flow for the
+ * auth type ('oauth' or 'api_key') and streams progress. The system browser
+ * opens from the `auth_url` event; pasted input (OAuth code/redirect URL or
+ * the API key) goes through `submitAgentPaste`. Resolves with the new
+ * provider account on success; rejects with an Error on failure or cancel;
+ * every rejection is converted to the `error` auth state (e.g. when the
+ * sidecar is unreachable).
  *
- * @param {string} provider - the pi-ai provider id to log in to.
+ * @param {string} provider - the provider id to log in to.
+ * @param {'oauth' | 'api_key'} authType - the login kind to run.
  * @returns {Promise<ProviderAccount>} the logged-in account.
  */
-function startAgentLogin(provider: string): Promise<ProviderAccount> {
+function startAgentLogin(
+  provider: string,
+  authType: 'oauth' | 'api_key',
+): Promise<ProviderAccount> {
   abortPendingLogin()
   const abort = new AbortController()
   loginAbort = abort
-  setAgentAuthState({ status: 'logging-in', accounts: [], reLogin: [] })
+  setAgentAuthState({ ...getAgentAuthState(), status: 'logging-in', progress: undefined })
 
   const { promise, resolve, reject } = Promise.withResolvers<ProviderAccount>()
   void persistLoginResult(promise)
-  void runLogin(provider, abort, { resolve, reject })
+  void runLogin(abort, provider, authType, { resolve, reject })
   return promise
 }
 
-async function runLogin(provider: string, abort: AbortController, sink: LoginSink): Promise<void> {
+async function runLogin(
+  abort: AbortController,
+  provider: string,
+  authType: 'oauth' | 'api_key',
+  sink: LoginSink,
+): Promise<void> {
   try {
-    const body = await openLoginStream(provider, abort.signal)
+    const body = await openLoginStream(abort.signal, provider, authType)
     await consumeLoginStream(body, sink)
   } catch (error) {
     sink.reject(error instanceof Error ? error : new Error(String(error)))
@@ -79,13 +91,14 @@ async function runLogin(provider: string, abort: AbortController, sink: LoginSin
 }
 
 async function openLoginStream(
-  provider: string,
   signal: AbortSignal,
+  provider: string,
+  authType: 'oauth' | 'api_key',
 ): Promise<ReadableStream<Uint8Array>> {
   const response = await fetch(`${agentUrl}/auth/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ provider }),
+    body: JSON.stringify({ provider, type: authType }),
     signal,
   })
   if (!response.ok) {
@@ -104,16 +117,15 @@ async function failureMessage(response: Response, fallback: string): Promise<str
 
 async function persistLoginResult(promise: Promise<ProviderAccount>): Promise<void> {
   try {
-    const account = await promise
-    setAgentAuthState({ status: 'logged-in', accounts: [account], reLogin: [] })
-    // Re-read the authoritative status (the resolved active selection) and
-    // the picker catalog now that the account set changed.
+    await promise
+    // Re-read the authoritative status: the full account list (a repeated
+    // login may add or replace an account beside the existing ones), the
+    // resolved active selection, and the picker catalog.
     await refreshAgentAuth()
   } catch (error) {
     setAgentAuthState({
+      ...getAgentAuthState(),
       status: 'error',
-      accounts: [],
-      reLogin: [],
       error: error instanceof Error ? error.message : String(error),
     })
   }
@@ -161,7 +173,7 @@ async function openBrowserFromEvent(event: SseEvent): Promise<void> {
 
 // RFC 8628 device flow (Kimi): surface the user code + verification URI and
 // open the URI in the system browser (it pre-fills the code) while the
-// sidecar polls. The user confirms with the Cancel button, not by closing
+// sidecar polls. The user backs out with the Cancel button, not by closing
 // the browser tab.
 async function showDeviceCode(event: SseEvent): Promise<void> {
   const parsed: { userCode?: string; verificationUri?: string } = JSON.parse(event.data)
@@ -169,9 +181,8 @@ async function showDeviceCode(event: SseEvent): Promise<void> {
     return
   }
   setAgentAuthState({
+    ...getAgentAuthState(),
     status: 'logging-in',
-    accounts: [],
-    reLogin: [],
     deviceCodePending: { userCode: parsed.userCode, verificationUri: parsed.verificationUri },
   })
   await openUrl(parsed.verificationUri).catch(() => {
@@ -181,15 +192,14 @@ async function showDeviceCode(event: SseEvent): Promise<void> {
 
 function reportProgress(event: SseEvent): void {
   const parsed: { message?: string } = JSON.parse(event.data)
-  setAgentAuthState({ status: 'logging-in', accounts: [], reLogin: [], progress: parsed.message })
+  setAgentAuthState({ ...getAgentAuthState(), status: 'logging-in', progress: parsed.message })
 }
 
 function reportPastePrompt(event: SseEvent): void {
   const parsed: { message?: string; placeholder?: string } = JSON.parse(event.data)
   setAgentAuthState({
+    ...getAgentAuthState(),
     status: 'logging-in',
-    accounts: [],
-    reLogin: [],
     pastePending: { message: parsed.message ?? '', placeholder: parsed.placeholder },
   })
 }

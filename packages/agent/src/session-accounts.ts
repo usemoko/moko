@@ -1,18 +1,22 @@
-import { resolveCredentialIdentityKey } from '@moko/agent-auth'
-import type { StoredAuthCredential } from '@moko/agent-auth'
+import type { Credential } from '@earendil-works/pi-ai'
+import { credentialAccountKey } from '@moko/agent-auth'
+import type { AuthCredential, StoredAuthCredential } from '@moko/agent-auth'
 
+import { swapIntoSlot } from './session-turn.js'
 import type { ProviderAccount, SessionContext } from './session-types.js'
 
 /**
  * The public account key: the credential's identity key (`email:…|org:…`),
- * or the credential type for identity-less accounts. Stable across restarts
- * and secret-free — safe to expose to the gui.
+ * a one-way fingerprint for an API key, or the credential type for
+ * identity-less accounts. Stable across restarts and secret-free — safe to
+ * expose to the gui (spec #21: no credential-store row id, API key, or
+ * token expiry crosses the seam).
  *
  * @param {StoredAuthCredential} row - the stored account row.
  * @returns {string} the public account key.
  */
 function accountKeyOf(row: StoredAuthCredential): string {
-  return resolveCredentialIdentityKey(row.provider, row.credential) ?? row.credential.type
+  return credentialAccountKey(row.provider, row.credential)
 }
 
 function toProviderAccount(row: StoredAuthCredential): ProviderAccount {
@@ -40,6 +44,21 @@ function findAccountRow(
     .find((row) => accountKeyOf(row) === account)
 }
 
+// The stored row for a freshly upserted credential: matched by public key,
+// so an in-place replacement lands on the updated row, not a stale sibling.
+function findStoredRow(
+  rows: StoredAuthCredential[],
+  provider: string,
+  credential: AuthCredential,
+): StoredAuthCredential {
+  const key = credentialAccountKey(provider, credential)
+  const stored = rows.find((row) => accountKeyOf(row) === key)
+  if (!stored) {
+    throw new Error('Login did not produce a stored provider account')
+  }
+  return stored
+}
+
 // Whether the row is still active after a failed refresh: a definitive
 // failure soft-disables it, transient failures leave it active.
 function stillActive(ctx: SessionContext, row: StoredAuthCredential): boolean {
@@ -48,13 +67,27 @@ function stillActive(ctx: SessionContext, row: StoredAuthCredential): boolean {
     .some((candidate) => candidate.id === row.id)
 }
 
-// The oauth row from a login upsert; throws when the login stored no account.
-function storedOauthRow(rows: StoredAuthCredential[]): StoredAuthCredential {
-  const stored = rows.find((row) => row.credential.type === 'oauth')
-  if (!stored) {
-    throw new Error('Login did not produce a stored provider account')
+// The fallback account when the selected one disappears: a remaining row of
+// the same provider when one exists, else the first remaining row — with
+// the provider's first catalog model.
+function fallbackSelection(
+  ctx: SessionContext,
+  excludedId: number,
+  preferredProvider: string,
+): { provider: string; account: string; model: string } | undefined {
+  const rows = ctx.credentialStore.listAuthCredentials()
+  const row =
+    rows.find(
+      (candidate) => candidate.provider === preferredProvider && candidate.id !== excludedId,
+    ) ?? rows.find((candidate) => candidate.id !== excludedId)
+  if (!row) {
+    return undefined
   }
-  return stored
+  const [model] = ctx.models.getModels(row.provider)
+  if (!model) {
+    return undefined
+  }
+  return { provider: row.provider, account: accountKeyOf(row), model: model.id }
 }
 
 // Active (not disabled) provider accounts, secret-free.
@@ -64,11 +97,63 @@ function listAccounts(ctx: SessionContext): Promise<ProviderAccount[]> {
   )
 }
 
+/**
+ * Removes one provider account: soft-deletes its row, re-homes the active
+ * model selection to a sensible remaining account when it pointed at the
+ * removed row (cleared when none remain, so the chat signs out cleanly
+ * instead of stranding on a dead selection), and drops pi-ai's slot copy
+ * for the provider when no rows remain.
+ *
+ * @param {SessionContext} ctx - the shared session state.
+ * @param {string} provider - the provider id.
+ * @param {string} account - the account's public key.
+ * @returns {Promise<boolean>} false when no such active account exists.
+ */
+async function deleteAccount(
+  ctx: SessionContext,
+  provider: string,
+  account: string,
+): Promise<boolean> {
+  const row = findAccountRow(ctx, provider, account)
+  if (!row) {
+    return false
+  }
+  const deletedId = row.id
+  ctx.credentialStore.deleteAuthCredential(deletedId, 'removed')
+  const persisted = ctx.credentialStore.getActiveSelection()
+  if (persisted?.accountId === deletedId) {
+    const fallback = fallbackSelection(ctx, deletedId, provider)
+    if (fallback) {
+      const fallbackRow = findAccountRow(ctx, fallback.provider, fallback.account)
+      if (fallbackRow) {
+        ctx.credentialStore.setActiveSelection({
+          provider: fallback.provider,
+          accountId: fallbackRow.id,
+          model: fallback.model,
+        })
+      }
+    } else {
+      ctx.credentialStore.clearActiveSelection()
+    }
+  }
+  const remaining = ctx.credentialStore.listAuthCredentials(provider)
+  if (remaining.length === 0) {
+    await ctx.models.logout(provider)
+  } else {
+    const [first] = remaining
+    if (first) {
+      await swapIntoSlot(ctx, provider, first.credential as Credential)
+    }
+  }
+  return true
+}
+
 export {
   accountKeyOf,
+  deleteAccount,
   findAccountRow,
+  findStoredRow,
   listAccounts,
   stillActive,
-  storedOauthRow,
   toProviderAccount,
 }

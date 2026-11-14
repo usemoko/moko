@@ -51,6 +51,7 @@ export {
   type ActiveModelSelection,
   type AgentSession,
   type ProviderAccount,
+  type ProviderDescriptor,
   type ProviderModels,
   type ReLoginAccount,
   type TurnPreparation,

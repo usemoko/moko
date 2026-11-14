@@ -1,19 +1,17 @@
 import { createModels, InMemoryCredentialStore } from '@earendil-works/pi-ai'
-import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic'
-import { kimiCodingProvider } from '@earendil-works/pi-ai/providers/kimi-coding'
 import { createCredentialStore, installKimiFingerprintFetch } from '@moko/agent-auth'
 import type { AuthCredentialStore } from '@moko/agent-auth'
 
-import { listAccounts } from './session-accounts.js'
+import { deleteAccount, listAccounts } from './session-accounts.js'
 import { listAvailableModels } from './session-catalog.js'
 import { buildRefresher, login, logout } from './session-login.js'
+import { listProviderOptions, registerProviders } from './session-providers.js'
 import { getActiveSelection, setActiveSelection } from './session-selection.js'
 import { forceRefresh, prepareTurn } from './session-turn.js'
 import type { AgentSession, ReLoginAccount, SessionContext } from './session-types.js'
 
 /**
- * Provider account session layer for the sidecar (spec #21, tickets
- * #25/#26/#28).
+ * Provider account session layer for the sidecar (spec #21, tickets #25/#26/#28/#29).
  *
  * Custody contract:
  * - Provider credentials live in the SQLite credential store (the
@@ -59,8 +57,7 @@ function createSession(options?: { credentialStore?: AuthCredentialStore }): Age
   const credentialStore = options?.credentialStore ?? createCredentialStore()
   const slot = new InMemoryCredentialStore()
   const models = createModels({ credentials: slot })
-  models.setProvider(anthropicProvider())
-  models.setProvider(kimiCodingProvider())
+  registerProviders(models)
   // pi-ai's Kimi flow sends no fingerprint headers and exposes no header
   // seam; the wrapper injects the vendored KimiCLI-compatible X-Msh-* set
   // (persisted device UUID included) on Kimi auth and API requests.
@@ -78,8 +75,10 @@ function createSession(options?: { credentialStore?: AuthCredentialStore }): Age
     listAvailableModels: () => listAvailableModels(ctx),
     prepareTurn: () => prepareTurn(ctx),
     forceRefresh: (accountRowId) => forceRefresh(ctx, accountRowId),
-    login: (provider, interaction) => login(ctx, provider, interaction),
-    logout: (provider?) => logout(ctx, provider),
+    login: (provider, authType, interaction) => login(ctx, provider, authType, interaction),
+    deleteAccount: (provider, account) => deleteAccount(ctx, provider, account),
+    logout: (provider) => logout(ctx, provider),
+    listProviders: () => Promise.resolve(listProviderOptions(models)),
     reLoginAccounts: () => [...ctx.reLogin],
   }
 }
@@ -89,6 +88,7 @@ export type {
   ActiveModelSelection,
   AgentSession,
   ProviderAccount,
+  ProviderDescriptor,
   ProviderModels,
   ReLoginAccount,
   TurnPreparation,

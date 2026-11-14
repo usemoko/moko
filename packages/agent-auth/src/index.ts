@@ -19,7 +19,11 @@ export {
   type AnthropicIdentity,
   type FetchLike,
 } from './anthropic-identity.js'
-export { normalizeIdentityKey, resolveCredentialIdentityKey } from './identity.js'
+export {
+  normalizeIdentityKey,
+  resolveCredentialIdentityKey,
+  credentialAccountKey,
+} from './identity.js'
 export { applyKimiIdentity, decodeJwt } from './kimi-identity.js'
 export type { KimiTokenClaims } from './kimi-identity.js'
 export {

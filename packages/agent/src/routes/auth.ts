@@ -7,21 +7,25 @@ import type { AgentApp } from '../index.js'
 import type { ActiveModelSelection, AgentSession, ProviderAccount } from '../session.js'
 
 /**
- * Auth HTTP surface for the gui (spec #21, tickets #25/#26/#28).
+ * Auth HTTP surface for the gui (spec #21, tickets #25/#26/#28/#29).
  *
  * The sidecar owns the credential store; these routes are the gui's only
  * window into it:
  *
  *   GET  /auth/status        accounts + re-login state + the resolved active
  *                            model selection (the gui's bootstrap)
- *   POST /auth/login         SSE login stream; optional {provider} body
- *                            (default anthropic; kimi-coding runs the RFC
- *                            8628 device-code flow); terminal `done` carries
- *                            the new account
- *   POST /auth/login/paste   feeds the pending manual-code prompt
+ *   GET  /auth/providers     the addable providers: id, name, auth types
+ *   POST /auth/login         SSE login stream (browser OAuth with paste-code
+ *                            fallback, the Kimi device-code flow, or an
+ *                            API-key prompt) for a provider;
+ *                            body {provider?, type?} (default anthropic /
+ *                            oauth); terminal `done` carries the account
+ *   POST /auth/login/paste   feeds the pending paste/API-key prompt
  *   POST /auth/login/cancel  aborts the in-flight login (device poll included)
- *   POST /auth/logout        drops one provider's accounts ({provider} body)
- *                            or, without a body, every signed-in provider
+ *   POST /auth/accounts/delete  removes one account by its public key and
+ *                            re-homes the active selection when needed
+ *   POST /auth/logout        drops one provider's accounts ({provider}), or
+ *                            every provider's with no body
  *   GET  /auth/models        the picker catalog: chat models per provider
  *                            with configured auth
  *   POST /auth/selection     validates and persists the active model
@@ -34,8 +38,9 @@ import type { ActiveModelSelection, AgentSession, ProviderAccount } from '../ses
  *   device_code {userCode, verificationUri, intervalSeconds?, expiresInSeconds?}
  *                                       — device flow: show the code, open the URI
  *   progress    {message}
- *   paste       {message, placeholder?} — paste fallback is pending; POST the
- *                                       pasted code to /auth/login/paste
+ *   paste       {message, placeholder?} — pasted input (OAuth code/redirect
+ *                                       URL or an API key) is pending; POST
+ *                                       it to /auth/login/paste
  *   done        {account}             — terminal; login succeeded
  *   error       {message}             — terminal; login failed or cancelled
  */
@@ -142,10 +147,55 @@ function registerLogoutRoute(app: AgentApp, session: AgentSession, login: LoginR
   app.post('/auth/logout', async (c) => {
     login.current?.controller.abort()
     const body = await readJsonBody(c)
-    const provider =
-      typeof body === 'object' && body !== null && 'provider' in body ? body.provider : undefined
-    await session.logout(typeof provider === 'string' && provider ? provider : undefined)
+    if (body === NO_JSON_BODY || body === undefined || body === null) {
+      // No provider given: sign out of every provider.
+      const providers = await session.listProviders()
+      for (const provider of providers) {
+        await session.logout(provider.id)
+      }
+      return noContent()
+    }
+    const { provider } = body as { provider?: unknown }
+    if (typeof provider !== 'string' || !provider) {
+      return c.json({ error: 'expected {provider}' }, 400)
+    }
+    await session.logout(provider)
     return noContent()
+  })
+}
+
+// Validates the delete-account request body: {provider, account} public-key
+// pair of non-empty strings (the account key from /auth/status — never a
+// store row id).
+function parseAccountBody(body: unknown): { provider: string; account: string } | undefined {
+  if (typeof body !== 'object' || body === null) {
+    return undefined
+  }
+  const { provider, account } = body as Record<string, unknown>
+  if (typeof provider !== 'string' || !provider || typeof account !== 'string' || !account) {
+    return undefined
+  }
+  return { provider, account }
+}
+
+function registerDeleteAccountRoute(app: AgentApp, session: AgentSession): void {
+  app.post('/auth/accounts/delete', async (c) => {
+    const body = parseAccountBody(await readJsonBody(c))
+    if (!body) {
+      return c.json({ error: 'expected {provider, account}' }, 400)
+    }
+    const removed = await session.deleteAccount(body.provider, body.account)
+    if (!removed) {
+      return c.json({ error: `unknown ${body.provider} account: ${body.account}` }, 404)
+    }
+    return noContent()
+  })
+}
+
+function registerProvidersRoute(app: AgentApp, session: AgentSession): void {
+  app.get('/auth/providers', async (c) => {
+    const providers = await session.listProviders()
+    return c.json({ providers })
   })
 }
 
@@ -222,9 +272,11 @@ function answerPrompt(
     // headless copy-code is out of scope.
     return Promise.resolve('browser')
   }
-  if (prompt.type === 'manual_code') {
-    // Surface availability; the gui decides when to show the paste UI (e.g.
-    // only on "use paste instead").
+  if (prompt.type === 'manual_code' || prompt.type === 'secret' || prompt.type === 'text') {
+    // Surface availability; the gui decides when to show the input UI (e.g.
+    // only on "use paste instead"). The same wire carries the OAuth
+    // manual-code fallback and the API-key prompt — both are a single
+    // pasted string fed through POST /auth/login/paste.
     void stream.writeSSE({
       event: 'paste',
       data: JSON.stringify({ message: prompt.message, placeholder: prompt.placeholder }),
@@ -240,15 +292,27 @@ function answerPrompt(
   return Promise.reject(new Error(`unsupported prompt type: ${prompt.type}`))
 }
 
-// Validates the optional login request body: a {provider} string naming a
-// registered pi-ai provider. Absent body (or absent key) → anthropic, so
-// legacy gui clients keep working.
-function parseLoginBody(body: unknown): string | undefined {
-  if (typeof body !== 'object' || body === null) {
+// Validates the login request body: an optional {provider, type} pair; an
+// absent body keeps the day-one default (anthropic OAuth) so older guis
+// keep working.
+function parseLoginBody(
+  body: unknown,
+): { provider: string; authType: 'oauth' | 'api_key' } | undefined {
+  if (body === NO_JSON_BODY || body === undefined || body === null) {
+    return { provider: 'anthropic', authType: 'oauth' }
+  }
+  if (typeof body !== 'object') {
     return undefined
   }
-  const provider = 'provider' in body ? body.provider : undefined
-  return typeof provider === 'string' && provider ? provider : undefined
+  const { provider, type } = body as Record<string, unknown>
+  if (provider !== undefined && (typeof provider !== 'string' || !provider)) {
+    return undefined
+  }
+  const authType = type ?? 'oauth'
+  if (authType !== 'oauth' && authType !== 'api_key') {
+    return undefined
+  }
+  return { provider: provider ?? 'anthropic', authType }
 }
 
 function registerLoginRoute(app: AgentApp, session: AgentSession, login: LoginRegistry): void {
@@ -256,9 +320,17 @@ function registerLoginRoute(app: AgentApp, session: AgentSession, login: LoginRe
     if (login.current) {
       return c.json({ error: 'a login is already in progress' }, 409)
     }
-    const provider = parseLoginBody(await readJsonBody(c)) ?? 'anthropic'
-    if (!session.models.getProvider(provider)) {
-      return c.json({ error: `unknown provider: ${provider}` }, 400)
+    const parsed = parseLoginBody(await readJsonBody(c))
+    if (!parsed) {
+      return c.json({ error: 'expected {provider?, type?: "oauth" | "api_key"}' }, 400)
+    }
+    const providers = await session.listProviders()
+    const provider = providers.find((candidate) => candidate.id === parsed.provider)
+    if (!provider) {
+      return c.json({ error: `unknown provider: ${parsed.provider}` }, 404)
+    }
+    if (!provider.authTypes.includes(parsed.authType)) {
+      return c.json({ error: `${parsed.provider} does not support ${parsed.authType} login` }, 400)
     }
     const state: LoginState = {
       controller: new AbortController(),
@@ -268,7 +340,7 @@ function registerLoginRoute(app: AgentApp, session: AgentSession, login: LoginRe
     login.current = state
     return streamSSE(c, async (stream) => {
       try {
-        const account: ProviderAccount = await session.login(provider, {
+        const account: ProviderAccount = await session.login(parsed.provider, parsed.authType, {
           signal: state.controller.signal,
           notify(event) {
             notifyLoginEvent(stream, event)
@@ -300,6 +372,8 @@ function registerAuthRoutes(app: AgentApp, session: AgentSession): void {
   const login: LoginRegistry = { current: undefined }
   registerStatusRoute(app, session)
   registerLogoutRoute(app, session, login)
+  registerDeleteAccountRoute(app, session)
+  registerProvidersRoute(app, session)
   registerPasteRoute(app, login)
   registerCancelRoute(app, login)
   registerLoginRoute(app, session, login)
