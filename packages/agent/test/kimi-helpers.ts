@@ -1,8 +1,6 @@
 import { KIMI_CLI_VERSION } from '@moko/agent-auth'
 import { expect, vi } from 'vite-plus/test'
 
-import { sseResponse } from './chat-helpers'
-
 /**
  * Driving helpers for the Kimi provider tests (spec #21, ticket #28):
  * fetch mocks for the Kimi device-authorization/token endpoints and the
@@ -53,7 +51,10 @@ interface KimiEndpointOptions {
 }
 
 function requestUrl(input: RequestInfo | URL): string {
-  return typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+  if (typeof input === 'string') {
+    return input
+  }
+  return input instanceof URL ? input.href : input.url
 }
 
 // Records the parsed form body and the fingerprint-relevant headers.
@@ -78,6 +79,41 @@ function unexpectedUrl(url: unknown): never {
 }
 
 /**
+ * Builds the mocked Kimi fetch handler: records each request and dispatches
+ * to the matching `options` handler, failing on unhandled URLs.
+ *
+ * @param {KimiEndpointOptions} options - per-endpoint response handlers.
+ * @param {KimiCalls} calls - the live request logs to record into.
+ * @returns {(input: RequestInfo | URL, init?: RequestInit) => Response | Promise<Response>}
+ *   the fetch implementation.
+ */
+function kimiFetchHandler(
+  options: KimiEndpointOptions,
+  calls: KimiCalls,
+): (input: RequestInfo | URL, init?: RequestInit) => Response | Promise<Response> {
+  let tokenIndex = 0
+  let chatIndex = 0
+  return (input, init) => {
+    const url = requestUrl(input)
+    const track = (log: KimiRequestRecord[]): KimiRequestRecord => {
+      const record = recordRequest(init)
+      log.push(record)
+      return record
+    }
+    if (url === DEVICE_AUTHORIZATION_URL) {
+      return (options.deviceAuthorization ?? unexpectedUrl)(track(calls.deviceAuthorizations))
+    }
+    if (url === TOKEN_URL) {
+      return (options.token ?? unexpectedUrl)(track(calls.tokens), tokenIndex++)
+    }
+    if (url === CHAT_COMPLETIONS_URL) {
+      return (options.chat ?? unexpectedUrl)(track(calls.chats), chatIndex++)
+    }
+    return options.other ? options.other(input, init) : unexpectedUrl(url)
+  }
+}
+
+/**
  * Mocks globalThis.fetch so Kimi auth and API requests are handled locally;
  * every unhandled URL fails the test (or delegates to `options.other`).
  *
@@ -87,30 +123,7 @@ function unexpectedUrl(url: unknown): never {
  */
 function mockKimiEndpoints(options: KimiEndpointOptions = {}): KimiCalls {
   const calls: KimiCalls = { deviceAuthorizations: [], tokens: [], chats: [] }
-  let tokenIndex = 0
-  let chatIndex = 0
-  vi.stubGlobal(
-    'fetch',
-    vi.fn((input: RequestInfo | URL, init?: RequestInit): Response | Promise<Response> => {
-      const url = requestUrl(input)
-      if (url === DEVICE_AUTHORIZATION_URL) {
-        const record = recordRequest(init)
-        calls.deviceAuthorizations.push(record)
-        return (options.deviceAuthorization ?? unexpectedUrl)(record)
-      }
-      if (url === TOKEN_URL) {
-        const record = recordRequest(init)
-        calls.tokens.push(record)
-        return (options.token ?? unexpectedUrl)(record, tokenIndex++)
-      }
-      if (url === CHAT_COMPLETIONS_URL) {
-        const record = recordRequest(init)
-        calls.chats.push(record)
-        return (options.chat ?? unexpectedUrl)(record, chatIndex++)
-      }
-      return options.other ? options.other(input, init) : unexpectedUrl(url)
-    }),
-  )
+  vi.stubGlobal('fetch', vi.fn(kimiFetchHandler(options, calls)))
   return calls
 }
 
@@ -158,6 +171,16 @@ function kimiTokenResponse(accessToken: string, refreshToken: string, expiresIn 
 }
 
 /**
+ * Base64url-encodes a JSON value as a JWT segment.
+ *
+ * @param {Record<string, unknown>} value - the JSON value to encode.
+ * @returns {string} the base64url-encoded segment.
+ */
+function jwtSegment(value: Record<string, unknown>): string {
+  return Buffer.from(JSON.stringify(value), 'utf8').toString('base64url')
+}
+
+/**
  * Builds an unsigned JWT-shaped access token fixture: pi-ai's Kimi flow
  * treats the access token opaquely, while moko's identity capture decodes
  * its `user_id`/`sub` claims.
@@ -166,9 +189,28 @@ function kimiTokenResponse(accessToken: string, refreshToken: string, expiresIn 
  * @returns {string} the JWT string.
  */
 function kimiJwt(payload: Record<string, unknown>): string {
-  const encode = (value: Record<string, unknown>): string =>
-    Buffer.from(JSON.stringify(value), 'utf8').toString('base64url')
-  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode(payload)}.test-signature`
+  return `${jwtSegment({ alg: 'none', typ: 'JWT' })}.${jwtSegment(payload)}.test-signature`
+}
+
+/**
+ * One OpenAI-compatible chat-completion SSE chunk with fixed test metadata.
+ *
+ * @param {Record<string, unknown>} delta - the choice delta to carry.
+ * @param {Record<string, unknown>} [extra] - top-level field overrides.
+ * @returns {string} the serialized SSE frame.
+ */
+function chatChunk(
+  delta: Record<string, unknown>,
+  extra: Record<string, unknown> = {},
+): string {
+  return `data: ${JSON.stringify({
+    id: 'chatcmpl-test',
+    object: 'chat.completion.chunk',
+    created: 1,
+    model: 'k3',
+    choices: [{ index: 0, ...delta }],
+    ...extra,
+  })}\n\n`
 }
 
 /**
@@ -180,19 +222,12 @@ function kimiJwt(payload: Record<string, unknown>): string {
  * @returns {string} the full SSE body.
  */
 function kimiChatReply(...deltas: string[]): string {
-  const chunk = (delta: Record<string, unknown>, extra: Record<string, unknown> = {}): string =>
-    `data: ${JSON.stringify({
-      id: 'chatcmpl-test',
-      object: 'chat.completion.chunk',
-      created: 1,
-      model: 'k3',
-      choices: [{ index: 0, ...delta }],
-      ...extra,
-    })}\n\n`
   const frames = [
-    chunk({ delta: { role: 'assistant', content: '' }, finish_reason: null }),
-    ...deltas.map((text) => chunk({ delta: { content: text }, finish_reason: null })),
-    chunk(
+    // oxlint-disable-next-line unicorn/no-null -- the OpenAI stream fixture requires a JSON null
+    chatChunk({ delta: { role: 'assistant', content: '' }, finish_reason: null }),
+    // oxlint-disable-next-line unicorn/no-null -- the OpenAI stream fixture requires a JSON null
+    ...deltas.map((text) => chatChunk({ delta: { content: text }, finish_reason: null })),
+    chatChunk(
       { delta: {}, finish_reason: 'stop' },
       { usage: { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7 } },
     ),

@@ -228,12 +228,12 @@ async function startLoginStream(
 }> {
   const response = await app.request('http://127.0.0.1/auth/login', {
     method: 'POST',
-    ...(provider !== undefined
-      ? {
+    ...(provider === undefined
+      ? {}
+      : {
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ provider }),
-        }
-      : {}),
+        }),
   })
   return { response, events: readSse(response.body as ReadableStream<Uint8Array>) }
 }
