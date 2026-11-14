@@ -1,4 +1,4 @@
-import type { AuthPrompt, Credential, Models, OAuthCredential } from '@earendil-works/pi-ai'
+import type { Credential, Models, OAuthCredential } from '@earendil-works/pi-ai'
 import { applyAnthropicIdentity, applyCodexIdentity, OAuthRefresher } from '@moko/agent-auth'
 import type { AuthCredential, AuthCredentialStore } from '@moko/agent-auth'
 
