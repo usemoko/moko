@@ -11,7 +11,7 @@
     "check-types": "pnpm run env:generate && tsc -b",
     "start:local": "varlock run -- node ./dist/local.js",
     "env:generate": "varlock codegen",
-    "test": "vp test run"
+    "test": "pnpm --filter @moko/agent-auth build && vp test run"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "catalog:",

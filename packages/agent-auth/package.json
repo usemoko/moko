@@ -3,8 +3,14 @@
   "description": "Vendored-and-skimmed multi-account credential store for the moko agent harness. Code skimmed from oh-my-pi (github.com/can1357/oh-my-pi @ 84f5adc3bbfc0c2a7caecbad78b1b6eedf0a2939) under the MIT license; see LICENSE.oh-my-pi.",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./*": "./src/*.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
   },
   "scripts": {
     "build": "tsc -b",
