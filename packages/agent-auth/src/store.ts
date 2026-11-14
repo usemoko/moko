@@ -1,0 +1,47 @@
+/**
+ * Store contract for the multi-account credential store (spec #21).
+ *
+ * Skimmed from oh-my-pi `packages/ai/src/auth/store.ts` (MIT): the persisted
+ * credential-row contract and its transactional writes, trimmed of cache,
+ * blocks, refresh leases, usage tables, and broker-mirror machinery. The
+ * active-selection get/set pair is a moko addition (upstream has no
+ * active-model concept in the store).
+ */
+
+import type { ActiveSelection, AuthCredential, StoredAuthCredential } from './types.js'
+
+/** Persisted credential rows and their transactional writes. */
+interface AuthCredentialStore {
+  /** Close the underlying database handle. */
+  close: () => void
+  /** Active (not soft-disabled) rows, optionally filtered by provider. */
+  listAuthCredentials: (provider?: string) => StoredAuthCredential[]
+  /**
+   * Upsert a credential in one transaction: a matching active row is updated
+   * in place, extra matches are soft-disabled, otherwise a new row is
+   * inserted. Returns the provider's full active row list.
+   */
+  upsertAuthCredential: (provider: string, credential: AuthCredential) => StoredAuthCredential[]
+  /**
+   * Transactional replace-all for a provider (API-key login): unmatched
+   * existing rows are soft-disabled. Returns the provider's active rows.
+   */
+  replaceAuthCredentials: (
+    provider: string,
+    credentials: AuthCredential[],
+  ) => StoredAuthCredential[]
+  /** Update one row in place; throws when the row is missing or disabled. */
+  updateAuthCredential: (id: number, credential: AuthCredential) => StoredAuthCredential
+  /** Soft-delete one active row; returns false when already absent/disabled. */
+  deleteAuthCredential: (id: number, disabledCause: string) => boolean
+  /** Soft-delete all active rows for a provider (logout). */
+  deleteAuthCredentials: (provider: string, disabledCause: string) => void
+  /** The persisted active model selection, if one has been set. */
+  getActiveSelection: () => ActiveSelection | undefined
+  /** Persist the active model selection. */
+  setActiveSelection: (selection: ActiveSelection) => void
+  /** Remove the persisted active model selection (no usable account left). */
+  clearActiveSelection: () => void
+}
+
+export type { AuthCredentialStore }

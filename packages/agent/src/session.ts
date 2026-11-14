@@ -1,214 +1,96 @@
 import { createModels, InMemoryCredentialStore } from '@earendil-works/pi-ai'
-import type {
-  AuthOperationOptions,
-  AuthPrompt,
-  Credential,
-  CredentialInfo,
-  CredentialStore,
-  Models,
-} from '@earendil-works/pi-ai'
-import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic'
+import { createCredentialStore, installKimiFingerprintFetch } from '@moko/agent-auth'
+import type { AuthCredentialStore } from '@moko/agent-auth'
+
+import { deleteAccount, listAccounts } from './session-accounts.js'
+import { listAvailableModels } from './session-catalog.js'
+import { buildRefresher, login, logout } from './session-login.js'
+import { listProviderOptions, registerProviders } from './session-providers.js'
+import { getActiveSelection, setActiveSelection } from './session-selection.js'
+import { forceRefresh, prepareTurn } from './session-turn.js'
+import type { AgentSession, ReLoginAccount, SessionContext } from './session-types.js'
 
 /**
- * Claude credential session layer for the sidecar.
+ * Provider account session layer for the sidecar (spec #21, tickets #25/#26/#28/#29).
  *
- * Custody contract (spec #14 "Credential custody"):
- * - The Claude OAuth credential lives in memory only, inside pi's
- *   {@link InMemoryCredentialStore}. pi's library has no file-writing code
- *   path, so no `auth.json` can ever be produced; we additionally never
- *   pass a file-backed store.
- * - Every write to the "anthropic" provider flows through
- *   {@link NotifyingCredentialStore.modify} — both the login credential and
- *   every refresh-token rotation. The write hook forwards each stored
- *   credential to the gui (over `GET /auth/rotations`) so the keychain entry
- *   under `claude-oauth` stays current. This hook is the ONLY observation
- *   point pi offers for rotations (there is no rotation event).
- * - On startup the gui injects the keychain-read credential via
- *   {@link AgentSession.injectCredential}; logout drops it from memory and
- *   the gui deletes the keychain entry.
- */
-
-const ANTHROPIC = 'anthropic'
-
-/**
- * Called for every anthropic credential write: the stored credential after a
- * login, rotation, or injection, or omitted after a delete (logout).
- */
-type CredentialWriteListener = (credential?: Credential) => void
-
-/**
- * In-memory store that notifies on every anthropic write. Delegates storage
- * to pi's stock {@link InMemoryCredentialStore} so locking semantics match
- * the library exactly.
- */
-class NotifyingCredentialStore implements CredentialStore {
-  private readonly inner = new InMemoryCredentialStore()
-  private readonly onWrite: CredentialWriteListener
-
-  constructor(onWrite: CredentialWriteListener) {
-    this.onWrite = onWrite
-  }
-
-  read(providerId: string, options?: AuthOperationOptions): Promise<Credential | undefined> {
-    return this.inner.read(providerId, options)
-  }
-
-  list(options?: AuthOperationOptions): Promise<readonly CredentialInfo[]> {
-    return this.inner.list(options)
-  }
-
-  async modify(
-    providerId: string,
-    fn: (current: Credential | undefined) => Promise<Credential | undefined>,
-    options?: AuthOperationOptions,
-  ): Promise<Credential | undefined> {
-    // `modify` is pi's only write path: login, rotation, and injection all
-    // land here. Notify with the post-write stored credential so listeners
-    // (gui keychain mirror) see exactly what is held in memory.
-    const stored = await this.inner.modify(providerId, fn, options)
-    if (providerId === ANTHROPIC) {
-      this.onWrite(stored)
-    }
-    return stored
-  }
-
-  delete(providerId: string, options?: AuthOperationOptions): Promise<void> {
-    if (providerId === ANTHROPIC) {
-      this.onWrite()
-    }
-    return this.inner.delete(providerId, options)
-  }
-}
-
-interface AgentSession {
-  /** pi Models collection backed by the notifying in-memory store. */
-  readonly models: Models
-  /** True when an OAuth credential is held in memory. */
-  hasCredential: () => Promise<boolean>
-  /** The credential currently held in memory, if any. */
-  currentCredential: () => Promise<Credential | undefined>
-  /** Store an injected credential (gui keychain read on startup). */
-  injectCredential: (credential: Credential) => Promise<void>
-  /** Drop the in-memory credential (gui also deletes the keychain entry). */
-  logout: () => Promise<void>
-  /**
-   * Force a refresh-token rotation now, regardless of expiry, and persist the
-   * rotated credential through the store (→ onWrite → keychain). This is the
-   * mid-chat 401 recovery primitive: pi never retries 401s and never refreshes
-   * reactively, so the caller catches the 401, calls this, and retries once.
-   * Returns the rotated credential.
-   */
-  forceRefresh: () => Promise<Credential>
-  /**
-   * Run pi's stock Anthropic OAuth login. The caller supplies the
-   * {@link AuthInteraction} bridge (SSE in the HTTP layer).
-   */
-  login: (interaction: {
-    signal?: AbortSignal
-    prompt: (prompt: AuthPrompt) => Promise<string>
-    notify: (event: unknown) => void
-  }) => Promise<Credential>
-  /** Subscribe to anthropic credential writes (rotations and logout). */
-  onCredentialWrite: (listener: CredentialWriteListener) => () => void
-}
-
-interface WriteFanout {
-  notify: CredentialWriteListener
-  subscribe: (listener: CredentialWriteListener) => () => void
-}
-
-function createWriteFanout(): WriteFanout {
-  const listeners = new Set<CredentialWriteListener>()
-  return {
-    notify(credential) {
-      for (const listener of listeners) {
-        listener(credential)
-      }
-    },
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
-  }
-}
-
-/**
- * Force a rotation regardless of expiry and read the rotated credential back.
- * minOAuthValidityMs: MAX_SAFE_INTEGER makes resolveStoredOAuth treat the
- * credential as always expiring, so it always rotates the refresh token and
- * persists the result via store.modify (→ write hook). pi 1.5.2 then re-checks
- * the *requested* minimum after the refresh and throws "expires too soon" —
- * unavoidable for MAX_SAFE_INTEGER, and the rotation has already been
- * persisted at that point, so swallow exactly that error.
+ * Custody contract:
+ * - Provider credentials live in the SQLite credential store (the
+ *   *credential store*, owned by this sidecar) — one row per provider
+ *   account, plaintext at owner-only permissions, path overridable through
+ *   `MOKO_CREDENTIAL_STORE_PATH` for tests and local mode. The OS keychain
+ *   holds only the moko auth token; the webview is no longer a credential
+ *   gateway at all.
+ * - pi-ai's `CredentialStore` is one-credential-per-provider by design, so
+ *   the selected account's credential is swapped into pi-ai's single slot
+ *   at the start of each agent loop turn ({@link AgentSession.prepareTurn}).
+ * - The vendored OAuth refresher (session-login.ts) refreshes expired access
+ *   tokens transparently before the provider call and persists rotations
+ *   back into the credential store; a definitive failure (`invalid_grant`)
+ *   soft-disables the row and is surfaced as a re-login state through
+ *   `/auth/status`.
+ * - The *active model selection* — the global (provider, account, model)
+ *   triple — is persisted in the store's settings row, resolved here (the
+ *   persisted triple, else the single-account default), and applied to the
+ *   next turn of any conversation. Accounts are referenced publicly by their
+ *   identity key, never by credential-store row id.
  *
- * @param {Models} models - pi models collection driving the refresh.
- * @param {CredentialStore} store - the notifying in-memory store.
- * @returns {Promise<Credential>} the rotated OAuth credential.
+ * The implementation is split by concern across sibling modules:
+ * - `session-types.ts` — the public session surface and shared context.
+ * - `session-accounts.ts` — account rows, keys, and the account listing.
+ * - `session-selection.ts` — resolving and persisting the active selection.
+ * - `session-catalog.ts` — the picker catalog (per-provider model lookups).
+ * - `session-turn.ts` — per-turn credential injection and the 401 refresh.
+ * - `session-login.ts` — the OAuth refresher, login, and logout.
  */
-async function forceCredentialRefresh(models: Models, store: CredentialStore): Promise<Credential> {
-  try {
-    await models.getAuth(ANTHROPIC, { minOAuthValidityMs: Number.MAX_SAFE_INTEGER })
-  } catch (error) {
-    if (!(error instanceof Error) || !error.message.includes('expires too soon')) {
-      throw error
-    }
-  }
-  const credential = await store.read(ANTHROPIC)
-  if (!credential || credential.type !== 'oauth') {
-    throw new Error('No Claude OAuth credential to refresh')
-  }
-  return credential
-}
 
 /**
- * Create the sidecar session: one in-memory Claude credential, rotation
- * forwarding, and pi's stock Anthropic OAuth login/refresh machinery.
- * Credential writes are observed by subscribing via
- * {@link AgentSession.onCredentialWrite}.
+ * Create the sidecar session: the SQLite credential store owns every provider
+ * credential; pi-ai keeps a single-slot in-memory store that the session
+ * swaps the selected account's credential into per turn.
  *
+ * @param {object} [options] - optional dependencies.
+ * @param {AuthCredentialStore} [options.credentialStore] - store override
+ *   (tests); defaults to the env-overridden or platform app-data database.
  * @returns {AgentSession} the session.
  */
-function createSession(): AgentSession {
-  const fanout = createWriteFanout()
-  const store = new NotifyingCredentialStore((credential) => {
-    fanout.notify(credential)
-  })
-  const models = createModels({ credentials: store })
-  models.setProvider(anthropicProvider())
+function createSession(options?: { credentialStore?: AuthCredentialStore }): AgentSession {
+  const credentialStore = options?.credentialStore ?? createCredentialStore()
+  const slot = new InMemoryCredentialStore()
+  const models = createModels({ credentials: slot })
+  registerProviders(models)
+  // pi-ai's Kimi flow sends no fingerprint headers and exposes no header
+  // seam; the wrapper injects the vendored KimiCLI-compatible X-Msh-* set
+  // (persisted device UUID included) on Kimi auth and API requests.
+  installKimiFingerprintFetch()
+  const reLogin: ReLoginAccount[] = []
+  const refresher = buildRefresher({ models, store: credentialStore, reLogin })
+  const ctx: SessionContext = { models, credentialStore, slot, refresher, reLogin }
 
   return {
     models,
-
-    async hasCredential() {
-      const check = await models.checkAuth(ANTHROPIC)
-      return check?.type === 'oauth'
-    },
-
-    currentCredential() {
-      return store.read(ANTHROPIC)
-    },
-
-    async injectCredential(credential) {
-      // Documented injection pattern: modify is the only write path, so the
-      // injection also flows through the write hook (the gui listener simply
-      // re-writes the same value to the keychain; harmless idempotence).
-      await store.modify(ANTHROPIC, () => Promise.resolve(credential))
-    },
-
-    async logout() {
-      await models.logout(ANTHROPIC)
-    },
-
-    forceRefresh() {
-      return forceCredentialRefresh(models, store)
-    },
-
-    login(interaction) {
-      return models.login(ANTHROPIC, 'oauth', interaction)
-    },
-
-    onCredentialWrite: fanout.subscribe,
+    credentialStore,
+    listAccounts: () => listAccounts(ctx),
+    getActiveSelection: () => getActiveSelection(ctx),
+    setActiveSelection: (selection) => setActiveSelection(ctx, selection),
+    listAvailableModels: () => listAvailableModels(ctx),
+    prepareTurn: () => prepareTurn(ctx),
+    forceRefresh: (accountRowId) => forceRefresh(ctx, accountRowId),
+    login: (loginOptions) => login(ctx, loginOptions),
+    deleteAccount: (provider, account) => deleteAccount(ctx, provider, account),
+    logout: (provider) => logout(ctx, provider),
+    listProviders: () => Promise.resolve(listProviderOptions(models)),
+    reLoginAccounts: () => [...ctx.reLogin],
   }
 }
 
-export { createSession, type AgentSession, type CredentialWriteListener }
+export { createSession }
+export type {
+  ActiveModelSelection,
+  AgentSession,
+  LoginOptions,
+  ProviderAccount,
+  ProviderDescriptor,
+  ProviderModels,
+  ReLoginAccount,
+  TurnPreparation,
+} from './session-types.js'

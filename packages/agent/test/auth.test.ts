@@ -1,129 +1,143 @@
-import { request } from 'node:http'
-
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { createCredentialStore } from '@moko/agent-auth'
+import { describe, expect, it } from 'vite-plus/test'
 
 import { createAgentApp } from '../src/index'
-import { createSession } from '../src/session'
 import {
+  appWithMockedLogin,
+  appWithUnsettledLogin,
+  completeLoopbackRedirect,
+  DEFAULT_SELECTION,
+  loginToDone,
+  LOGGED_IN_ACCOUNT,
+  tempStore,
+} from './auth-harness'
+import {
+  answerLoginSelect,
   completePasteLogin,
-  CREDENTIAL,
-  expectStatus,
-  injectCredential,
-  mockAnthropicTokenEndpoint,
+  createTempCredentialStore,
+  CREDENTIAL_STORE_PATH_ENV,
+  expectAccounts,
+  mockAnthropicEndpoints,
   postJson,
-  tokenResponse,
 } from './helpers'
 import {
-  expectCredentialData,
-  expectDoneCredential,
+  expectDoneAccount,
   expectError,
   expectEvent,
   expectPastePrompt,
   expectProgress,
+  expectSelect,
   expectSseOk,
-  openRotationsStream,
   startLoginStream,
 } from './sse'
-import type { SseEvent } from './sse'
 
 /**
- * Seam tests: the real Hono app in-process, pi's real OAuth flow driving a
- * real loopback callback server, and claude.ai / Anthropic HTTP mocked at
- * globalThis.fetch (token exchange + refresh both POST to the platform token
- * endpoint). pi internals are never tested.
+ * Seam tests: the real Hono app in-process over a temp-file credential
+ * store, pi's real OAuth flow driving a real loopback callback server, and
+ * claude.ai / Anthropic HTTP mocked at globalThis.fetch (token exchange,
+ * bootstrap identity, and refresh all hit the mocked endpoints). pi
+ * internals and store tables are never touched directly. Shared fixtures
+ * live in ./auth-harness.
  */
 
-afterEach(() => {
-  vi.unstubAllGlobals()
-})
-
-// Issues a real GET against pi's loopback callback server, bypassing the
-// global fetch mock (which only knows the platform token endpoint).
-async function getLoopback(url: URL): Promise<void> {
-  const { promise, resolve, reject } = Promise.withResolvers<void>()
-  const req = request(url, (res) => {
-    res.resume()
-    res.on('end', resolve)
-  })
-  req.on('error', reject)
-  req.end()
-  await promise
+async function emitsDoneAccountOnCompletion(): Promise<void> {
+  const { app, calls } = await appWithMockedLogin()
+  const { stream, account } = await loginToDone(app)
+  expectSseOk(stream.response)
+  // The account exposes only the public provider/type/identity fields —
+  // no store row id or token expiry leaks to the gui.
+  expect(account).toEqual(LOGGED_IN_ACCOUNT)
+  // The bootstrap identity call went out with the fresh access token.
+  expect(calls.bootstraps).toEqual(['Bearer live-access'])
+  // The account persisted in the credential store, with the single-account
+  // default selection resolved for it.
+  await expectAccounts(app, [account], DEFAULT_SELECTION)
 }
 
-// Simulates the browser half of the flow: reads the authorize URL event,
-// then redirects to its loopback redirect_uri carrying a code and the PKCE
-// state, as claude.ai would after the user authorizes.
-async function completeLoopbackRedirect(
-  events: AsyncGenerator<SseEvent>,
-  code: string,
-): Promise<void> {
-  const authUrl = await expectEvent(events, 'auth_url')
-  const { url } = JSON.parse(authUrl.data) as { url: string }
-  const authorize = new URL(url)
-  const redirect = new URL(authorize.searchParams.get('redirect_uri') ?? 'http://invalid')
-  redirect.searchParams.set('code', code)
-  redirect.searchParams.set('state', authorize.searchParams.get('state') ?? '')
-  await getLoopback(redirect)
+async function emitsErrorOnTokenExchangeFailure(): Promise<void> {
+  await tempStore()
+  mockAnthropicEndpoints({
+    token: () =>
+      new Response('internal error', { status: 500, headers: { 'content-type': 'text/plain' } }),
+  })
+  const app = createAgentApp()
+  const stream = await startLoginStream(app)
+  await completePasteLogin(app, stream.events, 'pasted-authorization-code')
+  await expectEvent(stream.events, 'progress')
+  await expectError(stream.events, 'Token exchange')
+}
+
+async function rejectsSecondConcurrentLogin(): Promise<void> {
+  const { app, stream } = await appWithUnsettledLogin()
+  expect(stream.response.status).toBe(200)
+
+  const second = await app.request('http://127.0.0.1/auth/login', { method: 'POST' })
+  expect(second.status).toBe(409)
+
+  // pi prompts the login-method select once; answerLoginSelect consumes that
+  // single event and posts the picked option.
+  await answerLoginSelect(app, stream.events, 'browser')
+  await expectPastePrompt(stream.events)
+  const pasteResponse = await postJson(app, '/auth/login/paste', { input: 'code' })
+  expect(pasteResponse.status).toBe(204)
+}
+
+async function cancelsMidFlow(): Promise<void> {
+  const { app, stream } = await appWithUnsettledLogin()
+  await answerLoginSelect(app, stream.events, 'browser')
+  await expectPastePrompt(stream.events)
+
+  const cancel = await app.request('http://127.0.0.1/auth/login/cancel', { method: 'POST' })
+  expect(cancel.status).toBe(204)
+  await expectError(stream.events, 'cancelled')
 }
 
 describe('POST /auth/login', () => {
-  it('emits auth_url, then a done credential event when the flow completes', async () => {
-    mockAnthropicTokenEndpoint(() => tokenResponse('live-access', 'live-refresh'))
+  it(
+    'emits auth_url, then a done account event when the flow completes',
+    emitsDoneAccountOnCompletion,
+  )
+  it('emits an error event when the token exchange fails', emitsErrorOnTokenExchangeFailure)
+  it(
+    'rejects a second concurrent login; paste feeds the pending prompt',
+    rejectsSecondConcurrentLogin,
+  )
+  it('can be cancelled mid-flow', cancelsMidFlow)
+  it('forwards the login-method select with the browser/copy-code options', async () => {
+    const { app, stream } = await appWithUnsettledLogin()
+    const select = await expectSelect(stream.events, [
+      { id: 'browser', label: 'Browser login (default)' },
+      { id: 'copy_code', label: 'Copy code login (headless)' },
+    ])
+    const { message } = JSON.parse(select.data) as { message: string }
+    expect(message).toContain('Anthropic')
+    await app.request('http://127.0.0.1/auth/login/cancel', { method: 'POST' })
+    await expectError(stream.events, 'cancelled')
+  })
+  it('rejects a login without a provider or with an unknown provider', async () => {
+    await tempStore()
     const app = createAgentApp()
-    const stream = await startLoginStream(app)
-    expectSseOk(stream.response)
-    // pi notifies the authorize URL; the gui opens this in the system browser.
-    // The manual-code prompt is raced in by pi; the sidecar surfaces it as a
-    // paste event but the gui decides when to show the UI. Simulate the
-    // browser completing login by pasting the authorization code.
-    await completePasteLogin(app, stream.events, 'pasted-authorization-code')
-    await expectProgress(stream.events, 'Exchanging')
-    await expectDoneCredential(stream.events, {
-      type: 'oauth',
-      access: 'live-access',
-      refresh: 'live-refresh',
+
+    const missing = await app.request('http://127.0.0.1/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
     })
-    // The login also persisted the credential in memory.
-    await expectStatus(app, true)
-  })
+    expect(missing.status).toBe(400)
 
-  it('emits an error event when the token exchange fails', async () => {
-    mockAnthropicTokenEndpoint(
-      () =>
-        new Response('internal error', { status: 500, headers: { 'content-type': 'text/plain' } }),
-    )
-    const app = createAgentApp()
-    const stream = await startLoginStream(app)
-    await completePasteLogin(app, stream.events, 'pasted-authorization-code')
-    await expectEvent(stream.events, 'progress')
-    await expectError(stream.events, 'Token exchange')
-  })
-
-  it('rejects a second concurrent login; paste feeds the pending prompt', async () => {
-    // Never let the token exchange settle; the first login stays in flight.
-    const { promise: unsettled } = Promise.withResolvers<Response>()
-    mockAnthropicTokenEndpoint(() => unsettled)
-    const app = createAgentApp()
-
-    const first = await startLoginStream(app)
-    expect(first.response.status).toBe(200)
-    await expectPastePrompt(first.events)
-
-    const second = await app.request('http://127.0.0.1/auth/login', { method: 'POST' })
-    expect(second.status).toBe(409)
-
-    const pasteResponse = await postJson(app, '/auth/login/paste', { input: 'code' })
-    expect(pasteResponse.status).toBe(204)
+    const unknown = await startLoginStream(app, 'not-a-provider')
+    expect(unknown.response.status).toBe(404)
   })
 })
 
 describe('POST /auth/login loopback redirect', () => {
-  it('completes via the browser redirect, with the credential on done', async () => {
-    const calls = mockAnthropicTokenEndpoint(() =>
-      tokenResponse('loopback-access', 'loopback-refresh'),
-    )
-    const app = createAgentApp()
+  it('completes via the browser redirect, with the account on done', async () => {
+    const { app, calls } = await appWithMockedLogin('loopback-access', 'loopback-refresh')
     const stream = await startLoginStream(app)
+
+    // The flow opens with the forwarded login-method select; the browser
+    // choice starts pi's real loopback callback server.
+    await answerLoginSelect(app, stream.events, 'browser')
 
     // pi's real loopback callback server is already listening; the mocked
     // authorize redirect "browser" completes it (token exchange stays mocked).
@@ -133,98 +147,65 @@ describe('POST /auth/login loopback redirect', () => {
     // cancelled once the callback wins.
     await expectEvent(stream.events, 'paste')
     await expectProgress(stream.events, 'Exchanging')
-    await expectDoneCredential(stream.events, {
-      type: 'oauth',
-      access: 'loopback-access',
-      refresh: 'loopback-refresh',
-    })
-    expect(calls[0]).toMatchObject({
+    await expectDoneAccount(stream.events, LOGGED_IN_ACCOUNT)
+    expect(calls.tokens[0]).toMatchObject({
       grant_type: 'authorization_code',
       code: 'loopback-authorization-code',
     })
-    await expectStatus(app, true)
+    await expectAccounts(app, [LOGGED_IN_ACCOUNT], DEFAULT_SELECTION)
   })
 })
 
-describe('session injection and status', () => {
-  it('reports logged-out initially, logged-in after injection, rejects bad payloads', async () => {
-    const app = createAgentApp()
+describe('credential store persistence', () => {
+  it('reports logged-out initially, then survives a sidecar restart', async () => {
+    const { app } = await appWithMockedLogin()
+    await expectAccounts(app, [])
 
-    await expectStatus(app, false)
+    const { account } = await loginToDone(app)
 
-    const bad = await injectCredential(app, { type: 'oauth' })
-    expect(bad.status).toBe(400)
-
-    const injection = await injectCredential(app, CREDENTIAL)
-    expect(injection.status).toBe(204)
-
-    await expectStatus(app, true)
-  })
-
-  it('survives restart: a new app over the same injected credential reports logged-in', async () => {
-    // No fetch mocking: status checks are local.
-    const app = createAgentApp()
-    await injectCredential(app, CREDENTIAL)
-    // Simulate a sidecar restart with the gui re-injecting from the keychain.
+    // Simulate a sidecar restart: a brand-new app over the same credential
+    // store file reports the account with no login and no keychain involved.
     const restarted = createAgentApp()
-    await injectCredential(restarted, CREDENTIAL)
-    await expectStatus(restarted, true)
+    await expectAccounts(restarted, [account], DEFAULT_SELECTION)
   })
 })
 
 describe('logout', () => {
-  it('drops the in-memory session so status reports logged-out', async () => {
-    const app = createAgentApp()
-    await injectCredential(app, CREDENTIAL)
+  it('drops the provider accounts so status reports logged-out', async () => {
+    const { app } = await appWithMockedLogin()
+    await loginToDone(app)
 
-    const logout = await app.request('http://127.0.0.1/auth/logout', { method: 'POST' })
+    const logout = await postJson(app, '/auth/logout', { provider: 'anthropic' })
     expect(logout.status).toBe(204)
 
-    await expectStatus(app, false)
+    await expectAccounts(app, [])
   })
 })
 
-describe('rotation forwarding (GET /auth/rotations)', () => {
-  it('forwards injections and deletes, and replays the current credential on connect', async () => {
-    const app = createAgentApp()
-    await injectCredential(app, CREDENTIAL)
+describe('environment override', () => {
+  it('honors MOKO_CREDENTIAL_STORE_PATH for the database location', async () => {
+    const { path, cleanup } = await createTempCredentialStore({ suffix: 'moko-env-override-' })
+    try {
+      expect(process.env[CREDENTIAL_STORE_PATH_ENV]).toBe(path)
+      const store = createCredentialStore()
+      const [row] = store.upsertAuthCredential('anthropic', {
+        type: 'oauth',
+        refresh: 'r',
+        access: 'a',
+        expires: Date.now() + 60_000,
+      })
+      store.close()
+      expect(row?.provider).toBe('anthropic')
 
-    // Late subscriber gets the current credential replayed.
-    const events = await openRotationsStream(app)
-    await expectCredentialData(events, { refresh: 'injected-refresh' })
-
-    await app.request('http://127.0.0.1/auth/logout', { method: 'POST' })
-    await expectEvent(events, 'deleted')
-
-    // Re-inject after logout → a fresh credential event.
-    await injectCredential(app, { ...CREDENTIAL, refresh: 'reinjected-refresh' })
-    await expectCredentialData(events, { refresh: 'reinjected-refresh' })
-  })
-
-  it('forceRefresh rotates the refresh token and forwards the rotation', async () => {
-    const calls = mockAnthropicTokenEndpoint((body) => {
-      expect(body.grant_type).toBe('refresh_token')
-      expect(body.refresh_token).toBe('injected-refresh')
-      return tokenResponse('rotated-access', 'rotated-refresh')
-    })
-    const session = createSession()
-    const app = createAgentApp({ session })
-    await session.injectCredential(CREDENTIAL)
-
-    const events = await openRotationsStream(app)
-    // The replay of the injected credential.
-    await expectEvent(events, 'credential')
-
-    // The mid-chat 401 recovery primitive: force a rotation regardless of
-    // expiry; the store.modify hook persists it and forwards it here.
-    const rotated = await session.forceRefresh()
-    expect(rotated).toMatchObject({
-      type: 'oauth',
-      access: 'rotated-access',
-      refresh: 'rotated-refresh',
-    })
-    expect(calls).toHaveLength(1)
-
-    await expectCredentialData(events, { refresh: 'rotated-refresh' })
+      // The same path through the sidecar's default session sees the row.
+      const app = createAgentApp()
+      await expectAccounts(app, [{ provider: 'anthropic', type: 'oauth', key: 'oauth' }], {
+        provider: 'anthropic',
+        account: 'oauth',
+        model: 'claude-fable-5',
+      })
+    } finally {
+      await cleanup()
+    }
   })
 })

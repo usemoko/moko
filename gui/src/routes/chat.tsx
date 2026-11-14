@@ -1,19 +1,18 @@
 import { Button } from '@moko/ui/components/button'
-import { Message, MessageContent, MessageGroup } from '@moko/ui/components/message'
-import { Spinner } from '@moko/ui/components/spinner'
 import { Textarea } from '@moko/ui/components/textarea'
 import { createRoute } from '@tanstack/react-router'
 import { useEffect, useReducer, useState } from 'react'
 
-import { ClaudeAuthSection } from '../components/claude-auth-section'
+import { AgentAuthSection } from '../components/agent-auth-section'
+import { AgentModelPicker } from '../components/agent-model-picker'
+import { ConversationView } from '../components/conversation-view'
+import { useAgentAuthSnapshot } from '../components/use-agent-auth-snapshot'
 import {
   getConversationState,
   retryChatTurn,
   sendChatMessage,
   subscribeConversation,
 } from '../lib/chat-conversation'
-import type { ConversationMessage } from '../lib/chat-conversation'
-import { getClaudeAuthState, subscribeClaudeAuth } from '../lib/claude-auth'
 import { Route as rootRoute } from './__root'
 
 export const Route = createRoute({
@@ -21,30 +20,6 @@ export const Route = createRoute({
   path: '/chat',
   component: Chat,
 })
-
-interface ConversationViewProps {
-  messages: ConversationMessage[]
-  streaming: boolean
-}
-
-function ConversationView({ messages, streaming }: ConversationViewProps) {
-  return (
-    <MessageGroup aria-label="Conversation">
-      {messages.map((message) => (
-        <Message key={message.id} align={message.role === 'user' ? 'end' : 'start'}>
-          <MessageContent>{message.content}</MessageContent>
-        </Message>
-      ))}
-      {streaming ? (
-        <Message align="start">
-          <MessageContent aria-label="Claude is typing">
-            <Spinner /> Thinking…
-          </MessageContent>
-        </Message>
-      ) : undefined}
-    </MessageGroup>
-  )
-}
 
 interface ChatErrorProps {
   message: string
@@ -81,7 +56,7 @@ function Composer({ disabled, onSubmit }: ComposerProps) {
       }}
     >
       <Textarea
-        aria-label="Message Claude"
+        aria-label="Message"
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
       />
@@ -93,30 +68,34 @@ function Composer({ disabled, onSubmit }: ComposerProps) {
 }
 
 /**
- * Chat route (spec #19): an in-memory conversation with Claude, streamed over
- * the sidecar's POST /chat SSE. Reachable at /chat but not linked from
- * navigation. Logged-out users get the Claude auth section instead of the
- * composer.
+ * Chat route (spec #19, spec #21 ticket #26): an in-memory conversation
+ * with the active model selection's provider account, streamed over the
+ * sidecar's POST /chat SSE. Reachable at /chat but not linked from
+ * navigation. Logged-out users get the provider account auth section
+ * instead of the composer; logged-in users get the provider → account →
+ * model picker, and each assistant message carries the badge of the
+ * selection that produced it.
  *
  * @returns {React.JSX.Element} the chat page.
  */
 function Chat() {
+  const auth = useAgentAuthSnapshot()
   const [, bump] = useReducer((count: number) => count + 1, 0)
-  useEffect(() => subscribeClaudeAuth(bump), [])
   useEffect(() => subscribeConversation(bump), [])
   const { messages, streaming, error } = getConversationState()
-  const loggedIn = getClaudeAuthState().status === 'logged-in'
+  const loggedIn = auth.status === 'logged-in'
   return (
     <main className="container">
-      <h1>Chat with Claude</h1>
+      <h1>Chat</h1>
       {loggedIn ? (
         <>
-          <ConversationView messages={messages} streaming={streaming} />
+          <AgentModelPicker />
+          <ConversationView messages={messages} streaming={streaming} accounts={auth.accounts} />
           {error ? <ChatError message={error} onRetry={retryChatTurn} /> : undefined}
-          <Composer disabled={streaming} onSubmit={sendChatMessage} />
+          <Composer disabled={streaming || !auth.selection} onSubmit={sendChatMessage} />
         </>
       ) : (
-        <ClaudeAuthSection />
+        <AgentAuthSection />
       )}
     </main>
   )

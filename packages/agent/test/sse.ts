@@ -119,36 +119,21 @@ async function expectError(events: AsyncGenerator<SseEvent>, containing: string)
 }
 
 /**
- * Asserts the next event is a `credential` event matching the given shape.
- *
- * @param {AsyncGenerator<SseEvent>} events - the rotation stream to read from.
- * @param {Record<string, unknown>} expected - fields the credential must match.
- * @returns {Promise<void>}
- */
-async function expectCredentialData(
-  events: AsyncGenerator<SseEvent>,
-  expected: Record<string, unknown>,
-): Promise<void> {
-  const event = await expectEvent(events, 'credential')
-  expect(JSON.parse(event.data)).toMatchObject(expected)
-}
-
-/**
- * Asserts the next event is a `done` event carrying a credential that matches
- * the given shape (and has a numeric expiry).
+ * Asserts the next event is a `done` event carrying a provider account that
+ * matches the given shape (the terminal login success event).
  *
  * @param {AsyncGenerator<SseEvent>} events - the login stream to read from.
- * @param {Record<string, unknown>} expected - fields the credential must match.
- * @returns {Promise<void>}
+ * @param {Record<string, unknown>} expected - fields the account must match.
+ * @returns {Promise<Record<string, unknown>>} the parsed account.
  */
-async function expectDoneCredential(
+async function expectDoneAccount(
   events: AsyncGenerator<SseEvent>,
   expected: Record<string, unknown>,
-): Promise<void> {
+): Promise<Record<string, unknown>> {
   const done = await expectEvent(events, 'done')
-  const { credential } = JSON.parse(done.data) as { credential: Record<string, unknown> }
-  expect(typeof credential.expires).toBe('number')
-  expect(credential).toMatchObject(expected)
+  const { account } = JSON.parse(done.data) as { account: Record<string, unknown> }
+  expect(account).toMatchObject(expected)
+  return account
 }
 
 /**
@@ -177,15 +162,21 @@ async function expectDelta(events: AsyncGenerator<SseEvent>, text: string): Prom
 
 /**
  * Asserts the next event is a terminal `done` event carrying the full reply
- * text.
+ * text, and returns the parsed event data (including the turn's
+ * (provider, account, model) attribution).
  *
  * @param {AsyncGenerator<SseEvent>} events - the chat stream to read from.
  * @param {string} text - the expected full reply text.
- * @returns {Promise<void>}
+ * @returns {Promise<Record<string, unknown>>} the parsed done payload.
  */
-async function expectDoneText(events: AsyncGenerator<SseEvent>, text: string): Promise<void> {
+async function expectDoneText(
+  events: AsyncGenerator<SseEvent>,
+  text: string,
+): Promise<Record<string, unknown>> {
   const done = await expectEvent(events, 'done')
-  expect(JSON.parse(done.data)).toEqual({ text })
+  const data = JSON.parse(done.data) as Record<string, unknown>
+  expect(data).toMatchObject({ text })
+  return data
 }
 
 /**
@@ -200,42 +191,63 @@ function expectSseOk(response: Response): void {
 }
 
 /**
- * Opens the login SSE stream.
+ * Asserts the next event is a `select` event whose options match the given
+ * {id, label} pairs (in order), and returns the parsed event.
  *
- * @param {AgentApp} app - the in-process app.
- * @returns {Promise<{ response: Response; events: AsyncGenerator<SseEvent> }>} the
- *   raw response plus its parsed event stream.
+ * @param {AsyncGenerator<SseEvent>} events - the login stream to read from.
+ * @param {{ id: string; label: string }[]} options - the expected options.
+ * @returns {Promise<SseEvent>} the matched select event.
  */
-async function startLoginStream(app: AgentApp): Promise<{
-  response: Response
-  events: AsyncGenerator<SseEvent>
-}> {
-  const response = await app.request('http://127.0.0.1/auth/login', { method: 'POST' })
-  return { response, events: readSse(response.body as ReadableStream<Uint8Array>) }
+async function expectSelect(
+  events: AsyncGenerator<SseEvent>,
+  options: { id: string; label: string }[],
+): Promise<SseEvent> {
+  const select = await expectEvent(events, 'select')
+  const { options: actual } = JSON.parse(select.data) as {
+    options: { id: string; label: string }[]
+  }
+  expect(actual.map((option) => ({ id: option.id, label: option.label }))).toEqual(options)
+  return select
 }
 
 /**
- * Opens the long-lived rotation SSE stream and returns its parsed events.
+ * Opens the login SSE stream, optionally naming the provider to log in to
+ * (default anthropic).
  *
  * @param {AgentApp} app - the in-process app.
- * @returns {Promise<AsyncGenerator<SseEvent>>} the rotation event stream.
+ * @param {string} [provider] - the pi-ai provider id to log in to.
+ * @returns {Promise<{ response: Response; events: AsyncGenerator<SseEvent> }>} the
+ *   raw response plus its parsed event stream.
  */
-async function openRotationsStream(app: AgentApp): Promise<AsyncGenerator<SseEvent>> {
-  const stream = await app.request('http://127.0.0.1/auth/rotations')
-  return readSse(stream.body as ReadableStream<Uint8Array>)
+async function startLoginStream(
+  app: AgentApp,
+  provider?: string,
+): Promise<{
+  response: Response
+  events: AsyncGenerator<SseEvent>
+}> {
+  const response = await app.request('http://127.0.0.1/auth/login', {
+    method: 'POST',
+    ...(provider === undefined
+      ? {}
+      : {
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ provider }),
+        }),
+  })
+  return { response, events: readSse(response.body as ReadableStream<Uint8Array>) }
 }
 
 export {
-  expectCredentialData,
   expectDelta,
-  expectDoneCredential,
+  expectDoneAccount,
   expectDoneText,
   expectError,
   expectEvent,
   expectPastePrompt,
   expectProgress,
+  expectSelect,
   expectSseOk,
-  openRotationsStream,
   readSse,
   startLoginStream,
   type SseEvent,

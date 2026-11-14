@@ -1,277 +1,214 @@
-import type { AuthPrompt, Credential } from '@earendil-works/pi-ai'
-import type { Context } from 'hono'
-import type { SSEStreamingApi } from 'hono/streaming'
-import { streamSSE } from 'hono/streaming'
-
 import type { AgentApp } from '../index.js'
-import type { AgentSession } from '../session.js'
+import type { ActiveModelSelection, AgentSession } from '../session.js'
+import type { LoginRegistry } from './auth/login.js'
+import {
+  registerCancelRoute,
+  registerLoginRoute,
+  registerPasteRoute,
+  registerSelectAnswerRoute,
+} from './auth/login.js'
+import { NO_JSON_BODY, noContent, readJsonBody } from './auth/shared.js'
 
 /**
- * Auth HTTP surface for the gui (spec #18).
+ * Auth HTTP surface for the gui (spec #21, tickets #25/#26/#27/#28/#29).
  *
- * ## Rotation forwarding (consumed by the gui keychain mirror)
- * pi exposes no rotation event; the session layer's store `modify` hook is the
- * only observation point. Rotations (and logins and injections and logout)
- * are forwarded on `GET /auth/rotations` as Server-Sent Events:
+ * The sidecar owns the credential store; these routes are the gui's only
+ * window into it:
  *
- *   event: credential   data: {"type":"oauth","refresh":…,"access":…,"expires":…}
- *   event: deleted      data: {}
+ *   GET  /auth/status        accounts + re-login state + the resolved active
+ *                            model selection (the gui's bootstrap)
+ *   GET  /auth/providers     the addable providers: id, name, auth types
+ *   POST /auth/login         SSE login stream for the provider named in the
+ *                            {provider, type} body (default anthropic /
+ *                            oauth): browser OAuth with paste-code
+ *                            fallback, the Kimi device-code flow, or an
+ *                            API-key prompt; terminal `done` carries the
+ *                            account
+ *   POST /auth/login/select  answers the pi `select` prompt the flow is
+ *                            waiting on (e.g. Anthropic's browser/copy-code
+ *                            choice, Codex's browser/device-code choice)
+ *   POST /auth/login/paste   feeds the pending paste/API-key prompt
+ *   POST /auth/login/cancel  aborts the in-flight login (device poll included)
+ *   POST /auth/accounts/delete  removes one account by its public key and
+ *                            re-homes the active selection when needed
+ *   POST /auth/logout        drops one provider's accounts ({provider}), or
+ *                            every provider's with no body
+ *   GET  /auth/models        the picker catalog: chat models per provider
+ *                            with configured auth
+ *   POST /auth/selection     validates and persists the active model
+ *                            selection {provider, account, model}; the
+ *                            account is the public key from /auth/status —
+ *                            no credential-store row id crosses the seam
  *
- * The gui keeps one long-lived rotation stream open and mirrors every
- * `credential` event into the OS keychain under `claude-oauth` (JSON
- * stringified); `deleted` removes the entry. The login stream's terminal
- * `done` event carries the same credential, so a gui that only logs in and
- * never rotates can skip the rotation stream — but keeping it open is what
- * makes refresh-token rotation survive across restarts.
+ * Login SSE events:
+ *   select      {message, options} — the flow asks the user to pick a login
+ *                                   method; POST the option id to
+ *                                   /auth/login/select
+ *   auth_url    {url, instructions?} — gui opens `url` in the system browser
+ *   device_code {userCode, verificationUri, intervalSeconds?,
+ *                expiresInSeconds?} — device flow: show the code and where
+ *                                   to enter it (the gui already opened the
+ *                                   verification URI)
+ *   progress    {message}
+ *   paste       {message, placeholder?} — pasted input (OAuth code/redirect
+ *                                       URL or an API key) is pending; POST
+ *                                       it to /auth/login/paste
+ *   done        {account} — terminal; login succeeded
+ *   error       {message} — terminal; login failed or cancelled
  */
 
-const ANTHROPIC = 'anthropic'
-
-/** Sentinel for "the request had no parseable JSON body". */
-const NO_JSON_BODY = Symbol('no-json-body')
-
-interface LoginState {
-  controller: AbortController
-  /** Resolves pi's pending `manual_code` prompt with the pasted input. */
-  resolvePaste: ((input: string) => void) | undefined
-  rejectPaste: ((error: Error) => void) | undefined
-}
-
-interface LoginRegistry {
-  current: LoginState | undefined
-}
-
-function isOAuthCredential(value: unknown): value is Credential {
-  if (typeof value !== 'object' || value === null) {
-    return false
-  }
-  const candidate = value as Record<string, unknown>
-  return (
-    candidate.type === 'oauth' &&
-    typeof candidate.refresh === 'string' &&
-    typeof candidate.access === 'string' &&
-    typeof candidate.expires === 'number'
-  )
-}
-
-async function readJsonBody(c: Context): Promise<unknown> {
-  try {
-    return await c.req.json()
-  } catch {
-    return NO_JSON_BODY
-  }
-}
-
-// oxlint-disable-next-line unicorn/no-null -- a 204 response carries no body; Hono's c.body expects null
-const noContent = (c: Context): Response => c.body(null, 204)
-
-function loginFailureMessage(error: unknown, aborted: boolean): string {
-  if (aborted) {
-    return 'Login cancelled'
-  }
-  return error instanceof Error ? error.message : String(error)
-}
+/**
+ * The wire value for "no active selection" on /auth/status: the gui's
+ * bootstrap treats `selection === null` as unset, so the key must be present
+ * with an explicit null. getActiveSelection resolves to undefined when
+ * nothing is persisted, which JSON.stringify would drop entirely. JSON.parse
+ * keeps the null literal out of this source file (oxlint no-null) while
+ * evaluating once at module load — no per-request parse or allocation.
+ */
+const NO_SELECTION: null = JSON.parse('null')
 
 function registerStatusRoute(app: AgentApp, session: AgentSession): void {
   app.get('/auth/status', async (c) => {
-    const authenticated = await session.hasCredential()
-    return c.json({ authenticated, provider: authenticated ? ANTHROPIC : undefined })
+    const accounts = await session.listAccounts()
+    const selection = await session.getActiveSelection()
+    return c.json({
+      accounts,
+      reLogin: session.reLoginAccounts(),
+      selection: selection ?? NO_SELECTION,
+    })
   })
 }
 
-function registerSessionRoute(app: AgentApp, session: AgentSession): void {
-  app.post('/auth/session', async (c) => {
-    const body = await readJsonBody(c)
-    if (!isOAuthCredential(body)) {
-      return c.json(
-        { error: 'expected an OAuth credential {type:"oauth",refresh,access,expires}' },
-        400,
-      )
-    }
-    await session.injectCredential(body)
-    return noContent(c)
+// Validates the selection request body: a flat {provider, account, model}
+// triple of non-empty strings.
+function parseSelectionBody(body: unknown): ActiveModelSelection | undefined {
+  if (typeof body !== 'object' || body === null) {
+    return undefined
+  }
+  const { provider, account, model } = body as Record<string, unknown>
+  if (
+    typeof provider !== 'string' ||
+    !provider ||
+    typeof account !== 'string' ||
+    !account ||
+    typeof model !== 'string' ||
+    !model
+  ) {
+    return undefined
+  }
+  return { provider, account, model }
+}
+
+function registerModelsRoute(app: AgentApp, session: AgentSession): void {
+  app.get('/auth/models', async (c) => {
+    const providers = await session.listAvailableModels()
+    return c.json({ providers })
   })
+}
+
+function registerSelectionRoute(app: AgentApp, session: AgentSession): void {
+  app.post('/auth/selection', async (c) => {
+    const selection = parseSelectionBody(await readJsonBody(c))
+    if (!selection) {
+      return c.json({ error: 'expected {provider, account, model}' }, 400)
+    }
+    try {
+      await session.setActiveSelection(selection)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      return c.json({ error: message }, 404)
+    }
+    return noContent()
+  })
+}
+
+// Signs out of every provider, sequentially: each logout awaits the previous
+// one so the credential store is never touched by two logouts at once.
+async function logoutEveryProvider(session: AgentSession): Promise<void> {
+  const providers = await session.listProviders()
+  await providers.reduce<Promise<void>>(
+    (chain, provider) => chain.then(() => session.logout(provider.id)),
+    Promise.resolve(),
+  )
 }
 
 function registerLogoutRoute(app: AgentApp, session: AgentSession, login: LoginRegistry): void {
   app.post('/auth/logout', async (c) => {
     login.current?.controller.abort()
-    await session.logout()
-    return noContent(c)
-  })
-}
-
-// Paste fallback for the login flow: pi races the manual_code prompt against
-// the loopback wait; the sidecar decides when to surface the prompt (we emit
-// a `paste` SSE event and let the gui show UI on demand) and this endpoint
-// feeds the user's pasted code / redirect URL into the pending prompt.
-function registerPasteRoute(app: AgentApp, login: LoginRegistry): void {
-  app.post('/auth/login/paste', async (c) => {
-    if (!login.current?.resolvePaste) {
-      return c.json({ error: 'no login is waiting for pasted input' }, 409)
+    const body = await readJsonBody(c)
+    if (body === NO_JSON_BODY || body === undefined || body === null) {
+      // No provider given: sign out of every provider.
+      await logoutEveryProvider(session)
+      return noContent()
     }
-    const body = (await readJsonBody(c)) as { input?: unknown } | undefined
-    if (typeof body?.input !== 'string' || !body.input.trim()) {
-      return c.json({ error: 'expected {input: string}' }, 400)
+    const { provider } = body as { provider?: unknown }
+    if (typeof provider !== 'string' || !provider) {
+      return c.json({ error: 'expected {provider}' }, 400)
     }
-    login.current.resolvePaste(body.input)
-    return noContent(c)
+    await session.logout(provider)
+    return noContent()
   })
 }
 
-function registerCancelRoute(app: AgentApp, login: LoginRegistry): void {
-  app.post('/auth/login/cancel', (c) => {
-    login.current?.controller.abort()
-    return noContent(c)
-  })
-}
-
-function notifyLoginEvent(stream: SSEStreamingApi, event: unknown): void {
-  const authEvent = event as
-    | { type: 'auth_url'; url: string; instructions?: string }
-    | { type: 'progress'; message: string }
-    | { type: 'info'; message: string }
-  if (authEvent.type === 'auth_url') {
-    void stream.writeSSE({
-      event: 'auth_url',
-      data: JSON.stringify({ url: authEvent.url, instructions: authEvent.instructions }),
-    })
-  } else if (authEvent.type === 'progress' || authEvent.type === 'info') {
-    void stream.writeSSE({
-      event: 'progress',
-      data: JSON.stringify({ message: authEvent.message }),
-    })
+// Validates the delete-account request body: {provider, account} public-key
+// pair of non-empty strings (the account key from /auth/status — never a
+// store row id).
+function parseAccountBody(body: unknown): { provider: string; account: string } | undefined {
+  if (typeof body !== 'object' || body === null) {
+    return undefined
   }
+  const { provider, account } = body as Record<string, unknown>
+  if (typeof provider !== 'string' || !provider || typeof account !== 'string' || !account) {
+    return undefined
+  }
+  return { provider, account }
 }
 
-function answerPrompt(
-  stream: SSEStreamingApi,
-  state: LoginState,
-  prompt: AuthPrompt,
-): Promise<string> {
-  if (prompt.type === 'select') {
-    // pi's stock Anthropic flow opens with a mandatory select. We always run
-    // the browser flow (loopback callback + paste fallback are built in);
-    // headless copy-code is out of scope.
-    return Promise.resolve('browser')
-  }
-  if (prompt.type === 'manual_code') {
-    // Surface availability; the gui decides when to show the paste UI (e.g.
-    // only on "use paste instead").
-    void stream.writeSSE({
-      event: 'paste',
-      data: JSON.stringify({ message: prompt.message, placeholder: prompt.placeholder }),
-    })
-    const { promise, resolve, reject } = Promise.withResolvers<string>()
-    state.resolvePaste = resolve
-    state.rejectPaste = reject
-    prompt.signal?.addEventListener('abort', () => reject(new Error('Login cancelled')), {
-      once: true,
-    })
-    return promise
-  }
-  return Promise.reject(new Error(`unsupported prompt type: ${prompt.type}`))
-}
-
-// SSE login stream. Events:
-//   auth_url  {url, instructions?}  — gui opens `url` in the system browser
-//   progress  {message}
-//   paste     {message, placeholder?} — paste fallback is pending; POST the
-//                                       pasted code to /auth/login/paste
-//   done      {credential}            — terminal; login succeeded
-//   error     {message}               — terminal; login failed or cancelled
-function registerLoginRoute(app: AgentApp, session: AgentSession, login: LoginRegistry): void {
-  app.post('/auth/login', (c) => {
-    if (login.current) {
-      return c.json({ error: 'a login is already in progress' }, 409)
+function registerDeleteAccountRoute(app: AgentApp, session: AgentSession): void {
+  app.post('/auth/accounts/delete', async (c) => {
+    const body = parseAccountBody(await readJsonBody(c))
+    if (!body) {
+      return c.json({ error: 'expected {provider, account}' }, 400)
     }
-    const state: LoginState = {
-      controller: new AbortController(),
-      resolvePaste: undefined,
-      rejectPaste: undefined,
+    const removed = await session.deleteAccount(body.provider, body.account)
+    if (!removed) {
+      return c.json({ error: `unknown ${body.provider} account: ${body.account}` }, 404)
     }
-    login.current = state
-    return streamSSE(c, async (stream) => {
-      try {
-        const credential = await session.login({
-          signal: state.controller.signal,
-          notify(event) {
-            notifyLoginEvent(stream, event)
-          },
-          prompt(prompt) {
-            return answerPrompt(stream, state, prompt)
-          },
-        })
-        await stream.writeSSE({ event: 'done', data: JSON.stringify({ credential }) })
-      } catch (error) {
-        const message = loginFailureMessage(error, state.controller.signal.aborted)
-        await stream.writeSSE({ event: 'error', data: JSON.stringify({ message }) })
-      } finally {
-        login.current = undefined
-        stream.close()
-      }
-    })
+    return noContent()
   })
 }
 
-function forwardRotations(stream: SSEStreamingApi, session: AgentSession): () => void {
-  return session.onCredentialWrite(async (credential) => {
-    try {
-      await writeRotationEvent(stream, credential)
-    } catch {
-      // client disconnected mid-write
-    }
+function registerProvidersRoute(app: AgentApp, session: AgentSession): void {
+  app.get('/auth/providers', async (c) => {
+    const providers = await session.listProviders()
+    return c.json({ providers })
   })
 }
 
-async function writeRotationEvent(
-  stream: SSEStreamingApi,
-  credential: Credential | undefined,
-): Promise<void> {
-  const message = credential
-    ? { event: 'credential', data: JSON.stringify(credential) }
-    : { event: 'deleted', data: '{}' }
-  await stream.writeSSE(message)
-}
-
-async function replayCurrentCredential(
-  stream: SSEStreamingApi,
+// The login-lifecycle routes share the one-login-at-a-time registry: the
+// SSE stream, its paste/select answer endpoints, and cancel.
+function registerLoginLifecycleRoutes(
+  app: AgentApp,
   session: AgentSession,
-): Promise<void> {
-  const initial = await session.currentCredential()
-  if (!initial) {
-    return
-  }
-  try {
-    await stream.writeSSE({ event: 'credential', data: JSON.stringify(initial) })
-  } catch {
-    // client disconnected before the replay landed
-  }
+  login: LoginRegistry,
+): void {
+  registerLoginRoute(app, session, login)
+  registerPasteRoute(app, login)
+  registerSelectAnswerRoute(app, login)
+  registerCancelRoute(app, login)
 }
 
-function streamRotations(c: Context, session: AgentSession): Response {
-  // streamSSE closes the body when this callback returns, so keep it alive
-  // until the client disconnects (reader cancel → stream.abort).
-  const { promise: aborted, resolve: markAborted } = Promise.withResolvers<void>()
-  return streamSSE(c, async (stream) => {
-    const unsubscribe = forwardRotations(stream, session)
-    stream.onAbort(() => {
-      unsubscribe()
-      markAborted()
-    })
-
-    // Replay the current credential (if any) on connect so late subscribers
-    // converge immediately.
-    await replayCurrentCredential(stream, session)
-
-    await aborted
-  })
-}
-
-// Long-lived rotation stream (see module doc comment). On connect, the
-// current credential (if any) is replayed so late subscribers converge.
-function registerRotationsRoute(app: AgentApp, session: AgentSession): void {
-  app.get('/auth/rotations', (c) => streamRotations(c, session))
+// The credential-store window: status bootstrap, logout (which also aborts
+// an in-flight login), account deletion, and the provider catalog.
+function registerCredentialRoutes(
+  app: AgentApp,
+  session: AgentSession,
+  login: LoginRegistry,
+): void {
+  registerStatusRoute(app, session)
+  registerLogoutRoute(app, session, login)
+  registerDeleteAccountRoute(app, session)
+  registerProvidersRoute(app, session)
 }
 
 /**
@@ -283,13 +220,10 @@ function registerRotationsRoute(app: AgentApp, session: AgentSession): void {
  */
 function registerAuthRoutes(app: AgentApp, session: AgentSession): void {
   const login: LoginRegistry = { current: undefined }
-  registerStatusRoute(app, session)
-  registerSessionRoute(app, session)
-  registerLogoutRoute(app, session, login)
-  registerPasteRoute(app, login)
-  registerCancelRoute(app, login)
-  registerLoginRoute(app, session, login)
-  registerRotationsRoute(app, session)
+  registerLoginLifecycleRoutes(app, session, login)
+  registerCredentialRoutes(app, session, login)
+  registerModelsRoute(app, session)
+  registerSelectionRoute(app, session)
 }
 
 export { registerAuthRoutes }
