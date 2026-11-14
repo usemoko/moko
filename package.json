@@ -11,6 +11,8 @@
     "dev:agent": "pnpm --filter @moko/agent dev",
     "deploy": "pnpm --filter @moko/infra deploy",
     "build:gui": "vp run @moko/gui#tauri build",
+    "bindings:generate": "cargo test -p shell export_bindings -- --ignored",
+    "bindings:check": "cargo test -p shell bindings_are_current",
     "lint": "oxlint --deny-warnings && node scripts/check-file-names.mjs",
     "lint:fix": "oxlint --fix && node scripts/check-file-names.mjs --fix",
     "format": "oxfmt",
