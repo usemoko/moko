@@ -34,14 +34,14 @@ describe('decodeJwt', () => {
     expect(decodeJwt<{ user_id: string }>(kimiJwt({ user_id: 'u-1' }))?.user_id).toBe('u-1')
   })
 
-  it('returns null for opaque tokens', () => {
-    expect(decodeJwt('opaque-access-token')).toBeNull()
+  it('returns undefined for opaque tokens', () => {
+    expect(decodeJwt('opaque-access-token')).toBeUndefined()
   })
 
-  it('returns null for malformed jwt input', () => {
-    expect(decodeJwt('one-part')).toBeNull()
-    expect(decodeJwt('two.parts')).toBeNull()
-    expect(decodeJwt('not-base64.^^^.')).toBeNull()
+  it('returns undefined for malformed jwt input', () => {
+    expect(decodeJwt('one-part')).toBeUndefined()
+    expect(decodeJwt('two.parts')).toBeUndefined()
+    expect(decodeJwt('not-base64.^^^.')).toBeUndefined()
   })
 })
 
