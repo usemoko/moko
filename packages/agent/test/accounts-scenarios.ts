@@ -12,6 +12,7 @@ import {
   anthropicAccount,
   freshTempStore,
   loginAnthropic,
+  loginApiKey,
   mockAccountApi,
   stubFetchToFail,
 } from './accounts-harness'
@@ -146,6 +147,45 @@ async function expectStatus(
   expect(body.selection).toMatchObject(selection)
 }
 
+// Removes the selected `grace` account and expects the selection re-homed
+// to the remaining same-provider `ada`.
+async function expectSelectedRemovalReselectsSameProvider(
+  app: AgentApp,
+  ada: Record<string, unknown>,
+  grace: Record<string, unknown>,
+): Promise<void> {
+  await deleteAndExpectAccounts(
+    app,
+    { provider: 'anthropic', account: String(grace.key), status: 204 },
+    {
+      remaining: [ada],
+      selection: { provider: 'anthropic', account: ada.key, model: CHAT_MODEL },
+    },
+  )
+}
+
+// Removes the provider's last account (`ada`) and expects the selection to
+// fall back across providers to the remaining OpenAI API-key account.
+async function expectProviderRemovalFallsBack(
+  app: AgentApp,
+  ada: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const openai = await loginApiKey(app, 'openai', 'sk-test-openai-key')
+  await deleteAccount(app, { provider: 'anthropic', account: String(ada.key), status: 204 })
+  await expectStatus(app, [openai], { provider: 'openai', account: String(openai.key) })
+  return openai
+}
+
+// Removes the final account and expects an empty listing plus signed-out chat.
+async function expectFinalRemovalSignsOut(
+  app: AgentApp,
+  openai: Record<string, unknown>,
+): Promise<void> {
+  await deleteAccount(app, { provider: 'openai', account: String(openai.key), status: 204 })
+  await expectAccounts(app, [])
+  await expectChatSignedOut(app)
+}
+
 // Expects the provider's catalog to list `model` (and be non-empty).
 async function expectCatalogHasModel(
   app: AgentApp,
@@ -196,9 +236,12 @@ export {
   expectCatalogHasModel,
   expectChatOnAccount,
   expectChatSignedOut,
+  expectFinalRemovalSignsOut,
   expectLoginRejected,
   expectProviderAuthTypes,
+  expectProviderRemovalFallsBack,
   expectSecretAbsent,
+  expectSelectedRemovalReselectsSameProvider,
   expectStatus,
   isolatedAppSetup,
   loginAs,
