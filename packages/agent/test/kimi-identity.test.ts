@@ -11,6 +11,14 @@ import { kimiJwt } from './kimi-helpers'
  * for opaque access tokens.
  */
 
+/**
+ * Builds an OAuth credential fixture with a sane default refresh token and
+ * expiry, plus field overrides.
+ *
+ * @param {string} access - the access token to carry.
+ * @param {Partial<OAuthCredential>} [overrides] - credential field overrides.
+ * @returns {OAuthCredential} the credential fixture.
+ */
 function oauth(access: string, overrides: Partial<OAuthCredential> = {}): OAuthCredential {
   return {
     type: 'oauth',
@@ -26,32 +34,31 @@ describe('decodeJwt', () => {
     expect(decodeJwt<{ user_id: string }>(kimiJwt({ user_id: 'u-1' }))?.user_id).toBe('u-1')
   })
 
-  it('returns null for opaque tokens', () => {
-    expect(decodeJwt('opaque-access-token')).toBeNull()
+  it('returns undefined for opaque tokens', () => {
+    expect(decodeJwt('opaque-access-token')).toBeUndefined()
   })
 
-  it('returns null for malformed jwt input', () => {
-    expect(decodeJwt('one-part')).toBeNull()
-    expect(decodeJwt('two.parts')).toBeNull()
-    expect(decodeJwt('not-base64.^^^.')).toBeNull()
+  it('returns undefined for malformed jwt input', () => {
+    expect(decodeJwt('one-part')).toBeUndefined()
+    expect(decodeJwt('two.parts')).toBeUndefined()
+    expect(decodeJwt('not-base64.^^^.')).toBeUndefined()
   })
 })
 
 describe('applyKimiIdentity', () => {
   it('captures the account id from the user_id claim', () => {
-    expect(applyKimiIdentity(oauth(kimiJwt({ user_id: 'kimi-user-1' }))).accountId).toBe(
-      'kimi-user-1',
-    )
+    const credential = oauth(kimiJwt({ user_id: 'kimi-user-1' }))
+    expect(applyKimiIdentity(credential).accountId).toBe('kimi-user-1')
   })
 
   it('falls back to the sub claim', () => {
-    expect(applyKimiIdentity(oauth(kimiJwt({ sub: 'kimi-sub-1' }))).accountId).toBe('kimi-sub-1')
+    const credential = oauth(kimiJwt({ sub: 'kimi-sub-1' }))
+    expect(applyKimiIdentity(credential).accountId).toBe('kimi-sub-1')
   })
 
   it('prefers user_id over sub', () => {
-    expect(
-      applyKimiIdentity(oauth(kimiJwt({ user_id: 'kimi-user-1', sub: 'kimi-sub-1' }))).accountId,
-    ).toBe('kimi-user-1')
+    const credential = oauth(kimiJwt({ user_id: 'kimi-user-1', sub: 'kimi-sub-1' }))
+    expect(applyKimiIdentity(credential).accountId).toBe('kimi-user-1')
   })
 
   it('leaves opaque access tokens identity-less', () => {
@@ -59,9 +66,7 @@ describe('applyKimiIdentity', () => {
   })
 
   it('never re-keys a stored account id', () => {
-    expect(
-      applyKimiIdentity(oauth(kimiJwt({ user_id: 'jwt-user' }), { accountId: 'stored-user' }))
-        .accountId,
-    ).toBe('stored-user')
+    const credential = oauth(kimiJwt({ user_id: 'jwt-user' }), { accountId: 'stored-user' })
+    expect(applyKimiIdentity(credential).accountId).toBe('stored-user')
   })
 })
