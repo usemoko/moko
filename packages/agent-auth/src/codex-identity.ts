@@ -108,11 +108,13 @@ function extractCodexIdentity(accessToken: string): CodexIdentity {
 /**
  * OpenAI Codex identity capture: fills the account identity from the
  * access-token JWT claims when the token exchange left it unset. At login
+ * the pi-ai-extracted identity (accountId, email) wins over the decode and
  * the ChatGPT workspace is recorded as the account's org scope (upstream
- * `openAICodexProfileHook`, MIT); at refresh the stored identity always
- * wins — a refresh must never re-key the stored row. pi-ai guarantees the
- * workspace id is present on fresh credentials (its exchange fails
- * otherwise), so a claim-less token still stores a fully keyed account.
+ * `openAICodexProfileHook`, MIT); at refresh the decoded claims update the
+ * account identity but the stored org scope always wins — a refresh must
+ * never re-key the stored row. pi-ai guarantees the workspace id is present
+ * on fresh credentials (its exchange fails otherwise), so a claim-less
+ * token still stores a fully keyed account.
  *
  * @param {OAuthCredential} credential - the freshly exchanged credential.
  * @param {'login' | 'refresh'} phase - login captures the org scope; refresh never does.
@@ -123,15 +125,19 @@ function applyCodexIdentity(
   phase: 'login' | 'refresh',
 ): OAuthCredential {
   const decoded = extractCodexIdentity(credential.access)
-  const accountId = decoded.accountId ?? credential.accountId
-  const email = decoded.email ?? credential.email
   if (phase === 'refresh') {
+    const accountId = decoded.accountId ?? credential.accountId
+    const email = decoded.email ?? credential.email
     return {
       ...credential,
       ...(accountId !== undefined ? { accountId } : {}),
       ...(email !== undefined ? { email } : {}),
     }
   }
+  // At login the pi-ai-extracted identity wins over the JWT decode; the
+  // decode fills only the claims the exchange left unset.
+  const accountId = credential.accountId ?? decoded.accountId
+  const email = credential.email ?? decoded.email
   return {
     ...credential,
     ...(accountId !== undefined ? { accountId } : {}),
