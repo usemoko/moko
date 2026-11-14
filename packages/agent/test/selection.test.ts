@@ -66,7 +66,7 @@ describe('GET /auth/status with multiple accounts', () => {
     const [ada] = store.listAuthCredentials('anthropic')
     store.setActiveSelection({
       provider: 'anthropic',
-      accountId: ada?.id ?? 0,
+      rowId: ada?.id ?? 0,
       model: 'claude-haiku-4-5',
     })
     if (ada) {
@@ -89,7 +89,7 @@ describe('active selection persistence', () => {
     const [row] = store.listAuthCredentials('anthropic')
     store.setActiveSelection({
       provider: 'anthropic',
-      accountId: row?.id ?? 0,
+      rowId: row?.id ?? 0,
       model: 'claude-haiku-4-5',
     })
 

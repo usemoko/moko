@@ -6,7 +6,7 @@ import { useEffect, useReducer, useState } from 'react'
 import { AgentAuthSection } from '../components/agent-auth-section'
 import { AgentModelPicker } from '../components/agent-model-picker'
 import { ConversationView } from '../components/conversation-view'
-import { getAgentAuthState, subscribeAgentAuth } from '../lib/agent-auth'
+import { useAgentAuthSnapshot } from '../components/use-agent-auth-snapshot'
 import {
   getConversationState,
   retryChatTurn,
@@ -79,11 +79,10 @@ function Composer({ disabled, onSubmit }: ComposerProps) {
  * @returns {React.JSX.Element} the chat page.
  */
 function Chat() {
+  const auth = useAgentAuthSnapshot()
   const [, bump] = useReducer((count: number) => count + 1, 0)
-  useEffect(() => subscribeAgentAuth(bump), [])
   useEffect(() => subscribeConversation(bump), [])
   const { messages, streaming, error } = getConversationState()
-  const auth = getAgentAuthState()
   const loggedIn = auth.status === 'logged-in'
   return (
     <main className="container">

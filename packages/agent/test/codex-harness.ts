@@ -25,7 +25,7 @@ import { expectDelta, expectDoneText } from './sse'
 const CODEX_ACCOUNT = {
   provider: 'openai-codex',
   type: 'oauth',
-  key: 'account:chatgpt-acc-1',
+  key: 'email:ada@example.com|org:chatgpt-acc-1',
   email: 'ada@example.com',
   orgName: 'plus',
 }

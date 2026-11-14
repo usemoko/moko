@@ -10,7 +10,7 @@
  */
 
 import type { AuthCredentialStore } from './store.js'
-import type { OAuthCredential, OAuthRefreshReason, StoredAuthCredential } from './types.js'
+import type { OAuthCredential, StoredAuthCredential } from './types.js'
 
 /** Refresh when `expires <= now + 60s`; early refresh shifts rotation cadence <4%. */
 const OAUTH_REFRESH_SKEW_MS = 60_000
@@ -41,7 +41,6 @@ interface RefreshOptions {
   signal?: AbortSignal
   /** The access token a provider rejected with 401 (forces a re-check). */
   rejectedAccess?: string
-  reason?: OAuthRefreshReason
 }
 
 function isOAuthCredential(value: unknown): value is OAuthCredential {
@@ -127,7 +126,7 @@ class OAuthRefresher {
    * merged result. A definitive failure soft-disables the row and rethrows.
    *
    * @param {StoredAuthCredential} row - the stored credential row.
-   * @param {RefreshOptions} [options] - signal / rejected access token / reason.
+   * @param {RefreshOptions} [options] - signal / rejected access token.
    * @returns {Promise<StoredAuthCredential>} the usable row.
    */
   refreshIfNeeded(
@@ -152,7 +151,7 @@ class OAuthRefresher {
    * tokens) join the same in-flight refresh.
    *
    * @param {number} id - the credential row id.
-   * @param {RefreshOptions} [options] - signal / rejected access token / reason.
+   * @param {RefreshOptions} [options] - signal / rejected access token.
    * @returns {Promise<StoredAuthCredential>} the refreshed row.
    */
   refreshById(id: number, options?: RefreshOptions): Promise<StoredAuthCredential> {

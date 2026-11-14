@@ -13,7 +13,9 @@ const ACTIVE_SELECTION_SETTINGS_KEY = 'active_selection'
 
 /**
  * The persisted active model selection parsed from a settings row value;
- * `undefined` on malformed JSON or a wrong-shaped payload.
+ * `undefined` on malformed JSON or a wrong-shaped payload. The row id is
+ * the selection's internal persistence handle — public account references
+ * use account keys, never this id.
  *
  * @param {string} value - the raw settings row value.
  * @returns {ActiveSelection | undefined} the parsed selection, if valid.
@@ -23,10 +25,10 @@ function parseActiveSelection(value: string): ActiveSelection | undefined {
   if (
     isPlainRecord(parsed) &&
     typeof parsed.provider === 'string' &&
-    typeof parsed.accountId === 'number' &&
+    typeof parsed.rowId === 'number' &&
     typeof parsed.model === 'string'
   ) {
-    return { provider: parsed.provider, accountId: parsed.accountId, model: parsed.model }
+    return { provider: parsed.provider, rowId: parsed.rowId, model: parsed.model }
   }
   return undefined
 }

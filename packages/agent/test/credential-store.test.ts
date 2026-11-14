@@ -141,13 +141,39 @@ async function claimsLegacyOrglessRow(): Promise<void> {
   }
 }
 
-async function replacesApiKeyRowsOnOAuthLogin(): Promise<void> {
+async function keepsApiKeyRowsWhenOAuthLoginLands(): Promise<void> {
+  const store = createCredentialStore(await tempDbPath())
+  try {
+    const [apiKey] = store.upsertAuthCredential('anthropic', { type: 'api_key', key: 'sk-key' })
+    const rows = store.upsertAuthCredential('anthropic', oauth({ email: 'me@example.com' }))
+    // Mixed accounts (spec #29): the OAuth login claims only its own
+    // identity — the unrelated API-key account survives untouched.
+    expect(rows).toHaveLength(2)
+    expect(rows.map((row) => row.id)).toContain(apiKey?.id)
+    expect(rows.find((row) => row.credential.type === 'api_key')?.credential).toMatchObject({
+      type: 'api_key',
+      key: 'sk-key',
+    })
+  } finally {
+    store.close()
+  }
+}
+
+async function keepsApiKeyRowAcrossSameIdentityOAuthRelogin(): Promise<void> {
   const store = createCredentialStore(await tempDbPath())
   try {
     store.upsertAuthCredential('anthropic', { type: 'api_key', key: 'sk-key' })
-    const rows = store.upsertAuthCredential('anthropic', oauth({ email: 'me@example.com' }))
-    expect(rows).toHaveLength(1)
-    expect(rows[0]?.credential.type).toBe('oauth')
+    store.upsertAuthCredential('anthropic', oauth({ email: 'me@example.com' }))
+    const rows = store.upsertAuthCredential(
+      'anthropic',
+      oauth({ email: 'me@example.com', refresh: 'rotated', access: 'new' }),
+    )
+    // Same-identity OAuth re-login replaces its own row in place; the
+    // API-key sibling still stands.
+    expect(rows).toHaveLength(2)
+    expect(rows.find((row) => row.credential.type === 'oauth')?.credential).toMatchObject({
+      refresh: 'rotated',
+    })
   } finally {
     store.close()
   }
@@ -167,15 +193,115 @@ async function neverClobbersOrgScopedRow(): Promise<void> {
   }
 }
 
+async function keepsDistinctWorkspaceMembersAsSeparateAccounts(): Promise<void> {
+  const store = createCredentialStore(await tempDbPath())
+  try {
+    // One ChatGPT workspace, two member emails: the workspace id
+    // (chatgpt_account_id) is the shared org scope, so the per-user
+    // identity is the email qualified with the workspace.
+    const ada = oauth({
+      email: 'ada@example.com',
+      accountId: 'chatgpt-acc-1',
+      orgId: 'chatgpt-acc-1',
+      orgName: 'plus',
+    })
+    const grace = oauth({
+      email: 'grace@example.com',
+      accountId: 'chatgpt-acc-1',
+      orgId: 'chatgpt-acc-1',
+      orgName: 'plus',
+      refresh: 'refresh-2',
+      access: 'access-2',
+    })
+    store.upsertAuthCredential('openai-codex', ada)
+    const rows = store.upsertAuthCredential('openai-codex', grace)
+    expect(rows).toHaveLength(2)
+    expect(new Set(rows.map((row) => identityOf(row)))).toEqual(
+      new Set(['ada@example.com|chatgpt-acc-1', 'grace@example.com|chatgpt-acc-1']),
+    )
+  } finally {
+    store.close()
+  }
+}
+
+async function replacesSameWorkspaceMemberInPlace(): Promise<void> {
+  const store = createCredentialStore(await tempDbPath())
+  try {
+    const [first] = store.upsertAuthCredential(
+      'openai-codex',
+      oauth({
+        email: 'ada@example.com',
+        accountId: 'chatgpt-acc-1',
+        orgId: 'chatgpt-acc-1',
+      }),
+    )
+    const second = store.upsertAuthCredential(
+      'openai-codex',
+      oauth({
+        email: 'ada@example.com',
+        accountId: 'chatgpt-acc-1',
+        orgId: 'chatgpt-acc-1',
+        refresh: 'rotated',
+        access: 'new',
+      }),
+    )
+    // Same workspace member re-login: one row, replaced in place — the
+    // repeated workspace id in the account slot is the provider's canonical
+    // claim, not a conflicting identity.
+    expect(second).toHaveLength(1)
+    expect(second[0]?.id).toBe(first?.id)
+    expect(second[0]?.credential).toMatchObject({ refresh: 'rotated' })
+  } finally {
+    store.close()
+  }
+}
+
+async function claimsLegacyWorkspaceKeyedRow(): Promise<void> {
+  const store = createCredentialStore(await tempDbPath())
+  try {
+    // A pre-org-scope row keyed by the bare workspace id, as stored before
+    // the Codex identity key qualified the email with the workspace.
+    const [legacy] = store.upsertAuthCredential(
+      'openai-codex',
+      oauth({ email: 'ada@example.com', accountId: 'chatgpt-acc-1' }),
+    )
+    const upgraded = store.upsertAuthCredential(
+      'openai-codex',
+      oauth({
+        email: 'ada@example.com',
+        accountId: 'chatgpt-acc-1',
+        orgId: 'chatgpt-acc-1',
+      }),
+    )
+    expect(upgraded).toHaveLength(1)
+    expect(upgraded[0]?.id).toBe(legacy?.id)
+  } finally {
+    store.close()
+  }
+}
+
 describe('upsert semantics', () => {
   it('inserts distinct identities as separate provider accounts', insertsDistinctIdentities)
   it('replaces the same identity in place on re-login', replacesSameIdentityInPlace)
   it('lets an org-scoped identity claim a legacy org-less row', claimsLegacyOrglessRow)
   it(
-    'replaces api_key rows when an OAuth login lands for the provider',
-    replacesApiKeyRowsOnOAuthLogin,
+    'keeps api_key rows when an OAuth login lands for the provider',
+    keepsApiKeyRowsWhenOAuthLoginLands,
+  )
+  it(
+    'keeps the api_key row across a same-identity OAuth re-login',
+    keepsApiKeyRowAcrossSameIdentityOAuthRelogin,
   )
   it('an org-less re-login never clobbers an org-scoped row', neverClobbersOrgScopedRow)
+})
+
+describe('openai-codex workspace identity', () => {
+  it(
+    'keeps distinct workspace members as separate accounts',
+    keepsDistinctWorkspaceMembersAsSeparateAccounts,
+  )
+  it('replaces the same workspace member in place on re-login', replacesSameWorkspaceMemberInPlace)
+  it('claims a legacy workspace-keyed row on the org-scoped upgrade', claimsLegacyWorkspaceKeyedRow)
 })
 
 describe('soft delete', () => {
@@ -259,14 +385,14 @@ describe('active selection', () => {
     const path = await tempDbPath()
     const store = createCredentialStore(path)
     expect(store.getActiveSelection()).toBeUndefined()
-    store.setActiveSelection({ provider: 'anthropic', accountId: 7, model: 'claude-sonnet-5-5' })
+    store.setActiveSelection({ provider: 'anthropic', rowId: 7, model: 'claude-sonnet-5-5' })
     store.close()
 
     const reopened = createCredentialStore(path)
     try {
       expect(reopened.getActiveSelection()).toEqual({
         provider: 'anthropic',
-        accountId: 7,
+        rowId: 7,
         model: 'claude-sonnet-5-5',
       })
     } finally {

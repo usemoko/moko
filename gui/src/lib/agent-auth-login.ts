@@ -13,9 +13,10 @@ import type { SseEvent } from './sse'
  * device-code flow, or an API-key secret prompt) — and streams progress
  * over SSE; this module consumes the stream, opens the system browser from
  * the `auth_url` / `device_code` events, surfaces the paste/key input
- * fallback, and resolves with the new provider account. The credential
- * never reaches the gui — it stays in the sidecar's credential store.
- * Progress and errors are published to the global agent auth state.
+ * and resolves with the new provider account. The credential is accepted
+ * once, pasted inward at login; it is never returned on any status surface
+ * and never read back into the gui — it stays in the sidecar's credential
+ * store. Progress and errors are published to the global agent auth state.
  */
 
 let loginAbort = undefined as AbortController | undefined

@@ -148,8 +148,18 @@ describe('applyCodexIdentity at refresh', () => {
 })
 
 describe('resolveCredentialIdentityKey (openai-codex)', () => {
-  it('keys the Codex account by its stable ChatGPT workspace id', () => {
+  it('keys the account by its email qualified with the ChatGPT workspace', () => {
     const withIdentity = applyCodexIdentity(oauth({ access: CODEX_JWT }), 'login')
-    expect(resolveCredentialIdentityKey('openai-codex', withIdentity)).toBe('account:chatgpt-acc-1')
+    expect(resolveCredentialIdentityKey('openai-codex', withIdentity)).toBe(
+      'email:ada@example.com|org:chatgpt-acc-1',
+    )
+  })
+
+  it('falls back to the workspace-qualified account id when the JWT carries no email', () => {
+    const credential = oauth({ access: unsignedJwt({ exp: 1 }), accountId: 'chatgpt-acc-1' })
+    const withIdentity = applyCodexIdentity(credential, 'login')
+    expect(resolveCredentialIdentityKey('openai-codex', withIdentity)).toBe(
+      'account:chatgpt-acc-1|org:chatgpt-acc-1',
+    )
   })
 })

@@ -2,8 +2,10 @@
  * Credential types for the multi-account credential store (spec #21).
  *
  * Skimmed from oh-my-pi `packages/ai/src/auth/types.ts` (MIT): the stored
- * credential shapes, the stored-row wrapper, and the refresh-reason tag.
- * Everything usage/health/broker/pool related was trimmed.
+ * credential shapes and the stored-row wrapper. Everything
+ * usage/health/broker/pool related was trimmed; upstream's storage-facade
+ * snapshot shapes (`AuthCredentialEntry`/`AuthStorageData`) and the
+ * refresh-reason tag have no moko callers and were dropped with the facade.
  */
 
 /**
@@ -38,15 +40,6 @@ interface OAuthCredential {
 /** Stored API-key or OAuth credential for one provider account. */
 type AuthCredential = ApiKeyCredential | OAuthCredential
 
-/** One or more credentials configured for a provider. */
-type AuthCredentialEntry = AuthCredential | AuthCredential[]
-
-/** Provider-to-credential snapshot returned by a storage facade. */
-type AuthStorageData = Record<string, AuthCredentialEntry>
-
-/** Why a refresh was requested (trimmed of upstream's pool/lease reasons). */
-type OAuthRefreshReason = 'expired' | 'pre-expiry' | 'rejected' | 'manual' | 'login' | 'unknown'
-
 /** Auth credential with database row ID for updates/deletes. */
 interface StoredAuthCredential {
   id: number
@@ -67,12 +60,15 @@ interface SerializedCredentialRecord {
 /**
  * The global (provider, account, model) triple applied to the next turn of
  * any conversation (the *active model selection*). Owned by the sidecar,
- * persisted in the store's settings row.
+ * persisted in the store's settings row. `rowId` is the credential row id
+ * the selection resolves to: an internal persistence handle for turn
+ * preparation, never a public account reference — public surfaces (the
+ * sidecar's HTTP DTOs) reference accounts by their account key.
  */
 interface ActiveSelection {
   provider: string
-  /** Row id of the provider account in `auth_credentials`. */
-  accountId: number
+  /** Internal credential row id (persistence/turn preparation only). */
+  rowId: number
   model: string
 }
 
@@ -80,10 +76,7 @@ export type {
   ActiveSelection,
   ApiKeyCredential,
   AuthCredential,
-  AuthCredentialEntry,
-  AuthStorageData,
   OAuthCredential,
-  OAuthRefreshReason,
   SerializedCredentialRecord,
   StoredAuthCredential,
 }

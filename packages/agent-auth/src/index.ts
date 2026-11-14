@@ -60,10 +60,7 @@ export {
   type ActiveSelection,
   type ApiKeyCredential,
   type AuthCredential,
-  type AuthCredentialEntry,
-  type AuthStorageData,
   type OAuthCredential,
-  type OAuthRefreshReason,
   type SerializedCredentialRecord,
   type StoredAuthCredential,
 } from './types.js'

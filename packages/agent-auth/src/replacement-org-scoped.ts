@@ -1,12 +1,18 @@
 /**
  * Org-scoped upgrade matching for credential replacement (spec #21).
  *
- * The one-way org-scoped upgrade: an incoming org-qualified key claims
- * org-only rows, base-only legacy rows, and same-org rows whose stored
- * credential shares a base identifier — but never a same-org row asserting
- * a different email identity, which is a distinct member of the shared
- * org. The reverse never matches — an org-less credential must never
- * clobber an org-scoped row.
+ * The one-way org-scoped upgrade is skimmed from oh-my-pi's
+ * `matchesReplacementCredential` (`packages/ai/src/auth/sqlite-credential-store.ts`,
+ * MIT): an incoming org-qualified key claims org-only rows, base-only
+ * legacy rows, and same-org rows whose stored credential shares a base
+ * identifier — but never a same-org row asserting a different email
+ * identity, which is a distinct member of the shared org. The reverse never
+ * matches — an org-less credential must never clobber an org-scoped row.
+ *
+ * Moko-original additions on top of the skimmed upgrade: the distinct-email
+ * member guard (`claimsDistinctEmailIdentity`, ticket #29) and the
+ * legacy workspace-keyed row claim (a pre-org-scope row whose entire key is
+ * the shared workspace id, ticket #21 review).
  */
 
 import {
@@ -63,7 +69,9 @@ function sharedOrgIdentifiers(context: OrgScopedUpgradeContext, orgIdentifier: s
  * org-qualified stored key, or a same-org stored row carrying the
  * identifier. A base identifier that merely repeats the org qualifier's id
  * carries no per-user identity and must not claim another member's
- * same-org row.
+ * same-org row — but a legacy base-only row whose entire key IS that
+ * identifier (a pre-org-scope row keyed by the shared workspace id) is
+ * claimed, exactly like any other base-only legacy row.
  *
  * @param {OrgScopedUpgradeContext} context - the upgrade match context.
  * @param {string} orgIdentifier - the incoming `org:` identifier.
@@ -76,7 +84,10 @@ function claimsSharedBaseIdentifier(
   const orgQualifierId = orgIdentifier.slice('org:'.length)
   const existingIdentifiers = sharedOrgIdentifiers(context, orgIdentifier)
   return baseIdentifiers(context.incomingIdentifiers).some((identifier) => {
-    if (identifier.slice(identifier.indexOf(':') + 1) === orgQualifierId) {
+    if (
+      identifier.slice(identifier.indexOf(':') + 1) === orgQualifierId &&
+      context.existingIdentityKey !== identifier
+    ) {
       return false
     }
     return (

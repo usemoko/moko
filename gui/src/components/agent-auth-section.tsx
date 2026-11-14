@@ -1,18 +1,17 @@
-import { useEffect, useReducer, useState } from 'react'
+import { useState } from 'react'
 
 import type { AddableProvider, AgentAuthState, ProviderAccount } from '../lib/agent-auth'
 import {
   accountLabel,
   cancelAgentLogin,
-  getAgentAuthState,
   PROVIDER_LABELS,
   removeAgentAccount,
   signOutAgent,
   startAgentLogin,
   submitAgentLoginSelect,
   submitAgentPaste,
-  subscribeAgentAuth,
 } from '../lib/agent-auth'
+import { useAgentAuthSnapshot } from './use-agent-auth-snapshot'
 
 /**
  * Provider account auth surface (spec #21, tickets #25/#26/#27/#28/#29),
@@ -208,10 +207,7 @@ function LoggedOutPanel({ auth }: { auth: AgentAuthState }) {
  * @returns {React.JSX.Element} the auth panel.
  */
 export function AgentAuthSection() {
-  const [, bump] = useReducer((count: number) => count + 1, 0)
-  useEffect(() => subscribeAgentAuth(bump), [])
-
-  const auth = getAgentAuthState()
+  const auth = useAgentAuthSnapshot()
   const [pasteInput, setPasteInput] = useState('')
 
   if (auth.status === 'logging-in') {

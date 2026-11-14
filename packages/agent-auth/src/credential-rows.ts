@@ -1,8 +1,11 @@
 /**
  * Raw `auth_credentials` row access for the SQLite credential store
  * (spec #21): the SELECT/INSERT/UPDATE statements shared by the store's
- * transactional writes. Soft deletes set `disabled_cause` so history and
- * audit trails survive.
+ * transactional writes. Skimmed from oh-my-pi's row statements in
+ * `packages/ai/src/auth/sqlite-credential-store.ts` (MIT), including the
+ * skip-write optimization (`storesSerializedCredential`) that keeps
+ * unchanged refreshes from touching `updated_at`. Soft deletes set
+ * `disabled_cause` so history and audit trails survive.
  */
 
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
@@ -103,20 +106,6 @@ function updateCredentialRow(
 }
 
 /**
- * Soft-deletes one active row.
- *
- * @param {DatabaseSync} db - the credential store database.
- * @param {number} id - the credential row id.
- * @param {string} cause - the disable cause recorded on the row.
- * @returns {void}
- */
-function softDeleteCredentialRow(db: DatabaseSync, id: number, cause: string): void {
-  db.prepare(
-    `UPDATE auth_credentials SET disabled_cause = ?, updated_at = ${SQLITE_NOW_EPOCH} WHERE id = ? AND disabled_cause IS NULL`,
-  ).run(cause, id)
-}
-
-/**
  * Soft-deletes one active row by id; returns whether a row was disabled.
  *
  * @param {DatabaseSync} db - the credential store database.
@@ -134,6 +123,18 @@ function softDeleteCredential(db: DatabaseSync, id: number, cause: string): bool
 }
 
 /**
+ * Soft-deletes one active row.
+ *
+ * @param {DatabaseSync} db - the credential store database.
+ * @param {number} id - the credential row id.
+ * @param {string} cause - the disable cause recorded on the row.
+ * @returns {void}
+ */
+function softDeleteCredentialRow(db: DatabaseSync, id: number, cause: string): void {
+  softDeleteCredential(db, id, cause)
+}
+
+/**
  * Soft-deletes all active rows of one provider; empty causes fall back to a
  * generic disabled cause.
  *
@@ -148,37 +149,12 @@ function softDeleteProviderCredentials(db: DatabaseSync, provider: string, cause
   ).run(cause, provider)
 }
 
-/** A provider + credential-type soft-delete request. */
-interface ProviderCredentialSoftDelete {
-  provider: string
-  credentialType: string
-  cause: string
-}
-
-/**
- * Soft-deletes all active rows of one provider and credential type.
- *
- * @param {DatabaseSync} db - the credential store database.
- * @param {ProviderCredentialSoftDelete} deletion - the provider, credential type, and cause.
- * @returns {void}
- */
-function softDeleteProviderCredentialRows(
-  db: DatabaseSync,
-  deletion: ProviderCredentialSoftDelete,
-): void {
-  db.prepare(
-    `UPDATE auth_credentials SET disabled_cause = ?, updated_at = ${SQLITE_NOW_EPOCH} WHERE provider = ? AND credential_type = ? AND disabled_cause IS NULL`,
-  ).run(deletion.cause, deletion.provider, deletion.credentialType)
-}
-
 export {
   findCredentialRow,
   insertCredentialRow,
   listActiveCredentialRows,
   softDeleteCredential,
   softDeleteCredentialRow,
-  softDeleteProviderCredentialRows,
   softDeleteProviderCredentials,
   updateCredentialRow,
-  type ProviderCredentialSoftDelete,
 }

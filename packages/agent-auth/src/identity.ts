@@ -16,9 +16,13 @@ import type { AuthCredential, OAuthCredential } from './types.js'
 /**
  * Providers whose identity is scoped by organization/workspace: one account
  * email can hold several subscriptions (e.g. a Team seat plus a personal
- * Max plan), so the org qualifier rides on the base identity.
+ * Max plan), so the org qualifier rides on the base identity. For Codex the
+ * ChatGPT workspace (`chatgpt_account_id`) is the shared subscription pool
+ * every member draws limits from — the account id alone cannot distinguish
+ * workspace members — so the per-user identity is the email qualified by
+ * the workspace.
  */
-const ORG_SCOPED_PROVIDERS: Record<string, true> = { anthropic: true }
+const ORG_SCOPED_PROVIDERS: Record<string, true> = { anthropic: true, 'openai-codex': true }
 
 // The normalizers below are the lockstep contract between identity
 // extraction (serialize/upsert) and identity matching: a value must
@@ -206,9 +210,10 @@ function resolveCredentialIdentityKey(
 
 /**
  * Non-secret fingerprint of an API key for public account labelling: the
- * SHA-256 digest is one-way, so the key never crosses the seam, and it is
- * stable across restarts and re-logins with the same key — two stored keys
- * of one provider stay distinguishable accounts.
+ * SHA-256 digest is one-way, so accounts are publicly distinguishable
+ * without the key ever being returned over the seam, and it is stable
+ * across restarts and re-logins with the same key — two stored keys of one
+ * provider stay distinguishable accounts.
  *
  * @param {string} key - the API key to fingerprint.
  * @returns {string} the `key:`-prefixed fingerprint.
@@ -220,8 +225,8 @@ function credentialKeyFingerprint(key: string): string {
 /**
  * The public account key of a stored credential: the identity key
  * (`email:…|org:…`) for an identified OAuth credential, a one-way key
- * fingerprint for an API key (the key itself never crosses the seam), else
- * the credential type for an identity-less OAuth credential.
+ * fingerprint for an API key (the key itself is never returned over the
+ * seam), else the credential type for an identity-less OAuth credential.
  *
  * @param {string} provider - the provider id.
  * @param {AuthCredential} credential - the credential to key.
