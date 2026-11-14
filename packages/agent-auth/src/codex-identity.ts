@@ -55,22 +55,22 @@ interface CodexJwtPayload {
  * malformed input.
  *
  * @param {string} token - the JWT (header.payload.signature).
- * @returns {CodexJwtPayload | null} the decoded payload, or null when undecodable.
+ * @returns {CodexJwtPayload | undefined} the decoded payload, or undefined when undecodable.
  */
-function decodeCodexJwt(token: string): CodexJwtPayload | null {
+function decodeCodexJwt(token: string): CodexJwtPayload | undefined {
   try {
     const parts = token.split('.')
     if (parts.length !== 3) {
-      return null
+      return undefined
     }
     const payload = parts[1] ?? ''
     // JWT segments are base64url; Buffer's base64 decoder wants the padded
     // standard alphabet.
-    const normalized = payload.replace(/-/gu, '+').replace(/_/gu, '/')
+    const normalized = payload.replaceAll('-', '+').replaceAll('_', '/')
     const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), '=')
-    return JSON.parse(Buffer.from(padded, 'base64').toString('utf-8')) as CodexJwtPayload
+    return JSON.parse(Buffer.from(padded, 'base64').toString('utf8')) as CodexJwtPayload
   } catch {
-    return null
+    return undefined
   }
 }
 
@@ -99,9 +99,9 @@ function extractCodexIdentity(accessToken: string): CodexIdentity {
   const email = nonEmpty(payload?.[CODEX_JWT_PROFILE_CLAIM]?.email?.trim().toLowerCase())
   const planType = nonEmpty(auth?.chatgpt_plan_type?.trim().toLowerCase())
   return {
-    ...(accountId !== undefined ? { accountId } : {}),
-    ...(email !== undefined ? { email } : {}),
-    ...(planType !== undefined ? { planType } : {}),
+    ...(accountId === undefined ? {} : { accountId }),
+    ...(email === undefined ? {} : { email }),
+    ...(planType === undefined ? {} : { planType }),
   }
 }
 
@@ -130,8 +130,8 @@ function applyCodexIdentity(
     const email = decoded.email ?? credential.email
     return {
       ...credential,
-      ...(accountId !== undefined ? { accountId } : {}),
-      ...(email !== undefined ? { email } : {}),
+      ...(accountId === undefined ? {} : { accountId }),
+      ...(email === undefined ? {} : { email }),
     }
   }
   // At login the pi-ai-extracted identity wins over the JWT decode; the
@@ -140,11 +140,11 @@ function applyCodexIdentity(
   const email = credential.email ?? decoded.email
   return {
     ...credential,
-    ...(accountId !== undefined ? { accountId } : {}),
-    ...(email !== undefined ? { email } : {}),
+    ...(accountId === undefined ? {} : { accountId }),
+    ...(email === undefined ? {} : { email }),
     // The ChatGPT workspace is the subscription pool: org scope at login.
-    ...(accountId !== undefined ? { orgId: accountId } : {}),
-    ...(decoded.planType !== undefined ? { orgName: decoded.planType } : {}),
+    ...(accountId === undefined ? {} : { orgId: accountId }),
+    ...(decoded.planType === undefined ? {} : { orgName: decoded.planType }),
   }
 }
 
