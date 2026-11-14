@@ -2,7 +2,6 @@ import type { Context } from 'hono'
 import type { SSEStreamingApi } from 'hono/streaming'
 import { streamSSE } from 'hono/streaming'
 
-import type { AgentApp } from '../../index.js'
 import type { AgentSession, ProviderAccount, ProviderDescriptor } from '../../session.js'
 import type { LoginRegistry, LoginState } from './prompts.js'
 import { answerPrompt, notifyLoginEvent } from './prompts.js'
@@ -118,31 +117,32 @@ async function runLoginStream(context: LoginStreamContext): Promise<void> {
   }
 }
 
-function registerLoginRoute(app: AgentApp, session: AgentSession, login: LoginRegistry): void {
-  app.post('/auth/login', async (c) => {
-    if (login.current) {
-      return c.json({ error: 'a login is already in progress' }, 409)
-    }
-    const prepared = await prepareLogin(c, session)
-    if (prepared instanceof Response) {
-      return prepared
-    }
-    const state: LoginState = {
-      controller: new AbortController(),
-      resolvePaste: undefined,
-      rejectPaste: undefined,
-      resolveSelect: undefined,
-      rejectSelect: undefined,
-    }
-    login.current = state
-    return streamSSE(c, (stream) =>
-      runLoginStream({ stream, session, login, state, request: prepared }),
-    )
-  })
+async function loginRouteHandler(
+  c: Context,
+  session: AgentSession,
+  login: LoginRegistry,
+): Promise<Response> {
+  if (login.current) {
+    return c.json({ error: 'a login is already in progress' }, 409)
+  }
+  const prepared = await prepareLogin(c, session)
+  if (prepared instanceof Response) {
+    return prepared
+  }
+  const state: LoginState = {
+    controller: new AbortController(),
+    resolvePaste: undefined,
+    rejectPaste: undefined,
+    resolveSelect: undefined,
+    rejectSelect: undefined,
+  }
+  login.current = state
+  return streamSSE(c, (stream) =>
+    runLoginStream({ stream, session, login, state, request: prepared }),
+  )
 }
 
 interface AnswerRouteOptions {
-  path: string
   field: 'resolvePaste' | 'resolveSelect'
   emptyMessage: string
   bodyField: 'input' | 'option'
@@ -164,12 +164,11 @@ async function parseAnswerBody(
 
 // One pending prompt answer (paste or select): the SSE stream registered
 // the resolvers; the matching endpoint feeds the value or rejects on cancel.
-function registerAnswerRoute(
-  app: AgentApp,
+function createAnswerRouteHandler(
   login: LoginRegistry,
   options: AnswerRouteOptions,
-): void {
-  app.post(options.path, async (c) => {
+): (c: Context) => Promise<Response> {
+  return async (c) => {
     const resolver = login.current?.[options.field]
     if (!resolver) {
       return c.json({ error: options.emptyMessage }, 409)
@@ -180,41 +179,52 @@ function registerAnswerRoute(
     }
     resolver(value)
     return noContent()
-  })
+  }
 }
 
-// Paste fallback for the login flow: pi races the manual_code prompt against
-// the loopback wait; the sidecar decides when to surface the prompt (we emit
-// a `paste` SSE event and let the gui show UI on demand) and this endpoint
-// feeds the user's pasted code / redirect URL / API key into the pending
-// prompt. The same wire carries the OAuth manual-code fallback and the
-// API-key prompt — both are a single pasted string.
-function registerPasteRoute(app: AgentApp, login: LoginRegistry): void {
-  registerAnswerRoute(app, login, {
-    path: '/auth/login/paste',
-    field: 'resolvePaste',
-    emptyMessage: 'no login is waiting for pasted input',
-    bodyField: 'input',
-  })
-}
-
-// The gui's answer to a forwarded `select` prompt: the option id the user
-// picked is fed into pi's pending prompt.
-function registerSelectAnswerRoute(app: AgentApp, login: LoginRegistry): void {
-  registerAnswerRoute(app, login, {
-    path: '/auth/login/select',
-    field: 'resolveSelect',
-    emptyMessage: 'no login is waiting for a selection',
-    bodyField: 'option',
-  })
-}
-
-function registerCancelRoute(app: AgentApp, login: LoginRegistry): void {
-  app.post('/auth/login/cancel', () => {
+function cancelRouteHandler(login: LoginRegistry): () => Response {
+  return () => {
     login.current?.controller.abort()
     return noContent()
-  })
+  }
+}
+
+interface LoginHandlers {
+  login: (c: Context) => Promise<Response>
+  loginPaste: (c: Context) => Promise<Response>
+  loginSelect: (c: Context) => Promise<Response>
+  loginCancel: () => Response
+}
+
+/**
+ * Builds the login-lifecycle route handlers (the SSE stream plus its
+ * paste/select answer endpoints and cancel) with their dependencies
+ * injected. The handlers share the one-login-at-a-time registry.
+ *
+ * @param {AgentSession} session - the credential session.
+ * @param {LoginRegistry} login - the shared login registry.
+ * @returns {LoginHandlers} the login-lifecycle route handlers.
+ */
+function createLoginHandlers(session: AgentSession, login: LoginRegistry): LoginHandlers {
+  return {
+    login: (c) => loginRouteHandler(c, session, login),
+    // Paste fallback for the login flow (OAuth manual code / redirect URL /
+    // API key — all a single pasted string) and the gui's answer to a
+    // forwarded `select` prompt.
+    loginPaste: createAnswerRouteHandler(login, {
+      field: 'resolvePaste',
+      emptyMessage: 'no login is waiting for pasted input',
+      bodyField: 'input',
+    }),
+    loginSelect: createAnswerRouteHandler(login, {
+      field: 'resolveSelect',
+      emptyMessage: 'no login is waiting for a selection',
+      bodyField: 'option',
+    }),
+    loginCancel: cancelRouteHandler(login),
+  }
 }
 
 export type { LoginRegistry } from './prompts.js'
-export { registerCancelRoute, registerLoginRoute, registerPasteRoute, registerSelectAnswerRoute }
+export { createLoginHandlers }
+export type { LoginHandlers }

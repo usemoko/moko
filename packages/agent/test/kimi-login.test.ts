@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vite-plus/test'
 
-import { createAgentApp } from '../src/index'
+import { createAgentServer } from '../src/index'
 import { postJson } from './helpers'
 import { freshKimiTempStore, useKimiTempStore } from './kimi-harness'
 import {
@@ -36,7 +36,7 @@ describe('kimi device-code login', () => {
       deviceAuthorization: () => deviceAuthorizationResponse(),
       token: () => poll.shift() ?? kimiTokenResponse('kimi-access-1', 'kimi-refresh-1'),
     })
-    const app = createAgentApp()
+    const app = createAgentServer()
     const events = await startKimiLogin(app)
     await expectDeviceCode(events)
     await expectKimiLoginAccount(app, events, 'oauth')
@@ -53,7 +53,7 @@ describe('kimi device-code login', () => {
       deviceAuthorization: () => deviceAuthorizationResponse(),
       token: () => kimiTokenResponse(access, 'kimi-refresh-1'),
     })
-    const app = createAgentApp()
+    const app = createAgentServer()
     const events = await startKimiLogin(app)
     await expectEvent(events, 'device_code')
     await expectKimiLoginAccount(app, events, 'account:kimi-user-1')
@@ -70,7 +70,7 @@ describe('kimi device-code login edge cases', () => {
       deviceAuthorization: () => deviceAuthorizationResponse({ interval: 30 }),
       token: () => pendingTokenResponse(),
     })
-    const app = createAgentApp()
+    const app = createAgentServer()
     const events = await startKimiLogin(app)
     await expectEvent(events, 'device_code')
     const cancel = await postJson(app, '/auth/login/cancel', {})
@@ -82,7 +82,7 @@ describe('kimi device-code login edge cases', () => {
   it('rejects an unknown provider before streaming', async () => {
     await freshKimiTempStore('moko-kimi-unknown-')
     mockKimiEndpoints()
-    const app = createAgentApp()
+    const app = createAgentServer()
     const response = await postJson(app, '/auth/login', { provider: 'not-a-provider' })
     expect(response.status).toBe(404)
   })

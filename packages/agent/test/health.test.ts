@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { createAgentApp } from '../src/index'
+import { createAgentServer } from '../src/index'
 
 describe('GET /health', () => {
   it('answers ok', async () => {
-    const app = createAgentApp()
+    const app = createAgentServer()
 
     const response = await app.request('http://127.0.0.1/health')
 

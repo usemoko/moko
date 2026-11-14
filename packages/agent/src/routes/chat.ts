@@ -2,7 +2,6 @@ import type { Api, Model } from '@earendil-works/pi-ai'
 import type { Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
 
-import type { AgentApp } from '../index.js'
 import type { ActiveModelSelection, AgentSession } from '../session.js'
 import { streamChat, writeError } from './chat-turn.js'
 import type { TurnContext } from './chat-turn.js'
@@ -142,16 +141,22 @@ async function chatHandler(c: Context, session: AgentSession): Promise<Response>
   })
 }
 
-/**
- * Register the chat route on the app.
- *
- * @param {AgentApp} app - the Hono app.
- * @param {AgentSession} session - the credential session.
- * @returns {void}
- */
-function registerChatRoutes(app: AgentApp, session: AgentSession): void {
-  app.post('/chat', (c) => chatHandler(c, session))
+interface ChatHandlers {
+  chat: (c: Context) => Promise<Response>
 }
 
-export { registerChatRoutes }
+/**
+ * Builds the chat route handlers with their dependencies injected. Called
+ * once by the composition root with the shared services; the returned
+ * handler closes over the session, so no module-level state is needed.
+ *
+ * @param {AgentSession} session - the credential session.
+ * @returns {ChatHandlers} the chat route handlers.
+ */
+function createChatHandlers(session: AgentSession): ChatHandlers {
+  return { chat: (c) => chatHandler(c, session) }
+}
+
+export { createChatHandlers }
+export type { ChatHandlers }
 export type { ChatMessage }

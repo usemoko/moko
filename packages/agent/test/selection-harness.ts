@@ -2,7 +2,7 @@ import { createCredentialStore } from '@moko/agent-auth'
 import type { AuthCredentialStore } from '@moko/agent-auth'
 import { expect } from 'vite-plus/test'
 
-import { createAgentApp } from '../src/index'
+import { createAgentServer } from '../src/index'
 import type { AgentApp } from '../src/index'
 import { createSession } from '../src/session'
 import { CHAT_CREDENTIAL } from './chat-helpers'
@@ -154,7 +154,7 @@ function createSelectionHarness(): SelectionHarness {
     for (const credential of credentials) {
       store.upsertAuthCredential('anthropic', credential)
     }
-    return { app: createAgentApp({ session: createSession({ credentialStore: store }) }), store }
+    return { app: createAgentServer({ session: createSession({ credentialStore: store }) }), store }
   }
 
   /**
@@ -164,7 +164,7 @@ function createSelectionHarness(): SelectionHarness {
   function reopen(): AgentApp {
     const reopened = createCredentialStore(temp?.path ?? '')
     stores.push(reopened)
-    return createAgentApp({ session: createSession({ credentialStore: reopened }) })
+    return createAgentServer({ session: createSession({ credentialStore: reopened }) })
   }
 
   return {
