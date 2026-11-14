@@ -55,10 +55,10 @@ describe('decodeCodexJwt', () => {
     })
   })
 
-  it('returns null for malformed tokens', () => {
-    expect(decodeCodexJwt('not-a-jwt')).toBeNull()
-    expect(decodeCodexJwt('a.b')).toBeNull()
-    expect(decodeCodexJwt(unsignedJwt({ exp: 1 }).replaceAll('.', ''))).toBeNull()
+  it('returns undefined for malformed tokens', () => {
+    expect(decodeCodexJwt('not-a-jwt')).toBeUndefined()
+    expect(decodeCodexJwt('a.b')).toBeUndefined()
+    expect(decodeCodexJwt(unsignedJwt({ exp: 1 }).replaceAll('.', ''))).toBeUndefined()
   })
 })
 
