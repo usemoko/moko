@@ -25,24 +25,24 @@ interface KimiTokenClaims {
 
 /**
  * Decodes a JWT payload without verifying the signature (identity only,
- * not authorization). Returns null on any malformed input.
+ * not authorization). Returns undefined on any malformed input.
  *
  * @param {string} token - the JWT.
- * @returns {T | null} the parsed claims, or null.
+ * @returns {T | undefined} the parsed claims, or undefined.
  */
-function decodeJwt<T>(token: string): T | null {
+function decodeJwt<T>(token: string): T | undefined {
   const parts = token.split('.')
   if (parts.length < 2) {
-    return null
+    return undefined
   }
-  const payload = parts[1]?.replace(/-/gu, '+').replace(/_/gu, '/')
+  const payload = parts[1]?.replaceAll('-', '+').replaceAll('_', '/')
   if (payload === undefined) {
-    return null
+    return undefined
   }
   try {
     return JSON.parse(atob(payload)) as T
   } catch {
-    return null
+    return undefined
   }
 }
 
