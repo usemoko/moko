@@ -2,7 +2,7 @@ import { createCredentialStore } from '@moko/agent-auth'
 import type { AuthCredentialStore } from '@moko/agent-auth'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { createAgentApp } from '../src/index'
+import { createAgentServer } from '../src/index'
 import type { AgentApp } from '../src/index'
 import { createSession } from '../src/session'
 import { anthropicAccount, loginAnthropic } from './accounts-harness'
@@ -104,7 +104,7 @@ async function appWithTwoDeadAccounts(): Promise<{ app: AgentApp }> {
   stores.push(store)
   store.upsertAuthCredential('anthropic', expiredAccount('ada@example.com'))
   store.upsertAuthCredential('anthropic', expiredAccount('grace@example.com'))
-  return { app: createAgentApp({ session: createSession({ credentialStore: store }) }) }
+  return { app: createAgentServer({ session: createSession({ credentialStore: store }) }) }
 }
 
 // Reads /auth/status as a typed body.

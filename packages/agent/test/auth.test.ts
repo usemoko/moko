@@ -1,7 +1,7 @@
 import { createCredentialStore } from '@moko/agent-auth'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { createAgentApp } from '../src/index'
+import { createAgentServer } from '../src/index'
 import {
   appWithMockedLogin,
   appWithUnsettledLogin,
@@ -60,7 +60,7 @@ async function emitsErrorOnTokenExchangeFailure(): Promise<void> {
     token: () =>
       new Response('internal error', { status: 500, headers: { 'content-type': 'text/plain' } }),
   })
-  const app = createAgentApp()
+  const app = createAgentServer()
   const stream = await startLoginStream(app)
   await completePasteLogin(app, stream.events, 'pasted-authorization-code')
   await expectEvent(stream.events, 'progress')
@@ -116,7 +116,7 @@ describe('POST /auth/login', () => {
   })
   it('rejects a login without a provider or with an unknown provider', async () => {
     await tempStore()
-    const app = createAgentApp()
+    const app = createAgentServer()
 
     const missing = await app.request('http://127.0.0.1/auth/login', {
       method: 'POST',
@@ -165,7 +165,7 @@ describe('credential store persistence', () => {
 
     // Simulate a sidecar restart: a brand-new app over the same credential
     // store file reports the account with no login and no keychain involved.
-    const restarted = createAgentApp()
+    const restarted = createAgentServer()
     await expectAccounts(restarted, [account], DEFAULT_SELECTION)
   })
 })
@@ -198,7 +198,7 @@ describe('environment override', () => {
       expect(row?.provider).toBe('anthropic')
 
       // The same path through the sidecar's default session sees the row.
-      const app = createAgentApp()
+      const app = createAgentServer()
       await expectAccounts(app, [{ provider: 'anthropic', type: 'oauth', key: 'oauth' }], {
         provider: 'anthropic',
         account: 'oauth',

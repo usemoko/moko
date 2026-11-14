@@ -2,7 +2,7 @@ import { createCredentialStore } from '@moko/agent-auth'
 import type { AuthCredentialStore, OAuthCredential } from '@moko/agent-auth'
 import { afterEach, expect, vi } from 'vite-plus/test'
 
-import { createAgentApp } from '../src/index'
+import { createAgentServer } from '../src/index'
 import type { AgentApp } from '../src/index'
 import { createSession } from '../src/session'
 import { startChatStream } from './chat-helpers'
@@ -73,7 +73,7 @@ async function appWithMockedCodex(
 ): Promise<{ app: AgentApp; calls: OpenAiCodexCalls }> {
   temp = await createTempCredentialStore()
   const calls = mockOpenAiCodexApi(options)
-  return { app: createAgentApp(), calls }
+  return { app: createAgentServer(), calls }
 }
 
 // Seeds accounts and serves them through a fresh session/app.
@@ -86,7 +86,7 @@ async function appWithStoredAccounts(
   for (const { provider, credential } of credentials) {
     store.upsertAuthCredential(provider, credential)
   }
-  return { app: createAgentApp({ session: createSession({ credentialStore: store }) }), store }
+  return { app: createAgentServer({ session: createSession({ credentialStore: store }) }), store }
 }
 
 // A stored Codex OAuth account (identity enriched at login, as the

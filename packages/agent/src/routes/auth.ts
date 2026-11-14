@@ -1,19 +1,25 @@
-import type { AgentApp } from '../index.js'
-import type { ActiveModelSelection, AgentSession } from '../session.js'
-import type { LoginRegistry } from './auth/login.js'
+import { arktypeValidator } from '@hono/arktype-validator'
 import {
-  registerCancelRoute,
-  registerLoginRoute,
-  registerPasteRoute,
-  registerSelectAnswerRoute,
-} from './auth/login.js'
-import { NO_JSON_BODY, noContent, readJsonBody } from './auth/shared.js'
+  AuthModelsResponse,
+  AuthProvidersResponse,
+  AuthStatusResponse,
+  DeleteAccountBody,
+  LogoutBody,
+  SelectionBody,
+} from '@moko/agent-contract'
+
+import type { AgentSession } from '../session.js'
+import type { LoginRegistry } from './auth/login.js'
+import { createLoginHandlers } from './auth/login.js'
+import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from './shared.js'
 
 /**
  * Auth HTTP surface for the gui (spec #21, tickets #25/#26/#27/#28/#29).
  *
  * The sidecar owns the credential store; these routes are the gui's only
- * window into it:
+ * window into it. Every body-bearing route validates its input against the
+ * shared contract at the boundary (spec #22 ticket #31): malformed bodies
+ * fail with a 400 carrying arktype's message, never a deep 500.
  *
  *   GET  /auth/status        accounts + re-login state + the resolved active
  *                            model selection (the gui's bootstrap)
@@ -67,59 +73,84 @@ import { NO_JSON_BODY, noContent, readJsonBody } from './auth/shared.js'
  */
 const NO_SELECTION: null = JSON.parse('null')
 
-function registerStatusRoute(app: AgentApp, session: AgentSession): void {
-  app.get('/auth/status', async (c) => {
-    const accounts = await session.listAccounts()
-    const selection = await session.getActiveSelection()
-    return c.json({
-      accounts,
-      reLogin: session.reLoginAccounts(),
-      selection: selection ?? NO_SELECTION,
-    })
-  })
-}
-
-// Validates the selection request body: a flat {provider, account, model}
-// triple of non-empty strings.
-function parseSelectionBody(body: unknown): ActiveModelSelection | undefined {
-  if (typeof body !== 'object' || body === null) {
-    return undefined
+/**
+ * Builds the auth route handlers with their dependencies injected. Called
+ * once by the composition root with the shared services; every handler
+ * closes over the session (and the shared one-login-at-a-time registry), so
+ * no module-level state is needed.
+ *
+ * @param {AgentSession} session - the credential session.
+ * @param {LoginRegistry} login - the shared login registry.
+ * @returns the auth route handler tuples.
+ */
+function createAuthHandlers(session: AgentSession, login: LoginRegistry) {
+  return {
+    status: factory.createHandlers(async (c) => {
+      const accounts = await session.listAccounts()
+      const selection = await session.getActiveSelection()
+      const payload = checked(AuthStatusResponse, {
+        accounts,
+        reLogin: session.reLoginAccounts(),
+        selection: selection ?? NO_SELECTION,
+      })
+      return c.json(payload)
+    }),
+    providers: factory.createHandlers(async (c) => {
+      const providers = await session.listProviders()
+      const payload = checked(AuthProvidersResponse, { providers })
+      return c.json(payload)
+    }),
+    models: factory.createHandlers(async (c) => {
+      const providers = await session.listAvailableModels()
+      const payload = checked(AuthModelsResponse, { providers })
+      return c.json(payload)
+    }),
+    selection: factory.createHandlers(
+      normalizeJsonBody,
+      arktypeValidator('json', SelectionBody, failOnInvalid),
+      async (c) => {
+        try {
+          await session.setActiveSelection(c.req.valid('json'))
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          return c.json({ error: message }, 404)
+        }
+        return noContent()
+      },
+    ),
+    // An absent (or `null`) body signs out of every provider; a present
+    // body must name one. The normalizer turns an unparseable JSON body
+    // into the {error} 400 before this handler runs, so a malformed logout
+    // can never reach the side effects (spec #22 ticket #31).
+    logout: factory.createHandlers(
+      normalizeJsonBody,
+      arktypeValidator('json', LogoutBody.or('null'), failOnInvalid),
+      async (c) => {
+        // Logout also aborts an in-flight login.
+        login.current?.controller.abort()
+        const body = c.req.valid('json')
+        if (body === null) {
+          await logoutEveryProvider(session)
+          return noContent()
+        }
+        await session.logout(body.provider)
+        return noContent()
+      },
+    ),
+    deleteAccount: factory.createHandlers(
+      normalizeJsonBody,
+      arktypeValidator('json', DeleteAccountBody, failOnInvalid),
+      async (c) => {
+        const { provider, account } = c.req.valid('json')
+        const removed = await session.deleteAccount(provider, account)
+        if (!removed) {
+          return c.json({ error: `unknown ${provider} account: ${account}` }, 404)
+        }
+        return noContent()
+      },
+    ),
+    ...createLoginHandlers(session, login),
   }
-  const { provider, account, model } = body as Record<string, unknown>
-  if (
-    typeof provider !== 'string' ||
-    !provider ||
-    typeof account !== 'string' ||
-    !account ||
-    typeof model !== 'string' ||
-    !model
-  ) {
-    return undefined
-  }
-  return { provider, account, model }
-}
-
-function registerModelsRoute(app: AgentApp, session: AgentSession): void {
-  app.get('/auth/models', async (c) => {
-    const providers = await session.listAvailableModels()
-    return c.json({ providers })
-  })
-}
-
-function registerSelectionRoute(app: AgentApp, session: AgentSession): void {
-  app.post('/auth/selection', async (c) => {
-    const selection = parseSelectionBody(await readJsonBody(c))
-    if (!selection) {
-      return c.json({ error: 'expected {provider, account, model}' }, 400)
-    }
-    try {
-      await session.setActiveSelection(selection)
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      return c.json({ error: message }, 404)
-    }
-    return noContent()
-  })
 }
 
 // Signs out of every provider, sequentially: each logout awaits the previous
@@ -132,98 +163,4 @@ async function logoutEveryProvider(session: AgentSession): Promise<void> {
   )
 }
 
-function registerLogoutRoute(app: AgentApp, session: AgentSession, login: LoginRegistry): void {
-  app.post('/auth/logout', async (c) => {
-    login.current?.controller.abort()
-    const body = await readJsonBody(c)
-    if (body === NO_JSON_BODY || body === undefined || body === null) {
-      // No provider given: sign out of every provider.
-      await logoutEveryProvider(session)
-      return noContent()
-    }
-    const { provider } = body as { provider?: unknown }
-    if (typeof provider !== 'string' || !provider) {
-      return c.json({ error: 'expected {provider}' }, 400)
-    }
-    await session.logout(provider)
-    return noContent()
-  })
-}
-
-// Validates the delete-account request body: {provider, account} public-key
-// pair of non-empty strings (the account key from /auth/status — never a
-// store row id).
-function parseAccountBody(body: unknown): { provider: string; account: string } | undefined {
-  if (typeof body !== 'object' || body === null) {
-    return undefined
-  }
-  const { provider, account } = body as Record<string, unknown>
-  if (typeof provider !== 'string' || !provider || typeof account !== 'string' || !account) {
-    return undefined
-  }
-  return { provider, account }
-}
-
-function registerDeleteAccountRoute(app: AgentApp, session: AgentSession): void {
-  app.post('/auth/accounts/delete', async (c) => {
-    const body = parseAccountBody(await readJsonBody(c))
-    if (!body) {
-      return c.json({ error: 'expected {provider, account}' }, 400)
-    }
-    const removed = await session.deleteAccount(body.provider, body.account)
-    if (!removed) {
-      return c.json({ error: `unknown ${body.provider} account: ${body.account}` }, 404)
-    }
-    return noContent()
-  })
-}
-
-function registerProvidersRoute(app: AgentApp, session: AgentSession): void {
-  app.get('/auth/providers', async (c) => {
-    const providers = await session.listProviders()
-    return c.json({ providers })
-  })
-}
-
-// The login-lifecycle routes share the one-login-at-a-time registry: the
-// SSE stream, its paste/select answer endpoints, and cancel.
-function registerLoginLifecycleRoutes(
-  app: AgentApp,
-  session: AgentSession,
-  login: LoginRegistry,
-): void {
-  registerLoginRoute(app, session, login)
-  registerPasteRoute(app, login)
-  registerSelectAnswerRoute(app, login)
-  registerCancelRoute(app, login)
-}
-
-// The credential-store window: status bootstrap, logout (which also aborts
-// an in-flight login), account deletion, and the provider catalog.
-function registerCredentialRoutes(
-  app: AgentApp,
-  session: AgentSession,
-  login: LoginRegistry,
-): void {
-  registerStatusRoute(app, session)
-  registerLogoutRoute(app, session, login)
-  registerDeleteAccountRoute(app, session)
-  registerProvidersRoute(app, session)
-}
-
-/**
- * Register the auth routes on the app. One login may run at a time.
- *
- * @param {AgentApp} app - the Hono app.
- * @param {AgentSession} session - the credential session.
- * @returns {void}
- */
-function registerAuthRoutes(app: AgentApp, session: AgentSession): void {
-  const login: LoginRegistry = { current: undefined }
-  registerLoginLifecycleRoutes(app, session, login)
-  registerCredentialRoutes(app, session, login)
-  registerModelsRoute(app, session)
-  registerSelectionRoute(app, session)
-}
-
-export { registerAuthRoutes }
+export { createAuthHandlers }

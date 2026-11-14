@@ -1,55 +1,35 @@
-import type { Context } from 'hono'
+import { arktypeValidator } from '@hono/arktype-validator'
+import {
+  CancelBody,
+  LoginBody,
+  LoginDonePayload,
+  LoginErrorPayload,
+  PasteBody,
+  SelectBody,
+} from '@moko/agent-contract'
+import type { Context, Next } from 'hono'
 import type { SSEStreamingApi } from 'hono/streaming'
 import { streamSSE } from 'hono/streaming'
 
-import type { AgentApp } from '../../index.js'
 import type { AgentSession, ProviderAccount, ProviderDescriptor } from '../../session.js'
+import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from '../shared.js'
 import type { LoginRegistry, LoginState } from './prompts.js'
 import { answerPrompt, notifyLoginEvent } from './prompts.js'
-import { NO_JSON_BODY, noContent, readJsonBody } from './shared.js'
 
 interface LoginRequest {
   provider: string
   authType: 'oauth' | 'api_key'
 }
 
+// The default login request: an absent (or explicit `null`) body keeps the
+// day-one default so older guis keep working (spec #21 ticket #25).
+const DEFAULT_LOGIN: LoginRequest = { provider: 'anthropic', authType: 'oauth' }
+
 function loginFailureMessage(error: unknown, aborted: boolean): string {
   if (aborted) {
     return 'Login cancelled'
   }
   return error instanceof Error ? error.message : String(error)
-}
-
-function parseAuthType(type: unknown): 'oauth' | 'api_key' | undefined {
-  if (type === undefined) {
-    return 'oauth'
-  }
-  return type === 'oauth' || type === 'api_key' ? type : undefined
-}
-
-// The {provider, type} pair of a present login body. A body that IS present
-// must name its provider explicitly; an empty {} object is a 400, not a
-// request for the default.
-function parseLoginFields(body: object): LoginRequest | undefined {
-  const { provider, type } = body as Record<string, unknown>
-  const authType = parseAuthType(type)
-  if (!authType || typeof provider !== 'string' || !provider) {
-    return undefined
-  }
-  return { provider, authType }
-}
-
-// Validates the login request body: an optional {provider, type} pair. The
-// pair itself is optional — an absent body keeps the day-one default
-// (anthropic OAuth) so older guis keep working.
-function parseLoginBody(body: unknown): LoginRequest | undefined {
-  if (body === NO_JSON_BODY || body === undefined || body === null) {
-    return { provider: 'anthropic', authType: 'oauth' }
-  }
-  if (typeof body !== 'object') {
-    return undefined
-  }
-  return parseLoginFields(body)
 }
 
 function findLoginError(
@@ -71,17 +51,22 @@ function findLoginError(
 
 // Everything the login handler needs to decide before the SSE stream opens:
 // an error Response to return, or the validated request to stream against.
-async function prepareLogin(c: Context, session: AgentSession): Promise<Response | LoginRequest> {
-  const parsed = parseLoginBody(await readJsonBody(c))
-  if (!parsed) {
-    return c.json({ error: 'expected {provider?, type?: "oauth" | "api_key"}' }, 400)
-  }
+// `body` is the contract-validated request body, or null for the
+// absent-body default.
+async function prepareLogin(
+  c: Context,
+  session: AgentSession,
+  body: typeof LoginBody.infer | null,
+): Promise<Response | LoginRequest> {
+  const request = body
+    ? { provider: body.provider, authType: body.type ?? DEFAULT_LOGIN.authType }
+    : DEFAULT_LOGIN
   const providers = await session.listProviders()
-  const failure = findLoginError(providers, parsed)
+  const failure = findLoginError(providers, request)
   if (failure) {
     return c.json({ error: failure.message }, failure.status)
   }
-  return parsed
+  return request
 }
 
 interface LoginStreamContext {
@@ -108,113 +93,110 @@ async function runLoginStream(context: LoginStreamContext): Promise<void> {
         },
       },
     })
-    await stream.writeSSE({ event: 'done', data: JSON.stringify({ account }) })
+    const payload = checked(LoginDonePayload, { account })
+    await stream.writeSSE({ event: 'done', data: JSON.stringify(payload) })
   } catch (error) {
     const message = loginFailureMessage(error, state.controller.signal.aborted)
-    await stream.writeSSE({ event: 'error', data: JSON.stringify({ message }) })
+    const payload = checked(LoginErrorPayload, { message })
+    await stream.writeSSE({ event: 'error', data: JSON.stringify(payload) })
   } finally {
     login.current = undefined
     stream.close()
   }
 }
 
-function registerLoginRoute(app: AgentApp, session: AgentSession, login: LoginRegistry): void {
-  app.post('/auth/login', async (c) => {
+// Runs after the body validation so an invalid body still gets the uniform
+// 400 even while a login is in progress; only a valid body on a busy login
+// keeps failing with the stateful 409.
+function loginBusyGuard(
+  login: LoginRegistry,
+): (c: Context, next: Next) => Promise<Response | undefined> {
+  return async (c: Context, next: Next): Promise<Response | undefined> => {
     if (login.current) {
       return c.json({ error: 'a login is already in progress' }, 409)
     }
-    const prepared = await prepareLogin(c, session)
-    if (prepared instanceof Response) {
-      return prepared
-    }
-    const state: LoginState = {
-      controller: new AbortController(),
-      resolvePaste: undefined,
-      rejectPaste: undefined,
-      resolveSelect: undefined,
-      rejectSelect: undefined,
-    }
-    login.current = state
-    return streamSSE(c, (stream) =>
-      runLoginStream({ stream, session, login, state, request: prepared }),
-    )
-  })
-}
-
-interface AnswerRouteOptions {
-  path: string
-  field: 'resolvePaste' | 'resolveSelect'
-  emptyMessage: string
-  bodyField: 'input' | 'option'
-}
-
-// Reads the answer endpoint's {input|option: string} body; any missing or
-// blank value fails the same 400 as a non-object body.
-async function parseAnswerBody(
-  c: Context,
-  bodyField: 'input' | 'option',
-): Promise<string | undefined> {
-  const body = (await readJsonBody(c)) as Record<string, unknown> | typeof NO_JSON_BODY
-  if (typeof body !== 'object' || body === null) {
+    await next()
     return undefined
   }
-  const value = (body as Record<string, unknown>)[bodyField]
-  return typeof value === 'string' && value.trim() ? value : undefined
 }
 
-// One pending prompt answer (paste or select): the SSE stream registered
-// the resolvers; the matching endpoint feeds the value or rejects on cancel.
-function registerAnswerRoute(
-  app: AgentApp,
-  login: LoginRegistry,
-  options: AnswerRouteOptions,
-): void {
-  app.post(options.path, async (c) => {
-    const resolver = login.current?.[options.field]
-    if (!resolver) {
-      return c.json({ error: options.emptyMessage }, 409)
-    }
-    const value = await parseAnswerBody(c, options.bodyField)
-    if (value === undefined) {
-      return c.json({ error: 'expected a non-empty string value' }, 400)
-    }
-    resolver(value)
-    return noContent()
-  })
-}
-
-// Paste fallback for the login flow: pi races the manual_code prompt against
-// the loopback wait; the sidecar decides when to surface the prompt (we emit
-// a `paste` SSE event and let the gui show UI on demand) and this endpoint
-// feeds the user's pasted code / redirect URL / API key into the pending
-// prompt. The same wire carries the OAuth manual-code fallback and the
-// API-key prompt — both are a single pasted string.
-function registerPasteRoute(app: AgentApp, login: LoginRegistry): void {
-  registerAnswerRoute(app, login, {
-    path: '/auth/login/paste',
-    field: 'resolvePaste',
-    emptyMessage: 'no login is waiting for pasted input',
-    bodyField: 'input',
-  })
-}
-
-// The gui's answer to a forwarded `select` prompt: the option id the user
-// picked is fed into pi's pending prompt.
-function registerSelectAnswerRoute(app: AgentApp, login: LoginRegistry): void {
-  registerAnswerRoute(app, login, {
-    path: '/auth/login/select',
-    field: 'resolveSelect',
-    emptyMessage: 'no login is waiting for a selection',
-    bodyField: 'option',
-  })
-}
-
-function registerCancelRoute(app: AgentApp, login: LoginRegistry): void {
-  app.post('/auth/login/cancel', () => {
-    login.current?.controller.abort()
-    return noContent()
-  })
+/**
+ * Builds the login-lifecycle route handlers (the SSE stream plus its
+ * paste/select answer endpoints and cancel) with their dependencies
+ * injected. The handlers share the one-login-at-a-time registry.
+ *
+ * The login route validates `LoginBody | null`: an absent (or `null`) body
+ * is the day-one default; a present body must name a provider — `{}` is a
+ * 400, as is unparseable JSON (the shared normalizer's {error} 400, raised
+ * before the schema runs and before the busy guard). The answer endpoints
+ * validate first, so a malformed answer is a 400 even when no flow is
+ * waiting; a valid answer with no pending flow keeps its 409.
+ *
+ * @param {AgentSession} session - the credential session.
+ * @param {LoginRegistry} login - the shared login registry.
+ * @returns the login-lifecycle route handler tuples.
+ */
+function createLoginHandlers(session: AgentSession, login: LoginRegistry) {
+  return {
+    login: factory.createHandlers(
+      normalizeJsonBody,
+      arktypeValidator('json', LoginBody.or('null'), failOnInvalid),
+      loginBusyGuard(login),
+      async (c) => {
+        const prepared = await prepareLogin(c, session, c.req.valid('json'))
+        if (prepared instanceof Response) {
+          return prepared
+        }
+        const state: LoginState = {
+          controller: new AbortController(),
+          resolvePaste: undefined,
+          rejectPaste: undefined,
+          resolveSelect: undefined,
+          rejectSelect: undefined,
+        }
+        login.current = state
+        return streamSSE(c, (stream) =>
+          runLoginStream({ stream, session, login, state, request: prepared }),
+        )
+      },
+    ),
+    // Paste fallback for the login flow (OAuth manual code / redirect URL /
+    // API key — all a single pasted string) and the gui's answer to a
+    // forwarded `select` prompt.
+    loginPaste: factory.createHandlers(
+      normalizeJsonBody,
+      arktypeValidator('json', PasteBody, failOnInvalid),
+      async (c) => {
+        const resolver = login.current?.resolvePaste
+        if (!resolver) {
+          return c.json({ error: 'no login is waiting for pasted input' }, 409)
+        }
+        resolver(c.req.valid('json').input)
+        return noContent()
+      },
+    ),
+    loginSelect: factory.createHandlers(
+      normalizeJsonBody,
+      arktypeValidator('json', SelectBody, failOnInvalid),
+      async (c) => {
+        const resolver = login.current?.resolveSelect
+        if (!resolver) {
+          return c.json({ error: 'no login is waiting for a selection' }, 409)
+        }
+        resolver(c.req.valid('json').option)
+        return noContent()
+      },
+    ),
+    loginCancel: factory.createHandlers(
+      normalizeJsonBody,
+      arktypeValidator('json', CancelBody, failOnInvalid),
+      async () => {
+        login.current?.controller.abort()
+        return noContent()
+      },
+    ),
+  }
 }
 
 export type { LoginRegistry } from './prompts.js'
-export { registerCancelRoute, registerLoginRoute, registerPasteRoute, registerSelectAnswerRoute }
+export { createLoginHandlers }

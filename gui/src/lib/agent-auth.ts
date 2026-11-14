@@ -28,11 +28,10 @@ export {
 } from './agent-auth-state'
 export type {
   ActiveModelSelection,
-  AddableProvider,
   AgentAuthState,
-  AgentAuthStatus,
   ModelOption,
   ProviderAccount,
+  ProviderDescriptor,
   ProviderModels,
   ReLoginAccount,
 } from './agent-auth-state'

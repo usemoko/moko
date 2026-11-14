@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { createAgentApp, GUI_WEBVIEW_ORIGINS } from '../src/index'
+import { createAgentServer, GUI_WEBVIEW_ORIGINS } from '../src/index'
 
 describe('CORS', () => {
   it.each(GUI_WEBVIEW_ORIGINS)('allows preflight from the gui origin %s', async (origin) => {
-    const app = createAgentApp()
+    const app = createAgentServer()
 
     const response = await app.request('http://127.0.0.1/chat', {
       method: 'OPTIONS',
@@ -21,7 +21,7 @@ describe('CORS', () => {
   })
 
   it('echoes an allowed origin on a simple request', async () => {
-    const app = createAgentApp()
+    const app = createAgentServer()
 
     const response = await app.request('http://127.0.0.1/health', {
       headers: { origin: 'tauri://localhost' },
@@ -32,7 +32,7 @@ describe('CORS', () => {
   })
 
   it('withholds the allow-origin header from other origins', async () => {
-    const app = createAgentApp()
+    const app = createAgentServer()
 
     const response = await app.request('http://127.0.0.1/health', {
       headers: { origin: 'http://evil.test' },

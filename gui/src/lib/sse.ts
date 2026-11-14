@@ -1,6 +1,6 @@
 /**
- * Incremental Server-Sent Events parser shared by the long-lived rotation
- * mirror and the login stream consumer.
+ * Incremental Server-Sent Events parser shared by the chat and login stream
+ * consumers.
  */
 
 /** One parsed SSE frame. */

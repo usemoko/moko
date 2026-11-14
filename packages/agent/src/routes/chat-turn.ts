@@ -1,10 +1,12 @@
 import { Agent } from '@earendil-works/pi-agent-core'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { Api, Message, Model } from '@earendil-works/pi-ai'
+import type { ChatMessage } from '@moko/agent-contract'
+import { ChatDeltaPayload, ChatDonePayload, ChatErrorPayload } from '@moko/agent-contract'
 import type { SSEStreamingApi } from 'hono/streaming'
 
 import type { ActiveModelSelection, AgentSession } from '../session.js'
-import type { ChatMessage } from './chat.js'
+import { checked } from './shared.js'
 
 /** Everything one streaming turn needs, threaded through the helpers. */
 interface TurnContext {
@@ -62,14 +64,16 @@ function isAuthFailure(message: string): boolean {
 }
 
 async function writeError(stream: SSEStreamingApi, message: string): Promise<void> {
-  await stream.writeSSE({ event: 'error', data: JSON.stringify({ message }) })
+  const payload = checked(ChatErrorPayload, { message })
+  await stream.writeSSE({ event: 'error', data: JSON.stringify(payload) })
 }
 
 async function writeDone(ctx: TurnContext, text: string): Promise<void> {
   const { provider, account, model } = ctx.selection
+  const payload = checked(ChatDonePayload, { text, provider, account, model })
   await ctx.stream.writeSSE({
     event: 'done',
-    data: JSON.stringify({ text, provider, account, model }),
+    data: JSON.stringify(payload),
   })
 }
 
@@ -80,9 +84,10 @@ async function emitDelta(ctx: TurnContext, text: string, delta: string): Promise
   if (full.length <= ctx.committed) {
     return full
   }
+  const payload = checked(ChatDeltaPayload, { text: full.slice(ctx.committed) })
   await ctx.stream.writeSSE({
     event: 'delta',
-    data: JSON.stringify({ text: full.slice(ctx.committed) }),
+    data: JSON.stringify(payload),
   })
   ctx.committed = full.length
   return full

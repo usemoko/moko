@@ -2,7 +2,7 @@ import { request } from 'node:http'
 
 import { afterEach, vi } from 'vite-plus/test'
 
-import { createAgentApp } from '../src/index'
+import { createAgentServer } from '../src/index'
 import type { AgentApp } from '../src/index'
 import {
   bootstrapResponse,
@@ -91,7 +91,7 @@ async function appWithMockedLogin(
     token: () => tokenResponse(access, refresh),
     bootstrap: () => bootstrapResponse(),
   })
-  return { app: createAgentApp(), calls }
+  return { app: createAgentServer(), calls }
 }
 
 // The opened login SSE stream: raw response plus its parsed event stream
@@ -124,7 +124,7 @@ function mockUnsettledTokenExchange(): void {
 async function appWithUnsettledLogin(): Promise<{ app: AgentApp; stream: LoginStream }> {
   await tempStore()
   mockUnsettledTokenExchange()
-  const app = createAgentApp()
+  const app = createAgentServer()
   const stream = await startLoginStream(app)
   return { app, stream }
 }

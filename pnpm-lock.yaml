@@ -188,6 +188,9 @@ catalogs:
     '@fontsource-variable/geist':
       specifier: ^5.3.0
       version: 5.3.0
+    '@hono/arktype-validator':
+      specifier: 2.0.1
+      version: 2.0.1
     '@hono/node-server':
       specifier: ^2.1.7
       version: 2.1.7
@@ -356,6 +359,9 @@ importers:
 
   gui:
     dependencies:
+      '@moko/agent-contract':
+        specifier: workspace:*
+        version: link:../packages/agent-contract
       '@moko/auth':
         specifier: workspace:*
         version: link:../packages/auth
@@ -386,6 +392,9 @@ importers:
       '@tauri-apps/plugin-opener':
         specifier: ^2
         version: 2.7.2
+      hono:
+        specifier: 'catalog:'
+        version: 4.13.17
       react:
         specifier: ^19.1.0
         version: 19.3.1
@@ -393,6 +402,9 @@ importers:
         specifier: ^19.1.0
         version: 19.3.1(react@19.3.1)
     devDependencies:
+      '@moko/agent':
+        specifier: workspace:*
+        version: link:../packages/agent
       '@tauri-apps/cli':
         specifier: ^2
         version: 2.12.4
@@ -420,12 +432,21 @@ importers:
       '@earendil-works/pi-ai':
         specifier: 'catalog:'
         version: 1.5.2(@aws-sdk/credential-provider-node@3.972.97)(@smithy/signature-v4@5.7.5)(undici@7.30.2)(ws@8.22.2)(zod@4.6.7)
+      '@hono/arktype-validator':
+        specifier: 'catalog:'
+        version: 2.0.1(arktype@2.2.9)(hono@4.13.17)
       '@hono/node-server':
         specifier: 'catalog:'
         version: 2.1.7(hono@4.13.17)
       '@moko/agent-auth':
         specifier: workspace:*
         version: link:../agent-auth
+      '@moko/agent-contract':
+        specifier: workspace:*
+        version: link:../agent-contract
+      arktype:
+        specifier: 'catalog:'
+        version: 2.2.9
       hono:
         specifier: 'catalog:'
         version: 4.13.17
@@ -441,6 +462,19 @@ importers:
         version: 7.0.2
 
   packages/agent-auth:
+    devDependencies:
+      '@moko/config':
+        specifier: workspace:*
+        version: link:../config
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
+  packages/agent-contract:
+    dependencies:
+      arktype:
+        specifier: 'catalog:'
+        version: 2.2.9
     devDependencies:
       '@moko/config':
         specifier: workspace:*
@@ -1088,6 +1122,12 @@ packages:
     resolution: {integrity: sha512-wtF6h+DY6M3YaDBPAmvuuA6jV8Sif9MjtOI5euKFWRgCDl5PeDpPsHR9u2l6St5ceY8AZgoNDww5+HvEsXFsGg==}
     engines: {node: '>=6'}
     hasBin: true
+
+  '@hono/arktype-validator@2.0.1':
+    resolution: {integrity: sha512-Z4PQFtzgbGneBap+TTViRIBAoUWbwEwg8PaKNqALAP6z9N2ksJI81PfcsSQNUzwtrn8LipkMvBb8/D9Pei2GJw==}
+    peerDependencies:
+      arktype: ^2.0.0-dev.14
+      hono: '*'
 
   '@hono/node-server@2.1.7':
     resolution: {integrity: sha512-Wr0E6S+v2Bw9FkpGNP5BQ5QbJvclUa06UVehd65WFZe6XeJwbrKQQ5wPDevc0IC+QyzbO7v3Llh5uo45IZcSnA==}
@@ -5666,6 +5706,11 @@ snapshots:
       long: 5.3.2
       protobufjs: 7.6.6
       yargs: 17.7.3
+
+  '@hono/arktype-validator@2.0.1(arktype@2.2.9)(hono@4.13.17)':
+    dependencies:
+      arktype: 2.2.9
+      hono: 4.13.17
 
   '@hono/node-server@2.1.7(hono@4.13.17)':
     dependencies:

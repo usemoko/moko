@@ -1,12 +1,15 @@
 import type { AuthEvent, AuthPrompt } from '@earendil-works/pi-ai'
+import type { LoginSelectOption } from '@moko/agent-contract'
+import {
+  LoginAuthUrlPayload,
+  LoginDeviceCodePayload,
+  LoginPastePayload,
+  LoginProgressPayload,
+  LoginSelectPayload,
+} from '@moko/agent-contract'
 import type { SSEStreamingApi } from 'hono/streaming'
 
-/** The parsed shape of a pi `select` prompt option. */
-interface SelectOption {
-  id: string
-  label: string
-  description?: string
-}
+import { checked } from '../shared.js'
 
 /**
  * The in-flight login's pending-prompt state. The SSE stream registers the
@@ -30,27 +33,36 @@ interface LoginRegistry {
 function notifyLoginEvent(stream: SSEStreamingApi, event: unknown): void {
   const authEvent = event as AuthEvent
   if (authEvent.type === 'auth_url') {
-    void stream.writeSSE({
-      event: 'auth_url',
-      data: JSON.stringify({ url: authEvent.url, instructions: authEvent.instructions }),
+    const payload = checked(LoginAuthUrlPayload, {
+      url: authEvent.url,
+      // Optional keys arrive undefined from pi and are omitted, not
+      // serialized as null — the contract's optional keys match.
+      ...(authEvent.instructions === undefined ? {} : { instructions: authEvent.instructions }),
     })
+    void stream.writeSSE({ event: 'auth_url', data: JSON.stringify(payload) })
   } else if (authEvent.type === 'progress' || authEvent.type === 'info') {
+    const payload = checked(LoginProgressPayload, { message: authEvent.message })
     void stream.writeSSE({
       event: 'progress',
-      data: JSON.stringify({ message: authEvent.message }),
+      data: JSON.stringify(payload),
     })
   } else if (authEvent.type === 'device_code') {
     // pi's device flow: the gui shows the user code and where to enter it.
     // The verification URI is opened from here like auth_url (the event is
     // the flow's browser instruction); the payload keeps the gui display-only.
+    const payload = checked(LoginDeviceCodePayload, {
+      userCode: authEvent.userCode,
+      verificationUri: authEvent.verificationUri,
+      ...(authEvent.intervalSeconds === undefined
+        ? {}
+        : { intervalSeconds: authEvent.intervalSeconds }),
+      ...(authEvent.expiresInSeconds === undefined
+        ? {}
+        : { expiresInSeconds: authEvent.expiresInSeconds }),
+    })
     void stream.writeSSE({
       event: 'device_code',
-      data: JSON.stringify({
-        userCode: authEvent.userCode,
-        verificationUri: authEvent.verificationUri,
-        intervalSeconds: authEvent.intervalSeconds,
-        expiresInSeconds: authEvent.expiresInSeconds,
-      }),
+      data: JSON.stringify(payload),
     })
   }
 }
@@ -86,14 +98,15 @@ function answerPrompt(
     // browser vs copy-code; OpenAI Codex: browser vs device code). It is
     // forwarded to the gui as a `select` event instead of being hardcoded:
     // POST /auth/login/select feeds the picked option id back.
-    const options: SelectOption[] = prompt.options.map((option) => ({
+    const options: LoginSelectOption[] = prompt.options.map((option) => ({
       id: option.id,
       label: option.label,
       ...(option.description === undefined ? {} : { description: option.description }),
     }))
+    const payload = checked(LoginSelectPayload, { message: prompt.message, options })
     void stream.writeSSE({
       event: 'select',
-      data: JSON.stringify({ message: prompt.message, options }),
+      data: JSON.stringify(payload),
     })
     return pendingAnswer(prompt, (resolve, reject) => {
       state.resolveSelect = resolve
@@ -103,9 +116,13 @@ function answerPrompt(
   if (prompt.type === 'manual_code' || prompt.type === 'secret' || prompt.type === 'text') {
     // Surfaces availability; the gui decides when to show the input UI (e.g.
     // only on "use paste instead").
+    const payload = checked(LoginPastePayload, {
+      message: prompt.message,
+      ...(prompt.placeholder === undefined ? {} : { placeholder: prompt.placeholder }),
+    })
     void stream.writeSSE({
       event: 'paste',
-      data: JSON.stringify({ message: prompt.message, placeholder: prompt.placeholder }),
+      data: JSON.stringify(payload),
     })
     return pendingAnswer(prompt, (resolve, reject) => {
       state.resolvePaste = resolve

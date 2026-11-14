@@ -2,9 +2,9 @@
 import { serve } from '@hono/node-server'
 
 import { ENV } from './env.js'
-import { createAgentApp } from './index.js'
+import { createAgentServer } from './server.js'
 
-const app = createAgentApp()
+const app = createAgentServer()
 
 serve(
   {

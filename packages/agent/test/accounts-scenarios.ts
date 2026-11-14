@@ -5,7 +5,7 @@
 
 import { expect } from 'vite-plus/test'
 
-import { createAgentApp } from '../src/index'
+import { createAgentServer } from '../src/index'
 import type { AgentApp } from '../src/index'
 import {
   CHAT_MODEL,
@@ -30,7 +30,7 @@ interface MockedApp {
 async function isolatedAppSetup(): Promise<AgentApp> {
   await freshTempStore()
   stubFetchToFail()
-  return createAgentApp()
+  return createAgentServer()
 }
 
 // Fresh temp store + mocked Anthropic API + app, as one OAuth setup.
@@ -38,7 +38,7 @@ async function setupMockedApp(email: string): Promise<MockedApp> {
   await freshTempStore()
   const identity = { email, rotated: false }
   const calls = mockAccountApi(identity)
-  const app = createAgentApp()
+  const app = createAgentServer()
   return { app, calls, identity }
 }
 

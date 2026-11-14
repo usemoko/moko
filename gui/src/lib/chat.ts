@@ -1,26 +1,20 @@
-import { request } from './agent-auth-sidecar'
+import { ChatEvent } from '@moko/agent-contract'
+import type { ChatMessage } from '@moko/agent-contract'
+
 import type { ActiveModelSelection } from './agent-auth-state'
+import { agentClient, ensureOk } from './agent-client'
 import { readSse } from './sse'
 import type { SseEvent } from './sse'
 
 /**
- * Chat client (spec #19, spec #21 ticket #26): streams the selected
- * provider account's reply from the sidecar's `POST /chat` endpoint. The
- * caller owns the conversation history and resends it in full on every
- * turn; this module only transports one turn. The terminal `done` event
- * carries the (provider, account, model) attribution of the selection that
- * produced the reply.
+ * Chat client (spec #19, spec #21 ticket #26, typed against the shared
+ * contract in #31): streams the selected provider account's reply from the
+ * sidecar's `POST /chat` endpoint through the typed `hc` client. The caller
+ * owns the conversation history and resends it in full on every turn; this
+ * module only transports one turn. The terminal `done` event carries the
+ * (provider, account, model) attribution of the selection that produced the
+ * reply.
  */
-
-/** One conversation message as exchanged with the sidecar. */
-interface ChatMessage {
-  role: 'user' | 'assistant'
-  content: string
-  /** Assistant messages carry the producing turn's provider/model so the
-   *  sidecar rebuilds the provider-side history faithfully. */
-  provider?: string
-  model?: string
-}
 
 /** UI callbacks for one streamed turn. */
 interface ChatHandlers {
@@ -39,28 +33,15 @@ interface ChatRequest {
   abort: () => void
 }
 
-/** The done event's attribution payload. */
-interface DoneAttribution {
-  provider?: unknown
-  account?: unknown
-  model?: unknown
-}
-
-// The done event's attribution triple; undefined unless all three fields
-// are present as strings.
-function doneAttribution(data: DoneAttribution): ActiveModelSelection | undefined {
-  if (
-    typeof data.provider === 'string' &&
-    typeof data.account === 'string' &&
-    typeof data.model === 'string'
-  ) {
-    return { provider: data.provider, account: data.account, model: data.model }
+async function consumeChatStream(
+  body: ReadableStream | null,
+  handlers: ChatHandlers,
+): Promise<void> {
+  if (body === null) {
+    handlers.onError('chat stream ended without a terminal event')
+    return
   }
-  return undefined
-}
-
-async function consumeChatStream(response: Response, handlers: ChatHandlers): Promise<void> {
-  for await (const event of readSse(response.body as ReadableStream<Uint8Array>)) {
+  for await (const event of readSse(body)) {
     if (handleChatEvent(event, handlers)) {
       return
     }
@@ -68,56 +49,31 @@ async function consumeChatStream(response: Response, handlers: ChatHandlers): Pr
   handlers.onError('chat stream ended without a terminal event')
 }
 
-/** One chat SSE event's parsed data frame. */
-interface ChatEventData {
-  text?: unknown
-  message?: unknown
-  provider?: unknown
-  account?: unknown
-  model?: unknown
-}
-
-function handleDeltaEvent(data: ChatEventData, handlers: ChatHandlers): boolean {
-  if (typeof data.text !== 'string') {
-    return false
-  }
-  handlers.onDelta(data.text)
-  return false
-}
-
-function handleDoneEvent(data: ChatEventData, handlers: ChatHandlers): boolean {
-  if (typeof data.text !== 'string') {
-    return false
-  }
-  const attribution = doneAttribution(data)
-  if (attribution) {
-    handlers.onDone(data.text, attribution)
-  } else {
-    handlers.onError('chat stream ended without attribution')
-  }
-  return true
-}
-
-function handleErrorEvent(data: ChatEventData, handlers: ChatHandlers): void {
-  handlers.onError(typeof data.message === 'string' ? data.message : 'unknown chat error')
-}
-
-// Dispatches one chat SSE event to the turn's handlers; true once a
-// terminal event (done/error) was handled. Malformed JSON frames reject
-// the stream at the parse, like before the split.
+// Dispatches one chat SSE frame to the turn's handlers; true once a
+// terminal event (done/error) was handled. Frames that fail contract
+// validation reject the stream at the parse, like malformed JSON did
+// before the typed client.
 function handleChatEvent(event: SseEvent, handlers: ChatHandlers): boolean {
-  const data = JSON.parse(event.data) as ChatEventData
-  if (event.event === 'delta') {
-    return handleDeltaEvent(data, handlers)
+  const decoded = ChatEvent.assert({ event: event.event, data: JSON.parse(event.data) })
+  switch (decoded.event) {
+    case 'delta':
+      handlers.onDelta(decoded.data.text)
+      return false
+    case 'done':
+      handlers.onDone(decoded.data.text, {
+        provider: decoded.data.provider,
+        account: decoded.data.account,
+        model: decoded.data.model,
+      })
+      return true
+    case 'error':
+      handlers.onError(decoded.data.message)
+      return true
+    default: {
+      const exhaustive: never = decoded
+      throw new Error(`unknown chat event: ${JSON.stringify(exhaustive)}`)
+    }
   }
-  if (event.event === 'done') {
-    return handleDoneEvent(data, handlers)
-  }
-  if (event.event === 'error') {
-    handleErrorEvent(data, handlers)
-    return true
-  }
-  return false
 }
 
 function chatErrorMessage(error: unknown): string {
@@ -132,13 +88,10 @@ async function runChat(
   handlers: ChatHandlers,
   signal: AbortSignal,
 ): Promise<void> {
-  const response = await request('/chat', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ messages }),
-    signal,
-  })
-  await consumeChatStream(response, handlers)
+  const response = await ensureOk(
+    agentClient.chat.$post({ json: { messages } }, { init: { signal } }),
+  )
+  await consumeChatStream(response.body, handlers)
 }
 
 async function runChatSafely(

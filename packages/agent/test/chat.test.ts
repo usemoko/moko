@@ -2,7 +2,7 @@ import { createCredentialStore } from '@moko/agent-auth'
 import type { AuthCredentialStore } from '@moko/agent-auth'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { createAgentApp } from '../src/index'
+import { createAgentServer } from '../src/index'
 import type { AgentApp } from '../src/index'
 import { createSession } from '../src/session'
 import {
@@ -42,7 +42,7 @@ async function appWithAccount(
   const store = createCredentialStore(temp.path)
   stores.push(store)
   store.upsertAuthCredential('anthropic', credential)
-  return { app: createAgentApp({ session: createSession({ credentialStore: store }) }), store }
+  return { app: createAgentServer({ session: createSession({ credentialStore: store }) }), store }
 }
 
 // Reads /auth/status as a typed body.

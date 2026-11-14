@@ -11,13 +11,16 @@
     "check-types": "pnpm run env:generate && tsc -b",
     "start:local": "varlock run -- node ./dist/local.js",
     "env:generate": "varlock codegen",
-    "test": "pnpm --filter @moko/agent-auth build && vp test run"
+    "test": "pnpm --filter @moko/agent-contract --filter @moko/agent-auth build && vp test run"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "catalog:",
     "@earendil-works/pi-ai": "catalog:",
+    "@hono/arktype-validator": "catalog:",
     "@hono/node-server": "catalog:",
     "@moko/agent-auth": "workspace:*",
+    "@moko/agent-contract": "workspace:*",
+    "arktype": "catalog:",
     "hono": "catalog:",
     "varlock": "catalog:"
   },

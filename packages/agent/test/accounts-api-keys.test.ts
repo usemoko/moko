@@ -5,7 +5,7 @@
 
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 
-import { createAgentApp } from '../src/index'
+import { createAgentServer } from '../src/index'
 import { cleanupAccountsTempStore, keyFingerprint, loginApiKey } from './accounts-harness'
 import {
   expectCatalogHasModel,
@@ -43,7 +43,7 @@ describe('API-key providers', () => {
     // Simulate a sidecar restart: a brand-new app over the same credential
     // store file still lists the account, resolves the single-account
     // default selection (#26), and serves the unlocked catalog.
-    const restarted = createAgentApp()
+    const restarted = createAgentServer()
     await expectAccounts(restarted, [account], {
       provider: 'openai',
       account: String(account.key),
