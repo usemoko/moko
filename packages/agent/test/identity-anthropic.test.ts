@@ -5,8 +5,10 @@ import {
   matchesReplacementCredential,
   resolveCredentialIdentityKey,
 } from '@moko/agent-auth'
-import type { FetchLike, OAuthCredential } from '@moko/agent-auth'
+import type { FetchLike } from '@moko/agent-auth'
 import { describe, expect, it } from 'vite-plus/test'
+
+import { oauth } from './identity-helpers'
 
 /**
  * Identity-hook unit tests against recorded provider payloads (the
@@ -43,16 +45,6 @@ const unauthorizedFetch: FetchLike = () =>
 
 // A stub fetch rejecting with a network error.
 const networkDownFetch: FetchLike = () => Promise.reject(new Error('network down'))
-
-function oauth(overrides: Partial<OAuthCredential> = {}): OAuthCredential {
-  return {
-    type: 'oauth',
-    refresh: 'refresh-1',
-    access: 'access-1',
-    expires: Date.now() + 3_600_000,
-    ...overrides,
-  }
-}
 
 describe('fetchAnthropicBootstrapIdentity', () => {
   it('extracts the account/org slice from the recorded payload', async () => {

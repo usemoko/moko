@@ -1,6 +1,7 @@
 import type { Credential, Models, OAuthCredential } from '@earendil-works/pi-ai'
 import {
   applyAnthropicIdentity,
+  applyCodexIdentity,
   applyKimiIdentity,
   OAuthRefresher,
   resolveCredentialIdentityKey,
@@ -19,16 +20,20 @@ import type {
 const ANTHROPIC = 'anthropic'
 /** pi-ai's Kimi Coding provider id (RFC 8628 device-code subscription flow). */
 const KIMI = 'kimi-coding'
+/** pi-ai's OpenAI Codex provider id (ChatGPT Plus/Pro subscription). */
+const OPENAI_CODEX = 'openai-codex'
 
 export type { LoginInteraction, LoginOptions } from './session-types.js'
 
 /**
  * Identity-capture hooks applied to a fresh OAuth credential before it is
- * stored: the Anthropic bootstrap call fills account/org identity and
- * Kimi's access-token JWT yields its account id (`user_id`/`sub` claims,
- * per upstream's KDL claim config) — pi-ai's flows have no identity call of
- * their own. Other providers either embed identity in the token response or
- * have no public identity and stay identity-less (their account key is the
+ * stored: the Anthropic bootstrap call fills account/org identity (pi-ai's
+ * flow has no identity call of its own), Kimi's access-token JWT yields its
+ * account id (`user_id`/`sub` claims, per upstream's KDL claim config), and
+ * the vendored OpenAI Codex hook decodes the ChatGPT account/email/plan
+ * from the access-token JWT (pi-ai's flow extracts only the workspace id);
+ * other providers either embed identity in the token response or have no
+ * public identity and stay identity-less (their account key is the
  * credential type).
  *
  * @param {string} provider - the provider id.
@@ -44,6 +49,9 @@ function applyIdentityHook(
   }
   if (provider === KIMI) {
     return Promise.resolve(applyKimiIdentity(credential))
+  }
+  if (provider === OPENAI_CODEX) {
+    return Promise.resolve(applyCodexIdentity(credential, 'login'))
   }
   return Promise.resolve(credential)
 }

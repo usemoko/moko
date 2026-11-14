@@ -82,6 +82,11 @@ interface AgentAuthState {
   deviceCodePending?: { userCode: string; verificationUri: string }
   /** Paste fallback is pending: `submitAgentPaste` will feed it. */
   pastePending?: { message: string; placeholder?: string }
+  /** A login-method select is pending: `submitAgentLoginSelect` answers it. */
+  selectPrompt?: {
+    message: string
+    options: { id: string; label: string; description?: string }[]
+  }
   error?: string
 }
 
@@ -132,6 +137,7 @@ function setAgentAuthState(next: AgentAuthState): void {
 const PROVIDER_LABELS: Record<string, string> = {
   anthropic: 'Claude',
   'kimi-coding': 'Kimi',
+  'openai-codex': 'Codex (ChatGPT)',
   openai: 'OpenAI',
   openrouter: 'OpenRouter',
   groq: 'Groq',

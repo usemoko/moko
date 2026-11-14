@@ -154,6 +154,8 @@ async function handleLoginEvent(event: SseEvent, sink: LoginSink): Promise<void>
     await openBrowserFromEvent(event)
   } else if (event.event === 'device_code') {
     await showDeviceCode(event)
+  } else if (event.event === 'select') {
+    showSelectPrompt(event)
   } else if (event.event === 'progress') {
     reportProgress(event)
   } else if (event.event === 'paste') {
@@ -190,6 +192,21 @@ async function showDeviceCode(event: SseEvent): Promise<void> {
   })
   await openUrl(parsed.verificationUri).catch(() => {
     // Browser unavailable: the code + URI stay visible for manual entry.
+  })
+}
+
+function showSelectPrompt(event: SseEvent): void {
+  const parsed: {
+    message?: string
+    options?: { id: string; label: string; description?: string }[]
+  } = JSON.parse(event.data)
+  setAgentAuthState({
+    ...getAgentAuthState(),
+    status: 'logging-in',
+    selectPrompt: {
+      message: parsed.message ?? '',
+      options: parsed.options ?? [],
+    },
   })
 }
 
@@ -236,6 +253,20 @@ async function submitAgentPaste(input: string): Promise<void> {
 }
 
 /**
+ * Answers the pending login-method select with the picked option id.
+ *
+ * @param {string} option - the option id (e.g. 'browser', 'device_code').
+ * @returns {Promise<void>}
+ */
+async function submitAgentLoginSelect(option: string): Promise<void> {
+  await request('/auth/login/select', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ option }),
+  })
+}
+
+/**
  * Cancels an in-flight login (best effort).
  *
  * @returns {Promise<void>}
@@ -245,4 +276,10 @@ async function cancelAgentLogin(): Promise<void> {
   await request('/auth/login/cancel', { method: 'POST' }).catch(() => {})
 }
 
-export { abortPendingLogin, cancelAgentLogin, startAgentLogin, submitAgentPaste }
+export {
+  abortPendingLogin,
+  cancelAgentLogin,
+  startAgentLogin,
+  submitAgentLoginSelect,
+  submitAgentPaste,
+}

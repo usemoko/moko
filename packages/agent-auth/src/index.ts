@@ -4,10 +4,11 @@
  * Vendored-and-skimmed from oh-my-pi (github.com/can1357/oh-my-pi,
  * commit 84f5adc3bbfc0c2a7caecbad78b1b6eedf0a2939) under the MIT license —
  * see LICENSE.oh-my-pi. Skimmed scope: the credential store contract + SQLite
- * store on `node:sqlite`, identity resolution with the Anthropic and Kimi
- * identity-capture hooks, the Kimi fingerprint headers, and the generic
- * OAuth refresh engine. pi-ai stays the dependency for OAuth login flows,
- * provider factories, streaming, and the model catalog; the active
+ * store on `node:sqlite`, identity resolution with the Anthropic, Kimi,
+ * and OpenAI Codex identity-capture hooks, the Kimi fingerprint headers,
+ * and the generic OAuth refresh engine. pi-ai stays the dependency for
+ * OAuth login flows, provider factories, streaming, and the model catalog;
+ * the active
  * account's credential is swapped into pi-ai's single credential slot at
  * the start of each agent loop turn.
  */
@@ -19,6 +20,14 @@ export {
   type AnthropicIdentity,
   type FetchLike,
 } from './anthropic-identity.js'
+export {
+  applyCodexIdentity,
+  CODEX_JWT_CLAIM_PATH,
+  CODEX_JWT_PROFILE_CLAIM,
+  decodeCodexJwt,
+  extractCodexIdentity,
+  type CodexIdentity,
+} from './codex-identity.js'
 export {
   normalizeIdentityKey,
   resolveCredentialIdentityKey,

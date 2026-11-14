@@ -9,19 +9,21 @@ import {
   removeAgentAccount,
   signOutAgent,
   startAgentLogin,
+  submitAgentLoginSelect,
   submitAgentPaste,
   subscribeAgentAuth,
 } from '../lib/agent-auth'
 
 /**
- * Provider account auth surface (spec #21, tickets #25/#28/#29), mounted on
- * the /chat route: it renders the logged-out / logging-in / logged-in
- * states, drives the browser OAuth flow (with paste-code fallback), Kimi's
- * RFC 8628 device-code flow (user code + verification URI, cancellable),
- * and the API-key input, and manages the account list — adding accounts per
- * provider and removing one account without disturbing its siblings. The
- * panel is provider-agnostic; the addable provider set comes from the
- * sidecar's /auth/providers.
+ * Provider account auth surface (spec #21, tickets #25/#26/#27/#28/#29),
+ * mounted on the /chat route: it renders the logged-out / logging-in /
+ * logged-in states, drives the provider OAuth flows through the shared
+ * login SSE machinery — the login-method select, the browser flow with
+ * paste-code fallback, Kimi's RFC 8628 device-code flow (user code +
+ * verification URI, cancellable) — plus the API-key input fallback, and
+ * manages the account list — adding accounts per provider and removing one
+ * account without disturbing its siblings. The panel is provider-agnostic;
+ * the addable provider set comes from the sidecar's /auth/providers.
  */
 
 /**
@@ -157,10 +159,36 @@ function LoggingInPanel({ auth, pasteInput, onPasteInputChange }: PasteFormProps
       <button type="button" onClick={() => void cancelAgentLogin()}>
         Cancel
       </button>
+      {auth.selectPrompt ? <LoginMethodSelect auth={auth} /> : undefined}
       {auth.pastePending ? (
         <PasteForm auth={auth} pasteInput={pasteInput} onPasteInputChange={onPasteInputChange} />
       ) : undefined}
     </section>
+  )
+}
+
+/**
+ * The forwarded login-method select (e.g. browser vs device code): each
+ * option is a button whose id answers the flow's pending prompt.
+ *
+ * @param {object} props - the select props.
+ * @param {AgentAuthState} props.auth - the auth state holding the select.
+ * @returns {React.JSX.Element} the select prompt.
+ */
+function LoginMethodSelect({ auth }: { auth: AgentAuthState }) {
+  return (
+    <div>
+      <p>{auth.selectPrompt?.message}</p>
+      {(auth.selectPrompt?.options ?? []).map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          onClick={() => void submitAgentLoginSelect(option.id)}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
   )
 }
 

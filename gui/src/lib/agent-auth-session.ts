@@ -31,14 +31,19 @@ async function restoreAgentSession(): Promise<void> {
 }
 
 /**
- * Signs out of the provider: drops the sidecar's accounts (the credential
- * store rows) and clears local auth state.
+ * Signs out of one provider, or every provider when no id is supplied.
+ * Drops the sidecar's credential rows and clears local auth state.
  *
+ * @param {string} [provider] - the provider id to sign out of.
  * @returns {Promise<void>}
  */
-async function signOutAgent(): Promise<void> {
+async function signOutAgent(provider?: string): Promise<void> {
   abortPendingLogin()
-  await request('/auth/logout', { method: 'POST' }).catch(() => {})
+  await request('/auth/logout', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: provider === undefined ? undefined : JSON.stringify({ provider }),
+  }).catch(() => {})
   setAgentAuthState({
     status: 'logged-out',
     accounts: [],

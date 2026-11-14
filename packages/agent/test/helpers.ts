@@ -225,9 +225,29 @@ async function expectAccounts(
 }
 
 /**
- * Drives the browser + paste half of the login flow: consumes the `auth_url`
- * event (asserting it carries the claude.ai authorize URL), consumes the
- * `paste` event, then posts the pasted input.
+ * Answers the forwarded `select` prompt (the flow's login-method choice)
+ * with the given option id.
+ *
+ * @param {AgentApp} app - the in-process app.
+ * @param {AsyncGenerator<SseEvent>} events - the login stream to read from.
+ * @param {string} option - the option id to pick (e.g. 'browser').
+ * @returns {Promise<void>}
+ */
+async function answerLoginSelect(
+  app: AgentApp,
+  events: AsyncGenerator<SseEvent>,
+  option: string,
+): Promise<void> {
+  await expectEvent(events, 'select')
+  const response = await postJson(app, '/auth/login/select', { option })
+  expect(response.status).toBe(204)
+}
+
+/**
+ * Drives the browser + paste half of the login flow: consumes the `select`
+ * event (answering 'browser'), consumes the `auth_url` event (asserting it
+ * carries the claude.ai authorize URL), consumes the `paste` event, then
+ * posts the pasted input.
  *
  * @param {AgentApp} app - the in-process app.
  * @param {AsyncGenerator<SseEvent>} events - the login stream to read from.
@@ -239,6 +259,7 @@ async function completePasteLogin(
   events: AsyncGenerator<SseEvent>,
   input: string,
 ): Promise<void> {
+  await answerLoginSelect(app, events, 'browser')
   const authUrl = await expectEvent(events, 'auth_url')
   const { url } = JSON.parse(authUrl.data) as { url: string }
   expect(url).toContain('https://claude.ai/oauth/authorize')
@@ -249,6 +270,7 @@ async function completePasteLogin(
 }
 
 export {
+  answerLoginSelect,
   bootstrapResponse,
   completePasteLogin,
   createTempCredentialStore,

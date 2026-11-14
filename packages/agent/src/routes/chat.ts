@@ -28,7 +28,8 @@ import type { TurnContext } from './chat-turn.js'
  * Auth: no provider account → 401 JSON; accounts but no selection → 409.
  * Anthropic answering 401 mid-turn (expired access token) → force a
  * refresh-token rotation through the credential store and retry the turn
- * once. The turn cycle itself lives in `chat-turn.ts`.
+ * once (any provider's 401 is handled the same way). The turn cycle itself
+ * lives in `chat-turn.ts`.
  */
 
 /** One caller-supplied conversation message. */

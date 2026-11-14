@@ -1,22 +1,12 @@
-import type { AuthPrompt } from '@earendil-works/pi-ai'
 import type { Context } from 'hono'
 import type { SSEStreamingApi } from 'hono/streaming'
 import { streamSSE } from 'hono/streaming'
 
 import type { AgentApp } from '../../index.js'
 import type { AgentSession, ProviderAccount, ProviderDescriptor } from '../../session.js'
+import type { LoginRegistry, LoginState } from './prompts.js'
+import { answerPrompt, notifyLoginEvent } from './prompts.js'
 import { NO_JSON_BODY, noContent, readJsonBody } from './shared.js'
-
-interface LoginState {
-  controller: AbortController
-  /** Resolves pi's pending `manual_code` prompt with the pasted input. */
-  resolvePaste: ((input: string) => void) | undefined
-  rejectPaste: ((error: Error) => void) | undefined
-}
-
-interface LoginRegistry {
-  current: LoginState | undefined
-}
 
 interface LoginRequest {
   provider: string
@@ -30,87 +20,6 @@ function loginFailureMessage(error: unknown, aborted: boolean): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function notifyLoginEvent(stream: SSEStreamingApi, event: unknown): void {
-  const authEvent = event as
-    | { type: 'auth_url'; url: string; instructions?: string }
-    | {
-        type: 'device_code'
-        userCode: string
-        verificationUri: string
-        intervalSeconds?: number
-        expiresInSeconds?: number
-      }
-    | { type: 'progress'; message: string }
-    | { type: 'info'; message: string }
-  if (authEvent.type === 'auth_url') {
-    void stream.writeSSE({
-      event: 'auth_url',
-      data: JSON.stringify({ url: authEvent.url, instructions: authEvent.instructions }),
-    })
-  } else if (authEvent.type === 'device_code') {
-    // RFC 8628 device flow (Kimi): the gui shows the user code and opens
-    // the verification URI while the sidecar polls for completion.
-    void stream.writeSSE({
-      event: 'device_code',
-      data: JSON.stringify({
-        userCode: authEvent.userCode,
-        verificationUri: authEvent.verificationUri,
-        intervalSeconds: authEvent.intervalSeconds,
-        expiresInSeconds: authEvent.expiresInSeconds,
-      }),
-    })
-  } else if (authEvent.type === 'progress' || authEvent.type === 'info') {
-    void stream.writeSSE({
-      event: 'progress',
-      data: JSON.stringify({ message: authEvent.message }),
-    })
-  }
-}
-
-// Surfaces availability; the gui decides when to show the input UI (e.g.
-// only on "use paste instead"). The same wire carries the OAuth manual-code
-// fallback and the API-key prompt — both are a single pasted string fed
-// through POST /auth/login/paste.
-function awaitPastedInput(
-  stream: SSEStreamingApi,
-  state: LoginState,
-  prompt: Extract<AuthPrompt, { type: 'manual_code' | 'secret' | 'text' }>,
-): Promise<string> {
-  void stream.writeSSE({
-    event: 'paste',
-    data: JSON.stringify({ message: prompt.message, placeholder: prompt.placeholder }),
-  })
-  const { promise, resolve, reject } = Promise.withResolvers<string>()
-  state.resolvePaste = resolve
-  state.rejectPaste = reject
-  prompt.signal?.addEventListener('abort', () => reject(new Error('Login cancelled')), {
-    once: true,
-  })
-  return promise
-}
-
-function answerPrompt(
-  stream: SSEStreamingApi,
-  state: LoginState,
-  prompt: AuthPrompt,
-): Promise<string> {
-  // Read the tag before narrowing: the variant checks below exhaust
-  // AuthPrompt, so by the final line `prompt` has narrowed to never and its
-  // properties are inaccessible. Capturing the tag up front lets the
-  // rejection still name the offending type.
-  const promptType = prompt.type
-  if (prompt.type === 'select') {
-    // pi's stock Anthropic flow opens with a mandatory select. We always run
-    // the browser flow (loopback callback + paste fallback are built in);
-    // headless copy-code is out of scope.
-    return Promise.resolve('browser')
-  }
-  if (prompt.type === 'manual_code' || prompt.type === 'secret' || prompt.type === 'text') {
-    return awaitPastedInput(stream, state, prompt)
-  }
-  return Promise.reject(new Error(`unsupported prompt type: ${promptType}`))
-}
-
 function parseAuthType(type: unknown): 'oauth' | 'api_key' | undefined {
   if (type === undefined) {
     return 'oauth'
@@ -118,30 +27,29 @@ function parseAuthType(type: unknown): 'oauth' | 'api_key' | undefined {
   return type === 'oauth' || type === 'api_key' ? type : undefined
 }
 
-function parseProviderName(provider: unknown): string | undefined {
-  if (provider === undefined) {
-    return 'anthropic'
-  }
-  return typeof provider === 'string' && provider ? provider : undefined
-}
-
-// Validates the login request body: an optional {provider, type} pair; an
-// absent body keeps the day-one default (anthropic OAuth) so older guis
-// keep working.
-function parseLoginBody(body: unknown): LoginRequest | undefined {
-  if (typeof body !== 'object' || body === null) {
-    return body === NO_JSON_BODY ? { provider: 'anthropic', authType: 'oauth' } : undefined
-  }
+// The {provider, type} pair of a present login body. A body that IS present
+// must name its provider explicitly; an empty {} object is a 400, not a
+// request for the default.
+function parseLoginFields(body: object): LoginRequest | undefined {
   const { provider, type } = body as Record<string, unknown>
   const authType = parseAuthType(type)
-  if (!authType) {
+  if (!authType || typeof provider !== 'string' || !provider) {
     return undefined
   }
-  const providerName = parseProviderName(provider)
-  if (!providerName) {
+  return { provider, authType }
+}
+
+// Validates the login request body: an optional {provider, type} pair. The
+// pair itself is optional — an absent body keeps the day-one default
+// (anthropic OAuth) so older guis keep working.
+function parseLoginBody(body: unknown): LoginRequest | undefined {
+  if (body === NO_JSON_BODY || body === undefined || body === null) {
+    return { provider: 'anthropic', authType: 'oauth' }
+  }
+  if (typeof body !== 'object') {
     return undefined
   }
-  return { provider: providerName, authType }
+  return parseLoginFields(body)
 }
 
 function findLoginError(
@@ -223,6 +131,8 @@ function registerLoginRoute(app: AgentApp, session: AgentSession, login: LoginRe
       controller: new AbortController(),
       resolvePaste: undefined,
       rejectPaste: undefined,
+      resolveSelect: undefined,
+      rejectSelect: undefined,
     }
     login.current = state
     return streamSSE(c, (stream) =>
@@ -231,21 +141,71 @@ function registerLoginRoute(app: AgentApp, session: AgentSession, login: LoginRe
   })
 }
 
+interface AnswerRouteOptions {
+  path: string
+  field: 'resolvePaste' | 'resolveSelect'
+  emptyMessage: string
+  bodyField: 'input' | 'option'
+}
+
+// Reads the answer endpoint's {input|option: string} body; any missing or
+// blank value fails the same 400 as a non-object body.
+async function parseAnswerBody(
+  c: Context,
+  bodyField: 'input' | 'option',
+): Promise<string | undefined> {
+  const body = (await readJsonBody(c)) as Record<string, unknown> | typeof NO_JSON_BODY
+  if (typeof body !== 'object' || body === null) {
+    return undefined
+  }
+  const value = (body as Record<string, unknown>)[bodyField]
+  return typeof value === 'string' && value.trim() ? value : undefined
+}
+
+// One pending prompt answer (paste or select): the SSE stream registered
+// the resolvers; the matching endpoint feeds the value or rejects on cancel.
+function registerAnswerRoute(
+  app: AgentApp,
+  login: LoginRegistry,
+  options: AnswerRouteOptions,
+): void {
+  app.post(options.path, async (c) => {
+    const resolver = login.current?.[options.field]
+    if (!resolver) {
+      return c.json({ error: options.emptyMessage }, 409)
+    }
+    const value = await parseAnswerBody(c, options.bodyField)
+    if (value === undefined) {
+      return c.json({ error: 'expected a non-empty string value' }, 400)
+    }
+    resolver(value)
+    return noContent()
+  })
+}
+
 // Paste fallback for the login flow: pi races the manual_code prompt against
 // the loopback wait; the sidecar decides when to surface the prompt (we emit
 // a `paste` SSE event and let the gui show UI on demand) and this endpoint
-// feeds the user's pasted code / redirect URL into the pending prompt.
+// feeds the user's pasted code / redirect URL / API key into the pending
+// prompt. The same wire carries the OAuth manual-code fallback and the
+// API-key prompt — both are a single pasted string.
 function registerPasteRoute(app: AgentApp, login: LoginRegistry): void {
-  app.post('/auth/login/paste', async (c) => {
-    if (!login.current?.resolvePaste) {
-      return c.json({ error: 'no login is waiting for pasted input' }, 409)
-    }
-    const body = (await readJsonBody(c)) as { input?: unknown } | undefined
-    if (typeof body?.input !== 'string' || !body.input.trim()) {
-      return c.json({ error: 'expected {input: string}' }, 400)
-    }
-    login.current.resolvePaste(body.input)
-    return noContent()
+  registerAnswerRoute(app, login, {
+    path: '/auth/login/paste',
+    field: 'resolvePaste',
+    emptyMessage: 'no login is waiting for pasted input',
+    bodyField: 'input',
+  })
+}
+
+// The gui's answer to a forwarded `select` prompt: the option id the user
+// picked is fed into pi's pending prompt.
+function registerSelectAnswerRoute(app: AgentApp, login: LoginRegistry): void {
+  registerAnswerRoute(app, login, {
+    path: '/auth/login/select',
+    field: 'resolveSelect',
+    emptyMessage: 'no login is waiting for a selection',
+    bodyField: 'option',
   })
 }
 
@@ -256,5 +216,5 @@ function registerCancelRoute(app: AgentApp, login: LoginRegistry): void {
   })
 }
 
-export type { LoginRegistry }
-export { registerCancelRoute, registerLoginRoute, registerPasteRoute }
+export type { LoginRegistry } from './prompts.js'
+export { registerCancelRoute, registerLoginRoute, registerPasteRoute, registerSelectAnswerRoute }

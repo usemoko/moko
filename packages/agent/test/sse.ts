@@ -191,6 +191,26 @@ function expectSseOk(response: Response): void {
 }
 
 /**
+ * Asserts the next event is a `select` event whose options match the given
+ * {id, label} pairs (in order), and returns the parsed event.
+ *
+ * @param {AsyncGenerator<SseEvent>} events - the login stream to read from.
+ * @param {{ id: string; label: string }[]} options - the expected options.
+ * @returns {Promise<SseEvent>} the matched select event.
+ */
+async function expectSelect(
+  events: AsyncGenerator<SseEvent>,
+  options: { id: string; label: string }[],
+): Promise<SseEvent> {
+  const select = await expectEvent(events, 'select')
+  const { options: actual } = JSON.parse(select.data) as {
+    options: { id: string; label: string }[]
+  }
+  expect(actual.map((option) => ({ id: option.id, label: option.label }))).toEqual(options)
+  return select
+}
+
+/**
  * Opens the login SSE stream, optionally naming the provider to log in to
  * (default anthropic).
  *
@@ -226,6 +246,7 @@ export {
   expectEvent,
   expectPastePrompt,
   expectProgress,
+  expectSelect,
   expectSseOk,
   readSse,
   startLoginStream,

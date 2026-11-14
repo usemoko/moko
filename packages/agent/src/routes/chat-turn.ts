@@ -119,10 +119,14 @@ async function runTurn(ctx: TurnContext): Promise<TurnResult> {
   let outcome = undefined as TurnResult | undefined
   // pi-agent-core runs the turn cycle: the selected model, pi's default
   // system prompt (none is set), transcript supplied per request. A fresh
-  // agent per attempt keeps the sidecar free of chat state.
+  // agent per attempt keeps the sidecar free of chat state. The transport
+  // is pinned to SSE: the sidecar is a server process (the Codex WebSocket
+  // optimization buys nothing there), and every provider call must stay a
+  // plain HTTP request at this seam.
   const agent = new Agent({
     initialState: { model: ctx.model },
-    streamFn: ctx.session.models.streamSimple.bind(ctx.session.models),
+    streamFn: (model, context, options) =>
+      ctx.session.models.streamSimple(model, context, { ...options, transport: 'sse' }),
   })
   const unsubscribe = agent.subscribe(async (event) => {
     if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
