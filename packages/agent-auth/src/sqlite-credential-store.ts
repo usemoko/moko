@@ -24,20 +24,20 @@ import type { DatabaseSync } from 'node:sqlite'
 
 import { prepareCredentialDatabase } from './credential-database.js'
 import {
+  applyReplacement,
+  isReplacementRow,
+  replaceOne,
+  softDeleteRemaining,
+  supersedeApiKeysOnOAuthLogin,
+} from './credential-replacement.js'
+import {
   findCredentialRow,
-  insertCredentialRow,
   listActiveCredentialRows,
   softDeleteCredential,
-  softDeleteCredentialRow,
-  softDeleteProviderCredentialRows,
   softDeleteProviderCredentials,
   updateCredentialRow,
 } from './credential-rows.js'
-import {
-  deserializeCredential,
-  serializeCredential,
-  toStoredAuthCredential,
-} from './credential-serde.js'
+import { serializeCredential, toStoredAuthCredential } from './credential-serde.js'
 import type { AuthRow } from './credential-serde.js'
 import {
   clearActiveSelection as clearPersistedActiveSelection,
@@ -45,15 +45,8 @@ import {
   writeActiveSelection,
 } from './credential-settings.js'
 import { credentialStorePath } from './credential-store-path.js'
-import { normalizeIdentityKey } from './identity.js'
-import { matchesReplacementCredential } from './replacement.js'
 import type { AuthCredentialStore } from './store.js'
-import type {
-  ActiveSelection,
-  AuthCredential,
-  SerializedCredentialRecord,
-  StoredAuthCredential,
-} from './types.js'
+import type { ActiveSelection, AuthCredential, StoredAuthCredential } from './types.js'
 
 const DEFAULT_DISABLED_CAUSE = 'disabled'
 
@@ -118,11 +111,11 @@ class SqliteCredentialStore implements AuthCredentialStore {
   upsertAuthCredential(provider: string, credential: AuthCredential): StoredAuthCredential[] {
     const serialized = serializeCredential(provider, credential)
     return this.#transaction(() => {
-      this.#supersedeApiKeysOnOAuthLogin(provider, credential)
+      supersedeApiKeysOnOAuthLogin(this.#db, provider, credential)
       const matches = listActiveCredentialRows(this.#db, provider).filter((row) =>
-        this.#isReplacement(row, provider, credential),
+        isReplacementRow(row, provider, credential),
       )
-      this.#applyReplacement(matches, provider, serialized)
+      applyReplacement(this.#db, { matches, provider, serialized })
       return this.listAuthCredentials(provider)
     })
   }
@@ -133,9 +126,9 @@ class SqliteCredentialStore implements AuthCredentialStore {
         listActiveCredentialRows(this.#db, provider).map((row) => [row.id, row]),
       )
       for (const credential of credentials) {
-        this.#replaceOne(remaining, provider, credential)
+        replaceOne(this.#db, { remaining, provider, credential })
       }
-      this.#softDeleteRemaining(remaining)
+      softDeleteRemaining(this.#db, remaining)
       return this.listAuthCredentials(provider)
     })
   }
@@ -183,98 +176,12 @@ class SqliteCredentialStore implements AuthCredentialStore {
   }
 
   /**
-   * An OAuth login supersedes API-key rows for the same provider.
+   * Runs `fn` inside a BEGIN IMMEDIATE/COMMIT transaction, rolling back on
+   * error.
    *
-   * @param {string} provider - the provider id.
-   * @param {AuthCredential} credential - the incoming credential.
-   * @returns {void}
+   * @param {() => T} fn - the work to run transactionally.
+   * @returns {T} the work result.
    */
-  #supersedeApiKeysOnOAuthLogin(provider: string, credential: AuthCredential): void {
-    if (credential.type === 'oauth') {
-      softDeleteProviderCredentialRows(this.#db, {
-        provider,
-        credentialType: 'api_key',
-        cause: 'replaced by oauth login',
-      })
-    }
-  }
-
-  /**
-   * Whether one active row is claimed by the incoming credential.
-   *
-   * @param {AuthRow} row - the active stored row.
-   * @param {string} provider - the provider id.
-   * @param {AuthCredential} credential - the incoming credential.
-   * @returns {boolean} true when the incoming credential replaces the row.
-   */
-  #isReplacement(row: AuthRow, provider: string, credential: AuthCredential): boolean {
-    return matchesReplacementCredential({
-      provider,
-      existing: deserializeCredential(row),
-      existingIdentityKey: normalizeIdentityKey(row.identity_key),
-      incoming: credential,
-    })
-  }
-
-  /**
-   * Updates the claimed row in place and soft-deletes extra matches, or
-   * inserts a new row when nothing matched.
-   *
-   * @param {AuthRow[]} matches - the active rows claimed by the incoming credential.
-   * @param {string} provider - the provider id.
-   * @param {SerializedCredentialRecord} serialized - the incoming row payload.
-   * @returns {void}
-   */
-  #applyReplacement(
-    matches: AuthRow[],
-    provider: string,
-    serialized: SerializedCredentialRecord,
-  ): void {
-    const [first, ...extras] = matches
-    if (first === undefined) {
-      insertCredentialRow(this.#db, provider, serialized)
-    } else {
-      updateCredentialRow(this.#db, first, serialized)
-      for (const extra of extras) {
-        softDeleteCredentialRow(this.#db, extra.id, 'replaced by newer credential')
-      }
-    }
-  }
-
-  /**
-   * Matches one incoming credential against the remaining rows: updates the
-   * claimed row, or inserts when nothing matched.
-   *
-   * @param {Map<number, AuthRow>} remaining - the not-yet-matched active rows.
-   * @param {string} provider - the provider id.
-   * @param {AuthCredential} credential - one incoming credential.
-   * @returns {void}
-   */
-  #replaceOne(remaining: Map<number, AuthRow>, provider: string, credential: AuthCredential): void {
-    const serialized = serializeCredential(provider, credential)
-    const match = [...remaining.values()].find((row) =>
-      this.#isReplacement(row, provider, credential),
-    )
-    if (match === undefined) {
-      insertCredentialRow(this.#db, provider, serialized)
-      return
-    }
-    updateCredentialRow(this.#db, match, serialized)
-    remaining.delete(match.id)
-  }
-
-  /**
-   * Soft-deletes every row a replace-all left unmatched.
-   *
-   * @param {Map<number, AuthRow>} remaining - the unmatched active rows.
-   * @returns {void}
-   */
-  #softDeleteRemaining(remaining: Map<number, AuthRow>): void {
-    for (const row of remaining.values()) {
-      softDeleteCredentialRow(this.#db, row.id, 'replaced by newer credential')
-    }
-  }
-
   #transaction<T>(fn: () => T): T {
     this.#db.exec('BEGIN IMMEDIATE')
     try {

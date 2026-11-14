@@ -75,7 +75,7 @@ function createSession(options?: { credentialStore?: AuthCredentialStore }): Age
     listAvailableModels: () => listAvailableModels(ctx),
     prepareTurn: () => prepareTurn(ctx),
     forceRefresh: (accountRowId) => forceRefresh(ctx, accountRowId),
-    login: (provider, authType, interaction) => login(ctx, provider, authType, interaction),
+    login: (loginOptions) => login(ctx, loginOptions),
     deleteAccount: (provider, account) => deleteAccount(ctx, provider, account),
     logout: (provider) => logout(ctx, provider),
     listProviders: () => Promise.resolve(listProviderOptions(models)),
@@ -87,6 +87,7 @@ export { createSession }
 export type {
   ActiveModelSelection,
   AgentSession,
+  LoginOptions,
   ProviderAccount,
   ProviderDescriptor,
   ProviderModels,

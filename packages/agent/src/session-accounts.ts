@@ -97,6 +97,40 @@ function listAccounts(ctx: SessionContext): Promise<ProviderAccount[]> {
   )
 }
 
+// Re-homes the active model selection after an account removal: re-pointed
+// at a sensible remaining account when the selection pointed at the removed
+// row, or when none was persisted — with several accounts the
+// single-account default does not resolve, so deleting one would otherwise
+// strand the chat on a null selection while accounts remain — and cleared
+// when no remaining account can take it.
+function rehomeSelection(ctx: SessionContext, deletedId: number, provider: string): void {
+  const persisted = ctx.credentialStore.getActiveSelection()
+  if (persisted !== undefined && persisted.accountId !== deletedId) {
+    return
+  }
+  const fallback = fallbackSelection(ctx, deletedId, provider)
+  const fallbackRow =
+    fallback === undefined ? undefined : findAccountRow(ctx, fallback.provider, fallback.account)
+  if (fallback && fallbackRow) {
+    ctx.credentialStore.setActiveSelection({
+      provider: fallback.provider,
+      accountId: fallbackRow.id,
+      model: fallback.model,
+    })
+  } else {
+    ctx.credentialStore.clearActiveSelection()
+  }
+}
+
+// After an account removal: drops pi-ai's slot copy for the provider when
+// no rows remain, else swaps the first remaining row's credential in.
+async function syncSlotAfterRemoval(ctx: SessionContext, provider: string): Promise<void> {
+  const [first] = ctx.credentialStore.listAuthCredentials(provider)
+  await (first
+    ? swapIntoSlot(ctx, provider, first.credential as Credential)
+    : ctx.models.logout(provider))
+}
+
 /**
  * Removes one provider account: soft-deletes its row, re-homes the active
  * model selection to a sensible remaining account when it pointed at the
@@ -118,33 +152,9 @@ async function deleteAccount(
   if (!row) {
     return false
   }
-  const deletedId = row.id
-  ctx.credentialStore.deleteAuthCredential(deletedId, 'removed')
-  const persisted = ctx.credentialStore.getActiveSelection()
-  if (persisted?.accountId === deletedId) {
-    const fallback = fallbackSelection(ctx, deletedId, provider)
-    if (fallback) {
-      const fallbackRow = findAccountRow(ctx, fallback.provider, fallback.account)
-      if (fallbackRow) {
-        ctx.credentialStore.setActiveSelection({
-          provider: fallback.provider,
-          accountId: fallbackRow.id,
-          model: fallback.model,
-        })
-      }
-    } else {
-      ctx.credentialStore.clearActiveSelection()
-    }
-  }
-  const remaining = ctx.credentialStore.listAuthCredentials(provider)
-  if (remaining.length === 0) {
-    await ctx.models.logout(provider)
-  } else {
-    const [first] = remaining
-    if (first) {
-      await swapIntoSlot(ctx, provider, first.credential as Credential)
-    }
-  }
+  ctx.credentialStore.deleteAuthCredential(row.id, 'removed')
+  rehomeSelection(ctx, row.id, provider)
+  await syncSlotAfterRemoval(ctx, provider)
   return true
 }
 

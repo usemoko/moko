@@ -43,6 +43,20 @@ interface ProviderDescriptor {
   authTypes: ('oauth' | 'api_key')[]
 }
 
+/** The login surface a provider's auth method is driven with. */
+interface LoginInteraction {
+  signal?: AbortSignal
+  prompt: (prompt: AuthPrompt) => Promise<string>
+  notify: (event: unknown) => void
+}
+
+/** The login request: the provider, the auth kind to run, and pi's login interaction surface. */
+interface LoginOptions {
+  provider: string
+  authType: 'oauth' | 'api_key'
+  interaction: LoginInteraction
+}
+
 /** How a turn's credential injection resolved. */
 type TurnPreparation =
   | {
@@ -109,15 +123,7 @@ interface AgentSession {
    * identity-keyed account while the same identity replaces its row in
    * place.
    */
-  login: (
-    provider: string,
-    authType: 'oauth' | 'api_key',
-    interaction: {
-      signal?: AbortSignal
-      prompt: (prompt: AuthPrompt) => Promise<string>
-      notify: (event: unknown) => void
-    },
-  ) => Promise<ProviderAccount>
+  login: (options: LoginOptions) => Promise<ProviderAccount>
   /**
    * Remove one provider account by its public key, re-homing the active
    * model selection when it pointed at the removed row. Resolves false when
@@ -153,6 +159,8 @@ interface ResolvedSelection {
 export type {
   ActiveModelSelection,
   AgentSession,
+  LoginInteraction,
+  LoginOptions,
   ProviderAccount,
   ProviderDescriptor,
   ProviderModels,

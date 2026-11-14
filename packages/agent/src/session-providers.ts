@@ -1,4 +1,4 @@
-import type { Models } from '@earendil-works/pi-ai'
+import type { Models, MutableModels } from '@earendil-works/pi-ai'
 import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic'
 import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek'
 import { googleProvider } from '@earendil-works/pi-ai/providers/google'
@@ -38,10 +38,10 @@ const PROVIDER_FACTORIES = [
 /**
  * Registers every supported provider on the pi Models collection.
  *
- * @param {Models} models - the pi Models collection.
+ * @param {MutableModels} models - the pi Models collection.
  * @returns {void}
  */
-function registerProviders(models: Models): void {
+function registerProviders(models: MutableModels): void {
   for (const factory of PROVIDER_FACTORIES) {
     models.setProvider(factory())
   }
