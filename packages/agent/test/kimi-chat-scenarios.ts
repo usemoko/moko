@@ -265,10 +265,7 @@ function switchConversation(): unknown[] {
 }
 
 /**
- * Switches the selection to Kimi and runs the follow-up turn, attributing
- * it to the Kimi selection with the fingerprint + bearer headers, while
- * Anthropic sees no new request.
- *
+ * Switches to Kimi and checks attribution, fingerprint headers, and no new Anthropic request.
  * @param {AgentApp} app - the in-process app.
  * @param {AnthropicMock} anthropic - the mocked Anthropic endpoint.
  * @param {KimiCalls} calls - the live recorded Kimi requests.
