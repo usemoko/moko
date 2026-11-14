@@ -159,11 +159,12 @@ async function rejectsSecondConcurrentLogin(): Promise<void> {
 
   const first = await startLoginStream(app)
   expect(first.response.status).toBe(200)
-  await expectEvent(first.events, 'select')
 
   const second = await app.request('http://127.0.0.1/auth/login', { method: 'POST' })
   expect(second.status).toBe(409)
 
+  // pi prompts the login-method select once; answerLoginSelect consumes that
+  // single event and posts the picked option.
   await answerLoginSelect(app, first.events, 'browser')
   await expectPastePrompt(first.events)
   const pasteResponse = await postJson(app, '/auth/login/paste', { input: 'code' })
