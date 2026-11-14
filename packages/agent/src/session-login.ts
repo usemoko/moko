@@ -4,17 +4,17 @@ import type { AuthCredential, AuthCredentialStore } from '@moko/agent-auth'
 
 import { findStoredRow, toProviderAccount } from './session-accounts.js'
 import { swapIntoSlot } from './session-turn.js'
-import type { ProviderAccount, ReLoginAccount, SessionContext } from './session-types.js'
+import type {
+  LoginOptions,
+  ProviderAccount,
+  ReLoginAccount,
+  SessionContext,
+} from './session-types.js'
 
 const ANTHROPIC = 'anthropic'
 const OPENAI_CODEX = 'openai-codex'
 
-/** The login surface a provider's auth method is driven with. */
-interface LoginInteraction {
-  signal?: AbortSignal
-  prompt: (prompt: AuthPrompt) => Promise<string>
-  notify: (event: unknown) => void
-}
+export type { LoginInteraction, LoginOptions } from './session-types.js'
 
 /**
  * Identity-capture hooks applied to a fresh OAuth credential before it is
@@ -97,23 +97,26 @@ async function storeLoginCredential(
  * replaces its row in place (the store's upsert contract).
  *
  * @param {SessionContext} ctx - the shared session state.
- * @param {string} provider - the provider id.
- * @param {'oauth' | 'api_key'} authType - the login kind to run.
- * @param {LoginInteraction} interaction - pi's login interaction surface.
+ * @param {LoginOptions} options - the login request: the provider, the
+ *   auth kind to run, and pi's login interaction surface.
  * @returns {Promise<ProviderAccount>} the logged-in account.
  */
-async function login(
-  ctx: SessionContext,
-  provider: string,
-  authType: 'oauth' | 'api_key',
-  interaction: LoginInteraction,
-): Promise<ProviderAccount> {
+async function login(ctx: SessionContext, options: LoginOptions): Promise<ProviderAccount> {
+  const { provider, authType, interaction } = options
   const credential = await ctx.models.login(provider, authType, interaction)
   if (authType === 'api_key') {
-    if (credential.type !== 'api_key') {
-      throw new Error('API-key login did not produce an API-key credential')
+    if (
+      credential.type !== 'api_key' ||
+      typeof credential.key !== 'string' ||
+      credential.key.length === 0
+    ) {
+      throw new Error('API-key login did not produce an API-key credential with a key')
     }
-    return storeLoginCredential(ctx, provider, { ...credential, source: 'login' })
+    return storeLoginCredential(ctx, provider, {
+      type: 'api_key',
+      key: credential.key,
+      source: 'login',
+    })
   }
   if (credential.type !== 'oauth') {
     throw new Error('OAuth login did not produce an OAuth credential')
@@ -138,4 +141,3 @@ async function logout(ctx: SessionContext, provider: string): Promise<void> {
 }
 
 export { buildRefresher, login, logout }
-export type { LoginInteraction }
