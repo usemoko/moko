@@ -16,12 +16,12 @@ import {
   deleteAccount,
   deleteAndExpectAccounts,
   expectChatOnAccount,
-  expectChatSignedOut,
-  expectStatus,
+  expectFinalRemovalSignsOut,
+  expectProviderRemovalFallsBack,
+  expectSelectedRemovalReselectsSameProvider,
   loginAsSelected,
   setupMockedApp,
 } from './accounts-scenarios'
-import { expectAccounts } from './helpers'
 
 afterEach(cleanupAccountsTempStore)
 
@@ -62,26 +62,14 @@ describe('per-account removal', () => {
     const grace = await loginAsSelected(app, identity, 'grace@example.com')
     // Deleting the selected account re-homes the selection to a remaining
     // account of the same provider, so chat keeps working.
-    await deleteAndExpectAccounts(
-      app,
-      { provider: 'anthropic', account: String(grace.key), status: 204 },
-      {
-        remaining: [ada],
-        selection: { provider: 'anthropic', account: ada.key, model: CHAT_MODEL },
-      },
-    )
+    await expectSelectedRemovalReselectsSameProvider(app, ada, grace)
 
     // Deleting the last account of the provider falls back across providers
     // when one remains.
-    const openai = await loginApiKey(app, 'openai', 'sk-test-openai-key')
-    await deleteAccount(app, { provider: 'anthropic', account: String(ada.key), status: 204 })
-
-    await expectStatus(app, [openai], { provider: 'openai', account: String(openai.key) })
+    const openai = await expectProviderRemovalFallsBack(app, ada)
 
     // Deleting every account clears the selection: the chat route reports
     // signed-out (401) instead of stranding on a dead selection.
-    await deleteAccount(app, { provider: 'openai', account: String(openai.key), status: 204 })
-    await expectAccounts(app, [])
-    await expectChatSignedOut(app)
+    await expectFinalRemovalSignsOut(app, openai)
   })
 })
