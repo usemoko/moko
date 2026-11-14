@@ -58,7 +58,7 @@ const headerCache = new Map<string, Readonly<Record<string, string>>>()
  * @returns {string} the sanitized value.
  */
 function sanitizeHeaderValue(value: string, fallback = 'unknown'): string {
-  const sanitized = value.replace(/[^\x20-\x7E]/gu, '').trim()
+  const sanitized = value.replaceAll(/[^\u0020-\u007E]/gu, '').trim()
   return sanitized || fallback
 }
 
@@ -70,14 +70,14 @@ function sanitizeHeaderValue(value: string, fallback = 'unknown'): string {
  */
 function getDeviceModel(): string {
   const system = platform()
-  const label =
-    system === 'darwin'
-      ? 'macOS'
-      : system === 'win32'
-        ? 'Windows'
-        : system === 'linux'
-          ? 'Linux'
-          : system
+  let label: string = system
+  if (system === 'darwin') {
+    label = 'macOS'
+  } else if (system === 'win32') {
+    label = 'Windows'
+  } else if (system === 'linux') {
+    label = 'Linux'
+  }
   return [label, release(), arch()].filter(Boolean).join(' ').trim()
 }
 
@@ -92,14 +92,14 @@ function getDeviceModel(): string {
  */
 function loadOrCreateDeviceId(deviceIdPath: string): string {
   try {
-    const existing = readFileSync(deviceIdPath, 'utf-8').trim()
+    const existing = readFileSync(deviceIdPath, 'utf8').trim()
     if (existing) {
       return existing
     }
   } catch {
     // Unreadable device-id file: regenerate below.
   }
-  const deviceId = randomUUID().replace(/-/gu, '')
+  const deviceId = randomUUID().replaceAll('-', '')
   try {
     mkdirSync(dirname(deviceIdPath), { recursive: true })
     writeFileSync(deviceIdPath, `${deviceId}\n`, { mode: 0o600 })
@@ -142,12 +142,28 @@ function getKimiCommonHeaders(): Readonly<Record<string, string>> {
  * @returns {boolean} true for auth.kimi.com / api.kimi.com requests.
  */
 function isKimiRequest(input: RequestInfo | URL): boolean {
-  const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+  const raw = requestUrl(input)
   try {
     return KIMI_FINGERPRINT_HOSTS[new URL(raw).hostname] === true
   } catch {
     return false
   }
+}
+
+/**
+ * The request URL as a string, for string / URL / Request inputs.
+ *
+ * @param {RequestInfo | URL} input - the fetch input.
+ * @returns {string} the request URL.
+ */
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === 'string') {
+    return input
+  }
+  if (input instanceof URL) {
+    return input.href
+  }
+  return input.url
 }
 
 /**
