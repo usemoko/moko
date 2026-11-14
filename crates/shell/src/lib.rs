@@ -114,17 +114,15 @@ mod tests {
 
     #[test]
     fn bindings_are_current() {
-        let generated = std::env::temp_dir().join(format!(
-            "moko-bindings-{}.ts",
-            std::process::id()
-        ));
+        let generated =
+            std::env::temp_dir().join(format!("moko-bindings-{}.ts", std::process::id()));
         super::specta_builder()
             .export(specta_typescript::Typescript::default(), &generated)
             .expect("failed to export TypeScript bindings");
         let actual = fs::read(&generated).expect("failed to read generated TypeScript bindings");
         fs::remove_file(&generated).expect("failed to remove temporary TypeScript bindings");
-        let committed = fs::read(bindings_path())
-            .expect("bindings are missing; run pnpm bindings:generate");
+        let committed =
+            fs::read(bindings_path()).expect("bindings are missing; run pnpm bindings:generate");
         assert!(
             actual == committed,
             "bindings are stale; run pnpm bindings:generate"
