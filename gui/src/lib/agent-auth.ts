@@ -10,7 +10,12 @@
  * moko auth token) and no credential injection endpoint.
  */
 
-export { cancelAgentLogin, startAgentLogin, submitAgentPaste } from './agent-auth-login'
+export {
+  cancelAgentLogin,
+  startAgentLogin,
+  submitAgentLoginSelect,
+  submitAgentPaste,
+} from './agent-auth-login'
 export { refreshAgentAuth, refreshAgentModels, refreshAgentProviders } from './agent-auth-refresh'
 export { setActiveSelection } from './agent-auth-selection'
 export { removeAgentAccount, restoreAgentSession, signOutAgent } from './agent-auth-session'

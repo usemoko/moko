@@ -197,7 +197,7 @@ describe('POST /chat request validation', () => {
   it('returns a 401 JSON error when no provider account is stored', async () => {
     mockAnthropicApi({ messages: () => sseResponse(assistantReply('unreachable')) })
     const { app } = await appWithAccount()
-    await app.request('http://127.0.0.1/auth/logout', { method: 'POST' })
+    await postJson(app, '/auth/logout', { provider: 'anthropic' })
 
     const response = await postJson(app, '/chat', { messages: USER_HI })
     expect(response.status).toBe(401)

@@ -1,5 +1,5 @@
-import type { Credential, Models, OAuthCredential } from '@earendil-works/pi-ai'
-import { applyAnthropicIdentity, OAuthRefresher } from '@moko/agent-auth'
+import type { AuthPrompt, Credential, Models, OAuthCredential } from '@earendil-works/pi-ai'
+import { applyAnthropicIdentity, applyCodexIdentity, OAuthRefresher } from '@moko/agent-auth'
 import type { AuthCredential, AuthCredentialStore } from '@moko/agent-auth'
 
 import { findStoredRow, toProviderAccount } from './session-accounts.js'
@@ -12,13 +12,16 @@ import type {
 } from './session-types.js'
 
 const ANTHROPIC = 'anthropic'
+const OPENAI_CODEX = 'openai-codex'
 
 export type { LoginInteraction, LoginOptions } from './session-types.js'
 
 /**
  * Identity-capture hooks applied to a fresh OAuth credential before it is
  * stored: the Anthropic bootstrap call fills account/org identity (pi-ai's
- * flow has no identity call of its own); other providers either embed
+ * flow has no identity call of its own) and the vendored OpenAI Codex hook
+ * decodes the ChatGPT account/email/plan from the access-token JWT (pi-ai's
+ * flow extracts only the workspace id); other providers either embed
  * identity in the token response or have no public identity and stay
  * identity-less (their account key is the credential type).
  *
@@ -32,6 +35,9 @@ function applyIdentityHook(
 ): Promise<OAuthCredential> {
   if (provider === ANTHROPIC) {
     return applyAnthropicIdentity(credential, 'login')
+  }
+  if (provider === OPENAI_CODEX) {
+    return Promise.resolve(applyCodexIdentity(credential, 'login'))
   }
   return Promise.resolve(credential)
 }

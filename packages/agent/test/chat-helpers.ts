@@ -218,6 +218,7 @@ async function startChatStream(
 
 export {
   assistantReply,
+  AnthropicMock,
   CHAT_CREDENTIAL,
   jsonError,
   mockAnthropicApi,
