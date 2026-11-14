@@ -72,21 +72,24 @@ function startAgentLogin(
 
   const { promise, resolve, reject } = Promise.withResolvers<ProviderAccount>()
   void persistLoginResult(promise)
-  void runLogin(abort, provider, authType, { resolve, reject })
+  void runLogin({ abort, provider, authType, sink: { resolve, reject } })
   return promise
 }
 
-async function runLogin(
-  abort: AbortController,
-  provider: string,
-  authType: 'oauth' | 'api_key',
-  sink: LoginSink,
-): Promise<void> {
+/** Inputs driving the login stream lifecycle. */
+interface RunLoginOptions {
+  abort: AbortController
+  provider: string
+  authType: 'oauth' | 'api_key'
+  sink: LoginSink
+}
+
+async function runLogin(options: RunLoginOptions): Promise<void> {
   try {
-    const body = await openLoginStream(abort.signal, provider, authType)
-    await consumeLoginStream(body, sink)
+    const body = await openLoginStream(options.abort.signal, options.provider, options.authType)
+    await consumeLoginStream(body, options.sink)
   } catch (error) {
-    sink.reject(error instanceof Error ? error : new Error(String(error)))
+    options.sink.reject(error instanceof Error ? error : new Error(String(error)))
   }
 }
 
