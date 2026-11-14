@@ -15,11 +15,12 @@ import {
 } from '../lib/agent-auth'
 
 /**
- * Provider account auth surface (spec #21, tickets #25/#27/#29), mounted on
- * the /chat route: it renders the logged-out / logging-in / logged-in
- * states, drives the provider OAuth flows through the shared login SSE
- * machinery — the login-method select, the browser flow with paste-code
- * fallback, the device-code flow — plus the API-key input fallback, and
+ * Provider account auth surface (spec #21, tickets #25/#26/#27/#28/#29),
+ * mounted on the /chat route: it renders the logged-out / logging-in /
+ * logged-in states, drives the provider OAuth flows through the shared
+ * login SSE machinery — the login-method select, the browser flow with
+ * paste-code fallback, Kimi's RFC 8628 device-code flow (user code +
+ * verification URI, cancellable) — plus the API-key input fallback, and
  * manages the account list — adding accounts per provider and removing one
  * account without disturbing its siblings. The panel is provider-agnostic;
  * the addable provider set comes from the sidecar's /auth/providers.
@@ -147,16 +148,18 @@ function LoggingInPanel({ auth, pasteInput, onPasteInputChange }: PasteFormProps
   return (
     <section aria-label="Provider accounts">
       <p>Signing in… {auth.progress ?? ''}</p>
+      {auth.deviceCodePending ? (
+        <p>
+          Enter code <strong>{auth.deviceCodePending.userCode}</strong> at{' '}
+          <a href={auth.deviceCodePending.verificationUri}>
+            {auth.deviceCodePending.verificationUri}
+          </a>
+        </p>
+      ) : undefined}
       <button type="button" onClick={() => void cancelAgentLogin()}>
         Cancel
       </button>
       {auth.selectPrompt ? <LoginMethodSelect auth={auth} /> : undefined}
-      {auth.deviceCode ? (
-        <p>
-          Enter code <strong>{auth.deviceCode.userCode}</strong> at{' '}
-          {auth.deviceCode.verificationUri}
-        </p>
-      ) : undefined}
       {auth.pastePending ? (
         <PasteForm auth={auth} pasteInput={pasteInput} onPasteInputChange={onPasteInputChange} />
       ) : undefined}

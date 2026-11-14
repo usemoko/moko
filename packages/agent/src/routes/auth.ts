@@ -10,7 +10,7 @@ import {
 import { NO_JSON_BODY, noContent, readJsonBody } from './auth/shared.js'
 
 /**
- * Auth HTTP surface for the gui (spec #21, tickets #25/#26/#27/#29).
+ * Auth HTTP surface for the gui (spec #21, tickets #25/#26/#27/#28/#29).
  *
  * The sidecar owns the credential store; these routes are the gui's only
  * window into it:
@@ -21,13 +21,14 @@ import { NO_JSON_BODY, noContent, readJsonBody } from './auth/shared.js'
  *   POST /auth/login         SSE login stream for the provider named in the
  *                            {provider, type} body (default anthropic /
  *                            oauth): browser OAuth with paste-code
- *                            fallback, a device-code flow, or an API-key
- *                            prompt; terminal `done` carries the account
+ *                            fallback, the Kimi device-code flow, or an
+ *                            API-key prompt; terminal `done` carries the
+ *                            account
  *   POST /auth/login/select  answers the pi `select` prompt the flow is
  *                            waiting on (e.g. Anthropic's browser/copy-code
  *                            choice, Codex's browser/device-code choice)
  *   POST /auth/login/paste   feeds the pending paste/API-key prompt
- *   POST /auth/login/cancel  aborts the in-flight login
+ *   POST /auth/login/cancel  aborts the in-flight login (device poll included)
  *   POST /auth/accounts/delete  removes one account by its public key and
  *                            re-homes the active selection when needed
  *   POST /auth/logout        drops one provider's accounts ({provider}), or

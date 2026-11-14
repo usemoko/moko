@@ -8,14 +8,14 @@ import { readSse } from './sse'
 import type { SseEvent } from './sse'
 
 /**
- * Provider login (spec #21, tickets #25/#29): the sidecar runs pi's login
- * for the provider's auth type — OAuth (browser flow, or an API-key secret
- * prompt) — and streams progress over SSE; this module consumes the stream,
- * opens the system browser from the `auth_url` event, surfaces the
- * paste/key input fallback, and resolves with the new provider account.
- * The credential never reaches the gui — it stays in the sidecar's
- * credential store. Progress and errors are published to the global agent
- * auth state.
+ * Provider login (spec #21, tickets #25/#28/#29): the sidecar runs pi's
+ * login for the provider's auth type — OAuth (browser flow, Kimi's RFC 8628
+ * device-code flow, or an API-key secret prompt) — and streams progress
+ * over SSE; this module consumes the stream, opens the system browser from
+ * the `auth_url` / `device_code` events, surfaces the paste/key input
+ * fallback, and resolves with the new provider account. The credential
+ * never reaches the gui — it stays in the sidecar's credential store.
+ * Progress and errors are published to the global agent auth state.
  */
 
 let loginAbort = undefined as AbortController | undefined
@@ -176,18 +176,23 @@ async function openBrowserFromEvent(event: SseEvent): Promise<void> {
   }
 }
 
+// RFC 8628 device flow (Kimi): surface the user code + verification URI and
+// open the URI in the system browser (it pre-fills the code) while the
+// sidecar polls. The user backs out with the Cancel button, not by closing
+// the browser tab.
 async function showDeviceCode(event: SseEvent): Promise<void> {
   const parsed: { userCode?: string; verificationUri?: string } = JSON.parse(event.data)
-  if (parsed.userCode && parsed.verificationUri) {
-    // The device flow's browser instruction is the verification page: open
-    // it like auth_url, then show the code to enter.
-    await openUrl(parsed.verificationUri)
-    setAgentAuthState({
-      ...getAgentAuthState(),
-      status: 'logging-in',
-      deviceCode: { userCode: parsed.userCode, verificationUri: parsed.verificationUri },
-    })
+  if (!parsed.userCode || !parsed.verificationUri) {
+    return
   }
+  setAgentAuthState({
+    ...getAgentAuthState(),
+    status: 'logging-in',
+    deviceCodePending: { userCode: parsed.userCode, verificationUri: parsed.verificationUri },
+  })
+  await openUrl(parsed.verificationUri).catch(() => {
+    // Browser unavailable: the code + URI stay visible for manual entry.
+  })
 }
 
 function showSelectPrompt(event: SseEvent): void {

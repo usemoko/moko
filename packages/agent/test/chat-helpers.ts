@@ -225,5 +225,6 @@ export {
   sseResponse,
   startChatStream,
   type AnthropicCalls,
+  type AnthropicMockOptions,
   type MessagesRequest,
 }
