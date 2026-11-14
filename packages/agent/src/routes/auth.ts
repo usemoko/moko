@@ -184,6 +184,32 @@ function registerProvidersRoute(app: AgentApp, session: AgentSession): void {
   })
 }
 
+// The login-lifecycle routes share the one-login-at-a-time registry: the
+// SSE stream, its paste/select answer endpoints, and cancel.
+function registerLoginLifecycleRoutes(
+  app: AgentApp,
+  session: AgentSession,
+  login: LoginRegistry,
+): void {
+  registerLoginRoute(app, session, login)
+  registerPasteRoute(app, login)
+  registerSelectAnswerRoute(app, login)
+  registerCancelRoute(app, login)
+}
+
+// The credential-store window: status bootstrap, logout (which also aborts
+// an in-flight login), account deletion, and the provider catalog.
+function registerCredentialRoutes(
+  app: AgentApp,
+  session: AgentSession,
+  login: LoginRegistry,
+): void {
+  registerStatusRoute(app, session)
+  registerLogoutRoute(app, session, login)
+  registerDeleteAccountRoute(app, session)
+  registerProvidersRoute(app, session)
+}
+
 /**
  * Register the auth routes on the app. One login may run at a time.
  *
@@ -193,14 +219,8 @@ function registerProvidersRoute(app: AgentApp, session: AgentSession): void {
  */
 function registerAuthRoutes(app: AgentApp, session: AgentSession): void {
   const login: LoginRegistry = { current: undefined }
-  registerStatusRoute(app, session)
-  registerLogoutRoute(app, session, login)
-  registerDeleteAccountRoute(app, session)
-  registerProvidersRoute(app, session)
-  registerPasteRoute(app, login)
-  registerSelectAnswerRoute(app, login)
-  registerCancelRoute(app, login)
-  registerLoginRoute(app, session, login)
+  registerLoginLifecycleRoutes(app, session, login)
+  registerCredentialRoutes(app, session, login)
   registerModelsRoute(app, session)
   registerSelectionRoute(app, session)
 }
