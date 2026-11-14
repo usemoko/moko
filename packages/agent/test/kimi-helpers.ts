@@ -199,10 +199,7 @@ function kimiJwt(payload: Record<string, unknown>): string {
  * @param {Record<string, unknown>} [extra] - top-level field overrides.
  * @returns {string} the serialized SSE frame.
  */
-function chatChunk(
-  delta: Record<string, unknown>,
-  extra: Record<string, unknown> = {},
-): string {
+function chatChunk(delta: Record<string, unknown>, extra: Record<string, unknown> = {}): string {
   return `data: ${JSON.stringify({
     id: 'chatcmpl-test',
     object: 'chat.completion.chunk',
