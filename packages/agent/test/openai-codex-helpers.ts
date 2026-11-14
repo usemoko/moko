@@ -1,3 +1,5 @@
+import { promisify } from 'node:util'
+
 import { vi } from 'vite-plus/test'
 
 /**
@@ -59,26 +61,40 @@ function unexpected(endpoint: string): never {
   throw new Error(`unexpected fetch: ${endpoint}`)
 }
 
+// The subset of node:zlib this module relies on.
+interface ZlibWithZstd {
+  /** Async zstd decompression (Node >= 22.15); absent on older runtimes. */
+  zstdDecompress?:
+    | ((data: Uint8Array, callback: (error: Error | null, result: Uint8Array) => void) => void)
+    | undefined
+  /** Sync fallback for runtimes without the async variant. */
+  zstdDecompressSync: (data: Uint8Array) => Uint8Array
+}
+
+// Prefers node:zlib's async zstdDecompress; falls back to zstdDecompressSync
+// on runtimes that only ship the sync variant.
+function decompressZstd(bytes: Uint8Array): Promise<Uint8Array> {
+  const zlib = process.getBuiltinModule('node:zlib') as ZlibWithZstd
+  const decompress = zlib.zstdDecompress
+  if (decompress === undefined) {
+    // oxlint-disable-next-line node/no-sync -- only reachable on runtimes without async zstd
+    return Promise.resolve(zlib.zstdDecompressSync(bytes))
+  }
+  return promisify(decompress)(bytes)
+}
+
 // pi's Codex transport zstd-compresses the request body when node:zlib
 // supports it (Node >= 22.15); the mock must see the JSON either way.
-function readBody(init?: RequestInit): string {
+async function readBody(init?: RequestInit): Promise<string> {
   const raw = init?.body
-  const bytes =
-    typeof raw === 'string'
-      ? undefined
-      : raw instanceof ArrayBuffer
-        ? new Uint8Array(raw)
-        : (raw as Uint8Array | undefined)
-  if (bytes !== undefined && new Headers(init?.headers).get('content-encoding') === 'zstd') {
-    const zlib = process.getBuiltinModule('node:zlib') as {
-      zstdDecompressSync: (data: Uint8Array) => Uint8Array
-    }
-    return Buffer.from(zlib.zstdDecompressSync(bytes)).toString('utf-8')
+  if (typeof raw === 'string' || raw === undefined) {
+    return String(raw)
   }
-  if (bytes !== undefined) {
-    return Buffer.from(bytes).toString('utf-8')
+  const bytes = raw instanceof ArrayBuffer ? new Uint8Array(raw) : raw
+  if (new Headers(init?.headers).get('content-encoding') === 'zstd') {
+    return Buffer.from(await decompressZstd(bytes)).toString('utf8')
   }
-  return String(raw)
+  return Buffer.from(bytes).toString('utf8')
 }
 
 class OpenAiCodexMock implements OpenAiCodexCalls {
@@ -95,43 +111,60 @@ class OpenAiCodexMock implements OpenAiCodexCalls {
   handle(input: RequestInfo | URL, init?: RequestInit): Response | Promise<Response> {
     const url = requestUrl(input)
     if (url === TOKEN_URL) {
-      const body = Object.fromEntries(new URLSearchParams(String(init?.body))) as Record<
-        string,
-        unknown
-      >
-      this.tokens.push(body)
-      if (!this.options.token) {
-        return unexpected('token endpoint')
-      }
-      return this.options.token(body)
+      return this.tokenExchange(init)
     }
     if (url === USER_CODE_URL) {
-      this.usercodes.push(JSON.parse(readBody(init)) as Record<string, unknown>)
-      if (!this.options.usercode) {
-        return unexpected('device usercode endpoint')
-      }
-      return this.options.usercode()
+      return this.deviceUsercode(init)
     }
     if (url === DEVICE_TOKEN_URL) {
-      const body = JSON.parse(readBody(init)) as Record<string, unknown>
-      this.devicePolls.push(body)
-      if (!this.options.devicePoll) {
-        return unexpected('device token endpoint')
-      }
-      return this.options.devicePoll(body, this.devicePolls.length - 1)
+      return this.deviceTokenPoll(init)
     }
     if (url.startsWith(RESPONSES_URL)) {
-      const request: CodexResponsesRequest = {
-        authorization: new Headers(init?.headers).get('authorization'),
-        body: JSON.parse(readBody(init)) as Record<string, unknown>,
-      }
-      this.responses.push(request)
-      if (!this.options.responses) {
-        return unexpected('codex responses endpoint')
-      }
-      return this.options.responses(request, this.responses.length - 1)
+      return this.responsesCall(init)
     }
     throw new Error(`unexpected fetch: ${url}`)
+  }
+
+  private tokenExchange(init?: RequestInit): Response | Promise<Response> {
+    const body = Object.fromEntries(new URLSearchParams(String(init?.body))) as Record<
+      string,
+      unknown
+    >
+    this.tokens.push(body)
+    if (!this.options.token) {
+      return unexpected('token endpoint')
+    }
+    return this.options.token(body)
+  }
+
+  private async deviceUsercode(init?: RequestInit): Promise<Response> {
+    const body = JSON.parse(await readBody(init)) as Record<string, unknown>
+    this.usercodes.push(body)
+    if (!this.options.usercode) {
+      return unexpected('device usercode endpoint')
+    }
+    return this.options.usercode()
+  }
+
+  private async deviceTokenPoll(init?: RequestInit): Promise<Response> {
+    const body = JSON.parse(await readBody(init)) as Record<string, unknown>
+    this.devicePolls.push(body)
+    if (!this.options.devicePoll) {
+      return unexpected('device token endpoint')
+    }
+    return this.options.devicePoll(body, this.devicePolls.length - 1)
+  }
+
+  private async responsesCall(init?: RequestInit): Promise<Response> {
+    const request: CodexResponsesRequest = {
+      authorization: new Headers(init?.headers).get('authorization'),
+      body: JSON.parse(await readBody(init)) as Record<string, unknown>,
+    }
+    this.responses.push(request)
+    if (!this.options.responses) {
+      return unexpected('codex responses endpoint')
+    }
+    return this.options.responses(request, this.responses.length - 1)
   }
 }
 
@@ -151,61 +184,6 @@ function mockOpenAiCodexApi(options: OpenAiCodexMockOptions = {}): OpenAiCodexCa
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => mock.handle(input, init)),
   )
   return mock
-}
-
-/**
- * Builds an unsigned JWT fixture: base64url header.payload.signature
- * segments, no signature material. The identity decode never verifies.
- *
- * @param {Record<string, unknown>} payload - the JWT payload claims.
- * @returns {string} the JWT string.
- */
-function unsignedJwt(payload: Record<string, unknown>): string {
-  const segment = (value: Record<string, unknown>): string =>
-    Buffer.from(JSON.stringify(value)).toString('base64url')
-  return `${segment({ alg: 'none', typ: 'JWT' })}.${segment(payload)}.`
-}
-
-/** The JWT claim path carrying the ChatGPT workspace/plan claims. */
-const CODEX_AUTH_CLAIM = 'https://api.openai.com/auth'
-/** The JWT claim path carrying the profile email. */
-const CODEX_PROFILE_CLAIM = 'https://api.openai.com/profile'
-
-/**
- * A Codex access-token JWT fixture carrying the ChatGPT workspace/plan
- * claims and the profile email, as auth.openai.com issues them.
- *
- * @param {object} [identity] - claim overrides.
- * @param {string} [identity.accountId] - the chatgpt_account_id claim.
- * @param {string} [identity.email] - the profile email claim.
- * @param {string} [identity.planType] - the chatgpt_plan_type claim.
- * @returns {string} the access-token JWT.
- */
-function codexAccessToken(
-  identity: { accountId?: string; email?: string; planType?: string } = {},
-): string {
-  const { accountId = 'chatgpt-acc-1', email = 'Ada@Example.com ', planType = 'Plus' } = identity
-  return unsignedJwt({
-    exp: 1_800_000_000,
-    [CODEX_AUTH_CLAIM]: { chatgpt_account_id: accountId, chatgpt_plan_type: planType },
-    [CODEX_PROFILE_CLAIM]: { email },
-  })
-}
-
-/**
- * A successful Codex token endpoint response; the access token is a JWT so
- * pi-ai's account-id extraction and the vendored identity decode both have
- * their recorded fixture.
- *
- * @param {string} accessJwt - the access token (a JWT).
- * @param {string} refreshToken - the refresh token to return.
- * @returns {Response} the JSON token response.
- */
-function codexTokenResponse(accessJwt: string, refreshToken: string): Response {
-  return Response.json(
-    { access_token: accessJwt, refresh_token: refreshToken, expires_in: 3600 },
-    { status: 200 },
-  )
 }
 
 /**
@@ -268,17 +246,12 @@ function sseResponse(body: string): Response {
 }
 
 export {
-  codexAccessToken,
   codexReply,
-  codexTokenResponse,
   DEVICE_REDIRECT_URI,
   DEVICE_VERIFICATION_URI,
   mockOpenAiCodexApi,
   OpenAiCodexMock,
   sseResponse,
-  unsignedJwt,
-  CODEX_AUTH_CLAIM,
-  CODEX_PROFILE_CLAIM,
   DEVICE_TOKEN_URL,
   RESPONSES_URL,
   TOKEN_URL,
@@ -286,3 +259,4 @@ export {
   type OpenAiCodexCalls,
   type OpenAiCodexMockOptions,
 }
+export { codexAccessToken, codexTokenResponse, unsignedJwt } from './codex-jwt'
