@@ -104,10 +104,18 @@ async function login(
 ): Promise<ProviderAccount> {
   const credential = await ctx.models.login(provider, authType, interaction)
   if (authType === 'api_key') {
-    if (credential.type !== 'api_key') {
-      throw new Error('API-key login did not produce an API-key credential')
+    if (
+      credential.type !== 'api_key' ||
+      typeof credential.key !== 'string' ||
+      credential.key.length === 0
+    ) {
+      throw new Error('API-key login did not produce an API-key credential with a key')
     }
-    return storeLoginCredential(ctx, provider, { ...credential, source: 'login' })
+    return storeLoginCredential(ctx, provider, {
+      type: 'api_key',
+      key: credential.key,
+      source: 'login',
+    })
   }
   if (credential.type !== 'oauth') {
     throw new Error('OAuth login did not produce an OAuth credential')
