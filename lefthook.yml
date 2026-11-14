@@ -7,3 +7,5 @@ pre-commit:
     - name: vite-plus
       run: pnpm vp staged
       stage_fixed: true
+    - name: file-names
+      run: pnpm run lint:filenames

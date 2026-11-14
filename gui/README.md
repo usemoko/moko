@@ -6,6 +6,15 @@ This template should help get you started developing with Tauri, React and Types
 
 - [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
 
+## Development checks
+
+From the repository root, run `pnpm ready` for formatting, linting, filename
+validation, workspace type checks, tests, and builds. Run
+`pnpm vp run -r check-types` for type checks alone.
+
+The pre-commit hook checks staged formatting and linting, plus TypeScript
+filenames across the repository. Run `pnpm lint:filenames` to check filenames alone.
+
 ## Rust command bindings
 
 From the repository root, run `pnpm bindings:generate` to regenerate
