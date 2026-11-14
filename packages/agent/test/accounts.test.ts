@@ -88,8 +88,12 @@ function mockAccountApi(identity: LoginIdentity): ApiCalls {
     vi.fn((input: RequestInfo | URL, init?: RequestInit): Response => {
       const url = requestUrl(input)
       if (url === TOKEN_URL) {
+        // Realistic OAuth access tokens: pi's Anthropic client only sends
+        // Bearer auth for tokens carrying the sk-ant-oat OAuth marker.
         return tokenResponse(
-          identity.rotated ? `${identity.email}-rotated-access` : `${identity.email}-live-access`,
+          identity.rotated
+            ? `sk-ant-oat-${identity.email}-rotated-access`
+            : `sk-ant-oat-${identity.email}-live-access`,
           `${identity.email}-refresh`,
         )
       }
@@ -222,7 +226,7 @@ describe('multi-account OAuth login', () => {
     await expectDelta(events, 'hello from moko')
     const payload = await expectDoneText(events, 'hello from moko')
     expect(payload).toMatchObject({ provider: 'anthropic', account: ada.key, model: CHAT_MODEL })
-    expect(calls.authorizations).toEqual(['Bearer ada@example.com-rotated-access'])
+    expect(calls.authorizations).toEqual(['Bearer sk-ant-oat-ada@example.com-rotated-access'])
     expect(calls.chatBodies[0]).toMatchObject({ model: CHAT_MODEL })
   })
 })
@@ -265,7 +269,7 @@ describe('per-account removal', () => {
     const events = readSse(chat.body as ReadableStream<Uint8Array>)
     await expectDelta(events, 'hello from moko')
     await expectDoneText(events, 'hello from moko')
-    expect(calls.authorizations).toEqual(['Bearer ada@example.com-live-access'])
+    expect(calls.authorizations).toEqual(['Bearer sk-ant-oat-ada@example.com-live-access'])
   })
 
   it('removing the active account re-selects sensibly, down to signed-out', async () => {
