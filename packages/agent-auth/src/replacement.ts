@@ -163,10 +163,41 @@ function claimsSharedBaseIdentifier(
 }
 
 /**
+ * Whether the incoming credential and the same-org stored row assert
+ * different email identities: when both rows carry an email identifier
+ * and they differ, the rows denote two members of the shared org — a
+ * per-user identity, not a shared one — so the org-scoped upgrade must
+ * never claim the stored row no matter what other identifiers (a
+ * workspace-duplicated account id) coincide.
+ *
+ * @param {OrgScopedUpgradeContext} context - the upgrade match context.
+ * @param {string} orgIdentifier - the incoming `org:` identifier.
+ * @returns {boolean} true when both rows carry distinct emails.
+ */
+function claimsDistinctEmailIdentity(
+  context: OrgScopedUpgradeContext,
+  orgIdentifier: string,
+): boolean {
+  if (!context.existingIdentityKey.endsWith(`|${orgIdentifier}`)) {
+    return false
+  }
+  const incomingEmail = findIdentifier(context.incomingIdentifiers, 'email:')
+  if (incomingEmail === undefined || context.existing.type !== 'oauth') {
+    return false
+  }
+  const existingEmail = extractOAuthCredentialIdentifiers(context.existing).find((identifier) =>
+    identifier.startsWith('email:'),
+  )
+  return existingEmail !== undefined && existingEmail !== incomingEmail
+}
+
+/**
  * One-way org-scoped upgrade: an incoming org-qualified key claims org-only
  * rows, base-only legacy rows, and same-org rows whose stored credential
- * shares a base identifier. The reverse never matches — an org-less
- * credential must never clobber an org-scoped row.
+ * shares a base identifier — but never a same-org row asserting a
+ * different email identity, which is a distinct member of the shared org.
+ * The reverse never matches — an org-less credential must never clobber an
+ * org-scoped row.
  *
  * @param {OrgScopedUpgradeContext} context - the upgrade match context.
  * @returns {boolean} true when the incoming key claims the stored row.
@@ -182,6 +213,9 @@ function claimsOrgScopedRow(context: OrgScopedUpgradeContext): boolean {
   if (claimsOrgKey(context.incomingIdentityKey, orgIdentifier)) {
     if (context.existingIdentityKey === orgIdentifier) {
       return true
+    }
+    if (claimsDistinctEmailIdentity(context, orgIdentifier)) {
+      return false
     }
     return claimsSharedBaseIdentifier(context, orgIdentifier)
   }

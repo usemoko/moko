@@ -364,16 +364,21 @@ describe('API-key providers', () => {
     const account = await loginApiKey(app, 'openai', 'sk-test-openai-key')
 
     // Simulate a sidecar restart: a brand-new app over the same credential
-    // store file still lists the account and the unlocked catalog.
+    // store file still lists the account, resolves the single-account
+    // default selection (#26), and serves the unlocked catalog.
     const restarted = createAgentApp()
-    await expectAccounts(restarted, [account])
+    await expectAccounts(restarted, [account], {
+      provider: 'openai',
+      account: account.key as string,
+      model: 'chat-latest',
+    })
     const models = await restarted.request('http://127.0.0.1/auth/models')
     const catalog = (await models.json()) as {
       providers: { provider: string; models: { id: string }[] }[]
     }
-    expect(
-      catalog.providers.find((entry) => entry.provider === 'openai')?.models.length,
-    ).toBeGreaterThan(0)
+    const openaiModels = catalog.providers.find((entry) => entry.provider === 'openai')?.models
+    expect(openaiModels?.length).toBeGreaterThan(0)
+    expect(openaiModels?.map((model) => model.id)).toContain('chat-latest')
   })
 
   it('same key replaces in place; a different key adds a distinct account', async () => {
