@@ -105,7 +105,7 @@ function listAccounts(ctx: SessionContext): Promise<ProviderAccount[]> {
 // when no remaining account can take it.
 function rehomeSelection(ctx: SessionContext, deletedId: number, provider: string): void {
   const persisted = ctx.credentialStore.getActiveSelection()
-  if (persisted !== undefined && persisted.accountId !== deletedId) {
+  if (persisted !== undefined && persisted.rowId !== deletedId) {
     return
   }
   const fallback = fallbackSelection(ctx, deletedId, provider)
@@ -114,7 +114,7 @@ function rehomeSelection(ctx: SessionContext, deletedId: number, provider: strin
   if (fallback && fallbackRow) {
     ctx.credentialStore.setActiveSelection({
       provider: fallback.provider,
-      accountId: fallbackRow.id,
+      rowId: fallbackRow.id,
       model: fallback.model,
     })
   } else {

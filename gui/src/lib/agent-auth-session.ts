@@ -56,7 +56,7 @@ async function signOutAgent(provider?: string): Promise<void> {
  * Removes one provider account by its public key: the sidecar drops the
  * account's credential row, re-homes the active selection when it pointed
  * at the removed account, and the remaining accounts stay signed in. The
- * API key itself never reaches the gui — accounts are referenced by their
+ * secret is never returned to the gui — accounts are referenced by their
  * public key.
  *
  * @param {string} provider - the account's provider id.

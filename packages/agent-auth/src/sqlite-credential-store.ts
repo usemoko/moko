@@ -28,7 +28,6 @@ import {
   isReplacementRow,
   replaceOne,
   softDeleteRemaining,
-  supersedeApiKeysOnOAuthLogin,
 } from './credential-replacement.js'
 import {
   findCredentialRow,
@@ -111,7 +110,6 @@ class SqliteCredentialStore implements AuthCredentialStore {
   upsertAuthCredential(provider: string, credential: AuthCredential): StoredAuthCredential[] {
     const serialized = serializeCredential(provider, credential)
     return this.#transaction(() => {
-      supersedeApiKeysOnOAuthLogin(this.#db, provider, credential)
       const matches = listActiveCredentialRows(this.#db, provider).filter((row) =>
         isReplacementRow(row, provider, credential),
       )

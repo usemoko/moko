@@ -26,7 +26,7 @@ function resolveSelection(ctx: SessionContext): ResolvedSelection | undefined {
   if (persisted) {
     const row = ctx.credentialStore
       .listAuthCredentials(persisted.provider)
-      .find((candidate) => candidate.id === persisted.accountId)
+      .find((candidate) => candidate.id === persisted.rowId)
     if (row && ctx.models.getModel(persisted.provider, persisted.model)) {
       return {
         selection: {
@@ -57,7 +57,7 @@ function setActiveSelection(ctx: SessionContext, selection: ActiveModelSelection
   }
   ctx.credentialStore.setActiveSelection({
     provider: selection.provider,
-    accountId: row.id,
+    rowId: row.id,
     model: selection.model,
   })
   return Promise.resolve()

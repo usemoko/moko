@@ -7,10 +7,13 @@
  * `packages/ai/src/registry/oauth/openai-codex.ts`. The ChatGPT workspace
  * (`chatgpt_account_id`) is the subscription pool the token draws limits
  * from — one account email can hold several (a personal Plus plan plus a
- * Team seat) — so the login hook records it as the account's org scope,
- * exactly like upstream. `chatgpt_plan_type` (the Plus/Pro plan, when the
- * JWT carries it) rides along as the org display name so accounts are
- * identifiable in the gui.
+ * Team seat), and every workspace member shares the workspace id — so the
+ * login hook records it as the account's org scope, exactly like upstream,
+ * and the credential store keys the account by its per-user identity: the
+ * email qualified with the workspace (`email:…|org:…`), so two members of
+ * one workspace stay distinct accounts. `chatgpt_plan_type` (the Plus/Pro
+ * plan, when the JWT carries it) rides along as the org display name so
+ * accounts are identifiable in the gui.
  *
  * pi-ai's own Codex flow already extracts `chatgpt_account_id` from the
  * access token (it fails the exchange otherwise); this hook decodes the

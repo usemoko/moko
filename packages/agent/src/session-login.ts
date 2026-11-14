@@ -46,9 +46,33 @@ function buildRefresher(deps: {
   })
 }
 
+// Clears the re-login entries a successful login resolves: the same
+// provider's entry for this account's identity email. Entries for other
+// accounts stay reported — a re-authenticated account must not silence
+// unrelated disabled accounts (an entry without an email matches only an
+// identity-less re-authentication of the same provider).
+function clearResolvedReLoginEntries(
+  ctx: SessionContext,
+  provider: string,
+  credential: AuthCredential,
+): void {
+  const email = credential.type === 'oauth' ? credential.email?.trim().toLowerCase() : undefined
+  for (let index = ctx.reLogin.length - 1; index >= 0; index -= 1) {
+    const entry = ctx.reLogin[index]
+    if (entry === undefined || entry.provider !== provider) {
+      continue
+    }
+    if (entry.email?.trim().toLowerCase() !== email) {
+      continue
+    }
+    ctx.reLogin.splice(index, 1)
+  }
+}
+
 // Stores the freshly logged-in credential as a provider account and returns
 // its public descriptor; pi-ai's slot copy is rewritten with the stored
-// (identity-enriched) credential so both sides agree.
+// (identity-enriched) credential so both sides agree. Only the resolved
+// account's re-login entries clear — sibling accounts stay reported.
 async function storeLoginCredential(
   ctx: SessionContext,
   provider: string,
@@ -57,7 +81,7 @@ async function storeLoginCredential(
   const rows = ctx.credentialStore.upsertAuthCredential(provider, credential)
   const stored = findStoredRow(rows, provider, credential)
   await swapIntoSlot(ctx, provider, stored.credential as Credential)
-  ctx.reLogin.length = 0
+  clearResolvedReLoginEntries(ctx, provider, stored.credential)
   return toProviderAccount(stored)
 }
 

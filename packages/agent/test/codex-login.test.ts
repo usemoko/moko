@@ -110,3 +110,70 @@ describe('POST /auth/login (openai-codex device code)', () => {
     await expectError(stream.events, 'cancelled')
   })
 })
+
+describe('openai-codex multi-account (one workspace, distinct member emails)', () => {
+  it('keeps both members signed in and replaces a same-member re-login in place', async () => {
+    // The token endpoint answers each authorization code with that
+    // member's access-token JWT: the same ChatGPT workspace, distinct
+    // profile emails. The workspace id is the shared org scope, so the
+    // per-user identity is the email — two members must coexist as
+    // distinct accounts (spec #29).
+    const members: Record<string, { account: Record<string, unknown>; email: string }> = {
+      'code-ada': { account: CODEX_ACCOUNT, email: 'ada@example.com' },
+      'code-grace': {
+        account: {
+          provider: 'openai-codex',
+          type: 'oauth',
+          key: 'email:grace@example.com|org:chatgpt-acc-1',
+          email: 'grace@example.com',
+          orgName: 'plus',
+        },
+        email: 'grace@example.com',
+      },
+    }
+    const { app } = await appWithMockedCodex({
+      token: (body) => {
+        const member = members[String(body.code ?? '')]
+        if (!member) {
+          throw new Error(`unexpected authorization code: ${String(body.code ?? '')}`)
+        }
+        return codexTokenResponse(
+          codexAccessToken({ accountId: 'chatgpt-acc-1', email: member.email }),
+          `${member.email}-refresh`,
+        )
+      },
+    })
+
+    // Browser logins race a loopback callback server on a fixed port, so
+    // the three logins below run sequentially in this one suite (never in
+    // parallel files).
+    const browserLoginAs = async (code: string): Promise<Record<string, unknown>> => {
+      const member = members[code]
+      if (!member) {
+        throw new Error(`unknown login code: ${code}`)
+      }
+      const stream = await startLoginStream(app, 'openai-codex')
+      await chooseBrowserLogin(app, stream.events)
+      const url = await expectBrowserAuthUrl(stream.events)
+      await expectEvent(stream.events, 'paste')
+      await completeCodexLoopbackRedirect(url, code)
+      return expectDoneAccount(stream.events, member.account)
+    }
+
+    const ada = await browserLoginAs('code-ada')
+    expect(ada).toEqual(CODEX_ACCOUNT)
+    await expectAccounts(app, [ada], CODEX_DEFAULT_SELECTION)
+
+    // Same ChatGPT workspace, different member email: a second account,
+    // not an overwrite.
+    const grace = await browserLoginAs('code-grace')
+    expect(grace).toEqual(members['code-grace']?.account)
+    await expectAccounts(app, [ada, grace])
+
+    // Re-authenticating the same member replaces its account in place:
+    // still two accounts, same public keys.
+    const adaAgain = await browserLoginAs('code-ada')
+    expect(adaAgain).toEqual(CODEX_ACCOUNT)
+    await expectAccounts(app, [ada, grace])
+  })
+})

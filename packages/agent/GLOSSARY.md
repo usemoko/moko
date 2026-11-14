@@ -17,9 +17,9 @@ The sidecar-owned SQLite store holding one row per provider account plus the act
 _Avoid_: keychain (the OS keychain holds only the moko auth token)
 
 **Provider account**:
-One signed-in account with a provider (an OAuth subscription or an API key), identified by email/org where the provider exposes them and by a non-secret key fingerprint for API keys; several accounts per provider are allowed. Referenced publicly by its account key — never by credential-store row id, and the API key itself never crosses the sidecar's HTTP seam.
+One signed-in account with a provider (an OAuth subscription or an API key), identified by email/org where the provider exposes them and by a non-secret key fingerprint for API keys; several accounts per provider are allowed. Referenced publicly by its account key — never by credential-store row id. A secret crosses the sidecar's HTTP seam exactly once, inward at login; it is never returned in any status/catalog/account response and never read back into the gui — the credential store is its only persistence.
 _Avoid_: credential (the secret material), Claude credential
 
 **Active model selection**:
-The global (provider, account, model) triple the sidecar applies to the next turn of any conversation. Persisted in the credential store; switching takes effect on the next turn only, and each assistant message keeps the attribution of the selection that produced it.
+The global (provider, account, model) triple the sidecar applies to the next turn of any conversation. Persisted in the credential store, where it internally resolves the account to its credential row id (a persistence/turn-preparation handle only — every public reference, the HTTP selection triple included, uses the account key); switching takes effect on the next turn only, and each assistant message keeps the attribution of the selection that produced it.
 _Avoid_: current model, chat model
