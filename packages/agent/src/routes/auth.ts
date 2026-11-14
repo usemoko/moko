@@ -244,6 +244,11 @@ function answerPrompt(
   state: LoginState,
   prompt: AuthPrompt,
 ): Promise<string> {
+  // Read the tag before narrowing: the variant checks below exhaust
+  // AuthPrompt, so by the final line `prompt` has narrowed to never and its
+  // properties are inaccessible. Capturing the tag up front lets the
+  // rejection still name the offending type.
+  const promptType = prompt.type
   if (prompt.type === 'select') {
     // pi's stock Anthropic flow opens with a mandatory select. We always run
     // the browser flow (loopback callback + paste fallback are built in);
@@ -267,7 +272,7 @@ function answerPrompt(
     })
     return promise
   }
-  return Promise.reject(new Error(`unsupported prompt type: ${prompt.type}`))
+  return Promise.reject(new Error(`unsupported prompt type: ${promptType}`))
 }
 
 // Validates the login request body: an optional {provider, type} pair; an
