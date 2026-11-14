@@ -181,6 +181,7 @@ function createSelectionHarness(): SelectionHarness {
 export {
   accountCredential,
   createSelectionHarness,
+  pickerCatalog,
   USER_HI,
   type ActiveSelectionBody,
   type AuthStatusBody,

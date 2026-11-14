@@ -54,14 +54,16 @@ function isOAuthCredential(value: unknown): value is OAuthCredential {
 /**
  * Definitive OAuth failures: the refresh (and usually the whole grant
  * family) is dead and only a fresh interactive login recovers the account
- * (`invalid_grant: "Refresh token expired"` at the Anthropic grant TTL).
+ * (`invalid_grant: "Refresh token expired"`). Some providers, including
+ * pi-ai's Kimi flow, expose only the expiration description and omit the
+ * OAuth error code.
  *
  * @param {unknown} error - the thrown refresh error.
- * @returns {boolean} true for definitive `invalid_grant` failures.
+ * @returns {boolean} true for definitive grant-expiry failures.
  */
 function isDefinitiveOAuthFailure(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)
-  return message.includes('invalid_grant')
+  return /invalid_grant|refresh token expired/iu.test(message)
 }
 
 function oauthExpiryMs(credential: OAuthCredential): number {

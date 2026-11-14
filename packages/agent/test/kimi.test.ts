@@ -31,6 +31,7 @@ import { USER_HI, pickerCatalog } from './selection-harness'
 import type { SeedOAuthCredential } from './selection-harness'
 import {
   expectDelta,
+  expectDoneAccount,
   expectDoneText,
   expectError,
   expectEvent,
@@ -151,7 +152,7 @@ describe('kimi device-code login', () => {
     mockKimiEndpoints()
     const app = createAgentApp()
     const response = await postJson(app, '/auth/login', { provider: 'not-a-provider' })
-    expect(response.status).toBe(400)
+    expect(response.status).toBe(404)
   })
 })
 
@@ -245,6 +246,7 @@ describe('kimi chat turns', () => {
     })
 
     const { events } = await startChatStream(app, USER_HI)
+    await expectDelta(events, 'refreshed')
     await expectDoneText(events, 'refreshed')
 
     expect(calls.tokens).toHaveLength(1)
@@ -294,7 +296,7 @@ describe('kimi chat turns', () => {
     expect(body.reLogin).toHaveLength(1)
     const [entry] = body.reLogin
     expect(entry?.provider).toBe(KIMI)
-    expect(entry?.cause).toContain('invalid_grant')
+    expect(entry?.cause).toContain('Refresh token expired')
   })
 
   it('keeps the device id stable across sidecar restarts', async () => {
@@ -306,12 +308,17 @@ describe('kimi chat turns', () => {
 
     const first = createCredentialStore(temp.path)
     stores.push(first)
-    await expectDoneText((await startChatStream(appWith(first), USER_HI)).events, 'hi')
+    const firstEvents = (await startChatStream(appWith(first), USER_HI)).events
+    await expectDelta(firstEvents, 'hi')
+    await expectDoneText(firstEvents, 'hi')
     first.close()
+    stores.pop()
 
     const reopened = createCredentialStore(temp.path)
     stores.push(reopened)
-    await expectDoneText((await startChatStream(appWith(reopened), USER_HI)).events, 'hi')
+    const reopenedEvents = (await startChatStream(appWith(reopened), USER_HI)).events
+    await expectDelta(reopenedEvents, 'hi')
+    await expectDoneText(reopenedEvents, 'hi')
 
     expect(calls.chats).toHaveLength(2)
     const deviceIds = calls.chats.map((record) => record.headers['x-msh-device-id'])
@@ -356,6 +363,7 @@ describe('switching between kimi and other providers', () => {
     })
     expect(claudeSelect.status).toBe(204)
     const first = await startChatStream(app, USER_HI)
+    await expectDelta(first.events, 'Claude here')
     const firstDone = await expectDoneText(first.events, 'Claude here')
     expect(firstDone).toMatchObject({ provider: 'anthropic', model: 'claude-sonnet-5-5' })
     expect(anthropic.messages).toHaveLength(1)
@@ -378,6 +386,7 @@ describe('switching between kimi and other providers', () => {
       },
       { role: 'user', content: 'switch to kimi' },
     ])
+    await expectDelta(second.events, 'Kimi here')
     const secondDone = await expectDoneText(second.events, 'Kimi here')
     expect(secondDone).toMatchObject({ provider: KIMI, account: 'oauth', model: 'k3' })
     expect(anthropic.messages).toHaveLength(1)
