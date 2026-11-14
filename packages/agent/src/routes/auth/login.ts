@@ -73,7 +73,6 @@ function notifyLoginEvent(stream: SSEStreamingApi, event: unknown): void {
 // fallback and the API-key prompt — both are a single pasted string fed
 // through POST /auth/login/paste — and the forwarded login-method `select`.
 function pendingAnswer(
-  state: LoginState,
   prompt: AuthPrompt,
   register: (resolve: (value: string) => void, reject: (error: Error) => void) => void,
 ): Promise<string> {
@@ -109,7 +108,7 @@ function answerPrompt(
       event: 'select',
       data: JSON.stringify({ message: prompt.message, options }),
     })
-    return pendingAnswer(state, prompt, (resolve, reject) => {
+    return pendingAnswer(prompt, (resolve, reject) => {
       state.resolveSelect = resolve
       state.rejectSelect = reject
     })
@@ -121,7 +120,7 @@ function answerPrompt(
       event: 'paste',
       data: JSON.stringify({ message: prompt.message, placeholder: prompt.placeholder }),
     })
-    return pendingAnswer(state, prompt, (resolve, reject) => {
+    return pendingAnswer(prompt, (resolve, reject) => {
       state.resolvePaste = resolve
       state.rejectPaste = reject
     })
@@ -136,19 +135,12 @@ function parseAuthType(type: unknown): 'oauth' | 'api_key' | undefined {
   return type === 'oauth' || type === 'api_key' ? type : undefined
 }
 
-function parseProviderName(provider: unknown): string | undefined {
-  if (provider === undefined) {
-    return 'anthropic'
-  }
-  return typeof provider === 'string' && provider ? provider : undefined
-}
-
-// Validates the login request body: an optional {provider, type} pair; an
-// absent body keeps the day-one default (anthropic OAuth) so older guis
-// keep working.
+// Validates the login request body: an optional {provider, type} pair. The
+// pair itself is optional — an absent body keeps the day-one default
+// (anthropic OAuth) so older guis keep working — but a body that IS present
+// must name its provider explicitly; an empty {} object is a 400, not a
+// request for the default.
 function parseLoginBody(body: unknown): LoginRequest | undefined {
-  // An absent body (unparseable, literal null, or undefined) keeps the
-  // day-one default (anthropic OAuth) so older guis keep working.
   if (body === NO_JSON_BODY || body === undefined || body === null) {
     return { provider: 'anthropic', authType: 'oauth' }
   }
@@ -160,11 +152,10 @@ function parseLoginBody(body: unknown): LoginRequest | undefined {
   if (!authType) {
     return undefined
   }
-  const providerName = parseProviderName(provider)
-  if (!providerName) {
+  if (typeof provider !== 'string' || !provider) {
     return undefined
   }
-  return { provider: providerName, authType }
+  return { provider, authType }
 }
 
 function findLoginError(

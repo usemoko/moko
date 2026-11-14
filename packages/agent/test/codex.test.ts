@@ -36,7 +36,6 @@ import {
   expectSseOk,
   startLoginStream,
 } from './sse'
-import type { SseEvent } from './sse'
 
 /**
  * Seam tests for the OpenAI Codex provider (ticket #27): the real Hono app
@@ -79,15 +78,11 @@ async function getLoopback(url: URL): Promise<void> {
   await promise
 }
 
-// Simulates the browser half of the flow: reads the authorize URL event,
-// then redirects to its loopback redirect_uri carrying a code and the PKCE
-// state, as auth.openai.com would after the user authorizes.
-async function completeCodexLoopbackRedirect(
-  events: AsyncGenerator<SseEvent>,
-  code: string,
-): Promise<void> {
-  const authUrl = await expectEvent(events, 'auth_url')
-  const { url } = JSON.parse(authUrl.data) as { url: string }
+// Simulates the browser half of the flow: the caller already consumed the
+// single `auth_url` event pi emitted (asserting its URL), so this redirects
+// to that URL's loopback redirect_uri carrying a code and the PKCE state, as
+// auth.openai.com would after the user authorizes.
+async function completeCodexLoopbackRedirect(url: string, code: string): Promise<void> {
   const authorize = new URL(url)
   const redirect = new URL(authorize.searchParams.get('redirect_uri') ?? 'http://invalid')
   redirect.searchParams.set('code', code)
@@ -172,7 +167,7 @@ describe('POST /auth/login (openai-codex browser)', () => {
 
     // pi races the manual-code prompt in alongside the loopback wait.
     await expectEvent(stream.events, 'paste')
-    await completeCodexLoopbackRedirect(stream.events, 'codex-authorization-code')
+    await completeCodexLoopbackRedirect(url, 'codex-authorization-code')
 
     const account = await expectDoneAccount(stream.events, CODEX_ACCOUNT)
     expectSseOk(stream.response)
@@ -255,10 +250,14 @@ describe('POST /auth/login (openai-codex browser)', () => {
 
     const stream = await startLoginStream(app, 'openai-codex')
     await answerLoginSelect(app, stream.events, 'browser')
-    await expectEvent(stream.events, 'auth_url')
+    const authUrl = await expectEvent(stream.events, 'auth_url')
+    const { url } = JSON.parse(authUrl.data) as { url: string }
     await expectEvent(stream.events, 'paste')
-    await completeCodexLoopbackRedirect(stream.events, 'codex-authorization-code')
-    await expectError(stream.events, 'Token exchange')
+    await completeCodexLoopbackRedirect(url, 'codex-authorization-code')
+    // pi's Codex flow names the failing operation: "OpenAI Codex token
+    // exchange failed (500): ..." (unlike Anthropic's "Token exchange
+    // request failed").
+    await expectError(stream.events, 'token exchange failed')
   })
 })
 
