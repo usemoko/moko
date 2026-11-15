@@ -21,7 +21,7 @@ A reference link (article, video, docs, …) attached to a Topic.
 _Avoid_: reference, link, material
 
 **Enrollment**:
-A user's relationship to a Roadmap they have started; carries resume state such as the last visited Topic.
+A user's relationship to a Roadmap they have explicitly chosen to start; carries resume state such as the last visited Topic. Browsing a Roadmap alone is not Enrollment.
 _Avoid_: subscription, registration, membership
 
 **Progress**:
