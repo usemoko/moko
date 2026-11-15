@@ -1,0 +1,38 @@
+{
+  "extends": ["../../../.oxlintrc.json"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error",
+    "style": "off",
+    "nursery": "off",
+    "pedantic": "off"
+  },
+  "overrides": [
+    {
+      "files": ["workspace.tsx"],
+      "rules": {
+        "react/set-state-in-effect": "off",
+        "jsx-a11y/no-noninteractive-tabindex": "off"
+      }
+    },
+    {
+      "files": ["mermaid-diagram.tsx"],
+      "rules": {
+        "jsx-a11y/no-noninteractive-tabindex": "off"
+      }
+    },
+    {
+      "files": ["conversation-recovery.tsx"],
+      "rules": {
+        "jsx-a11y/prefer-tag-over-role": "off"
+      }
+    },
+    {
+      "files": ["*.test.mjs"],
+      "rules": {
+        "import/no-nodejs-modules": "off"
+      }
+    }
+  ]
+}
