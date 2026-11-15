@@ -5,7 +5,7 @@ import {
   selectionForAccount,
   selectionForModel,
   selectionForProvider,
-} from '../lib/picker-selection'
+} from '../lib/picker/selection'
 
 /**
  * The provider → account → model cascade selects of the active model

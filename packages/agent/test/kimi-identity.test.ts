@@ -2,7 +2,7 @@ import { applyKimiIdentity, decodeJwt } from '@moko/agent-auth'
 import type { OAuthCredential } from '@moko/agent-auth'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { kimiJwt } from './kimi-helpers'
+import { kimiJwt } from './kimi/helpers'
 
 /**
  * Kimi identity-hook unit tests against recorded token shapes (spec #21,

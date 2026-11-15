@@ -1,8 +1,8 @@
 import { useState } from 'react'
 
 import { PickerSelects } from './agent-model-picker-selects'
-import { useAgentAuthSnapshot } from './use-agent-auth-snapshot'
-import { usePickerCatalog } from './use-picker-catalog'
+import { useAgentAuthSnapshot } from './use-agent-auth/snapshot'
+import { usePickerCatalog } from './use-picker/catalog'
 
 /**
  * Active model selection picker (spec #21, ticket #26): a provider →

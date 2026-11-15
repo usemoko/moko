@@ -6,7 +6,7 @@ import {
   CHAT_CREDENTIAL,
   sseResponse,
   startChatStream,
-} from './chat-helpers'
+} from './chat/helpers'
 import {
   appWithExpiredCodexAccount,
   appWithStoredAccounts,
@@ -20,7 +20,7 @@ import {
   stubDualProviderFetch,
   SWITCH_HISTORY,
   USER_HI,
-} from './codex-harness'
+} from './codex/harness'
 import { postJson } from './helpers'
 import {
   codexAccessToken,
@@ -28,7 +28,7 @@ import {
   codexTokenResponse,
   mockOpenAiCodexApi,
   OpenAiCodexMock,
-} from './openai-codex-helpers'
+} from './openai-codex/helpers'
 import { expectDelta, expectDoneText } from './sse'
 
 installCodexStoreCleanup()

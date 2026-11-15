@@ -6,14 +6,14 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 
 import { createAgentServer } from '../src/index'
-import { cleanupAccountsTempStore, keyFingerprint, loginApiKey } from './accounts-harness'
+import { cleanupAccountsTempStore, keyFingerprint, loginApiKey } from './accounts/harness'
 import {
   expectCatalogHasModel,
   expectLoginRejected,
   expectProviderAuthTypes,
   expectSecretAbsent,
   isolatedAppSetup,
-} from './accounts-scenarios'
+} from './accounts/scenarios'
 import { expectAccounts } from './helpers'
 
 afterEach(cleanupAccountsTempStore)

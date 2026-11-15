@@ -1,26 +1,26 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import {
-  appWithMockedCodex,
-  CODEX_ACCOUNT,
-  CODEX_DEFAULT_SELECTION,
-  installCodexStoreCleanup,
-} from './codex-harness'
-import {
   chooseBrowserLogin,
   completeCodexLoopbackRedirect,
   expectBrowserAuthUrl,
   expectCodexDeviceCode,
   expectDeviceFlowRequests,
   finishBrowserLogin,
-} from './codex-login-harness'
+} from './codex-login/harness'
 import {
   CODEX_MEMBERS,
   codexMembersToken,
   loginCodexMemberExpectingAccounts,
-} from './codex-login-scenarios'
+} from './codex-login/scenarios'
+import {
+  appWithMockedCodex,
+  CODEX_ACCOUNT,
+  CODEX_DEFAULT_SELECTION,
+  installCodexStoreCleanup,
+} from './codex/harness'
 import { answerLoginSelect, expectAccounts } from './helpers'
-import { codexAccessToken, codexTokenResponse, DEVICE_REDIRECT_URI } from './openai-codex-helpers'
+import { codexAccessToken, codexTokenResponse, DEVICE_REDIRECT_URI } from './openai-codex/helpers'
 import { expectDoneAccount, expectError, expectEvent, expectSseOk, startLoginStream } from './sse'
 
 installCodexStoreCleanup()

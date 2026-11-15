@@ -3,7 +3,7 @@ import { ErrorResponse } from '@moko/agent-contract'
 import { hc } from 'hono/client'
 import type { ClientResponse } from 'hono/client'
 
-import { agentUrl } from './agent-auth-state'
+import { agentUrl } from './agent-auth/state'
 
 /**
  * Typed sidecar client (spec #22, ticket #31): the gui's single HTTP seam

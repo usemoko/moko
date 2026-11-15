@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { createSelectionHarness } from './selection-harness'
+import { createSelectionHarness } from './selection/harness'
 
 /**
  * Seam tests for the active model selection (spec #21, ticket #26): the

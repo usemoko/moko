@@ -1,7 +1,7 @@
 import { createCredentialStore } from '@moko/agent-auth'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { identityOf, oauth, tempDbPath } from './credential-store-helpers.ts'
+import { identityOf, oauth, tempDbPath } from './credential-store/helpers.ts'
 
 /**
  * Upsert identity semantics at the store seam: how a login claims, replaces,

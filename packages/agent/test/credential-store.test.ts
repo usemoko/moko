@@ -3,7 +3,7 @@ import { stat } from 'node:fs/promises'
 import { AUTH_SCHEMA_VERSION, createCredentialStore } from '@moko/agent-auth'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { oauth, tempDbPath } from './credential-store-helpers.ts'
+import { oauth, tempDbPath } from './credential-store/helpers.ts'
 
 /**
  * Credential store behavior at the agent-auth package's public API seam:

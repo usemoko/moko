@@ -6,13 +6,13 @@ import { useEffect, useReducer, useState } from 'react'
 import { AgentAuthSection } from '../components/agent-auth-section'
 import { AgentModelPicker } from '../components/agent-model-picker'
 import { ConversationView } from '../components/conversation-view'
-import { useAgentAuthSnapshot } from '../components/use-agent-auth-snapshot'
+import { useAgentAuthSnapshot } from '../components/use-agent-auth/snapshot'
 import {
   getConversationState,
   retryChatTurn,
   sendChatMessage,
   subscribeConversation,
-} from '../lib/chat-conversation'
+} from '../lib/chat/conversation'
 import { Route as rootRoute } from './__root'
 
 export const Route = createRoute({

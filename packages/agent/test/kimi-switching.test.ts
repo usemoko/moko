@@ -12,8 +12,8 @@ import {
   expectKimiTurnAfterSwitch,
   mockSwitchingEndpoints,
   switchingStore,
-} from './kimi-chat-scenarios'
-import { appOver, freshKimiTempStore, useKimiTempStore } from './kimi-harness'
+} from './kimi-chat/scenarios'
+import { appOver, freshKimiTempStore, useKimiTempStore } from './kimi/harness'
 
 describe('switching between kimi and other providers', () => {
   useKimiTempStore()

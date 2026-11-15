@@ -12,7 +12,7 @@ import {
   extractOAuthCredentialIdentifiers,
   resolveProviderCredentialIdentityKey,
 } from './identity.js'
-import { claimsOrgScopedRow } from './replacement-org-scoped.js'
+import { claimsOrgScopedRow } from './replacement/org-scoped.js'
 import type { AuthCredential, OAuthCredential } from './types.js'
 
 /**

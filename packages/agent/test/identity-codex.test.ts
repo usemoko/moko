@@ -6,7 +6,7 @@ import {
 } from '@moko/agent-auth'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { oauth } from './identity-helpers'
+import { oauth } from './identity/helpers'
 
 /**
  * Codex identity-hook unit tests: the unsigned-JWT decode/extract of the

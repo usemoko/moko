@@ -16,13 +16,13 @@ import {
   freshTempStore,
   loginApiKey,
   stubFetchToFail,
-} from './accounts-harness'
+} from './accounts/harness'
 import {
   appWithMockedLogin,
   appWithUnsettledLogin,
   loginToDone,
   mockUnsettledTokenExchange,
-} from './auth-harness'
+} from './auth/harness'
 import { expectAccounts, postJson } from './helpers'
 import { expectEvent, expectSelect, readSse, startLoginStream } from './sse'
 import type { SseEvent } from './sse'

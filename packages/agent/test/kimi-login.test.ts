@@ -10,20 +10,20 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { createAgentServer } from '../src/index'
 import { postJson } from './helpers'
-import { freshKimiTempStore, useKimiTempStore } from './kimi-harness'
+import { freshKimiTempStore, useKimiTempStore } from './kimi/harness'
 import {
   deviceAuthorizationResponse,
   kimiJwt,
   kimiTokenResponse,
   mockKimiEndpoints,
   pendingTokenResponse,
-} from './kimi-helpers'
+} from './kimi/helpers'
 import {
   expectDeviceCode,
   expectFingerprintedDeviceLogin,
   expectKimiLoginAccount,
   startKimiLogin,
-} from './kimi-scenarios'
+} from './kimi/scenarios'
 import { expectError, expectEvent } from './sse'
 
 describe('kimi device-code login', () => {

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 
 import type { Harness } from './harness'
 import { restoreFetch, setupHarness } from './harness'
-import { insertFixtureRoadmap } from './roadmap-fixture'
+import { insertFixtureRoadmap } from './roadmap/fixture'
 import {
   callRpc,
   expectCompletionRejected,
@@ -22,7 +22,7 @@ import {
   rpcOk,
   setProgress,
   signInFreshUser,
-} from './roadmap-helpers'
+} from './roadmap/helpers'
 
 async function expectRoadmapTree(harness: Harness): Promise<void> {
   const payload = await rpcOk(harness, {

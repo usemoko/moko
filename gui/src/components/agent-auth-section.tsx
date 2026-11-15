@@ -11,7 +11,7 @@ import {
   submitAgentLoginSelect,
   submitAgentPaste,
 } from '../lib/agent-auth'
-import { useAgentAuthSnapshot } from './use-agent-auth-snapshot'
+import { useAgentAuthSnapshot } from './use-agent-auth/snapshot'
 
 /**
  * Provider account auth surface (spec #21, tickets #25/#26/#27/#28/#29),

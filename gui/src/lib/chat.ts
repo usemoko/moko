@@ -1,7 +1,7 @@
 import { ChatEvent } from '@moko/agent-contract'
 import type { ChatMessage } from '@moko/agent-contract'
 
-import type { ActiveModelSelection } from './agent-auth-state'
+import type { ActiveModelSelection } from './agent-auth/state'
 import { agentClient, ensureOk } from './agent-client'
 import { readSse } from './sse'
 import type { SseEvent } from './sse'

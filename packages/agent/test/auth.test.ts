@@ -10,7 +10,7 @@ import {
   loginToDone,
   LOGGED_IN_ACCOUNT,
   tempStore,
-} from './auth-harness'
+} from './auth/harness'
 import {
   answerLoginSelect,
   completePasteLogin,

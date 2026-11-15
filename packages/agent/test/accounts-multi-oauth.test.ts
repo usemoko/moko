@@ -10,14 +10,14 @@ import {
   cleanupAccountsTempStore,
   anthropicAccount,
   loginAnthropic,
-} from './accounts-harness'
+} from './accounts/harness'
 import {
   expectChatOnAccount,
   loginAs,
   rotateAndRelogin,
   selectAccount,
   setupMockedApp,
-} from './accounts-scenarios'
+} from './accounts/scenarios'
 import { expectAccounts } from './helpers'
 
 afterEach(cleanupAccountsTempStore)

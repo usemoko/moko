@@ -11,7 +11,7 @@ import {
   anthropicAccount,
   loginAnthropic,
   loginApiKey,
-} from './accounts-harness'
+} from './accounts/harness'
 import {
   deleteAccount,
   deleteAndExpectAccounts,
@@ -21,7 +21,7 @@ import {
   expectSelectedRemovalReselectsSameProvider,
   loginAsSelected,
   setupMockedApp,
-} from './accounts-scenarios'
+} from './accounts/scenarios'
 
 afterEach(cleanupAccountsTempStore)
 

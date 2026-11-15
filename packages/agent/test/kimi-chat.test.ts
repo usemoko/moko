@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from 'vite-plus/test'
 
-import { sseResponse } from './chat-helpers'
+import { sseResponse } from './chat/helpers'
 import { postJson } from './helpers'
 import {
   expectChatTurn,
@@ -18,7 +18,7 @@ import {
   expectRotatedCredential,
   expectStableDeviceIds,
   refreshChatSetup,
-} from './kimi-chat-scenarios'
+} from './kimi-chat/scenarios'
 import {
   appOver,
   expiredKimiAccount,
@@ -28,9 +28,9 @@ import {
   seedKimiAccount,
   storeWithKimiAccount,
   useKimiTempStore,
-} from './kimi-harness'
-import { kimiChatReply, mockKimiEndpoints } from './kimi-helpers'
-import { USER_HI } from './selection-harness'
+} from './kimi/harness'
+import { kimiChatReply, mockKimiEndpoints } from './kimi/helpers'
+import { USER_HI } from './selection/harness'
 
 describe('kimi chat turns', () => {
   useKimiTempStore()
