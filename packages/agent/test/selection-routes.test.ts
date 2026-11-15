@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import type { AgentApp } from '../src/index'
-import { assistantReply, mockAnthropicApi, sseResponse, startChatStream } from './chat-helpers'
-import type { AnthropicCalls } from './chat-helpers'
+import { assistantReply, mockAnthropicApi, sseResponse, startChatStream } from './chat/helpers'
+import type { AnthropicCalls } from './chat/helpers'
 import { postJson } from './helpers'
-import { createSelectionHarness, USER_HI } from './selection-harness'
+import { createSelectionHarness, USER_HI } from './selection/harness'
 import { expectDelta, expectDoneText, expectSseOk } from './sse'
 
 /**

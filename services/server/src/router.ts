@@ -3,9 +3,9 @@ import { user } from '@moko/db/schema/auth'
 import { ORPCError, implement } from '@orpc/server'
 
 import type { Context } from './context'
-import { listMyRoadmaps, listRoadmaps, visitTopic } from './roadmap-enrollment'
-import { getRoadmapProgress, setTopicProgress } from './roadmap-progress'
-import { getRoadmapTree } from './roadmap-tree'
+import { listMyRoadmaps, listRoadmaps, visitTopic } from './roadmap/enrollment'
+import { getRoadmapProgress, setTopicProgress } from './roadmap/progress'
+import { getRoadmapTree } from './roadmap/tree'
 
 const impl = implement(appContract).$context<Context>()
 

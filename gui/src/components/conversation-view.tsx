@@ -3,7 +3,7 @@ import { Spinner } from '@moko/ui/components/spinner'
 
 import type { ActiveModelSelection, ProviderAccount } from '../lib/agent-auth'
 import { accountLabel, PROVIDER_LABELS } from '../lib/agent-auth'
-import type { ConversationMessage } from '../lib/chat-conversation'
+import type { ConversationMessage } from '../lib/chat/conversation'
 
 /**
  * Conversation rendering for the chat route (spec #19, spec #21 ticket #26):

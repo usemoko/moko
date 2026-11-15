@@ -12,7 +12,7 @@ import {
   mockAnthropicApi,
   sseResponse,
   startChatStream,
-} from './chat-helpers'
+} from './chat/helpers'
 import { createTempCredentialStore, postJson, tokenResponse } from './helpers'
 import type { TempCredentialStore } from './helpers'
 import { expectDelta, expectDoneText, expectError, expectSseOk } from './sse'

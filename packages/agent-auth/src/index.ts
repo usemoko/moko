@@ -19,7 +19,7 @@ export {
   fetchAnthropicBootstrapIdentity,
   type AnthropicIdentity,
   type FetchLike,
-} from './anthropic-identity.js'
+} from './anthropic/identity.js'
 export {
   applyCodexIdentity,
   CODEX_JWT_CLAIM_PATH,
@@ -27,20 +27,20 @@ export {
   decodeCodexJwt,
   extractCodexIdentity,
   type CodexIdentity,
-} from './codex-identity.js'
+} from './codex/identity.js'
 export {
   normalizeIdentityKey,
   resolveCredentialIdentityKey,
   credentialAccountKey,
 } from './identity.js'
-export { applyKimiIdentity, decodeJwt } from './kimi-identity.js'
-export type { KimiTokenClaims } from './kimi-identity.js'
+export { applyKimiIdentity, decodeJwt } from './kimi/identity.js'
+export type { KimiTokenClaims } from './kimi/identity.js'
 export {
   DEVICE_ID_FILENAME,
   getKimiCommonHeaders,
   installKimiFingerprintFetch,
   KIMI_CLI_VERSION,
-} from './kimi-fingerprint.js'
+} from './kimi/fingerprint.js'
 export { matchesReplacementCredential, type CredentialReplacement } from './replacement.js'
 export {
   mergeRefreshedCredential,
@@ -55,7 +55,7 @@ export {
   AUTH_SCHEMA_VERSION,
   createCredentialStore,
   credentialStorePath,
-} from './sqlite-credential-store.js'
+} from './sqlite/credential-store.js'
 export {
   type ActiveSelection,
   type ApiKeyCredential,

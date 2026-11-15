@@ -8,7 +8,7 @@ import {
 import type { FetchLike } from '@moko/agent-auth'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { oauth } from './identity-helpers'
+import { oauth } from './identity/helpers'
 
 /**
  * Identity-hook unit tests against recorded provider payloads (the

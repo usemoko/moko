@@ -15,17 +15,17 @@ export {
   startAgentLogin,
   submitAgentLoginSelect,
   submitAgentPaste,
-} from './agent-auth-login'
-export { refreshAgentAuth, refreshAgentModels, refreshAgentProviders } from './agent-auth-refresh'
-export { setActiveSelection } from './agent-auth-selection'
-export { removeAgentAccount, restoreAgentSession, signOutAgent } from './agent-auth-session'
+} from './agent-auth/login'
+export { refreshAgentAuth, refreshAgentModels, refreshAgentProviders } from './agent-auth/refresh'
+export { setActiveSelection } from './agent-auth/selection'
+export { removeAgentAccount, restoreAgentSession, signOutAgent } from './agent-auth/session'
 export {
   accountLabel,
   agentUrl,
   getAgentAuthState,
   PROVIDER_LABELS,
   subscribeAgentAuth,
-} from './agent-auth-state'
+} from './agent-auth/state'
 export type {
   ActiveModelSelection,
   AgentAuthState,
@@ -34,4 +34,4 @@ export type {
   ProviderDescriptor,
   ProviderModels,
   ReLoginAccount,
-} from './agent-auth-state'
+} from './agent-auth/state'

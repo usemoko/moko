@@ -6,8 +6,8 @@ import type { Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
 
 import type { ActiveModelSelection, AgentSession } from '../session.js'
-import { streamChat, writeError } from './chat-turn.js'
-import type { TurnContext } from './chat-turn.js'
+import { streamChat, writeError } from './chat/turn.js'
+import type { TurnContext } from './chat/turn.js'
 import { factory, failOnInvalid, normalizeJsonBody } from './shared.js'
 
 /**
