@@ -16,6 +16,10 @@ _Avoid_: model history (conflates the visible record with model input)
 The grounding and selected conversation material supplied to a model for one tutoring turn. It may contain a derived summary rather than the full Conversation transcript.
 _Avoid_: transcript (the learner-visible record), memory (implies complete or cross-topic recall)
 
+**Topic grounding**:
+The current published Topic content, learning objectives, and Roadmap position that anchor a tutoring turn. It is distinct from related Topic content, external resources, and the learner's Conversation transcript, and is not presumed infallible.
+_Avoid_: knowledge base (implies a broader collection), memory (conflates content with conversation recall)
+
 **Harness**:
 The `@moko/agent` sidecar plus the loop assembly built on it — pi-agent-core's agent loop, pi-ai's OAuth wiring, and the localhost HTTP API — everything the desktop app needs to hold a provider conversation, with no product code of its own.
 _Avoid_: backend, server (ambiguous with `services/server`), agent (ambiguous with agent loop)
