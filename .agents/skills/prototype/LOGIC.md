@@ -13,6 +13,15 @@ Because it's one file with nothing to install, you can hand it to a non-develope
 
 If the question is "what should this look like," this is the wrong branch. Use [UI.md](UI.md).
 
+## Prototype rules
+
+1. **Throwaway from day one, and clearly marked as such.** Locate the prototype next to the module it explores, with a name that clearly marks it as a prototype.
+2. **Trivial to run.** A logic demo is a single HTML file the user double-clicks.
+3. **No persistence by default.** State lives in memory. If the question explicitly involves a database, use a scratch DB or a local file with a clear "PROTOTYPE, wipe me" name.
+4. **Skip the polish.** No tests, no error handling beyond what makes the prototype runnable, no abstractions. The point is to learn something fast.
+5. **Surface the state.** After every action, render the full relevant state so the user can see what changed.
+6. **Capture it when done.** Fold any validated decision into the real code, then capture the prototype itself as a primary source: commit it to a throwaway branch, out of main, and leave a context pointer to that branch on the implementation issue. Capture the verdict and the question it settled in the issue or a commit. The main branch keeps only the validated decision.
+
 ## Process
 
 ### 1. State the question
@@ -55,7 +64,7 @@ Send them the file, or open it for them. They'll click through the walkthroughs 
 
 ### 5. Capture the answer and the prototype
 
-Once the prototype has answered its question, capture the answer, then capture the prototype the way the [SKILL](SKILL.md) describes. The logic-specific mapping: the validated reducer / machine / function set lifts into the real module (the decision, absorbed); the HTML shell rides along to the throwaway branch that keeps the prototype as a primary source, and being one self-contained file, it stays trivially re-runnable there.
+Once the prototype has answered its question, capture the answer, then capture the prototype according to the [prototype rules](#prototype-rules). The logic-specific mapping: the validated reducer / machine / function set lifts into the real module (the decision, absorbed); the HTML shell rides along to the throwaway branch that keeps the prototype as a primary source, and being one self-contained file, it stays trivially re-runnable there.
 
 ## Anti-patterns
 

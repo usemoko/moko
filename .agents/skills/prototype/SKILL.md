@@ -1,6 +1,6 @@
 ---
 name: prototype
-description: Build a throwaway prototype to answer a design question. Use when the user wants to sanity-check whether a state model or logic feels right, or explore what a UI should look like.
+description: Build a prototype to answer a design question. Use for UI exploration with multiple interactive variants, or to sanity-check logic, state models, data shapes, and APIs.
 ---
 
 # Prototype
@@ -9,18 +9,18 @@ A prototype is **throwaway code that answers a question**. The question decides 
 
 ## Pick a branch
 
-Identify which question is being answered, using the user's prompt, the surrounding code, or by asking if the user is around:
+Identify the question from the user's prompt and surrounding code. Load only the matching branch:
 
-- **"Does this logic / state model feel right?"** → [LOGIC.md](LOGIC.md). Build a single shareable HTML file (free-play buttons plus tabbed guided walkthroughs) that pushes the state machine through cases that are hard to reason about on paper, and that a non-developer can drive.
-- **"What should this look like?"** → [UI.md](UI.md). Generate several radically different UI variations on a single route, switchable via a URL search param and a floating bottom bar.
+- **UI appearance, layout, motion, or interaction design** → [UI.md](UI.md), Emil Kowalski's workflow. Build genuinely different, fully working variants in an isolated prototype surface with his fixed visual picker. Wait for the user's selection before integrating the winner.
+- **Other prototypes: logic, state transitions, data shapes, or API behavior** → [LOGIC.md](LOGIC.md), Matt Pocock's workflow. Build a single shareable HTML demo with free-play controls and guided walkthroughs. A demo having buttons does not make it a UI exploration; route by the question it answers.
 
-The two branches produce very different artifacts, so getting this wrong wastes the whole prototype. If the question is genuinely ambiguous and the user isn't reachable, default to whichever branch better matches the surrounding code (a backend module → logic; a page or component → UI) and state the assumption at the top of the prototype.
+If the request mixes UI and logic questions, ask which to explore first. If no question is provided, ask what the user wants to prototype. If the question is genuinely ambiguous and the user isn't reachable, choose the branch that best matches the surrounding code and state the assumption at the top of the prototype.
 
-## Rules that apply to both
+## Branch boundaries
 
-1. **Throwaway from day one, and clearly marked as such.** Locate the prototype code close to where it will actually be used (next to the module or page it's prototyping for) so context is obvious, but name it so a casual reader can see it's a prototype, not production. For throwaway UI routes, obey whatever routing convention the project already uses; don't invent a new top-level structure.
-2. **Trivial to run.** A UI prototype starts from one command in the project's task runner: `pnpm <name>`, `python <path>`, `bun <path>`, etc. A logic demo is a single HTML file the user double-clicks. Either way, no thinking required to start it.
-3. **No persistence by default.** State lives in memory. Persistence is the thing the prototype is _checking_, not something it should depend on. If the question explicitly involves a database, hit a scratch DB or a local file with a clear "PROTOTYPE, wipe me" name.
-4. **Skip the polish.** No tests, no error handling beyond what makes the prototype _runnable_, no abstractions. The point is to learn something fast.
-5. **Surface the state.** After every action (logic) or on every variant switch (UI), print or render the full relevant state so the user can see what changed.
-6. **Capture it when done.** Fold any validated decision into the real code, then capture the prototype itself as a **primary source**: commit it to a throwaway branch, out of main, and leave a context pointer to that branch on the implementation issue. Capture the answer too (the verdict and the question it settled) in the issue or a commit. The main branch keeps only the validated decision.
+Each branch owns its workflow, craft bar, and cleanup. Matt's minimal-polish and throwaway-branch archival rules apply to non-UI prototypes only. Emil's production-code isolation, polished variants, user selection, and prototype deletion rules apply to UI exploration only.
+
+## Sources
+
+- UI: [Emil Kowalski — prototype](https://github.com/emilkowalski/skills/tree/main/skills/prototype), including `PICKER.md`.
+- Non-UI: [Matt Pocock — prototype](https://github.com/mattpocock/skills/tree/main/skills/engineering/prototype), including `LOGIC.md`.
