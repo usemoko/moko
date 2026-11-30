@@ -9,3 +9,6 @@ A learner's submitted response to a fresh problem before receiving a hint about 
 
 **Assisted attempt**:
 A learner's submitted response after receiving a hint about how to solve the problem.
+
+**Learning evidence**:
+An observation about how a learner handled a specific problem, grounded in their submitted response and the help they received.
