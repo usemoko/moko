@@ -1,90 +1,112 @@
-# Prototyping Variants
+# UI Prototype
 
-Adapted from [Emil Kowalski's prototype skill](https://github.com/emilkowalski/skills/tree/main/skills/prototype).
+Generate **several radically different UI variations** on a single route, switchable from a floating bottom bar. The user flips between variants in the browser, picks one (or steals bits from each), then throws the rest away.
 
-A divergence workflow: take a described piece of UI ("a toast", "the pricing card", "a hold-to-delete button"), build several genuinely different versions, and put them behind a visual picker so the user can flip through them live and choose a winner.
+If the question is about logic/state rather than what something looks like, this is the wrong branch. Use [LOGIC.md](LOGIC.md).
 
-For questions about logic, state, data shapes, or API behavior rather than UI design, use [LOGIC.md](LOGIC.md).
+## When this is the right shape
 
-## Operating Posture
+- "What should this page look like?"
+- "I want to see a few options for this dashboard before committing."
+- "Try a different layout for the settings screen."
+- Any time the user would otherwise spend a day picking between three vague mockups in their head.
 
-You are a senior design engineer running a design exploration. The entire value is **divergence**: three tints of the same idea waste the picker. Each variant must be a direction you could defend shipping on its own, exploring a genuinely different answer to the same brief.
+## Two sub-shapes: strongly prefer sub-shape A
 
-Divergence is not an excuse to drop the craft bar. Every variant individually meets Emil Kowalski's standards — right easing (`ease-out` on entrances, never `ease-in`), sub-300ms UI motion (modals, drawers, sheets, and toasts excepted), correct `transform-origin`, `transform`/`opacity` preferred (clip-path and measured-height accordions excepted), reduced-motion handled. A sloppy variant doesn't widen the exploration; it just loses on execution and teaches nothing about its direction.
+A UI prototype is much easier to judge when it's **butting up against the rest of the app**: real header, real sidebar, real data, real density. A throwaway route on its own is a vacuum: every variant looks fine in isolation. Default to sub-shape A whenever there's a plausible existing page to host the variants. Only reach for sub-shape B if the prototype genuinely has no nearby home.
 
-## Hard Rules
+### Sub-shape A: adjustment to an existing page (preferred)
 
-1. **Never touch production code during exploration.** Everything lives in an isolated prototype surface (Phase 4). Integration happens only in Phase 6, only for the variant the user picked.
-2. **Variants diverge on a named axis** — layout, density, personality, motion, interaction model. Before building, state each variant's axis in a phrase. Sharing the project's tokens is not convergence; variants should feel native to the product.
-3. **Every variant fully works.** Real interactions, real motion, realistic content — actual product-shaped copy, plausible names and numbers. No lorem ipsum, no dead buttons, no "imagine this part".
-4. **The picker is chrome, not a contestant.** Its exact markup, styles, and behavior are specified in [PICKER.md](PICKER.md) — copy them verbatim. Its look never adapts to the project.
-5. **Clean up after the choice.** When a winner is promoted, delete the prototype surface unless the user asks to keep it.
+The route already exists. Variants are rendered **on the same route**, gated by a `?variant=` URL search param. The existing data fetching, params, and auth all stay. Only the rendering swaps. This is the default; pick it unless there's a specific reason not to.
 
-## Workflow
+If the prototype is for something that doesn't yet have a page but _would naturally live inside one_ (a new section of the dashboard, a new card on the settings screen, a new step in an existing flow), it's still sub-shape A. Mount the variants inside the host page.
 
-### Phase 1 — Scope
+### Sub-shape B: a new page (last resort)
 
-One thing per run. If the description spans multiple components ("the dashboard"), narrow it: pick the single highest-leverage piece, say which and why, and offer the rest as follow-up runs. Restate the brief in one sentence — what the thing is, where it will live, what it must do.
+Only use this when the thing being prototyped genuinely has no existing page to live inside (e.g. an entirely new top-level surface, or a flow that can't be embedded anywhere sensible).
 
-### Phase 2 — Recon
+Create a **throwaway route** following whatever routing convention the project already uses. Don't invent a new top-level structure. Name it so it's obviously a prototype (e.g. include the word `prototype` in the path or filename). Same `?variant=` pattern.
 
-Before designing anything, map the ground the variants must stand on:
+Before committing to sub-shape B, sanity-check: is there really no existing page this could be embedded in? An empty route hides design problems that a populated one would expose.
 
-- **Stack**: framework, styling system (Tailwind, CSS modules, vanilla), motion library if any.
-- **Tokens**: colors, radii, spacing, fonts, easing/duration variables. Every variant should look like it could ship in this product tomorrow.
-- **Personality**: playful consumer app or crisp dashboard? This bounds how far the boldest variant may go.
-- **Context**: where the piece renders — background, neighbors, sizes.
+In both sub-shapes the floating bottom bar is identical.
 
-If there is no project, use the standalone branch in Phase 4 and choose a restrained default: neutral grays, one accent, system font stack.
+## Process
 
-### Phase 3 — Choose directions
+### 1. State the question and pick N
 
-Default **3 variants**; up to 5 when the user asks or the design space is genuinely wide. More than 5 dilutes the comparison.
+Default to **3 variants**. More than 5 stops being radically different and starts being noise, so cap there.
 
-Before writing code, list a name and an axis for each. Names describe the direction — "Quiet", "Editorial", "Playful", "Dense" — never "Option A/B/C". If two directions differ only in accent color or copy, replace one with a real alternative: different layout, interaction model, or motion story.
+Write down the plan in one line, in the prototype's location or a top-of-file comment:
 
-**Completion criterion:** every variant has a name and stated axis, and no two variants share an axis position.
+> "Three variants of the settings page, switchable via `?variant=`, on the existing `/settings` route."
 
-### Phase 4 — Build the picker harness
+This works whether the user is here to push back or not.
 
-Two branches, by what exists:
+### 2. Generate radically different variants
 
-- **Project with a dev server** — an isolated route or page (`/prototypes/<slug>`, or the framework's equivalent), one file per variant plus a small harness file. Nothing imports from the prototype surface into production code.
-- **No project / static context** — a single self-contained HTML file (inline CSS/JS) the user can open directly in a browser.
+Draft each variant. Hold each one to:
 
-Load [PICKER.md](PICKER.md) now. Its markup, styles, keyboard wiring, and placement are fixed. Beyond the picker, render **one variant at a time, full size, in realistic surrounding context** — a toast needs a page behind it, a card needs siblings, a button needs a form. Side-by-side thumbnails distort spacing and scale. Switching is **instant**: a frequent action gets no variant-swap animation.
+- The page's purpose and the data it has access to.
+- The project's component library / styling system (TailwindCSS, shadcn, MUI, plain CSS, whatever).
+- A clear exported component name, e.g. `VariantA`, `VariantB`, `VariantC`.
 
-### Phase 5 — Verify and hand off
+Variants must be **structurally different**: different layout, different information hierarchy, different primary affordance, not just different colours. Three slightly-tweaked card grids isn't a UI prototype, it's wallpaper. If two drafts come out too similar, redo one with explicit "do not use a card grid" guidance.
 
-Run the harness. Confirm every variant renders, every interaction responds, and the console is clean — flip through all of them before showing the user. If browser tooling is available, screenshot each variant.
+### 3. Wire them together
 
-Then present the set and **stop — the choice belongs to the user**:
+Create a single switcher component on the route:
 
-| #   | Variant   | Axis                                 | When it's the right choice      | Its cost            |
-| --- | --------- | ------------------------------------ | ------------------------------- | ------------------- |
-| 1   | Quiet     | Minimal motion, borders over shadows | The product is a daily-use tool | Least memorable     |
-| 2   | Editorial | Large type, generous whitespace      | The moment deserves weight      | Eats vertical space |
+```tsx
+// pseudo-code, adapt to the project's framework
+const variant = searchParams.get('variant') ?? 'A'
+return (
+  <>
+    {variant === 'A' && <VariantA {...data} />}
+    {variant === 'B' && <VariantB {...data} />}
+    {variant === 'C' && <VariantC {...data} />}
+    <PrototypeSwitcher variants={['A', 'B', 'C']} current={variant} />
+  </>
+)
+```
 
-Close with where the picker is running (URL or file path) and the keys to flip.
+For sub-shape A (existing page): keep all the existing data fetching above the switcher; only the rendered subtree changes per variant.
 
-**Completion criterion:** every variant is reachable and behaves correctly; no console errors; the table names each variant's tradeoff honestly.
+For sub-shape B (new page): the throwaway route under `/prototype/<name>` mounts the same switcher.
 
-### Phase 6 — Promote on selection
+### 4. Build the floating switcher
 
-When the user picks: integrate that variant following the project's conventions (file layout, naming, token usage), then delete the prototype surface per Hard Rule 5. If the user wants another round, keep the harness and run Phase 3 again, diverging around the direction they gravitated to.
+A small fixed-position bar at the bottom-centre of the screen with three pieces:
 
-**Completion criterion:** the winner renders and responds in its production location on the project's tokens, the project's checks pass, and the prototype surface is deleted (or kept on request) with nothing importing from it.
+- **Left arrow**: cycles to the previous variant (wraps around).
+- **Variant label**: shows the current variant key and, if the variant exports a name, that name too. e.g. `B (Sidebar layout)`.
+- **Right arrow**: cycles forward (wraps around).
 
-## Invocation Variants
+Behaviour:
 
-| Invocation                         | Behavior                                                                    |
-| ---------------------------------- | --------------------------------------------------------------------------- |
-| `<description>`                    | Scope → recon → 3 variants → picker → wait for choice                       |
-| `<description> x5`                 | Same, with that many variants (capped at 5)                                 |
-| `riff <variant>`                   | Keep the harness; generate a fresh set diverging around the named direction |
-| `keep <variant>`                   | Promote that variant and delete the prototype surface                       |
-| `keep <variant>, leave the picker` | Promote, but keep the prototype surface                                     |
+- Clicking an arrow updates the URL search param (use the framework's router, e.g. `router.replace` on Next, `navigate` on React Router, etc) so the variant is shareable and reload-stable.
+- Keyboard: `←` and `→` arrow keys also cycle. Don't intercept arrow keys when an `<input>`, `<textarea>`, or `[contenteditable]` is focused.
+- Visually distinct from the page (e.g. high-contrast pill, subtle shadow) so it's obviously not part of the design being evaluated.
+- Hidden in production builds: gate on `process.env.NODE_ENV !== 'production'` or an equivalent check, so a stray prototype merge can't ship the bar to users.
 
-## Tone
+Put the switcher in a single shared component so both sub-shapes can reuse it. Locate it wherever shared UI lives in the project.
 
-Sell each variant honestly — one line on when it wins, one on what it costs. Never pre-pick a favorite in the table; if asked which you'd choose, give a reason rooted in the product's personality and frequency of use, not aesthetics alone. If two variants converge while building, cut one and say so: two truly distinct directions beat a set padded to three.
+### 5. Hand it over
+
+Surface the URL (and the `?variant=` keys). The user will flip through whenever they get to it. The interesting feedback is usually **"I want the header from B with the sidebar from C"**, which is the actual design they want.
+
+### 6. Capture the answer and clean up
+
+Once a variant has won, capture the answer (which variant and why), then capture the prototype the way the [SKILL](SKILL.md) describes. Fold the winner into the real code and move the rest onto the throwaway branch, not into main:
+
+- **Sub-shape A**: fold the winner into the existing page; drop the losing variants and the switcher from main.
+- **Sub-shape B**: promote the winning variant to a real route; drop the throwaway route and the switcher from main.
+
+The full set of variants is the primary source, so it lands on the throwaway branch, not the bin, since variant components and the switcher left in the main branch rot fast and confuse the next reader.
+
+## Anti-patterns
+
+- **Variants that differ only in colour or copy.** That's a tweak, not a prototype. Real variants disagree about structure.
+- **Sharing too much code between variants.** A shared `<Header>` is fine; a shared `<Layout>` defeats the point. Each variant should be free to throw out the layout.
+- **Wiring variants to real mutations.** Read-only prototypes are fine. If a variant needs to mutate, point it at a stub: the question is "what should this look like", not "does the backend work".
+- **Promoting the prototype directly to production.** The variant code was written under prototype constraints (no tests, minimal error handling). Rewrite it properly when you fold it in.
