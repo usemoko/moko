@@ -1,0 +1,689 @@
+@import '@moko/ui/globals.css';
+
+@source '../../../src/**/*.{ts,tsx}';
+@source '../../../../platform/ui/src/**/*.{ts,tsx}';
+
+.variant-page {
+  container: variant-page / inline-size;
+  min-height: 100dvh;
+  padding: 24px;
+  background: var(--muted);
+}
+
+.variant-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 960px;
+  margin-inline: auto;
+}
+
+.variant-picker {
+  all: unset;
+  display: none;
+  flex-direction: column;
+  gap: 16px;
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgb(20 20 20 / 0.94);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  font:
+    13px/1 system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  user-select: none;
+}
+
+.variant-picker[hidden],
+.variant-picker-mobile[hidden] {
+  display: none;
+}
+
+.variant-picker-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.variant-picker-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: rgb(255 255 255 / 0.65);
+}
+
+.variant-picker button {
+  all: unset;
+  flex: none;
+  min-height: 32px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font: inherit;
+  line-height: 1.3;
+  color: rgb(255 255 255 / 0.72);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  transition:
+    color 200ms ease-out,
+    font-weight 200ms ease-out;
+}
+
+.variant-picker button:hover {
+  color: rgb(255 255 255 / 0.9);
+}
+
+.variant-picker button[aria-pressed='true'] {
+  background: rgb(255 255 255 / 0.14);
+  color: rgb(255 255 255);
+  font-weight: 500;
+}
+
+.variant-picker button:focus-visible,
+.variant-picker-show:focus-visible {
+  outline: 2px solid rgb(255 255 255 / 0.8);
+  outline-offset: 2px;
+}
+
+.variant-picker-state {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-top: 1px solid rgb(255 255 255 / 0.12);
+  color: rgb(255 255 255 / 0.72);
+  line-height: 1.4;
+  user-select: text;
+}
+
+.variant-picker-state strong {
+  color: rgb(255 255 255 / 0.9);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.variant-picker-state p,
+.variant-picker-state output {
+  margin: 0;
+}
+
+.variant-picker-state span {
+  color: rgb(255 255 255 / 0.6);
+  font-size: 11px;
+}
+
+.variant-picker-mobile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgb(20 20 20 / 0.94);
+  color: rgb(255 255 255);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  font:
+    13px/1.4 system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+}
+
+.variant-picker-mobile > label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: min(100%, 180px);
+  color: rgb(255 255 255 / 0.72);
+  font-size: 11px;
+}
+
+.variant-picker-mobile > p,
+.variant-picker-mobile > output {
+  flex-basis: 100%;
+  margin: 0;
+  color: rgb(255 255 255 / 0.72);
+}
+
+.variant-picker-select {
+  position: relative;
+  display: block;
+  max-width: 100%;
+  color: rgb(255 255 255);
+}
+
+.variant-picker-select select {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 10px 36px 10px 16px;
+  border-radius: 999px;
+  background: rgb(20 20 20 / 0.94);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.2);
+  font:
+    500 13px/1 system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  cursor: pointer;
+}
+
+.variant-picker-select select:focus-visible {
+  outline: 2px solid rgb(255 255 255 / 0.8);
+  outline-offset: 2px;
+}
+
+.variant-picker-select svg {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  translate: 0 -50%;
+  pointer-events: none;
+  color: rgb(255 255 255 / 0.72);
+}
+
+.variant-picker-show {
+  all: unset;
+  position: fixed;
+  z-index: 20;
+  right: 16px;
+  bottom: 16px;
+  min-height: 36px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: rgb(20 20 20 / 0.94);
+  color: rgb(255 255 255);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.2);
+  font:
+    500 13px/1 system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  cursor: pointer;
+}
+
+/* 208px list + 24px gap + 960px production piece */
+@container variant-page (min-width: 1192px) {
+  .variant-layout {
+    display: grid;
+    grid-template-columns: 208px 960px;
+    justify-content: center;
+    gap: 24px;
+    align-items: start;
+    max-width: none;
+  }
+
+  .variant-picker {
+    display: flex;
+    position: sticky;
+    top: 24px;
+  }
+
+  .variant-picker-mobile {
+    display: none;
+  }
+}
+
+.variant-stage {
+  min-width: 0;
+  container: variant-stage / inline-size;
+}
+
+.prototype-shell {
+  min-height: calc(100dvh - 48px);
+  overflow: clip;
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+
+.workspace-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 24px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.workspace-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.workspace-mark {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.workspace-goal {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.workspace-goal > span,
+.workspace-model > span {
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+.workspace-model {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.prototype-messages {
+  gap: 20px;
+}
+
+.prototype-messages [data-slot='message-content'] {
+  gap: 8px;
+  max-width: 72ch;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.prototype-messages p {
+  margin: 0;
+}
+
+.prototype-user-message {
+  padding: 12px 14px;
+  background: var(--muted);
+}
+
+.conversation-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  max-width: 760px;
+  margin-inline: auto;
+  padding: 32px 24px;
+}
+
+.conversation-recap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding-inline-start: 20px;
+  border-inline-start: 2px solid var(--foreground);
+}
+
+.conversation-recap h1,
+.recap-card h1,
+.focus-recap h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 550;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+}
+
+.conversation-recap p,
+.focus-recap > p {
+  max-width: 62ch;
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.prototype-composer {
+  display: grid;
+  gap: 8px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.prototype-composer > label,
+.practice-form > label {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.prototype-composer > button {
+  justify-self: end;
+}
+
+.prototype-error {
+  margin: 0;
+  color: var(--destructive);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.model-continuity {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  background: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.model-continuity span {
+  color: var(--muted-foreground);
+}
+
+.recap-card [data-slot='card-header'] {
+  gap: 12px;
+}
+
+.practice-editor {
+  gap: 20px;
+}
+
+.practice-editor [data-slot='card-header'] {
+  gap: 8px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.practice-kicker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+.practice-editor h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 550;
+}
+
+.practice-content {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.practice-problem {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.practice-help {
+  padding: 12px 14px;
+  border-inline-start: 2px solid var(--foreground);
+  background: var(--muted);
+}
+
+.practice-help h3,
+.practice-feedback h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.practice-help p,
+.practice-feedback p {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.practice-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.practice-response {
+  min-height: 128px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.practice-response:read-only {
+  background: var(--muted);
+}
+
+.practice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.practice-feedback {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.practice-feedback h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.companion-grid {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 24px;
+  padding: 24px;
+  align-items: start;
+}
+
+.companion-rail {
+  min-width: 0;
+}
+
+.companion-conversation {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 28px;
+  padding-top: 4px;
+}
+
+.companion-rail .practice-actions {
+  align-items: stretch;
+  flex-direction: column;
+}
+
+.companion-rail .practice-actions > button {
+  width: 100%;
+}
+
+.focus-layout {
+  display: flex;
+  max-width: 720px;
+  min-height: calc(100dvh - 114px);
+  margin-inline: auto;
+  padding: 32px 24px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 24px;
+}
+
+.focus-recap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.focus-recap h1 {
+  max-width: 22ch;
+  font-size: 32px;
+  line-height: 1.15;
+}
+
+.focus-review {
+  width: 100%;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.focus-review summary {
+  min-height: 32px;
+  cursor: pointer;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.focus-review > div {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 0 4px;
+}
+
+.focus-review h2 {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+.focus-review p {
+  margin: 0;
+  color: var(--muted-foreground);
+  line-height: 1.6;
+}
+
+.focus-continuation {
+  padding: 16px;
+  background: var(--muted);
+  color: var(--foreground) !important;
+}
+
+.focus-practice {
+  max-width: 800px;
+  margin-inline: auto;
+  padding: 24px;
+}
+
+.focus-back {
+  margin-bottom: 16px;
+}
+
+.practice-editor-focused .practice-problem {
+  font-size: 15px;
+}
+
+@container variant-stage (max-width: 760px) {
+  .companion-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .companion-rail .practice-actions {
+    flex-direction: row;
+  }
+
+  .companion-rail .practice-actions > button {
+    width: auto;
+  }
+}
+
+@container variant-stage (max-width: 480px) {
+  .workspace-header {
+    align-items: flex-start;
+    gap: 16px;
+    padding: 14px;
+  }
+
+  .workspace-goal {
+    flex-basis: calc(100% - 100px);
+  }
+
+  .workspace-model,
+  .workspace-model [data-slot='native-select-wrapper'] {
+    width: 100%;
+  }
+
+  .conversation-layout,
+  .companion-grid,
+  .focus-practice {
+    padding: 20px 14px;
+  }
+
+  .focus-layout {
+    min-height: auto;
+    padding: 48px 14px;
+  }
+
+  .focus-recap h1 {
+    font-size: 26px;
+  }
+
+  .practice-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .practice-actions > button,
+  .prototype-composer > button {
+    width: 100%;
+  }
+
+  .prototype-composer > button {
+    justify-self: stretch;
+  }
+}
+
+@media (max-width: 480px) {
+  .variant-page {
+    padding: 12px;
+  }
+
+  .prototype-shell {
+    min-height: calc(100dvh - 24px);
+  }
+
+  .variant-picker-mobile {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .variant-picker-mobile > label {
+    min-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .variant-picker button {
+    transition: none;
+  }
+}

@@ -1,11 +1,11 @@
-import { Button } from '@moko/ui/components/button'
-import { Textarea } from '@moko/ui/components/textarea'
 import { createRoute } from '@tanstack/react-router'
-import { useEffect, useReducer, useState } from 'react'
+import { useEffect, useReducer } from 'react'
 
 import { AgentAuthSection } from '../components/agent-auth-section'
 import { AgentModelPicker } from '../components/agent-model-picker'
+import { Composer } from '../components/chat-composer'
 import { ConversationView } from '../components/conversation-view'
+import { LearningWorkspacePrototype } from '../components/learning-workspace-prototype/learning-workspace-prototype'
 import { useAgentAuthSnapshot } from '../components/use-agent-auth/snapshot'
 import {
   getConversationState,
@@ -18,8 +18,31 @@ import { Route as rootRoute } from './__root'
 export const Route = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  component: Chat,
+  validateSearch: (search) =>
+    ({
+      __variant:
+        search['__variant'] === 'conversation' ||
+        search['__variant'] === 'companion' ||
+        search['__variant'] === 'focus'
+          ? search['__variant']
+          : undefined,
+      scenario:
+        search.scenario === 'explanation' ||
+        search.scenario === 'assisted' ||
+        search.scenario === 'unfinished'
+          ? search.scenario
+          : undefined,
+    }) as const,
+  component: ChatPage,
 })
+
+function ChatPage() {
+  const { __variant, scenario = 'explanation' } = Route.useSearch()
+  if (import.meta.env.DEV && __variant) {
+    return <LearningWorkspacePrototype variant={__variant} scenario={scenario} />
+  }
+  return <Chat />
+}
 
 interface ChatErrorProps {
   message: string
@@ -34,36 +57,6 @@ function ChatError({ message, onRetry }: ChatErrorProps) {
         Retry
       </button>
     </p>
-  )
-}
-
-interface ComposerProps {
-  disabled: boolean
-  onSubmit: (text: string) => void
-}
-
-function Composer({ disabled, onSubmit }: ComposerProps) {
-  const [draft, setDraft] = useState('')
-  return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault()
-        const text = draft.trim()
-        if (text) {
-          onSubmit(text)
-          setDraft('')
-        }
-      }}
-    >
-      <Textarea
-        aria-label="Message"
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-      />
-      <Button type="submit" disabled={disabled}>
-        Send
-      </Button>
-    </form>
   )
 }
 
