@@ -4,30 +4,14 @@ export default defineConfig({
   lint: {
     jsPlugins: [{ name: 'vite-plus', specifier: 'vite-plus/oxlint-plugin' }],
     rules: { 'vite-plus/prefer-vite-plus-imports': 'error' },
-    ignorePatterns: [
-      'node_modules/**',
-      '**/node_modules/**',
-      'services/server/dist/**',
-      'packages/db/dist/**',
-      'packages/auth/dist/**',
-      '.wrangler/**',
-      '**/.wrangler/**',
-    ],
+    ignorePatterns: ['node_modules/**', '**/node_modules/**'],
     options: {
       typeAware: false,
       typeCheck: false,
     },
   },
   fmt: {
-    ignorePatterns: [
-      'node_modules/**',
-      '**/node_modules/**',
-      'services/server/dist/**',
-      'packages/db/dist/**',
-      'packages/auth/dist/**',
-      '.wrangler/**',
-      '**/.wrangler/**',
-    ],
+    ignorePatterns: ['node_modules/**', '**/node_modules/**'],
     singleQuote: true,
     semi: false,
     printWidth: 100,

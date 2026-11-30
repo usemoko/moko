@@ -21,13 +21,6 @@
       "csp": null
     }
   },
-  "plugins": {
-    "deep-link": {
-      "desktop": {
-        "schemes": ["moko"]
-      }
-    }
-  },
   "bundle": {
     "active": true,
     "targets": "all",

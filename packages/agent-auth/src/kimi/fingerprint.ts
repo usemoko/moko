@@ -138,10 +138,10 @@ function getKimiCommonHeaders(): Readonly<Record<string, string>> {
 /**
  * Whether the request targets a Kimi fingerprint host.
  *
- * @param {RequestInfo | URL} input - the fetch input.
+ * @param {Parameters<typeof fetch>[0]} input - the fetch input.
  * @returns {boolean} true for auth.kimi.com / api.kimi.com requests.
  */
-function isKimiRequest(input: RequestInfo | URL): boolean {
+function isKimiRequest(input: Parameters<typeof fetch>[0]): boolean {
   const raw = requestUrl(input)
   try {
     return KIMI_FINGERPRINT_HOSTS[new URL(raw).hostname] === true
@@ -153,10 +153,10 @@ function isKimiRequest(input: RequestInfo | URL): boolean {
 /**
  * The request URL as a string, for string / URL / Request inputs.
  *
- * @param {RequestInfo | URL} input - the fetch input.
+ * @param {Parameters<typeof fetch>[0]} input - the fetch input.
  * @returns {string} the request URL.
  */
-function requestUrl(input: RequestInfo | URL): string {
+function requestUrl(input: Parameters<typeof fetch>[0]): string {
   if (typeof input === 'string') {
     return input
   }
@@ -199,7 +199,7 @@ function installKimiFingerprintFetch(): void {
   if (current[FINGERPRINT_FETCH_MARKER] === true) {
     return
   }
-  const wrapped = ((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  const wrapped = ((input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> => {
     if (typeof input !== 'string' && !(input instanceof URL)) {
       return current(input, init)
     }

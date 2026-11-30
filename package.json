@@ -7,12 +7,8 @@
     "ready": "vp check && pnpm run lint:filenames && vp run -r check-types && vp run -r test && vp run -r build",
     "dev": "pnpm run dev:agent & agent_pid=$!; trap 'kill $agent_pid 2>/dev/null' EXIT INT TERM; pnpm run dev:gui",
     "dev:gui": "vp run @moko/gui#tauri dev",
-    "dev:server": "pnpm --filter server dev",
     "dev:agent": "pnpm --filter @moko/agent dev",
-    "deploy": "pnpm --filter @moko/infra deploy",
     "build:gui": "vp run @moko/gui#tauri build",
-    "bindings:generate": "cargo test -p shell export_bindings -- --ignored",
-    "bindings:check": "cargo test -p shell bindings_are_current",
     "lint": "oxlint --deny-warnings && node scripts/check-file-names.mjs",
     "lint:fix": "oxlint --fix && node scripts/check-file-names.mjs --fix",
     "lint:filenames": "node scripts/check-file-names.mjs",
@@ -20,7 +16,6 @@
     "format:check": "oxfmt --check"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "catalog:",
     "@moko/config": "workspace:*",
     "@types/node": "catalog:",
     "lefthook": "^2.2.1",
