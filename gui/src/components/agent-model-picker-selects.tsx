@@ -1,23 +1,38 @@
+import { useEffect, useState } from 'react'
+
 import type { AgentAuthState, ModelOption, ProviderAccount } from '../lib/agent-auth'
 import { accountLabel, PROVIDER_LABELS } from '../lib/agent-auth'
 import {
   applySelection,
+  modelsForAccount,
   selectionForAccount,
   selectionForModel,
   selectionForProvider,
+  uniqueProviders,
 } from '../lib/picker/selection'
 
 /**
  * The provider → account → model cascade selects of the active model
- * picker (spec #21, ticket #26). Each select computes the next selection
+ * picker (spec #21, tickets #26/#100). Each select computes the next selection
  * triple and applies it through the sidecar; rejections surface via
  * `onError` and leave the confirmed triple (and the selects' values)
  * unchanged.
+ *
+ * OAuth accounts bind only to account-scoped catalog rows; API-key accounts
+ * use provider-wide static rows. When a cascade move has no default model
+ * (SIWC empty or only `chat-latest`), a local unconfirmed provider/account
+ * draft keeps the model select usable for an explicit pick.
  */
 
 interface PickerSelectsProps {
   auth: AgentAuthState
   onError: (message: string) => void
+}
+
+/** Unconfirmed provider/account while the model default cannot resolve. */
+interface PickerDraft {
+  provider: string
+  account: string
 }
 
 // The provider select: the catalog's providers, or a placeholder option
@@ -81,7 +96,7 @@ function AccountSelect({
   )
 }
 
-// The model select: the chosen provider's catalog models.
+// The model select: the chosen account's catalog models.
 function ModelSelect({
   models,
   model,
@@ -123,34 +138,73 @@ function ModelSelect({
  */
 function PickerSelects({ auth, onError }: PickerSelectsProps) {
   const selection = auth.selection ?? undefined
-  const providers = (auth.models ?? []).map((entry) => entry.provider)
-  const provider = selection?.provider ?? providers[0] ?? ''
+  const [draft, setDraft] = useState<PickerDraft | null>(null)
+
+  // Drop the draft once the sidecar confirms the same provider/account.
+  useEffect(() => {
+    if (draft && selection?.provider === draft.provider && selection.account === draft.account) {
+      setDraft(null)
+    }
+  }, [draft, selection])
+
+  const providers = uniqueProviders(auth.models)
+  const provider = draft?.provider ?? selection?.provider ?? providers[0] ?? ''
   const accounts = auth.accounts.filter((account) => account.provider === provider)
-  const models = (auth.models ?? []).find((entry) => entry.provider === provider)?.models ?? []
+  const accountKey = draft?.account ?? selection?.account ?? accounts[0]?.key ?? ''
+  const account = accounts.find((candidate) => candidate.key === accountKey)
+  const models = modelsForAccount(auth.models, provider, account)
+  // While a draft is open, the model is unconfirmed (empty) so the learner
+  // must pick explicitly — including singleton `chat-latest` on SIWC.
+  const modelValue = draft ? '' : (selection?.model ?? '')
 
   const chooseProvider = (nextProvider: string): void => {
-    void applySelection(selectionForProvider(auth, nextProvider), onError)
+    const next = selectionForProvider(auth, nextProvider)
+    if (next) {
+      setDraft(null)
+      void applySelection(next, onError)
+      return
+    }
+    const first = auth.accounts.find((candidate) => candidate.provider === nextProvider)
+    if (first) {
+      setDraft({ provider: nextProvider, account: first.key })
+    }
   }
 
   const chooseAccount = (key: string): void => {
-    const next = selection ? selectionForAccount(selection, models, key) : undefined
-    void applySelection(next, onError)
+    const nextAccount = accounts.find((candidate) => candidate.key === key)
+    if (!nextAccount) {
+      return
+    }
+    const nextModels = modelsForAccount(auth.models, provider, nextAccount)
+    const next = selectionForAccount(selection, provider, nextModels, nextAccount)
+    if (next) {
+      setDraft(null)
+      void applySelection(next, onError)
+      return
+    }
+    // No default (e.g. SIWC only lists chat-latest): keep provider/account
+    // unconfirmed so the model select can still take an explicit pick.
+    setDraft({ provider, account: key })
   }
 
   const chooseModel = (model: string): void => {
-    const next = selection ? selectionForModel(selection, model) : undefined
-    void applySelection(next, onError)
+    if (selection && !draft) {
+      void applySelection(selectionForModel(selection, model), onError)
+      return
+    }
+    const providerId = draft?.provider ?? selection?.provider ?? provider
+    const accountId = draft?.account ?? selection?.account ?? accountKey
+    if (!providerId || !accountId) {
+      return
+    }
+    void applySelection({ provider: providerId, account: accountId, model }, onError)
   }
 
   return (
     <>
       <ProviderSelect providers={providers} provider={provider} onChange={chooseProvider} />
-      <AccountSelect
-        accounts={accounts}
-        account={selection?.account ?? ''}
-        onChange={chooseAccount}
-      />
-      <ModelSelect models={models} model={selection?.model ?? ''} onChange={chooseModel} />
+      <AccountSelect accounts={accounts} account={accountKey} onChange={chooseAccount} />
+      <ModelSelect models={models} model={modelValue} onChange={chooseModel} />
     </>
   )
 }

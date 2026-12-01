@@ -23,6 +23,9 @@ const BOOTSTRAP_URL = 'https://api.anthropic.com/api/claude_cli/bootstrap'
 /** Env var pinning the credential store to a temp file (never a real user DB). */
 const CREDENTIAL_STORE_PATH_ENV = 'MOKO_CREDENTIAL_STORE_PATH'
 
+/** Env var pinning the learning store to a temp file (never a real user DB). */
+const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
+
 /** Everything the mocked Anthropic endpoints observed, live. */
 export interface AnthropicEndpointCalls {
   /** Recorded token endpoint request bodies. */
@@ -150,34 +153,44 @@ function bootstrapResponse(email = 'ada@example.com'): Response {
 
 /** Handle on a temp-file credential store pinned via the env override. */
 interface TempCredentialStore {
-  /** The pinned database path. */
+  /** The pinned credential database path. */
   path: string
-  /** Closes the given stores, removes the temp dir, unsets the env override. */
+  /**
+   * A file path in the temp dir for restart tests that inject an explicit
+   * file-backed learning store. Ordinary tests use the `:memory:` env pin.
+   */
+  learningPath: string
+  /** Closes the given stores, removes the temp dir, unsets both env overrides. */
   cleanup: (stores?: AuthCredentialStore[]) => Promise<void>
 }
 
 /**
- * Points the credential store at a fresh temp file for the duration of a
- * test; returns cleanup that closes the given stores, removes the temp dir,
- * and unsets the env override.
+ * Points the credential store at a fresh temp file and pins the learning
+ * store to `:memory:` for ordinary HTTP tests (never a real user DB).
+ * `learningPath` remains available for restart tests that inject a
+ * file-backed LearningStore explicitly.
  *
  * @param {object} [options] - temp dir options.
  * @param {string} [options.suffix] - temp dir suffix for debugging.
- * @returns {Promise<TempCredentialStore>} the pinned path and cleanup.
+ * @returns {Promise<TempCredentialStore>} the pinned paths and cleanup.
  */
 async function createTempCredentialStore(options?: {
   suffix?: string
 }): Promise<TempCredentialStore> {
   const dir = await mkdtemp(join(tmpdir(), options?.suffix ?? 'moko-agent-auth-'))
   const path = join(dir, 'agent-auth.db')
+  const learningPath = join(dir, 'learning.db')
   process.env[CREDENTIAL_STORE_PATH_ENV] = path
+  process.env[LEARNING_STORE_PATH_ENV] = ':memory:'
   return {
     path,
+    learningPath,
     async cleanup(stores = []) {
       for (const store of stores) {
         store.close()
       }
       delete process.env[CREDENTIAL_STORE_PATH_ENV]
+      delete process.env[LEARNING_STORE_PATH_ENV]
       await rm(dir, { recursive: true, force: true })
     },
   }
@@ -310,6 +323,7 @@ export {
   CREDENTIAL_STORE_PATH_ENV,
   expectAccounts,
   holdLoopbackPort,
+  LEARNING_STORE_PATH_ENV,
   mockAnthropicEndpoints,
   postJson,
   tokenResponse,

@@ -201,6 +201,34 @@ function LoggedOutPanel({ auth }: { auth: AgentAuthState }) {
   )
 }
 
+function ReLoginPanel({ accounts }: { accounts: AgentAuthState['reLogin'] }) {
+  if (accounts.length === 0) {
+    return
+  }
+  return (
+    <section aria-label="Accounts that need sign-in">
+      <ul>
+        {accounts.map(({ provider, email, orgName }) => {
+          const label = PROVIDER_LABELS[provider] ?? provider
+          const identity = [email, orgName].filter(Boolean).join(' · ')
+          return (
+            <li key={`${provider}:${identity}`}>
+              <p>
+                {identity
+                  ? `${label} (${identity}) needs you to sign in again.`
+                  : `${label} needs you to sign in again.`}
+              </p>
+              <button type="button" onClick={() => void startAgentLogin(provider, 'oauth')}>
+                Sign in again to {label}
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
 /**
  * Renders the provider account auth panel for the current auth state.
  *
@@ -213,8 +241,14 @@ export function AgentAuthSection() {
   if (auth.status === 'logging-in') {
     return <LoggingInPanel auth={auth} pasteInput={pasteInput} onPasteInputChange={setPasteInput} />
   }
-  if (auth.status === 'logged-in') {
-    return <LoggedInPanel accounts={auth.accounts} providers={auth.providers} />
-  }
-  return <LoggedOutPanel auth={auth} />
+  return (
+    <>
+      <ReLoginPanel accounts={auth.reLogin} />
+      {auth.status === 'logged-in' ? (
+        <LoggedInPanel accounts={auth.accounts} providers={auth.providers} />
+      ) : (
+        <LoggedOutPanel auth={auth} />
+      )}
+    </>
+  )
 }

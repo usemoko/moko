@@ -144,19 +144,18 @@ describe('POST /auth/logout side effects', () => {
 })
 
 describe('POST /chat request shape', () => {
+  const chatId = '00000000-0000-4000-8000-000000000001'
+
   it.each([
     ['an empty object', '{}'],
-    ['empty messages', '{"messages":[]}'],
-    ['non-array messages', '{"messages":"hi"}'],
-    ['an unknown role', '{"messages":[{"role":"system","content":"x"}]}'],
-    ['a message without content', '{"messages":[{"role":"user"}]}'],
+    ['missing text', `{"chatId":"${chatId}"}`],
+    ['blank text', `{"chatId":"${chatId}","text":"   "}`],
+    ['missing chatId', '{"text":"hi"}'],
+    ['a non-uuid chatId', '{"chatId":"not-a-uuid","text":"hi"}'],
+    ['legacy caller-owned messages', '{"messages":[{"role":"user","content":"hi"}]}'],
     [
-      'attribution with provider but no model',
-      '{"messages":[{"role":"user","content":"hi","provider":"anthropic"}]}',
-    ],
-    [
-      'attribution with model but no provider',
-      '{"messages":[{"role":"user","content":"hi","model":"claude-fable-5"}]}',
+      'legacy messages with attribution',
+      '{"messages":[{"role":"assistant","content":"x","provider":"anthropic","model":"claude-fable-5"}]}',
     ],
   ])('rejects %s with 400', async (_label, body) => {
     const app = await isolatedApp()

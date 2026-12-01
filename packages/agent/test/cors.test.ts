@@ -1,6 +1,24 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
 
 import { createAgentServer, GUI_WEBVIEW_ORIGINS } from '../src/index'
+import { createTempCredentialStore } from './helpers'
+import type { TempCredentialStore } from './helpers'
+
+/**
+ * CORS composition checks. Pin credential + learning store paths so bare
+ * createAgentServer never opens the real user databases.
+ */
+
+let temp = undefined as TempCredentialStore | undefined
+
+beforeEach(async () => {
+  temp = await createTempCredentialStore({ suffix: 'moko-cors-' })
+})
+
+afterEach(async () => {
+  await temp?.cleanup()
+  temp = undefined
+})
 
 describe('CORS', () => {
   it.each(GUI_WEBVIEW_ORIGINS)('allows preflight from the gui origin %s', async (origin) => {

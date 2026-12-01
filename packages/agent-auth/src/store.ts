@@ -8,6 +8,7 @@
  * active-model concept in the store).
  */
 
+import type { ReLoginAccount } from './credential/re-login.js'
 import type { ActiveSelection, AuthCredential, StoredAuthCredential } from './types.js'
 
 /** Persisted credential rows and their transactional writes. */
@@ -16,10 +17,14 @@ interface AuthCredentialStore {
   close: () => void
   /** Active (not soft-disabled) rows, optionally filtered by provider. */
   listAuthCredentials: (provider?: string) => StoredAuthCredential[]
+  /** Accounts with a persisted definitive OAuth refresh failure, without secrets. */
+  listReLoginAccounts: () => ReLoginAccount[]
   /**
    * Upsert a credential in one transaction: a matching active row is updated
    * in place, extra matches are soft-disabled, otherwise a new row is
-   * inserted. Returns the provider's full active row list.
+   * inserted. A successful OAuth upsert also hard-deletes definitive
+   * re-login rows for the same public identity. Returns the provider's full
+   * active row list.
    */
   upsertAuthCredential: (provider: string, credential: AuthCredential) => StoredAuthCredential[]
   /**
@@ -32,10 +37,13 @@ interface AuthCredentialStore {
   ) => StoredAuthCredential[]
   /** Update one row in place; throws when the row is missing or disabled. */
   updateAuthCredential: (id: number, credential: AuthCredential) => StoredAuthCredential
-  /** Soft-delete one active row; returns false when already absent/disabled. */
+  /**
+   * Soft-delete one active row; returns false when already absent/disabled
+   * (a concurrent logout wins — the cause is not overwritten).
+   */
   deleteAuthCredential: (id: number, disabledCause: string) => boolean
-  /** Soft-delete all active rows for a provider (logout). */
-  deleteAuthCredentials: (provider: string, disabledCause: string) => void
+  /** Delete a provider's credentials and re-login prompts on sign-out. */
+  logoutProvider: (provider: string) => void
   /** The persisted active model selection, if one has been set. */
   getActiveSelection: () => ActiveSelection | undefined
   /** Persist the active model selection. */
@@ -44,4 +52,4 @@ interface AuthCredentialStore {
   clearActiveSelection: () => void
 }
 
-export type { AuthCredentialStore }
+export type { AuthCredentialStore, ReLoginAccount }

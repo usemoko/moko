@@ -38,20 +38,7 @@ const CODEX_DEFAULT_SELECTION = {
   model: 'gpt-5.6-luna',
 }
 
-const USER_HI = [{ role: 'user', content: 'Hi' }]
-
-// The gui's resend of the two-turn switch conversation: the first turn's
-// text plus its (provider, model) attribution, then the follow-up.
-const SWITCH_HISTORY = [
-  { role: 'user', content: 'Hi' },
-  {
-    role: 'assistant',
-    content: 'Claude here',
-    provider: 'anthropic',
-    model: 'claude-fable-5',
-  },
-  { role: 'user', content: 'Who are you?' },
-]
+const USER_HI = 'Hi'
 
 let temp = undefined as TempCredentialStore | undefined
 const stores: AuthCredentialStore[] = []
@@ -130,7 +117,7 @@ function expectCodexRefreshRotation(calls: OpenAiCodexCalls, rotatedToken: strin
 }
 
 // Asserts a failed refresh left the account cleared and a re-login entry
-// naming the provider, the identity email, and the token error cause.
+// naming the provider, the identity email, and the fixed public cause.
 async function expectCodexReloginState(app: AgentApp): Promise<void> {
   const status = await app.request('http://127.0.0.1/auth/status')
   const body = (await status.json()) as {
@@ -141,7 +128,7 @@ async function expectCodexReloginState(app: AgentApp): Promise<void> {
   expect(body.reLogin).toHaveLength(1)
   expect(body.reLogin[0]?.provider).toBe('openai-codex')
   expect(body.reLogin[0]?.email).toBe('ada@example.com')
-  expect(body.reLogin[0]?.cause).toContain('invalid_grant')
+  expect(body.reLogin[0]?.cause).toBe('oauth_refresh_failed')
 }
 
 // Stubs fetch so Codex URLs go to the Codex mock and everything else goes to
@@ -167,22 +154,27 @@ function providerRequestUrl(input: RequestInfo | URL): string {
 }
 
 // One chat turn under an active selection: the selection to POST, the
-// message list, and the reply text the providers are mocked with.
+// user text, and the reply text the providers are mocked with.
 interface ChatTurn {
   selection: { provider: string; account: string; model: string }
-  messages: unknown
   text: string
+  reply: string
+  chatId?: string
 }
 
 // Selects the turn's provider/account/model, runs one chat turn, and
-// asserts the delta and done text; returns the done payload for the
-// attribution checks.
-async function runTurnOn(app: AgentApp, turn: ChatTurn): Promise<Record<string, unknown>> {
+// asserts the delta and done text; returns the done payload plus chatId
+// for same-chat follow-ups.
+async function runTurnOn(
+  app: AgentApp,
+  turn: ChatTurn,
+): Promise<Record<string, unknown> & { chatId: string }> {
   const response = await postJson(app, '/auth/selection', turn.selection)
   expect(response.status).toBe(204)
-  const chat = await startChatStream(app, turn.messages)
-  await expectDelta(chat.events, turn.text)
-  return expectDoneText(chat.events, turn.text)
+  const chat = await startChatStream(app, turn.text, turn.chatId)
+  await expectDelta(chat.events, turn.reply)
+  const done = await expectDoneText(chat.events, turn.reply)
+  return { ...done, chatId: chat.chatId }
 }
 
 // Asserts the cross-provider turn pairing: each provider call carried its
@@ -208,6 +200,5 @@ export {
   runTurnOn,
   storedCodexCredential,
   stubDualProviderFetch,
-  SWITCH_HISTORY,
   USER_HI,
 }

@@ -7,8 +7,8 @@ import type { SseEvent } from '../sse'
 /**
  * Driving helpers for the agent chat tests: a fetch mock for the Anthropic
  * messages endpoint (plus the token endpoint used by the 401-refresh path),
- * canned SSE reply frames, and the chat stream opener. pi internals are
- * never touched.
+ * canned SSE reply frames, and chat stream openers over sidecar-owned chats.
+ * pi internals are never touched.
  */
 
 const MESSAGES_URL = 'https://api.anthropic.com/v1/messages'
@@ -193,38 +193,103 @@ function jsonError(status: number, type: string, message: string): Response {
   return Response.json({ type: 'error', error: { type, message } }, { status })
 }
 
+/** ChatSummary wire shape from POST /chats. */
+interface CreatedChat {
+  id: string
+  title: string
+  createdAt: number
+}
+
 /**
- * Opens the POST /chat SSE stream with the given conversation.
+ * Creates an empty chat via POST /chats.
  *
  * @param {AgentApp} app - the in-process app.
- * @param {unknown} messages - the conversation messages.
- * @returns {Promise<{ response: Response; events: AsyncGenerator<SseEvent> }>} the
- *   raw response plus its parsed event stream.
+ * @returns {Promise<CreatedChat>} the created summary.
+ */
+async function createChat(app: AgentApp): Promise<CreatedChat> {
+  const response = await app.request('http://127.0.0.1/chats', { method: 'POST' })
+  if (response.status !== 201) {
+    throw new Error(`expected 201 creating chat, got ${response.status}`)
+  }
+  return (await response.json()) as CreatedChat
+}
+
+/**
+ * Resolves a chat id, creating one via POST /chats when omitted.
+ *
+ * @param {AgentApp} app - the in-process app.
+ * @param {string} [chatId] - an existing chat id.
+ * @returns {Promise<string>} the chat id to use.
+ */
+async function resolveChatId(app: AgentApp, chatId?: string): Promise<string> {
+  if (chatId !== undefined) {
+    return chatId
+  }
+  return (await createChat(app)).id
+}
+
+/**
+ * POSTs one user turn to /chat. Creates a chat via POST /chats when chatId
+ * is omitted.
+ *
+ * @param {AgentApp} app - the in-process app.
+ * @param {string} text - the new user text.
+ * @param {string} [chatId] - an existing chat id.
+ * @returns {Promise<Response>} the route response.
+ */
+async function postChat(app: AgentApp, text: string, chatId?: string): Promise<Response> {
+  const id = await resolveChatId(app, chatId)
+  return app.request('http://127.0.0.1/chat', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ chatId: id, text }),
+  })
+}
+
+/**
+ * Opens the POST /chat SSE stream for one user turn. Creates a chat via
+ * POST /chats when chatId is omitted.
+ *
+ * @param {AgentApp} app - the in-process app.
+ * @param {string} text - the new user text.
+ * @param {string} [chatId] - an existing chat id.
+ * @returns {Promise<{ response: Response; events: AsyncGenerator<SseEvent>; chatId: string }>}
+ *   the raw response, parsed event stream, and resolved chat id.
  */
 async function startChatStream(
   app: AgentApp,
-  messages: unknown,
+  text: string,
+  chatId?: string,
 ): Promise<{
   response: Response
   events: AsyncGenerator<SseEvent>
+  chatId: string
 }> {
+  const id = await resolveChatId(app, chatId)
   const response = await app.request('http://127.0.0.1/chat', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ messages }),
+    body: JSON.stringify({ chatId: id, text }),
   })
-  return { response, events: readSse(response.body as ReadableStream<Uint8Array>) }
+  return {
+    response,
+    events: readSse(response.body as ReadableStream<Uint8Array>),
+    chatId: id,
+  }
 }
 
 export {
   assistantReply,
   AnthropicMock,
   CHAT_CREDENTIAL,
+  createChat,
   jsonError,
   mockAnthropicApi,
+  postChat,
   sseResponse,
   startChatStream,
   type AnthropicCalls,
   type AnthropicMockOptions,
+  type CreatedChat,
   type MessagesRequest,
 }

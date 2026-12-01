@@ -8,7 +8,8 @@
     "build": "tsc && vp build",
     "check-types": "tsc --noEmit",
     "preview": "vp preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test": "vp test run"
   },
   "dependencies": {
     "@moko/agent-contract": "workspace:*",
@@ -23,9 +24,11 @@
     "@moko/agent": "workspace:*",
     "@tailwindcss/vite": "catalog:",
     "@tauri-apps/cli": "^2",
+    "@testing-library/react": "^16.3.3",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^6.0.2",
+    "jsdom": "^31.0.1",
     "typescript": "~6.0.3",
     "vite": "^8.0.16"
   }

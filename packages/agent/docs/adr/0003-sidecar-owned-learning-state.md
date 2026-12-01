@@ -1,0 +1,20 @@
+# Sidecar-owned learning state
+
+Conversation and learning product state live in a sidecar-owned SQLite **learning store**, not in the gui. The desktop client is a projection plus transient stream/draft UI: it never keeps or resends caller-owned message history. This supersedes the earlier scaffold where the gui held an in-memory conversation and `POST /chat` accepted a full `messages` array.
+
+## Reason
+
+Standalone chats must survive app restart, appear in a sidebar, and delete cleanly. Putting that durability in the gui would fork two sources of truth and force every turn to resend the transcript. Hosting `@moko/learning` inside the sidecar process (mounted at composition root) keeps one writer next to the agent loop while the **Harness** package stays free of product code. Credentials stay in the separate **credential store**; learning rows never hold secrets.
+
+## Considered Options
+
+- **GUI-owned history (status quo)**: rejected. Restart loses chats; the wire re-sends the full transcript each turn; sidebar persistence would still need a second store.
+- **Harness package embeds chat tables**: rejected. Product/learning vocabulary does not belong in the harness package; the sidecar process can host both modules without merging packages.
+- **Sidecar-owned learning store (chosen)**: `@moko/learning` owns SQLite + migrations; HTTP exposes list/create/get/delete chats and `POST /chat` with `{ chatId, text }`. Path override `MOKO_LEARNING_STORE_PATH` mirrors the credential store's test/local seam.
+
+## Consequences
+
+- **Wire cutover**: `ChatRequest` is strictly `{ chatId, text }`; legacy `messages` bodies are rejected. Stored `ChatMessage` is role-discriminated with epoch-ms `createdAt` and full assistant attribution (`provider`, `account`, `model`). Chat SSE `delta` / `done` / `error` shapes are unchanged.
+- **Atomic completed turns**: a successful turn commits user + assistant together before `done`; failed turns leave no phantom user row or provider artifact in the store.
+- **Client model**: gui state is server projection + in-flight stream + draft input only.
+- **Hard to reverse**: once clients drop local history, restoring caller-owned transcripts would break persistence and the sidebar contract.

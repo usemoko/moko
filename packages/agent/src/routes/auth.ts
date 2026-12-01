@@ -86,8 +86,10 @@ const NO_SELECTION: null = JSON.parse('null')
 function createAuthHandlers(session: AgentSession, login: LoginRegistry) {
   return {
     status: factory.createHandlers(async (c) => {
-      const accounts = await session.listAccounts()
+      // Resolve selection first: SIWC catalog refresh can soft-disable the
+      // active row, so accounts/reLogin must be read after that side effect.
       const selection = await session.getActiveSelection()
+      const accounts = await session.listAccounts()
       const payload = checked(AuthStatusResponse, {
         accounts,
         reLogin: session.reLoginAccounts(),
@@ -153,12 +155,17 @@ function createAuthHandlers(session: AgentSession, login: LoginRegistry) {
   }
 }
 
-// Signs out of every provider, sequentially: each logout awaits the previous
+// Signs out of every provider that is registered or still needs a re-login
+// (providers with only soft-disabled rows). Each logout awaits the previous
 // one so the credential store is never touched by two logouts at once.
 async function logoutEveryProvider(session: AgentSession): Promise<void> {
   const providers = await session.listProviders()
-  await providers.reduce<Promise<void>>(
-    (chain, provider) => chain.then(() => session.logout(provider.id)),
+  const ids = new Set(providers.map((provider) => provider.id))
+  for (const entry of session.reLoginAccounts()) {
+    ids.add(entry.provider)
+  }
+  await [...ids].reduce<Promise<void>>(
+    (chain, provider) => chain.then(() => session.logout(provider)),
     Promise.resolve(),
   )
 }

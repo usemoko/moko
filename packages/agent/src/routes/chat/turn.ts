@@ -1,12 +1,24 @@
 import { Agent } from '@earendil-works/pi-agent-core'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { Api, Credential, Message, Model } from '@earendil-works/pi-ai'
-import type { ChatMessage } from '@moko/agent-contract'
-import { ChatDeltaPayload, ChatDonePayload, ChatErrorPayload } from '@moko/agent-contract'
+import type { ChatDonePayload, ChatMessage } from '@moko/agent-contract'
+import {
+  ChatDeltaPayload,
+  ChatDonePayload as ChatDoneSchema,
+  ChatErrorPayload,
+} from '@moko/agent-contract'
 import type { SSEStreamingApi } from 'hono/streaming'
 
 import type { ActiveModelSelection, AgentSession } from '../../session.js'
 import { checked } from '../shared.js'
+
+/**
+ * Host-supplied persistence for a completed reply. Returns false when the
+ * host cannot save (e.g. chat deleted mid-stream); the runner then emits a
+ * terminal error instead of `done`. The provider loop never imports product
+ * storage — the route wires this closure.
+ */
+type PersistCompletedTurn = (reply: ChatDonePayload) => boolean
 
 /** Everything one streaming turn needs, threaded through the helpers. */
 interface TurnContext {
@@ -23,9 +35,12 @@ interface TurnContext {
    * the provider's final word.
    */
   credential: Credential
+  /** Prior store messages plus this turn's user text (in memory only until commit). */
   history: ChatMessage[]
   /** Assistant text already emitted to the client (across attempts). */
   committed: number
+  /** Host persistence boundary; false means do not emit successful `done`. */
+  persistCompletedTurn: PersistCompletedTurn
 }
 
 type TurnResult =
@@ -36,17 +51,15 @@ type TurnResult =
 
 function toPiMessage(message: ChatMessage, ctx: TurnContext): Message {
   if (message.role === 'user') {
-    return { role: 'user', content: message.content, timestamp: Date.now() }
+    return { role: 'user', content: message.text, timestamp: message.createdAt }
   }
-  // History attribution: the recorded triple when the gui supplied one,
-  // else the current turn's selection. The catalog lookup keeps api and
-  // canonical model id faithful to the turn that produced the message.
-  const provider = message.provider ?? ctx.selection.provider
-  const modelId = message.model ?? ctx.selection.model
-  const recorded = ctx.session.models.getModel(provider, modelId) ?? ctx.model
+  // History attribution: the recorded triple when the store supplied one.
+  // The catalog lookup keeps api and canonical model id faithful to the turn
+  // that produced the message; SIWC-only slugs fall back to the live model.
+  const recorded = ctx.session.models.getModel(message.provider, message.model) ?? ctx.model
   return {
     role: 'assistant',
-    content: [{ type: 'text', text: message.content }],
+    content: [{ type: 'text', text: message.text }],
     api: recorded.api,
     provider: recorded.provider,
     model: recorded.id,
@@ -59,7 +72,7 @@ function toPiMessage(message: ChatMessage, ctx: TurnContext): Message {
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
     },
     stopReason: 'stop',
-    timestamp: Date.now(),
+    timestamp: message.createdAt,
   }
 }
 
@@ -75,9 +88,19 @@ async function writeError(stream: SSEStreamingApi, message: string): Promise<voi
   await stream.writeSSE({ event: 'error', data: JSON.stringify(payload) })
 }
 
+/**
+ * Persists via the host callback then emits terminal `done`. Commit runs
+ * first so a client that stops at `done` always sees durable history. A
+ * false persist (e.g. chat deleted mid-stream) emits a terminal error
+ * instead — never a successful `done` without a saved reply.
+ */
 async function writeDone(ctx: TurnContext, text: string): Promise<void> {
   const { provider, account, model } = ctx.selection
-  const payload = checked(ChatDonePayload, { text, provider, account, model })
+  const payload = checked(ChatDoneSchema, { text, provider, account, model })
+  if (!ctx.persistCompletedTurn(payload)) {
+    await writeError(ctx.stream, 'Chat was deleted before the reply could be saved.')
+    return
+  }
   await ctx.stream.writeSSE({
     event: 'done',
     data: JSON.stringify(payload),
@@ -148,9 +171,9 @@ async function runTurn(ctx: TurnContext): Promise<TurnResult> {
   // behavior, as does every other provider.
   const siwc = ctx.selection.provider === 'openai' && ctx.credential.type === 'oauth'
   // pi-agent-core runs the turn cycle: the selected model, pi's default
-  // system prompt (none is set), transcript supplied per request. A fresh
-  // agent per attempt keeps the sidecar free of chat state. The transport
-  // is pinned to SSE: the sidecar is a server process (the Codex WebSocket
+  // system prompt (none is set), transcript assembled server-side. A fresh
+  // agent per attempt keeps no chat state in the runner. The transport is
+  // pinned to SSE: the sidecar is a server process (the Codex WebSocket
   // optimization buys nothing there), and every provider call must stay a
   // plain HTTP request at this seam.
   const agent = new Agent({
@@ -204,7 +227,8 @@ async function streamChat(ctx: TurnContext): Promise<void> {
   } else if (ctx.credential.type !== 'oauth') {
     // An API-key credential has no refresh path: surface the provider's own
     // rejection as-is — no rotation attempt, no retry, no account/provider
-    // fallback. Deltas already sent stay sent; no done event is fabricated.
+    // fallback. Deltas already sent stay sent; no done event is fabricated
+    // and nothing is committed through the host callback.
     await writeError(ctx.stream, first.message)
   } else if (await refreshAfterAuthFailure(ctx)) {
     await retryOnce(ctx)
@@ -212,4 +236,4 @@ async function streamChat(ctx: TurnContext): Promise<void> {
 }
 
 export { streamChat, writeError }
-export type { TurnContext }
+export type { PersistCompletedTurn, TurnContext }

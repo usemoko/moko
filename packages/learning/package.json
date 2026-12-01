@@ -1,0 +1,26 @@
+{
+  "name": "@moko/learning",
+  "description": "Sidecar-owned SQLite learning store for standalone chats (spec #85).",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "check-types": "tsc -b"
+  },
+  "dependencies": {
+    "@moko/agent-contract": "workspace:*"
+  },
+  "devDependencies": {
+    "@moko/config": "workspace:*",
+    "typescript": "catalog:"
+  }
+}

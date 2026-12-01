@@ -135,26 +135,46 @@ function softDeleteCredentialRow(db: DatabaseSync, id: number, cause: string): v
 }
 
 /**
- * Soft-deletes all active rows of one provider; empty causes fall back to a
- * generic disabled cause.
+ * Disabled (soft-deleted) rows, optionally filtered by provider, in id order.
  *
  * @param {DatabaseSync} db - the credential store database.
- * @param {string} provider - the provider id.
- * @param {string} cause - the disable cause recorded on the rows.
+ * @param {string} [provider] - optional provider id filter.
+ * @returns {AuthRow[]} the disabled rows.
+ */
+function listDisabledCredentialRows(db: DatabaseSync, provider?: string): AuthRow[] {
+  if (provider !== undefined) {
+    return db
+      .prepare(
+        `${SELECT_ROW_COLUMNS} FROM auth_credentials WHERE provider = ? AND disabled_cause IS NOT NULL ORDER BY id ASC`,
+      )
+      .all(provider) as unknown as AuthRow[]
+  }
+  return db
+    .prepare(
+      `${SELECT_ROW_COLUMNS} FROM auth_credentials WHERE disabled_cause IS NOT NULL ORDER BY id ASC`,
+    )
+    .all() as unknown as AuthRow[]
+}
+
+/**
+ * Hard-deletes one credential row by id (used to drop resolved re-login
+ * entries so a stale in-flight refresh cannot re-surface them).
+ *
+ * @param {DatabaseSync} db - the credential store database.
+ * @param {number} id - the credential row id.
  * @returns {void}
  */
-function softDeleteProviderCredentials(db: DatabaseSync, provider: string, cause: string): void {
-  db.prepare(
-    `UPDATE auth_credentials SET disabled_cause = ?, updated_at = ${SQLITE_NOW_EPOCH} WHERE provider = ? AND disabled_cause IS NULL`,
-  ).run(cause, provider)
+function hardDeleteCredential(db: DatabaseSync, id: number): void {
+  db.prepare('DELETE FROM auth_credentials WHERE id = ?').run(id)
 }
 
 export {
   findCredentialRow,
+  hardDeleteCredential,
   insertCredentialRow,
   listActiveCredentialRows,
+  listDisabledCredentialRows,
   softDeleteCredential,
   softDeleteCredentialRow,
-  softDeleteProviderCredentials,
   updateCredentialRow,
 }

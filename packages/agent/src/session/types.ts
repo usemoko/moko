@@ -1,4 +1,11 @@
-import type { AuthPrompt, Credential, Models, InMemoryCredentialStore } from '@earendil-works/pi-ai'
+import type {
+  Api,
+  AuthPrompt,
+  Credential,
+  Model,
+  Models,
+  InMemoryCredentialStore,
+} from '@earendil-works/pi-ai'
 import type { AuthCredentialStore, OAuthRefresher, StoredAuthCredential } from '@moko/agent-auth'
 import type {
   ActiveModelSelection,
@@ -38,11 +45,18 @@ type TurnPreparation =
       selection: ActiveModelSelection
       /** The selected account's store row (internal: 401-refresh targeting). */
       accountRowId: number
+      /** Resolved chat model for this turn (static catalog or SIWC-synthesized). */
+      model: Model<Api>
     }
   /** No provider account is stored (or the only one died): sign in first. */
   | { status: 'no-account' }
   /** Accounts exist but no selection resolves: pick a model first. */
   | { status: 'no-selection' }
+  /**
+   * A persisted selection exists but its SIWC catalog could not be verified
+   * (temporary upstream failure). Chat must not send without membership.
+   */
+  | { status: 'catalog-unavailable' }
 
 interface AgentSession {
   /** pi Models collection backed by the single-slot in-memory store. */
@@ -53,31 +67,38 @@ interface AgentSession {
   listAccounts: () => Promise<ProviderAccount[]>
   /**
    * The resolved active model selection: the persisted triple while its
-   * account and model are still valid, else the single-account default
-   * (that account plus the provider's first catalog model). Undefined when
-   * neither applies (no accounts, or several with nothing persisted).
+   * account row is present (SIWC membership confirmed, or kept across a
+   * transient catalog failure), else the single-account default (that
+   * account plus its catalog default — SIWC skips chat-latest). Undefined
+   * when neither applies (no accounts, or several with nothing persisted).
    */
   getActiveSelection: () => Promise<ActiveModelSelection | undefined>
   /**
-   * Validate (the account is configured, the model is in the provider's
-   * catalog) and persist the active model selection. Throws on an unknown
-   * account or model.
+   * Validate (the account is configured, the model is in that account's
+   * catalog — SIWC official list or the provider static catalog) and
+   * persist the active model selection. Throws on an unknown account or model.
    */
   setActiveSelection: (selection: ActiveModelSelection) => Promise<void>
   /**
-   * The picker catalog: the chat models pi-ai reports as available for each
-   * provider with configured auth, from `Models.getAvailable`.
+   * The picker catalog: provider-wide entries for non-SIWC accounts, and one
+   * account-scoped entry per Sign in with ChatGPT account from that
+   * account's official `/v1/models` list.
    */
   listAvailableModels: () => Promise<ProviderModels[]>
   /**
    * Per-turn credential injection: resolves the active model selection,
    * refreshes the selected account's OAuth credential when expired
    * (persisting rotations into the credential store) and swaps it into
-   * pi-ai's single slot. Resolves `no-account` when no account is stored or
-   * the selected account's refresh failed definitively with no other account
-   * left (the row is then soft-disabled and reported through
-   * {@link AgentSession.reLoginAccounts}); `no-selection` when accounts exist
-   * but no selection resolves.
+   * pi-ai's single slot. On `ready`, includes the resolved chat
+   * {@link Model} for streaming (static catalog or SIWC-synthesized
+   * Responses descriptor) only after positive catalog membership.
+   * Resolves `no-account` when no account is stored or the selected
+   * account's refresh failed definitively with no other account left (the
+   * row is then soft-disabled and reported through
+   * {@link AgentSession.reLoginAccounts}); `no-selection` when accounts
+   * exist but no selection resolves; `catalog-unavailable` when a
+   * persisted SIWC selection cannot be verified against a temporary
+   * upstream catalog failure.
    */
   prepareTurn: () => Promise<TurnPreparation>
   /**
@@ -110,7 +131,7 @@ interface AgentSession {
    * name, and supported auth types (driving the OAuth vs API-key choice).
    */
   listProviders: () => Promise<ProviderDescriptor[]>
-  /** Accounts whose refresh failed definitively since the last login/logout. */
+  /** Accounts whose refresh failed definitively (persisted in the credential store). */
   reLoginAccounts: () => ReLoginAccount[]
 }
 
@@ -120,13 +141,17 @@ interface SessionContext {
   readonly credentialStore: AuthCredentialStore
   readonly slot: InMemoryCredentialStore
   readonly refresher: OAuthRefresher
-  readonly reLogin: ReLoginAccount[]
 }
 
 /** A resolved selection together with the account row backing it. */
 interface ResolvedSelection {
   selection: ActiveModelSelection
   row: StoredAuthCredential
+  /**
+   * False only when a persisted SIWC selection is kept across a transient
+   * catalog failure (status may show it; chat must not send).
+   */
+  membershipConfirmed: boolean
 }
 
 export type {

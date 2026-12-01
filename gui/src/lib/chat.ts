@@ -1,19 +1,16 @@
 import { ChatEvent } from '@moko/agent-contract'
-import type { ChatMessage } from '@moko/agent-contract'
+import type { ChatDetail, ChatMessage, ChatSummary } from '@moko/agent-contract'
 
 import type { ActiveModelSelection } from './agent-auth/state'
-import { agentClient, ensureOk } from './agent-client'
+import { agentClient, ensureOk, readJson, sidecarError } from './agent-client'
 import { readSse } from './sse'
 import type { SseEvent } from './sse'
 
 /**
- * Chat client (spec #19, spec #21 ticket #26, typed against the shared
- * contract in #31): streams the selected provider account's reply from the
- * sidecar's `POST /chat` endpoint through the typed `hc` client. The caller
- * owns the conversation history and resends it in full on every turn; this
- * module only transports one turn. The terminal `done` event carries the
- * (provider, account, model) attribution of the selection that produced the
- * reply.
+ * Chat client (spec #19, ticket #85): typed `hc` transport for sidecar-owned
+ * chats. History lives in the learning store; the gui only streams one turn
+ * as `{chatId, text}` and projects list/detail responses. The terminal
+ * `done` event still carries the (provider, account, model) attribution.
  */
 
 /** UI callbacks for one streamed turn. */
@@ -28,7 +25,7 @@ interface ChatHandlers {
 }
 
 /** A handle on the in-flight turn. */
-interface ChatRequest {
+interface ChatStreamHandle {
   /** Aborts the turn; the pending handlers' onError runs with the abort message. */
   abort: () => void
 }
@@ -84,41 +81,84 @@ function chatErrorMessage(error: unknown): string {
 }
 
 async function runChat(
-  messages: ChatMessage[],
+  chatId: string,
+  text: string,
   handlers: ChatHandlers,
   signal: AbortSignal,
 ): Promise<void> {
   const response = await ensureOk(
-    agentClient.chat.$post({ json: { messages } }, { init: { signal } }),
+    agentClient.chat.$post({ json: { chatId, text } }, { init: { signal } }),
   )
   await consumeChatStream(response.body, handlers)
 }
 
 async function runChatSafely(
-  messages: ChatMessage[],
+  chatId: string,
+  text: string,
   handlers: ChatHandlers,
   signal: AbortSignal,
 ): Promise<void> {
   try {
-    await runChat(messages, handlers, signal)
+    await runChat(chatId, text, handlers, signal)
   } catch (error) {
     handlers.onError(chatErrorMessage(error))
   }
 }
 
 /**
- * Starts one chat turn: POSTs the full conversation to the sidecar and
- * streams the reply through the handlers. Failures arrive via `onError`;
- * the returned handle only aborts.
+ * Starts one chat turn: POSTs `{chatId, text}` to the sidecar and streams
+ * the reply through the handlers. Failures arrive via `onError`; the
+ * returned handle only aborts.
  *
- * @param {ChatMessage[]} messages - the full conversation, caller-owned.
+ * @param {object} body - the chat id and new user text.
+ * @param {string} body.chatId - the target chat UUID.
+ * @param {string} body.text - non-blank user text for this turn.
  * @param {ChatHandlers} handlers - terminal and delta callbacks.
- * @returns {ChatRequest} the abort handle.
+ * @returns {ChatStreamHandle} the abort handle.
  */
-function streamChat(messages: ChatMessage[], handlers: ChatHandlers): ChatRequest {
+function streamChat(
+  body: { chatId: string; text: string },
+  handlers: ChatHandlers,
+): ChatStreamHandle {
   const controller = new AbortController()
-  void runChatSafely(messages, handlers, controller.signal)
+  void runChatSafely(body.chatId, body.text, handlers, controller.signal)
   return { abort: () => controller.abort() }
 }
 
-export { streamChat, type ChatHandlers, type ChatMessage, type ChatRequest }
+/** Lists Standalone chats from the sidecar learning store. */
+async function listChats(): Promise<ChatSummary[]> {
+  const body = await readJson(agentClient.chats.$get())
+  return body.chats
+}
+
+/** Creates an empty Standalone chat; returns its summary. */
+async function createChat(): Promise<ChatSummary> {
+  return readJson(agentClient.chats.$post())
+}
+
+/** Loads one chat's summary and ordered messages, or throws on 404. */
+async function getChat(chatId: string): Promise<ChatDetail> {
+  const response = await agentClient.chats[':chatId'].$get({ param: { chatId } })
+  if (response.status !== 200) {
+    throw await sidecarError(response)
+  }
+  return response.json()
+}
+
+/** Deletes a chat and its messages; throws on 404. */
+async function deleteChat(chatId: string): Promise<void> {
+  await ensureOk(agentClient.chats[':chatId'].$delete({ param: { chatId } }))
+}
+
+export {
+  createChat,
+  deleteChat,
+  getChat,
+  listChats,
+  streamChat,
+  type ChatDetail,
+  type ChatHandlers,
+  type ChatMessage,
+  type ChatStreamHandle,
+  type ChatSummary,
+}

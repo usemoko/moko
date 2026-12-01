@@ -27,11 +27,11 @@ function createAgentServer(env: AgentEnv = {}) {
 
 /**
  * Assembles the HTTP app from the shared services: the CORS middleware and
- * every route (health, chat SSE, and the full auth surface) mounted on the
- * factory-created handler tuples. The routes are chained so the returned
- * type keeps every route's input/output inference — the gui's typed hono
- * client (`hc<AgentApp>`) reads the API surface straight off this type, and
- * a contract rename breaks the gui's typecheck. No widened `Hono`
+ * every route (health, chat CRUD + SSE, and the full auth surface) mounted
+ * on the factory-created handler tuples. The routes are chained so the
+ * returned type keeps every route's input/output inference — the gui's typed
+ * hono client (`hc<AgentApp>`) reads the API surface straight off this type,
+ * and a contract rename breaks the gui's typecheck. No widened `Hono`
  * annotation is allowed here: it would erase the route types.
  *
  * @param {AgentServices} services - the shared per-process services
@@ -45,7 +45,8 @@ function createApp(services: AgentServices) {
     '/*',
     cors({
       origin: GUI_WEBVIEW_ORIGINS,
-      allowMethods: ['GET', 'POST', 'OPTIONS'],
+      // DELETE is required for chat removal preflight from the gui webview.
+      allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
       allowHeaders: ['Content-Type'],
     }),
   )
@@ -70,6 +71,10 @@ function createApp(services: AgentServices) {
 
   return app
     .get('/health', ...handlers.health)
+    .get('/chats', ...handlers.chat.list)
+    .post('/chats', ...handlers.chat.create)
+    .get('/chats/:chatId', ...handlers.chat.get)
+    .delete('/chats/:chatId', ...handlers.chat.delete)
     .post('/chat', ...handlers.chat.chat)
     .get('/auth/status', ...handlers.auth.status)
     .get('/auth/providers', ...handlers.auth.providers)

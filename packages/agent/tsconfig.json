@@ -10,5 +10,9 @@
     "rootDir": "src"
   },
   "include": ["src/**/*.ts"],
-  "references": [{ "path": "../agent-auth" }, { "path": "../agent-contract" }]
+  "references": [
+    { "path": "../agent-auth" },
+    { "path": "../agent-contract" },
+    { "path": "../learning" }
+  ]
 }
