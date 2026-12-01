@@ -24,6 +24,14 @@ _Avoid_: Source-grounded request, RAG turn
 A learner-owned subscription sign-in or API key used to request a model turn.
 _Avoid_: Login, credential, billing account
 
+**Selected provider account**:
+The one **Provider account** that receives the learner's next model turn, chosen app-wide rather than per **Project** or chat.
+_Avoid_: Project provider, current Project's account
+
+**Focus**:
+The surface for returning to learning and attempting fresh problems, scoped to one **Project** or one **Standalone chat**.
+_Avoid_: Dashboard, practice mode
+
 **Independent attempt**:
 A learner's submitted response to a fresh problem before receiving a hint about how to solve it or seeing its solution. Prior teaching and clarification of the problem's assumptions are compatible with an independent attempt.
 
