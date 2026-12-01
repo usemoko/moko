@@ -34,6 +34,7 @@ import type {
   ChatDetail,
   ChatGroundingUnavailablePayload,
   ChatMessage,
+  ChatDiscussionReference,
   ChatRequest,
   ChatStreamHandle,
   ChatSummary,
@@ -131,6 +132,8 @@ function Chat() {
   const [turnError, setTurnError] = useState<string | undefined>(undefined)
   const [crudError, setCrudError] = useState<string | undefined>(undefined)
   const [draft, setDraft] = useState('')
+  /** Focus claim attached to the composer; sent only with the next manual send. */
+  const [discussion, setDiscussion] = useState<ChatDiscussionReference | undefined>(undefined)
   const [listError, setListError] = useState<string | undefined>(undefined)
 
   // Project dialog: undefined = closed; null = create; Project = edit.
@@ -151,7 +154,7 @@ function Chat() {
   const [practiceLoadError, setPracticeLoadError] = useState<string | undefined>(undefined)
   // Kind of the in-flight/failed turn so Retry is never a no-op.
   const [pendingTurn, setPendingTurn] = useState<
-    | { kind: 'text'; text: string }
+    | { kind: 'text'; text: string; discussion?: ChatDiscussionReference }
     | { kind: 'practice' }
     | { kind: 'feedback'; problemId: string }
     | undefined
@@ -281,6 +284,7 @@ function Chat() {
         // the prior turn error, Retry target, practice, and composer draft.
         setSelected(detail)
         setDraft('')
+        setDiscussion(undefined)
         setTurnError(undefined)
         setPendingTurn(undefined)
         setGroundingPrompt(undefined)
@@ -321,6 +325,7 @@ function Chat() {
         setChats((prev) => [created, ...prev.filter((chat) => chat.id !== created.id)])
         setSelected({ chat: created, messages: [] })
         setDraft('')
+        setDiscussion(undefined)
         setTurnError(undefined)
         setPendingTurn(undefined)
         setGroundingPrompt(undefined)
@@ -509,7 +514,13 @@ function Chat() {
       setTurnError(undefined)
       setGroundingPrompt(undefined)
       if (optimisticText !== undefined) {
-        setPendingTurn({ kind: 'text', text: optimisticText })
+        setPendingTurn({
+          kind: 'text',
+          text: optimisticText,
+          ...('discussion' in body && body.discussion !== undefined
+            ? { discussion: body.discussion }
+            : {}),
+        })
       } else if (isPracticeTurn) {
         setPendingTurn({ kind: 'practice' })
       } else if (feedbackProblemId !== undefined) {
@@ -544,7 +555,16 @@ function Chat() {
           return { ...prev, messages }
         })
         setDraft(text)
-        setPendingTurn({ kind: 'text', text })
+        const attached =
+          'discussion' in body && body.discussion !== undefined ? body.discussion : undefined
+        if (attached !== undefined) {
+          setDiscussion(attached)
+        }
+        setPendingTurn({
+          kind: 'text',
+          text,
+          ...(attached !== undefined ? { discussion: attached } : {}),
+        })
       }
 
       const endGroundingGate = (
@@ -733,11 +753,21 @@ function Chat() {
         return
       }
       const generation = bumpGeneration()
+      const attached = discussion
       setDraft('')
+      setDiscussion(undefined)
       setCrudError(undefined)
-      startTurn({ chatId, text }, generation, { optimisticText: text })
+      startTurn(
+        {
+          chatId,
+          text,
+          ...(attached !== undefined ? { discussion: attached } : {}),
+        },
+        generation,
+        { optimisticText: text },
+      )
     },
-    [bumpGeneration, busy, loggedIn, selected?.chat.id, showSources, startTurn],
+    [bumpGeneration, busy, discussion, loggedIn, selected?.chat.id, showSources, startTurn],
   )
 
   const retryTurn = useCallback(() => {
@@ -763,9 +793,15 @@ function Chat() {
       startTurn({ chatId, action: 'practice' }, generation)
       return
     }
-    startTurn({ chatId, text: pendingTurn.text }, generation, {
-      optimisticText: pendingTurn.text,
-    })
+    startTurn(
+      {
+        chatId,
+        text: pendingTurn.text,
+        ...(pendingTurn.discussion !== undefined ? { discussion: pendingTurn.discussion } : {}),
+      },
+      generation,
+      { optimisticText: pendingTurn.text },
+    )
   }, [
     auth.selection,
     bumpGeneration,
@@ -974,6 +1010,19 @@ function Chat() {
     setProjectFocus(undefined)
   }, [])
 
+  /** Discuss in chat: attach claim reference to composer; send nothing. */
+  const handleDiscussClaim = useCallback((payload: { claimText: string; attemptIds: string[] }) => {
+    setFocusOpen(false)
+    if (payload.attemptIds.length === 0) {
+      return
+    }
+    setDiscussion({
+      scope: 'focus',
+      claimText: payload.claimText,
+      attemptIds: payload.attemptIds,
+    })
+  }, [])
+
   const handleRetryPracticeLoad = useCallback(() => {
     const chatId = selected?.chat.id
     if (chatId === undefined || busy || !standaloneSelected) {
@@ -1042,7 +1091,7 @@ function Chat() {
               {showProjectFocus && projectFocus !== undefined ? (
                 <ProjectFocusRecap projectId={projectFocus.id} />
               ) : selected !== undefined ? (
-                <FocusRecap chatId={selected.chat.id} />
+                <FocusRecap chatId={selected.chat.id} onDiscussClaim={handleDiscussClaim} />
               ) : undefined}
               <PracticeFocus
                 problem={practice}
@@ -1233,6 +1282,24 @@ function Chat() {
           {!showFocus && !showSources && loggedIn ? (
             <>
               <AgentModelPicker />
+              {discussion !== undefined ? (
+                <div
+                  className="flex flex-wrap items-start gap-2 rounded-md border border-border p-2 text-sm"
+                  data-testid="discuss-attachment"
+                >
+                  <p className="min-w-0 flex-1 whitespace-pre-wrap">
+                    Discussing Focus claim: {discussion.claimText}
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setDiscussion(undefined)}
+                  >
+                    Remove
+                  </Button>
+                </div>
+              ) : undefined}
               <Composer
                 disabled={selected === undefined || busy || !auth.selection}
                 draft={draft}

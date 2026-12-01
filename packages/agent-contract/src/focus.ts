@@ -3,7 +3,7 @@ import { type } from 'arktype'
 
 /**
  * Shared arktype contract for Focus recap HTTP.
- * Standalone Focus (#90) and Project Focus (#93).
+ * Standalone Focus (#90, #91) and Project Focus (#93).
  * Consumed by the sidecar (validation) and the gui (typed client).
  */
 import { ChatId, EpochMs, NonBlankString, ProjectId } from './index.js'
@@ -28,7 +28,7 @@ const FocusClaim = type({
   '+': 'reject',
   text: NonBlankString,
   attemptIds: type('string.uuid').array(),
-  /** #91: comparable conflicting evidence; optional so Standalone stays compatible. */
+  /** Ambiguous evidence — show as uncertainty, not a misconception. */
   'uncertain?': 'boolean',
 })
 type FocusClaim = typeof FocusClaim.infer
@@ -147,10 +147,62 @@ const ProjectFocusModelOutput = type({
 })
 type ProjectFocusModelOutput = typeof ProjectFocusModelOutput.infer
 
+/** Append-only correction of earlier attempt feedback (#91). */
+const FocusFeedbackCorrection = type({
+  '+': 'reject',
+  id: type('string.uuid'),
+  text: NonBlankString,
+  provider: NonBlankString,
+  account: NonBlankString,
+  model: NonBlankString,
+  createdAt: EpochMs,
+})
+type FocusFeedbackCorrection = typeof FocusFeedbackCorrection.infer
+
+/** Inspect-in-place payload for one cited attempt (#91). */
+const FocusAttemptInspect = type({
+  '+': 'reject',
+  attemptId: type('string.uuid'),
+  problemId: type('string.uuid'),
+  statement: NonBlankString,
+  response: NonBlankString,
+  classification: "'independent' | 'assisted'",
+  help: type({
+    kind: "'hint' | 'clarification'",
+    text: 'string',
+    createdAt: EpochMs,
+  }).array(),
+  feedback: type({
+    text: NonBlankString,
+    provider: NonBlankString,
+    account: NonBlankString,
+    model: NonBlankString,
+  }).or(type.null),
+  corrections: FocusFeedbackCorrection.array(),
+})
+type FocusAttemptInspect = typeof FocusAttemptInspect.infer
+
+/** GET …/focus/attempts/:attemptId envelope. */
+const FocusAttemptInspectResponse = type({
+  '+': 'reject',
+  attempt: FocusAttemptInspect,
+})
+type FocusAttemptInspectResponse = typeof FocusAttemptInspectResponse.infer
+
+/** Path params for attempt inspect. */
+const FocusAttemptParams = type({
+  chatId: ChatId,
+  attemptId: type('string.uuid'),
+})
+type FocusAttemptParams = typeof FocusAttemptParams.infer
 export {
   FocusActivity,
   FocusActivityKind,
+  FocusAttemptInspect,
+  FocusAttemptInspectResponse,
+  FocusAttemptParams,
   FocusClaim,
+  FocusFeedbackCorrection,
   FocusModelClaim,
   FocusModelNextStep,
   FocusModelOutput,

@@ -1,6 +1,11 @@
 import { arktypeValidator } from '@hono/arktype-validator'
 import { ChatIdParams, ProjectIdParams } from '@moko/agent-contract'
-import { FocusResponse, ProjectFocusResponse } from '@moko/agent-contract/focus'
+import {
+  FocusAttemptInspectResponse,
+  FocusAttemptParams,
+  FocusResponse,
+  ProjectFocusResponse,
+} from '@moko/agent-contract/focus'
 import type { LearningStore } from '@moko/learning'
 import type { Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
@@ -12,9 +17,10 @@ import { checked, factory, failOnInvalid } from './shared.js'
 
 /**
  * Focus HTTP surface:
- *   Standalone (#90)
+ *   Standalone (#90, #91)
  *     GET  /chats/:chatId/focus
  *     POST /chats/:chatId/focus/refresh
+ *     GET  /chats/:chatId/focus/attempts/:attemptId inspect projection
  *   Project (#93) — additive; chat routes stay Standalone-only
  *     GET  /projects/:projectId/focus
  *     POST /projects/:projectId/focus/refresh
@@ -25,8 +31,9 @@ import { checked, factory, failOnInvalid } from './shared.js'
 const FOCUS_SYSTEM_PROMPT = [
   'You are Moko producing a Standalone Focus recap as JSON only.',
   'Use the evidence JSON in the user message.',
-  'Respond with a single JSON object: {"claims":[{"text":string,"attemptIds":string[]}],"nextStep":{"kind":string,"text":string}|null}.',
+  'Respond with a single JSON object: {"claims":[{"text":string,"attemptIds":string[],"uncertain"?:boolean}],"nextStep":{"kind":string,"text":string}|null}.',
   'Every claim must cite at least one attemptId from the evidence attempts list.',
+  'Set uncertain true only when the cited evidence is ambiguous; never invent unsupported claims.',
   'nextStep.kind must equal requiredNextStepKind from the evidence; nextStep must be null when requiredNextStepKind is null.',
   'Never produce mastery levels, percentages, review-due state, or persistent misconception labels.',
   'Label learner self-reports as self-assessment; never treat them as proof of competence.',
@@ -130,6 +137,26 @@ function readProjectFocusRecap(c: Context, learning: LearningStore, projectId: s
     return c.json({ error: `unknown project: ${projectId}` }, 404)
   }
   return c.json(checked(ProjectFocusResponse, payload), 200)
+}
+
+/**
+ * Inspect one cited attempt in place (shared projection).
+ */
+function inspectFocusAttempt(
+  c: Context,
+  learning: LearningStore,
+  chatId: string,
+  attemptId: string,
+): Response {
+  const blocked = focusChatGuard(c, learning, chatId)
+  if (blocked !== undefined) {
+    return blocked
+  }
+  const attempt = learning.focus.inspectAttempt(chatId, attemptId)
+  if (attempt === undefined) {
+    return c.json({ error: `unknown attempt: ${attemptId}` }, 404)
+  }
+  return c.json(checked(FocusAttemptInspectResponse, { attempt }), 200)
 }
 
 interface PreparedRefresh {
@@ -329,6 +356,13 @@ function createFocusHandlers(session: AgentSession, learning: LearningStore) {
       const { chatId } = c.req.valid('param')
       return readFocusRecap(c, learning, chatId)
     }),
+    inspect: factory.createHandlers(
+      arktypeValidator('param', FocusAttemptParams, failOnInvalid),
+      (c) => {
+        const { chatId, attemptId } = c.req.valid('param')
+        return inspectFocusAttempt(c, learning, chatId, attemptId)
+      },
+    ),
     refresh: factory.createHandlers(
       arktypeValidator('param', ChatIdParams, failOnInvalid),
       async (c) => {

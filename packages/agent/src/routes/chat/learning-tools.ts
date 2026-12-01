@@ -40,6 +40,8 @@ interface LearningRunState {
    * must be a subset; empty means no solution-passage citations allowed.
    */
   offeredPassageIds: ReadonlySet<string>
+  /** True when POST /chat carried a validated Focus discussion reference. */
+  allowFocusRevise: boolean
 }
 
 function textResult(
@@ -307,11 +309,80 @@ function markSolutionSeenTool(state: LearningRunState): AgentTool {
   }
 }
 
+function correctFeedbackTool(state: LearningRunState): AgentTool {
+  return {
+    name: 'correct_feedback',
+    label: 'Correct feedback',
+    description:
+      'Append a correction when earlier attempt feedback was wrong. Never rewrites the original feedback; bind to the attempt id under discussion.',
+    parameters: {
+      ...looseObject,
+      properties: {
+        attemptId: { type: 'string' },
+        text: { type: 'string' },
+      },
+    },
+    execute: async (_id, params) => {
+      state.sawToolCall = true
+      if (state.mode !== 'normal') {
+        return textResult(ERR_WRONG_MODE, { isError: true })
+      }
+      const attemptId = nonBlank(readParam(params, 'attemptId'))
+      const text = nonBlank(readParam(params, 'text'))
+      if (attemptId === undefined || text === undefined) {
+        return textResult(ERR_MALFORMED, { isError: true })
+      }
+      const id = randomUUID()
+      state.effects.push({ kind: 'correction', attemptId, id, text })
+      state.replyText = text
+      return textResult(text)
+    },
+  }
+}
+
+function reviseFocusTool(state: LearningRunState): AgentTool {
+  return {
+    name: 'revise_focus',
+    label: 'Revise Focus claims',
+    description:
+      'After a successful challenge of the Focus claim under discussion, replace Focus claims (remove or narrow unsupported ones; mark uncertain when evidence is ambiguous). Set nextStep to null to withdraw a recommendation that relied on a removed claim.',
+    parameters: {
+      ...looseObject,
+      properties: {
+        claims: { type: 'array' },
+        nextStep: {},
+      },
+    },
+    execute: async (_id, params) => {
+      state.sawToolCall = true
+      if (state.mode !== 'normal' || !state.allowFocusRevise) {
+        return textResult(ERR_WRONG_MODE, { isError: true })
+      }
+      const claims = readParam(params, 'claims')
+      if (!Array.isArray(claims)) {
+        return textResult(ERR_MALFORMED, { isError: true })
+      }
+      const nextStep = readParam(params, 'nextStep')
+      state.effects.push({
+        kind: 'focus-revise',
+        claims,
+        ...(nextStep !== undefined ? { nextStep } : {}),
+      })
+      return textResult('Focus interpretation revised.')
+    },
+  }
+}
+
 /** Exactly the learning tools allowed for this turn mode. */
 function toolsForMode(state: LearningRunState): AgentTool[] {
   switch (state.mode) {
-    case 'normal':
-      return [askCheckQuestionTool(state)]
+    case 'normal': {
+      const tools = [askCheckQuestionTool(state), correctFeedbackTool(state)]
+      if (state.allowFocusRevise) {
+        tools.push(reviseFocusTool(state))
+      }
+      return tools
+    }
     case 'problem':
       return [proposePracticeProblemTool(state)]
     case 'feedback':
@@ -326,6 +397,7 @@ function createLearningRunState(
   expectedAttemptId?: string,
   problemId?: string,
   offeredPassageIds?: ReadonlySet<string>,
+  allowFocusRevise = false,
 ): LearningRunState {
   return {
     mode,
@@ -336,6 +408,7 @@ function createLearningRunState(
     expectedAttemptId,
     problemId,
     offeredPassageIds: offeredPassageIds ?? new Set(),
+    allowFocusRevise,
   }
 }
 

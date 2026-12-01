@@ -71,6 +71,10 @@ Help understanding what a **Practice problem** asks or assumes, without teaching
 **Learning evidence**:
 An observation about how a learner handled a specific problem, grounded in their submitted response and the help they received.
 
+**Correction**:
+An append-only record that references earlier **feedback** on an attempt when that feedback was wrong. The original feedback stays; later recaps, inspect views, and turn excerpts show the correction alongside it, including after a model switch.
+_Avoid_: rewritten feedback, feedback edit
+
 **Learning record**:
 The durable product state of learning activity the sidecar keeps for the learner — **Project**s, Standalone chats, messages, practice, and teaching check state — projected to the client and never owned there.
 _Avoid_: conversation store, chat history (client-owned), session log

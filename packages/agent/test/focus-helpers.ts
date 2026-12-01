@@ -43,7 +43,7 @@ interface FocusHarness {
 interface FocusView {
   chatId: string
   activity: { kind: string; text: string; createdAt: number }
-  claims: { text: string; attemptIds: string[] }[]
+  claims: { text: string; attemptIds: string[]; uncertain?: boolean }[]
   nextStep: { kind: string; text: string } | null
   generatedAt: number | null
 }
@@ -78,6 +78,7 @@ async function focusHarness(): Promise<FocusHarness> {
   const focus = createFocusHandlers(session, learning)
   const app = new Hono()
     .get('/chats/:chatId/focus', ...focus.read)
+    .get('/chats/:chatId/focus/attempts/:attemptId', ...focus.inspect)
     .post('/chats/:chatId/focus/refresh', ...focus.refresh)
     .get('/projects/:projectId/focus', ...focus.readProject)
     .post('/projects/:projectId/focus/refresh', ...focus.refreshProject)

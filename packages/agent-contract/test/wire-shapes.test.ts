@@ -9,6 +9,7 @@ import {
   ChatIdParams,
   ChatListResponse,
   ChatMessage,
+  ChatDiscussionReference,
   ChatRequest,
   ChatSummary,
   DeleteAccountBody,
@@ -41,6 +42,42 @@ const CREATED_AT = 1_700_000_000_000
 describe('chat request', () => {
   it('round-trips a chatId plus non-blank text', () => {
     expectRoundTrip(ChatRequest, { chatId: CHAT_ID, text: 'Hi' })
+  })
+
+  it('round-trips optional Focus discussion reference; rejects empty attempt lists', () => {
+    const attemptId = '550e8400-e29b-41d4-a716-446655440099'
+    expectRoundTrip(ChatRequest, {
+      chatId: CHAT_ID,
+      text: 'I challenge this claim.',
+      discussion: {
+        scope: 'focus',
+        claimText: 'You used the power rule.',
+        attemptIds: [attemptId],
+      },
+    })
+    expectRoundTrip(ChatDiscussionReference, {
+      scope: 'focus',
+      claimText: 'You used the power rule.',
+      attemptIds: [attemptId],
+    })
+    expectRejected(ChatRequest, {
+      chatId: CHAT_ID,
+      text: 'I challenge this claim.',
+      discussion: {
+        scope: 'focus',
+        claimText: 'You used the power rule.',
+        attemptIds: [],
+      },
+    })
+    expectRejected(ChatRequest, {
+      chatId: CHAT_ID,
+      text: 'I challenge this claim.',
+      discussion: {
+        scope: 'project',
+        claimText: 'You used the power rule.',
+        attemptIds: [attemptId],
+      },
+    })
   })
 
   it('keeps explicit practice and feedback actions separate from learner text', () => {

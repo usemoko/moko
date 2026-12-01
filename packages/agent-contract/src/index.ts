@@ -91,6 +91,27 @@ const ChatMessage = type({
 type ChatMessage = typeof ChatMessage.infer
 
 /**
+ * Optional discussion attachment on a learner text turn (#91).
+ * Discriminated on `scope` so Project Focus (#93) can extend without a new field.
+ * Client sends claim text + attempt ids only; the sidecar resolves evidence.
+ */
+const ChatDiscussionReference = type({
+  '+': 'reject',
+  scope: "'focus'",
+  claimText: NonBlankString,
+  attemptIds: type('string.uuid').array(),
+}).narrow(
+  (value, ctx) =>
+    value.attemptIds.length > 0 ||
+    ctx.reject({
+      expected: 'at least one attempt id',
+      actual: 'none',
+      path: ['attemptIds'],
+    }),
+)
+type ChatDiscussionReference = typeof ChatDiscussionReference.infer
+
+/**
  * The POST /chat request: sidecar-owned history. Strict union:
  * learner text, explicit practice gate, or feedback on a submitted problem.
  * Legacy caller-owned `messages` arrays are not accepted.
@@ -101,6 +122,11 @@ const ChatRequest = type({
   text: NonBlankString,
   /** Opt into labelled general help: no Project-source excerpts on this turn. */
   'grounding?': "'general-help'",
+  /**
+   * Focus (or later Project) claim under discussion. Evidence is resolved
+   * server-side; clients must not supply attempt bodies.
+   */
+  'discussion?': ChatDiscussionReference,
 })
   .or({
     '+': 'reject',
@@ -334,12 +360,25 @@ type PracticeHintOffer = typeof PracticeHintOffer.infer
  * Independent attempt after submit-before-reveal. Optional feedback is the
  * bound model reply (`ChatDonePayload`). Classification is fixed at submit
  * from accepted hint events (`assisted` if any, else `independent`).
+ * Corrections (#91) are append-only and never rewrite original feedback.
  */
+const FeedbackCorrection = type({
+  '+': 'reject',
+  id: PracticeId,
+  text: NonBlankString,
+  provider: NonBlankString,
+  account: NonBlankString,
+  model: NonBlankString,
+  createdAt: EpochMs,
+})
+type FeedbackCorrection = typeof FeedbackCorrection.infer
+
 const PracticeAttempt = type({
   id: PracticeId,
   response: 'string',
   classification: "'independent' | 'assisted'",
   'feedback?': ChatDonePayload,
+  'corrections?': FeedbackCorrection.array(),
 })
 type PracticeAttempt = typeof PracticeAttempt.infer
 
@@ -627,6 +666,7 @@ export {
   ChatConfirmationRequiredPayload,
   ChatDeltaPayload,
   ChatDetail,
+  ChatDiscussionReference,
   ChatDoneGrounding,
   ChatDoneGroundingSource,
   ChatDonePayload,
@@ -662,6 +702,7 @@ export {
   ModelOption,
   NonBlankString,
   PasteBody,
+  FeedbackCorrection,
   PracticeAction,
   PracticeAttempt,
   PracticeHelpEvent,

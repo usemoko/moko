@@ -11,6 +11,7 @@ import {
 import type {
   ChatDetail,
   ChatMessage,
+  ChatDiscussionReference,
   ChatRequest,
   ChatSummary,
   PracticeAction,
@@ -299,6 +300,7 @@ export {
   type ChatGroundingUnavailablePayload,
   type ChatHandlers,
   type ChatMessage,
+  type ChatDiscussionReference,
   type ChatRequest,
   type ChatStreamHandle,
   type ChatSummary,

@@ -1,6 +1,11 @@
-import { FocusResponse, ProjectFocusResponse } from '@moko/agent-contract/focus'
+import {
+  FocusAttemptInspectResponse,
+  FocusResponse,
+  ProjectFocusResponse,
+} from '@moko/agent-contract/focus'
 import type {
   FocusActivity,
+  FocusAttemptInspect,
   FocusNextStep,
   FocusRecap as FocusRecapData,
   ProjectFocusRecap as ProjectFocusRecapData,
@@ -12,11 +17,11 @@ import { agentClient, sidecarError } from '../lib/agent-client'
 import { readSse } from '../lib/sse'
 
 /**
- * Focus recap fetch + label helpers (#90).
+ * Focus recap fetch + label helpers (#90, #91).
  */
 
 /**
- * @returns {(typeof agentClient.chats)[':chatId']['focus']} typed Focus route client
+ * @returns typed Focus route client
  */
 function focusRoutes() {
   return agentClient.chats[':chatId'].focus
@@ -87,6 +92,23 @@ async function loadFocus(chatId: string): Promise<FocusRecapData> {
     throw await sidecarError(response)
   }
   return FocusResponse.assert(await response.json()).focus
+}
+
+/**
+ * Shared attempt projection for inspect-in-place (#91).
+ *
+ * @param {string} chatId - Standalone chat id
+ * @param {string} attemptId - attempt id
+ * @returns {Promise<FocusAttemptInspect>} inspect payload
+ */
+async function loadFocusAttempt(chatId: string, attemptId: string): Promise<FocusAttemptInspect> {
+  const response = await focusRoutes().attempts[':attemptId'].$get({
+    param: { chatId, attemptId },
+  })
+  if (response.status !== 200) {
+    throw await sidecarError(response)
+  }
+  return FocusAttemptInspectResponse.assert(await response.json()).attempt
 }
 
 function errorMessageFromSsePayload(data: string, fallback: string): string {
@@ -199,6 +221,7 @@ export {
   activityKindLabel,
   formatWhen,
   loadFocus,
+  loadFocusAttempt,
   loadProjectFocus,
   nextStepKindLabel,
   projectRoleLabel,

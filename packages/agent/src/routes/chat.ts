@@ -88,6 +88,8 @@ interface PreparedChat {
   systemPrompt: string
   expectedAttemptId?: string
   problemId?: string
+  /** Validated Focus discussion unlocks revise_focus. */
+  allowFocusRevise?: boolean
   /** When set, stream emits this frame and closes without calling the provider. */
   groundingGate?: GroundingGate
   /** Optional done.grounding label when the provider turn completes. */
@@ -391,6 +393,51 @@ async function resolveTurn(
     return modeResult
   }
 
+  let discussionContext:
+    | {
+        claimText: string
+        uncertain?: boolean
+        attempts: {
+          attemptId: string
+          problemId: string
+          statement: string
+          response: string
+          classification: string
+          help: { kind: string; text: string }[]
+          feedback?: { text: string }
+          corrections: { text: string }[]
+        }[]
+      }
+    | undefined
+  let allowFocusRevise = false
+  if ('text' in body && body.discussion !== undefined) {
+    if (body.discussion.scope !== 'focus') {
+      return c.json({ error: 'unsupported discussion scope' }, 400)
+    }
+    const resolved = learning.focus.resolveDiscussion(chatId, {
+      claimText: body.discussion.claimText,
+      attemptIds: body.discussion.attemptIds,
+    })
+    if (resolved === undefined) {
+      return c.json({ error: 'discussion reference is not in the current Focus scope' }, 400)
+    }
+    allowFocusRevise = modeResult.mode === 'normal'
+    discussionContext = {
+      claimText: resolved.claim.text,
+      ...(resolved.claim.uncertain === true ? { uncertain: true } : {}),
+      attempts: resolved.attempts.map((attempt) => ({
+        attemptId: attempt.attemptId,
+        problemId: attempt.problemId,
+        statement: attempt.statement,
+        response: attempt.response,
+        classification: attempt.classification,
+        help: attempt.help.map((entry) => ({ kind: entry.kind, text: entry.text })),
+        ...(attempt.feedback !== null ? { feedback: { text: attempt.feedback.text } } : {}),
+        corrections: attempt.corrections.map((entry) => ({ text: entry.text })),
+      })),
+    }
+  }
+
   const teaching = learning.teachingState(chatId)
   const practice = learning.readPractice(chatId)
   const project =
@@ -441,6 +488,7 @@ async function resolveTurn(
       text: excerpt.text,
       ...(excerpt.page !== undefined ? { page: excerpt.page } : {}),
     })),
+    ...(discussionContext !== undefined ? { discussion: discussionContext } : {}),
   })
 
   const omitGrounded = await omitGroundedHistory({
@@ -466,6 +514,7 @@ async function resolveTurn(
     systemPrompt,
     expectedAttemptId: modeResult.expectedAttemptId,
     problemId: modeResult.problemId,
+    ...(allowFocusRevise ? { allowFocusRevise: true } : {}),
     ...(grounding.gate !== undefined ? { groundingGate: grounding.gate } : {}),
     ...(grounding.grounding !== undefined ? { grounding: grounding.grounding } : {}),
     ...(grounding.excerpts !== undefined && grounding.excerpts.length > 0
@@ -610,6 +659,7 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
                 systemPrompt: prepared.systemPrompt,
                 expectedAttemptId: prepared.expectedAttemptId,
                 problemId: prepared.problemId,
+                allowFocusRevise: prepared.allowFocusRevise,
                 ...(prepared.grounding !== undefined ? { grounding: prepared.grounding } : {}),
                 ...(prepared.offeredPassageIds !== undefined
                   ? { offeredPassageIds: prepared.offeredPassageIds }

@@ -1,14 +1,16 @@
 /**
- * Focus store: Standalone (#90) and Project (#93) interpretations.
+ * Focus store: Standalone (#90, #91) and Project (#93) interpretations —
+ * attempt inspect, challenge revision, and Project-scope recaps.
  *
  * Wire via {@link createFocusStore} on the shared db; call {@link migrateFocus}
  * from the learning schema ladder (v6) and {@link migrateProjectFocus} (v10
- * immediately after #98 v9 on this integrate branch).
+ * immediately after #98 v9). #91 feedback_corrections is v11 after #93.
  */
 /* oxlint-disable import/no-nodejs-modules -- learning store is Node/SQLite only */
 import type { DatabaseSync } from 'node:sqlite'
 
 import type {
+  FocusAttemptInspect,
   FocusClaim,
   FocusModelOutput,
   FocusNextStep,
@@ -17,6 +19,7 @@ import type {
   ProjectFocusResponse,
 } from '@moko/agent-contract/focus'
 
+import { attemptChatId, projectAttempt } from './attempt-projection.js'
 import type { ChatScopeRow, MessageEvidenceRow, PracticeEvidenceRow } from './focus-activity.js'
 import {
   deriveActivity,
@@ -100,6 +103,29 @@ interface FocusStore {
   ) => string | undefined
   /** Drop stored Project interpretation (e.g. after goal change). */
   readonly clearProject: (projectId: string) => void
+  /**
+   * Shared attempt projection for inspect/discuss (#91). Chat-scoped ownership.
+   * Same shape {@link projectAttempt} — no solution/draft/sources/messages.
+   */
+  readonly inspectAttempt: (chatId: string, attemptId: string) => FocusAttemptInspect | undefined
+  /**
+   * Validate a Focus discuss reference: claim text + attempt ids must match a
+   * stored claim on this Standalone chat. Returns claim + attempt projections
+   * for the system prompt; undefined when out of scope or stale.
+   */
+  readonly resolveDiscussion: (
+    chatId: string,
+    reference: { claimText: string; attemptIds: string[] },
+  ) => { claim: FocusClaim; attempts: FocusAttemptInspect[] } | undefined
+  /**
+   * Challenge revision: replace claims; nextStep may be null to withdraw a
+   * recommendation. Never mutates attempts, help, or original feedback.
+   */
+  readonly reviseFromChallenge: (
+    chatId: string,
+    rawJson: string,
+    attribution: FocusAttribution,
+  ) => string | undefined
 }
 
 /**
@@ -476,6 +502,132 @@ function saveProjectFocusModelOutput(input: {
 }
 
 /**
+ * Chat-scoped attempt inspect using the shared projection.
+ *
+ * @param {DatabaseSync} db - learning database
+ * @param {string} chatId - Standalone chat id
+ * @param {string} attemptId - attempt id
+ * @returns {FocusAttemptInspect | undefined} projection when owned by chat
+ */
+function inspectAttemptForChat(
+  db: DatabaseSync,
+  chatId: string,
+  attemptId: string,
+): FocusAttemptInspect | undefined {
+  const chat = loadChat(db, chatId)
+  if (chat === undefined || !isStandalone(chat)) {
+    return
+  }
+  if (attemptChatId(db, attemptId) !== chatId) {
+    return
+  }
+  return projectAttempt(db, attemptId)
+}
+
+/**
+ * Match attempt id multisets (order-insensitive).
+ *
+ * @param {string[]} left - first id list
+ * @param {string[]} right - second id list
+ * @returns {boolean} same members and counts
+ */
+function sameAttemptIds(left: string[], right: string[]): boolean {
+  if (left.length !== right.length) {
+    return false
+  }
+  const counts = new Map<string, number>()
+  for (const id of left) {
+    counts.set(id, (counts.get(id) ?? 0) + 1)
+  }
+  for (const id of right) {
+    const next = (counts.get(id) ?? 0) - 1
+    if (next < 0) {
+      return false
+    }
+    counts.set(id, next)
+  }
+  return true
+}
+
+/**
+ * Resolve a Focus discuss reference against the stored recap + attempt ownership.
+ *
+ * @param {DatabaseSync} db - learning database
+ * @param {string} chatId - Standalone chat id
+ * @param {{ claimText: string; attemptIds: string[] }} reference - client reference
+ * @returns {{ claim: FocusClaim; attempts: FocusAttemptInspect[] } | undefined} context
+ */
+function resolveDiscussionForChat(
+  db: DatabaseSync,
+  chatId: string,
+  reference: { claimText: string; attemptIds: string[] },
+): { claim: FocusClaim; attempts: FocusAttemptInspect[] } | undefined {
+  const recap = readFocus(db, chatId)
+  if (recap === undefined) {
+    return
+  }
+  const claim = recap.focus.claims.find(
+    (entry) =>
+      entry.text === reference.claimText && sameAttemptIds(entry.attemptIds, reference.attemptIds),
+  )
+  if (claim === undefined) {
+    return
+  }
+  const attempts: FocusAttemptInspect[] = []
+  for (const attemptId of claim.attemptIds) {
+    const projection = inspectAttemptForChat(db, chatId, attemptId)
+    if (projection === undefined) {
+      return
+    }
+    attempts.push(projection)
+  }
+  return { claim, attempts }
+}
+
+/**
+ * Challenge revision: claims filtered; nextStep null always allowed (withdraw).
+ * Non-null nextStep still must match the locally required kind when one exists.
+ *
+ * @param {object} input - revise args
+ * @returns {string | undefined} error or undefined on success
+ */
+function reviseFocusFromChallenge(input: {
+  db: DatabaseSync
+  chatId: string
+  rawJson: string
+  attribution: FocusAttribution
+}): string | undefined {
+  const { db, chatId, rawJson, attribution } = input
+  const chat = loadChat(db, chatId)
+  if (chat === undefined || !isStandalone(chat)) {
+    return 'Focus is only available for Standalone chats.'
+  }
+  const parsed = parseModelReplyJson(rawJson)
+  if (!parsed.ok) {
+    return parsed.error
+  }
+  const required = requiredNextStepKind(chat, loadMessages(db, chatId), loadProblems(db, chatId))
+  const rawStep = parsed.value.nextStep ?? JSON_NULL
+  let nextStep: FocusNextStep | null
+  if (rawStep === JSON_NULL || rawStep === undefined) {
+    nextStep = JSON_NULL
+  } else {
+    const matched = parseNextStep(rawStep, required)
+    if (matched === undefined) {
+      return 'Focus next step did not match the required kind.'
+    }
+    nextStep = matched
+  }
+  persistFocusRecap({
+    db,
+    chatId,
+    claims: filterClaims(parsed.value.claims, attemptIdsInChat(db, chatId)),
+    nextStep,
+    attribution,
+  })
+}
+
+/**
  * @param {DatabaseSync} db - db
  * @param {string} projectId - project id
  * @returns {void}
@@ -499,6 +651,10 @@ function createFocusStore(db: DatabaseSync): FocusStore {
     saveProjectModelOutput: (projectId, rawJson, attribution, expectedGoal) =>
       saveProjectFocusModelOutput({ db, projectId, rawJson, attribution, expectedGoal }),
     clearProject: (projectId) => clearProjectFocus(db, projectId),
+    inspectAttempt: (chatId, attemptId) => inspectAttemptForChat(db, chatId, attemptId),
+    resolveDiscussion: (chatId, reference) => resolveDiscussionForChat(db, chatId, reference),
+    reviseFromChallenge: (chatId, rawJson, attribution) =>
+      reviseFocusFromChallenge({ db, chatId, rawJson, attribution }),
   }
 }
 

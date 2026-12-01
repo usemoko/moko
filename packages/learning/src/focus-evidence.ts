@@ -7,6 +7,7 @@ import type { DatabaseSync } from 'node:sqlite'
 
 import type { FocusNextStepKind } from '@moko/agent-contract/focus'
 
+import { projectAttempt } from './attempt-projection.js'
 import type { ChatScopeRow, MessageEvidenceRow, PracticeEvidenceRow } from './focus-activity.js'
 import { isSqlNull, isStandaloneChat, JSON_NULL } from './focus-json.js'
 
@@ -342,16 +343,21 @@ function openProblemPayloads(problems: PracticeEvidenceRow[], db: DatabaseSync) 
 function attemptPayloads(problems: PracticeEvidenceRow[], db: DatabaseSync) {
   return problems
     .filter((problem) => !isSqlNull(problem.attempt_id))
-    .map((problem) => ({
-      attemptId: problem.attempt_id,
-      problemId: problem.id,
-      statement: problem.statement,
-      response: problem.attempt_response,
-      classification: problem.attempt_classification,
-      feedback: problem.feedback_text,
-      help: loadHelp(db, problem.id),
-      status: problem.status,
-    }))
+    .map((problem) => {
+      const attemptId = problem.attempt_id as string
+      const projection = projectAttempt(db, attemptId)
+      return {
+        attemptId,
+        problemId: problem.id,
+        statement: problem.statement,
+        response: problem.attempt_response,
+        classification: problem.attempt_classification,
+        feedback: problem.feedback_text,
+        corrections: projection?.corrections ?? [],
+        help: projection?.help ?? loadHelp(db, problem.id),
+        status: problem.status,
+      }
+    })
 }
 
 /**

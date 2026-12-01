@@ -79,6 +79,7 @@ function createApp(services: AgentServices) {
     .get('/chats/:chatId/practice', ...handlers.chat.practice)
     .post('/chats/:chatId/practice/:problemId', ...handlers.chat.practiceAction)
     .get('/chats/:chatId/focus', ...handlers.focus.read)
+    .get('/chats/:chatId/focus/attempts/:attemptId', ...handlers.focus.inspect)
     .post('/chats/:chatId/focus/refresh', ...handlers.focus.refresh)
     .post('/chat', ...handlers.chat.chat)
     .get('/projects', ...handlers.projects.list)

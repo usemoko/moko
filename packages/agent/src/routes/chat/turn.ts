@@ -59,6 +59,8 @@ interface TurnContext {
   expectedAttemptId?: string
   /** Help turns bind tools to this unfinished problem id. */
   problemId?: string
+  /** Validated Focus discussion unlocks revise_focus on this turn. */
+  allowFocusRevise?: boolean
   /** Project grounding label for done when this turn was gated/grounded. */
   grounding?: ChatDoneGrounding
   /** Passage ids offered as source excerpts this turn (solution refs must subset). */
@@ -314,6 +316,7 @@ async function runTurn(ctx: TurnContext): Promise<TurnResult> {
     ctx.expectedAttemptId,
     ctx.problemId,
     ctx.offeredPassageIds,
+    ctx.allowFocusRevise === true,
   )
   const siwc = ctx.selection.provider === 'openai' && ctx.credential.type === 'oauth'
 

@@ -1,11 +1,11 @@
 /**
- * Sidecar-owned learning store (#85–#88, #90, #92, #94, #97–#98, #93): Projects,
+ * Sidecar-owned learning store (#85–#88, #90–#94, #97–#98, #91, #93): Projects,
  * Standalone chats, messages, practice, Focus, teaching checks, project
- * sources, grounding confirmations, and solution-passage withhold refs on
- * private `node:sqlite`, separate from credentials. Path:
- * `MOKO_LEARNING_STORE_PATH` or app-data `learning.db`. Schema via
+ * sources, grounding confirmations, solution-passage withhold refs, and
+ * feedback corrections on private `node:sqlite`, separate from credentials.
+ * Path: `MOKO_LEARNING_STORE_PATH` or app-data `learning.db`. Schema via
  * `user_version` (v1 chats → v8 message grounding → v9 solution passages →
- * v10 Project Focus #93).
+ * v10 Project Focus #93 → v11 feedback corrections #91).
  */
 
 import { randomUUID } from 'node:crypto'
@@ -26,6 +26,11 @@ import type {
   ProjectPlan,
 } from '@moko/agent-contract'
 
+import {
+  appendFeedbackCorrection,
+  loadCorrections,
+  migrateFeedbackCorrections,
+} from './attempt-projection.js'
 import { createFocusStore, migrateFocus, migrateProjectFocus } from './focus.js'
 import type { FocusStore } from './focus.js'
 import { createGroundingStore, migrateGrounding } from './grounding.js'
@@ -38,7 +43,8 @@ import {
 import type { ProjectSources } from './project-sources.js'
 
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
-const LEARNING_SCHEMA_VERSION = 10
+/** #91 corrections after #93 Project Focus v10. */
+const LEARNING_SCHEMA_VERSION = 11
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -55,6 +61,8 @@ type LearningEffect =
       solutionPassageIds?: string[]
     }
   | { kind: 'feedback'; attemptId: string; text: string }
+  | { kind: 'correction'; attemptId: string; id: string; text: string }
+  | { kind: 'focus-revise'; claims: unknown[]; nextStep?: unknown }
   | { kind: 'hint-offered'; problemId: string; id: string; text: string }
   | { kind: 'clarification'; problemId: string; text: string }
   | { kind: 'solution-seen'; problemId: string }
@@ -289,6 +297,10 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   // #93 Project Focus — user_version 10 immediately after #98 v9.
   (db) => {
     migrateProjectFocus(db)
+  },
+  // #91 feedback corrections — user_version 11 after #93 v10.
+  (db) => {
+    migrateFeedbackCorrections(db)
   },
 ]
 
@@ -648,6 +660,8 @@ class SqliteLearningStore implements LearningStore {
           if (
             effect.kind === 'problem' ||
             effect.kind === 'feedback' ||
+            effect.kind === 'correction' ||
+            effect.kind === 'focus-revise' ||
             effect.kind === 'hint-offered' ||
             effect.kind === 'clarification' ||
             effect.kind === 'solution-seen'
@@ -929,7 +943,14 @@ class SqliteLearningStore implements LearningStore {
     const offer = this.#db
       .prepare(`SELECT id FROM practice_hint_offers WHERE problem_id = ?`)
       .get(row.id) as { id: string } | undefined
-    return toPracticeProblem(row, help, offer?.id ?? null)
+    const problem = toPracticeProblem(row, help, offer?.id ?? null)
+    if (problem.attempt !== undefined) {
+      const corrections = loadCorrections(this.#db, problem.attempt.id)
+      if (corrections.length > 0) {
+        problem.attempt.corrections = corrections
+      }
+    }
+    return problem
   }
 
   #teachingStateFor(chatId: string): ChatLearningState {
@@ -955,6 +976,8 @@ class SqliteLearningStore implements LearningStore {
       LearningEffect,
       | { kind: 'problem' }
       | { kind: 'feedback' }
+      | { kind: 'correction' }
+      | { kind: 'focus-revise' }
       | { kind: 'hint-offered' }
       | { kind: 'clarification' }
       | { kind: 'solution-seen' }
@@ -1062,6 +1085,49 @@ class SqliteLearningStore implements LearningStore {
       return
     }
 
+    if (effect.kind === 'correction') {
+      const owned = this.#db
+        .prepare(
+          `SELECT a.id AS id
+           FROM practice_attempts a
+           JOIN practice_problems p ON p.id = a.problem_id
+           WHERE a.id = ? AND p.chat_id = ?`,
+        )
+        .get(effect.attemptId, chatId) as { id: string } | undefined
+      if (owned === undefined) throw new StructuredEffectRejected()
+      const ok = appendFeedbackCorrection({
+        db: this.#db,
+        attemptId: effect.attemptId,
+        id: effect.id,
+        text: effect.text,
+        provider: reply.provider,
+        account: reply.account,
+        model: reply.model,
+      })
+      if (!ok) throw new StructuredEffectRejected()
+      return
+    }
+
+    if (effect.kind === 'focus-revise') {
+      const error = this.focus.reviseFromChallenge(
+        chatId,
+        JSON.stringify({
+          claims: effect.claims,
+          nextStep: effect.nextStep ?? null,
+        }),
+        {
+          provider: reply.provider,
+          account: reply.account,
+          model: reply.model,
+        },
+      )
+      if (error !== undefined) throw new StructuredEffectRejected()
+      return
+    }
+
+    if (effect.kind !== 'feedback') {
+      throw new StructuredEffectRejected()
+    }
     if (typeof effect.text !== 'string' || effect.text.trim().length === 0) {
       throw new StructuredEffectRejected()
     }
@@ -1165,4 +1231,6 @@ function createLearningStore(path?: string): LearningStore {
 }
 
 export { createLearningStore }
+export { migrateFeedbackCorrections, projectAttempt } from './attempt-projection.js'
+export type { AttemptProjection } from './attempt-projection.js'
 export type { ChatLearningState, LearningEffect, LearningStore }
