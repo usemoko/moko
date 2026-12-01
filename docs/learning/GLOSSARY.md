@@ -24,6 +24,10 @@ _Avoid_: Source-grounded request, RAG turn
 A learner-owned subscription sign-in or API key used to request a model turn.
 _Avoid_: Login, credential, billing account
 
+**Eligible provider account**:
+A **Provider account** verified to receive excerpts from **Project sources**.
+_Avoid_: Supported account, grounding account
+
 **Selected provider account**:
 The one **Provider account** that receives the learner's next model turn, chosen app-wide rather than per **Project** or chat.
 _Avoid_: Project provider, current Project's account
