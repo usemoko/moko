@@ -16,6 +16,14 @@ A conversation outside a **Project** with its own learning and practice history.
 **Project source**:
 Material the learner adds to a **Project** for reuse across its conversations and practice.
 
+**Grounded turn**:
+A learning request that sends relevant excerpts from **Project sources** to a **Provider account** permitted to receive them.
+_Avoid_: Source-grounded request, RAG turn
+
+**Provider account**:
+A learner-owned subscription sign-in or API key used to request a model turn.
+_Avoid_: Login, credential, billing account
+
 **Independent attempt**:
 A learner's submitted response to a fresh problem before receiving a hint about how to solve it or seeing its solution. Prior teaching and clarification of the problem's assumptions are compatible with an independent attempt.
 
