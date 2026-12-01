@@ -1,6 +1,6 @@
 import { Agent } from '@earendil-works/pi-agent-core'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import type { Api, Message, Model } from '@earendil-works/pi-ai'
+import type { Api, Credential, Message, Model } from '@earendil-works/pi-ai'
 import type { ChatMessage } from '@moko/agent-contract'
 import { ChatDeltaPayload, ChatDonePayload, ChatErrorPayload } from '@moko/agent-contract'
 import type { SSEStreamingApi } from 'hono/streaming'
@@ -15,8 +15,14 @@ interface TurnContext {
   model: Model<Api>
   /** The selection this turn runs on (done-event attribution). */
   selection: ActiveModelSelection
-  /** The selected account's store row: the 401-refresh target. */
+  /** The selected account's store row: the 401-refresh target (OAuth only). */
   accountRowId: number
+  /**
+   * The prepared credential the turn runs on. Its type gates 401 recovery:
+   * only OAuth credentials may force-refresh and retry; an API-key 401 is
+   * the provider's final word.
+   */
+  credential: Credential
   history: ChatMessage[]
   /** Assistant text already emitted to the client (across attempts). */
   committed: number
@@ -24,7 +30,8 @@ interface TurnContext {
 
 type TurnResult =
   | { outcome: 'done'; text: string }
-  | { outcome: 'auth-expired' }
+  /** The credential was rejected; `message` is the provider's own detail. */
+  | { outcome: 'auth-expired'; message: string }
   | { outcome: 'error'; message: string }
 
 function toPiMessage(message: ChatMessage, ctx: TurnContext): Message {
@@ -95,16 +102,29 @@ async function emitDelta(ctx: TurnContext, text: string, delta: string): Promise
 
 // Maps the terminal assistant message of a turn cycle to the turn result:
 // a completed message yields the reply text; an error/aborted stop carries
-// the failure (a 401 means the credential was rejected).
-function turnOutcome(message: AgentMessage): TurnResult {
+// the failure (a 401 means the credential was rejected — recoverable only
+// when the credential is OAuth; the provider's detail is kept either way).
+// On the Sign in with ChatGPT route (`siwc`) success is exclusively a
+// Responses `response.completed`: pi-ai maps a `response.incomplete`
+// terminal to stopReason 'length' (max_output_tokens), which everywhere
+// else means a legitimate truncation — here it is a failure, with any
+// deltas already sent kept and no done fabricated.
+function turnOutcome(message: AgentMessage, siwc: boolean): TurnResult {
   if (message.role !== 'assistant') {
     return { outcome: 'error', message: 'turn ended without an assistant message' }
   }
   if (message.stopReason === 'error' || message.stopReason === 'aborted') {
     const detail = message.errorMessage ?? 'unknown error'
     return isAuthFailure(detail)
-      ? { outcome: 'auth-expired' }
+      ? { outcome: 'auth-expired', message: detail }
       : { outcome: 'error', message: detail }
+  }
+  if (siwc && message.stopReason === 'length') {
+    return {
+      outcome: 'error',
+      message:
+        'ChatGPT ended the response before completing it (the reply was cut off at the model output limit); please ask again',
+    }
   }
   const text = message.content
     .filter((block) => block.type === 'text')
@@ -122,6 +142,11 @@ function turnOutcome(message: AgentMessage): TurnResult {
 async function runTurn(ctx: TurnContext): Promise<TurnResult> {
   let text = ''
   let outcome = undefined as TurnResult | undefined
+  // The Sign in with ChatGPT route: the openai provider on an OAuth
+  // credential. Only there is a 'length' terminal a failure (see
+  // turnOutcome); an API-key openai turn keeps the truncation-as-done
+  // behavior, as does every other provider.
+  const siwc = ctx.selection.provider === 'openai' && ctx.credential.type === 'oauth'
   // pi-agent-core runs the turn cycle: the selected model, pi's default
   // system prompt (none is set), transcript supplied per request. A fresh
   // agent per attempt keeps the sidecar free of chat state. The transport
@@ -137,7 +162,7 @@ async function runTurn(ctx: TurnContext): Promise<TurnResult> {
     if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
       text = await emitDelta(ctx, text, event.assistantMessageEvent.delta)
     } else if (event.type === 'turn_end') {
-      outcome = turnOutcome(event.message)
+      outcome = turnOutcome(event.message, siwc)
     }
   })
   await agent.prompt(ctx.history.map((message) => toPiMessage(message, ctx)))
@@ -145,8 +170,9 @@ async function runTurn(ctx: TurnContext): Promise<TurnResult> {
   return outcome ?? { outcome: 'error', message: 'stream ended without a terminal event' }
 }
 
-// Force a rotation after an auth failure; the rotated credential is
-// persisted into the credential store by the session layer.
+// Force an OAuth rotation after an auth failure; the rotated credential is
+// persisted into the credential store by the session layer. Only OAuth
+// credentials reach this: an API-key 401 never attempts a refresh.
 async function refreshAfterAuthFailure(ctx: TurnContext): Promise<boolean> {
   try {
     await ctx.session.forceRefresh(ctx.accountRowId)
@@ -174,6 +200,11 @@ async function streamChat(ctx: TurnContext): Promise<void> {
   if (first.outcome === 'done') {
     await writeDone(ctx, first.text)
   } else if (first.outcome === 'error') {
+    await writeError(ctx.stream, first.message)
+  } else if (ctx.credential.type !== 'oauth') {
+    // An API-key credential has no refresh path: surface the provider's own
+    // rejection as-is — no rotation attempt, no retry, no account/provider
+    // fallback. Deltas already sent stay sent; no done event is fabricated.
     await writeError(ctx.stream, first.message)
   } else if (await refreshAfterAuthFailure(ctx)) {
     await retryOnce(ctx)

@@ -2,12 +2,15 @@
  * Kimi chat turns at the sidecar HTTP seam (spec #21, ticket #28): the
  * vendored fingerprint + bearer headers with per-turn attribution, refresh
  * of expired tokens with persisted rotation, and a definitive refresh
- * failure soft-disabling the account into a re-login report.
+ * failure soft-disabling the account into a re-login report. Kimi For
+ * Coding API-key turns (ticket #78) run under the narrowed boundary: the
+ * console key as bearer, no spoofed fingerprint identity, and a surfaced
+ * error when the key is rejected.
  */
 
 import { describe, expect, it } from 'vite-plus/test'
 
-import { sseResponse } from './chat/helpers'
+import { sseResponse, startChatStream } from './chat/helpers'
 import { postJson } from './helpers'
 import {
   expectChatTurn,
@@ -27,10 +30,16 @@ import {
   kimiAccount,
   seedKimiAccount,
   storeWithKimiAccount,
+  tempPath,
+  trackedStore,
   useKimiTempStore,
 } from './kimi/harness'
-import { kimiChatReply, mockKimiEndpoints } from './kimi/helpers'
+import { expectKeyBearerChats, kimiChatReply, mockKimiEndpoints } from './kimi/helpers'
 import { USER_HI } from './selection/harness'
+import { expectEvent } from './sse'
+
+/** A synthetic Kimi For Coding console key fixture (never a real key). */
+const KIMI_CONSOLE_KEY = 'kimi-console-key-0123456789abcdef'
 
 describe('kimi chat turns', () => {
   useKimiTempStore()
@@ -81,5 +90,52 @@ describe('kimi device id across restarts', () => {
     await expectRestartedKimiTurn()
     await expectRestartedKimiTurn()
     expectStableDeviceIds(calls)
+  })
+})
+
+describe('kimi api key chat turns', () => {
+  useKimiTempStore()
+
+  it('sends the console key with no spoofed fingerprint identity', async () => {
+    await freshKimiTempStore('moko-kimi-key-chat-')
+    const calls = mockKimiEndpoints({ chat: () => sseResponse(kimiChatReply('Grounded answer')) })
+    const store = trackedStore(tempPath())
+    store.upsertAuthCredential(KIMI, { type: 'api_key', key: KIMI_CONSOLE_KEY })
+    const app = appOver(store)
+    const done = await expectChatTurn(app, USER_HI, 'Grounded answer')
+    expect(done).toMatchObject({ provider: KIMI, model: 'k3' })
+    expect(String(done.account)).toMatch(/^key:/u)
+    expectKeyBearerChats(calls, KIMI_CONSOLE_KEY)
+  })
+
+  it('surfaces the rejection when the console key is invalid', async () => {
+    await freshKimiTempStore('moko-kimi-key-rejected-')
+    // The 401 body api.kimi.com returned live for an invalid console key.
+    const calls = mockKimiEndpoints({
+      chat: () =>
+        Response.json(
+          {
+            message:
+              'The API Key appears to be invalid or may have expired. Please verify your credentials and try again.',
+            type: 'invalid_authentication_error',
+          },
+          { status: 401 },
+        ),
+    })
+    const store = trackedStore(tempPath())
+    store.upsertAuthCredential(KIMI, { type: 'api_key', key: KIMI_CONSOLE_KEY })
+    const app = appOver(store)
+    const { events } = await startChatStream(app, USER_HI)
+    const failure = await expectEvent(events, 'error')
+    const { message } = JSON.parse(failure.data) as { message: string }
+    // The provider's own rejection, verbatim: an API key cannot be rotated,
+    // so there is no refresh attempt, no internal credential-store row id,
+    // no retry, no fallback, and no fabricated done event after this.
+    expect(message).toContain('The API Key appears to be invalid or may have expired')
+    expect(message).not.toContain('refresh')
+    expect(message).not.toMatch(/credential row \d+/u)
+    // The single rejected request is all Kimi saw, and it went out under
+    // the truthful API-key identity.
+    expectKeyBearerChats(calls, KIMI_CONSOLE_KEY)
   })
 })

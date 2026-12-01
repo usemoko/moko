@@ -4,6 +4,7 @@ import type { AuthCredential, AuthCredentialStore } from '@moko/agent-auth'
 
 import { findStoredRow, toProviderAccount } from './accounts.js'
 import { applyOAuthIdentity } from './login-identity.js'
+import { loginOptionsFor } from './login-options.js'
 import { swapIntoSlot } from './turn.js'
 import type { LoginOptions, ProviderAccount, ReLoginAccount, SessionContext } from './types.js'
 
@@ -94,7 +95,15 @@ async function storeLoginCredential(
  */
 async function login(ctx: SessionContext, options: LoginOptions): Promise<ProviderAccount> {
   const { provider, authType, interaction } = options
-  const credential = await ctx.models.login(provider, authType, interaction)
+  // Sign in with ChatGPT (the `openai` provider's OAuth) needs moko's
+  // persisted agent host id + agent name; every other provider gets no
+  // options and behaves exactly as before.
+  const credential = await ctx.models.login(
+    provider,
+    authType,
+    interaction,
+    loginOptionsFor(provider),
+  )
   if (authType === 'api_key') {
     if (
       credential.type !== 'api_key' ||

@@ -4,7 +4,8 @@ import { expect, vi } from 'vite-plus/test'
 /**
  * Driving helpers for the Kimi provider tests (spec #21, ticket #28):
  * fetch mocks for the Kimi device-authorization/token endpoints and the
- * coding chat-completions API, fingerprint-header assertions, JWT access
+ * coding chat-completions API, fingerprint-header and API-key-boundary
+ * assertions, JWT access
  * token fixtures, and canned OpenAI-compatible streaming replies. All
  * behavior is asserted at the sidecar HTTP seam with Kimi's endpoints
  * mocked; pi internals are never touched.
@@ -252,11 +253,47 @@ function expectKimiFingerprintHeaders(record: KimiRequestRecord): string {
   return record.headers['x-msh-device-id'] ?? ''
 }
 
+/**
+ * Asserts a recorded Kimi request went out under the API-key boundary
+ * (tickets #78/#82): no `X-Msh-*` fingerprint headers, and the User-Agent
+ * is always moko's own identity — never KimiCLI's, and never the
+ * underlying library's `pi/<version>` UA, even though pi supplies one.
+ *
+ * @param {KimiRequestRecord} record - the recorded request.
+ * @returns {void}
+ */
+function expectKimiKeyRequestHeaders(record: KimiRequestRecord): void {
+  // Pinned literally: the exact identity ticket #82 requires on the wire.
+  expect(record.headers['user-agent']).toBe('Moko/0.1.0')
+  for (const name of Object.keys(record.headers)) {
+    expect(name.startsWith('x-msh-')).toBe(false)
+  }
+}
+
+/**
+ * Asserts every recorded Kimi chat request carried the bearer key with no
+ * spoofed fingerprint identity (the API-key counterpart of the OAuth
+ * fingerprint assertions).
+ *
+ * @param {KimiCalls} calls - the live recorded requests.
+ * @param {string} key - the expected bearer API key.
+ * @returns {void}
+ */
+function expectKeyBearerChats(calls: KimiCalls, key: string): void {
+  expect(calls.chats).toHaveLength(1)
+  for (const record of calls.chats) {
+    expectKimiKeyRequestHeaders(record)
+    expect(record.headers.authorization).toBe(`Bearer ${key}`)
+  }
+}
+
 export {
   CHAT_COMPLETIONS_URL,
   deviceAuthorizationResponse,
   DEVICE_AUTHORIZATION_URL,
   expectKimiFingerprintHeaders,
+  expectKimiKeyRequestHeaders,
+  expectKeyBearerChats,
   KIMI_CLIENT_ID,
   kimiChatReply,
   kimiJwt,

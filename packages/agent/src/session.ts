@@ -60,8 +60,10 @@ function createSession(options?: { credentialStore?: AuthCredentialStore }): Age
   registerProviders(models)
   // pi-ai's Kimi flow sends no fingerprint headers and exposes no header
   // seam; the wrapper injects the vendored KimiCLI-compatible X-Msh-* set
-  // (persisted device UUID included) on Kimi auth and API requests.
-  installKimiFingerprintFetch()
+  // (persisted device UUID included) on Kimi OAuth traffic. It consults the
+  // credential store per request so Kimi For Coding API-key turns skip the
+  // spoofed identity and go out under the tool's real identity (ticket #78).
+  installKimiFingerprintFetch({ credentialStore })
   const reLogin: ReLoginAccount[] = []
   const refresher = buildRefresher({ models, store: credentialStore, reLogin })
   const ctx: SessionContext = { models, credentialStore, slot, refresher, reLogin }

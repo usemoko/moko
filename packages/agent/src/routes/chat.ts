@@ -1,4 +1,4 @@
-import type { Api, Model } from '@earendil-works/pi-ai'
+import type { Api, Credential, Model } from '@earendil-works/pi-ai'
 import { arktypeValidator } from '@hono/arktype-validator'
 import type { ChatMessage } from '@moko/agent-contract'
 import { ChatRequest } from '@moko/agent-contract'
@@ -34,10 +34,11 @@ import { factory, failOnInvalid, normalizeJsonBody } from './shared.js'
  *   error   {message}  — terminal; the turn failed
  *
  * Auth: no provider account → 401 JSON; accounts but no selection → 409.
- * Anthropic answering 401 mid-turn (expired access token) → force a
- * refresh-token rotation through the credential store and retry the turn
- * once (any provider's 401 is handled the same way). The turn cycle itself
- * lives in `chat-turn.ts`.
+ * An OAuth credential rejected mid-turn (401: expired/revoked access token)
+ * → force a refresh-token rotation through the credential store and retry
+ * the turn once. An API-key credential rejected mid-turn has no refresh
+ * path: the provider's own error is surfaced as-is. The turn cycle itself
+ * lives in `chat/turn.ts`.
  */
 
 /** A validated chat request: the turn inputs the SSE stream closes over. */
@@ -46,6 +47,8 @@ interface PreparedChat {
   model: Model<Api>
   selection: ActiveModelSelection
   accountRowId: number
+  /** The prepared credential: its type gates 401 refresh-and-retry. */
+  credential: Credential
 }
 
 // Resolves the turn's credential injection: the selected account's
@@ -69,7 +72,13 @@ async function resolveTurn(
   if (!model) {
     return c.json({ error: `model ${selection.provider}/${selection.model} is unavailable` }, 500)
   }
-  return { history, model, selection, accountRowId: preparation.accountRowId }
+  return {
+    history,
+    model,
+    selection,
+    accountRowId: preparation.accountRowId,
+    credential: preparation.credential,
+  }
 }
 
 /**
