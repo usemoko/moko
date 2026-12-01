@@ -6,6 +6,7 @@ import {
   ChatDonePayload,
   ChatErrorPayload,
   ChatEvent,
+  ChatPracticePayload,
   LoginAuthUrlPayload,
   LoginDeviceCodePayload,
   LoginDonePayload,
@@ -54,6 +55,35 @@ describe('chat SSE events', () => {
     expectRoundTrip(ChatEvent, sample)
   })
 
+  it('round-trips a practice frame without a solution key', () => {
+    const sample = {
+      event: 'practice',
+      data: {
+        id: '11111111-1111-4111-8111-111111111111',
+        statement: 'What is 2+2?',
+      },
+    } as const
+    expectRoundTrip(ChatEvent, sample)
+    expectRoundTrip(ChatPracticePayload, sample.data)
+    expectRejected(ChatPracticePayload, {
+      id: sample.data.id,
+      statement: sample.data.statement,
+      solution: 'must not appear on the wire',
+    })
+    expectRejected(ChatEvent, {
+      event: 'practice',
+      data: {
+        id: sample.data.id,
+        statement: sample.data.statement,
+        solution: 'must not appear on the wire',
+      },
+    })
+    expectRejected(ChatEvent, {
+      event: 'practice',
+      data: { statement: 'missing id' },
+    })
+  })
+
   it('rejects an unknown event name', () => {
     expectRejected(ChatEvent, { event: 'cancel', data: { text: 'x' } })
   })
@@ -86,6 +116,10 @@ describe('chat SSE payload schemas', () => {
   it('accept each payload without the frame envelope', () => {
     expectRoundTrip(ChatDeltaPayload, { text: 'chunk' })
     expectRoundTrip(ChatErrorPayload, { message: 'boom' })
+    expectRoundTrip(ChatPracticePayload, {
+      id: '11111111-1111-4111-8111-111111111111',
+      statement: 'State the problem only',
+    })
   })
 })
 

@@ -1,14 +1,25 @@
 import type { Api, Credential, Model } from '@earendil-works/pi-ai'
 import { arktypeValidator } from '@hono/arktype-validator'
-import type { ChatMessage } from '@moko/agent-contract'
+import type { ChatMessage, ChatRequest as ChatRequestBody } from '@moko/agent-contract'
 import {
   ChatDetail,
   ChatIdParams,
   ChatListResponse,
   ChatRequest,
   ChatSummary,
+  PracticeAction,
+  PracticeParams,
+  PracticeProblem,
+  PracticeResponse,
 } from '@moko/agent-contract'
-import type { LearningStore } from '@moko/learning'
+import type { LearningEffect, LearningStore } from '@moko/learning'
+import {
+  buildTeachingSystemPrompt,
+  hasUnfinishedPractice,
+  isCheckSkipText,
+  requestsPracticeProblem,
+} from '@moko/learning/teaching'
+import type { TeachingTurnMode } from '@moko/learning/teaching'
 import type { Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
 
@@ -18,31 +29,33 @@ import type { TurnContext } from './chat/turn.js'
 import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from './shared.js'
 
 /**
- * Chat HTTP surface for the gui (spec #85).
+ * Chat HTTP surface for the gui (specs #85–#87).
  *
- * The sidecar owns conversation state in the learning store. CRUD:
- *   GET    /chats           list Standalone chat summaries
- *   POST   /chats           create an empty chat (201 ChatSummary)
+ * CRUD:
+ *   GET    /chats           list chat summaries
+ *   POST   /chats           create an empty Standalone chat (201 ChatSummary)
  *   GET    /chats/:chatId   chat detail + messages (404 when missing)
  *   DELETE /chats/:chatId   remove chat + messages (204 / 404)
  *
- * `POST /chat` accepts `{ chatId, text }`, loads prior turns from the store,
- * streams the model's reply over SSE, and on success commits the user +
- * assistant pair atomically *before* the terminal `done` frame. Failed turns
- * leave no phantom rows. One in-flight turn is allowed per chat so a second
- * request cannot race history assembly or ordering. Deleting a chat mid-stream
- * makes commit return false: the runner emits a terminal error, not `done`.
+ * Practice (Standalone Focus):
+ *   GET  /chats/:chatId/practice                 current/latest problem projection
+ *   POST /chats/:chatId/practice/:problemId      Focus action → PracticeProblem
  *
- * SSE events (unchanged):
- *   delta   {text}
- *   done    {text, provider, account, model}
- *   error   {message}
+ * `POST /chat` accepts `{ chatId, text }` | `{ chatId, action:'practice' }` |
+ * `{ chatId, action:'feedback', problemId }`. Streams the model's reply over
+ * SSE, commits user + assistant (+ learning effects) atomically before
+ * terminal `done`, and may emit a `practice` frame first when a problem opens.
  *
- * Auth: no provider account → 401 JSON; accounts but no selection → 409;
- * SIWC catalog temporarily unreachable → 502 JSON. Missing chat → 404. An
- * OAuth 401 mid-turn still force-refreshes and retries once; API-key 401s
- * surface as-is.
+ * SSE events:
+ *   delta     {text}
+ *   practice  {id,statement}
+ *   done      {text, provider, account, model}
+ *   error     {message}
  */
+
+/** Synthetic user text for action-only turns (not shown as freeform intent). */
+const PRACTICE_ACTION_USER_TEXT = 'Please give me a fresh practice problem.'
+const FEEDBACK_ACTION_USER_TEXT = 'Please give feedback on my submitted attempt.'
 
 /** A validated chat request: the turn inputs the SSE stream closes over. */
 interface PreparedChat {
@@ -50,10 +63,117 @@ interface PreparedChat {
   model: Model<Api>
   selection: ActiveModelSelection
   accountRowId: number
-  /** The prepared credential: its type gates 401 refresh-and-retry. */
   credential: Credential
-  /** Route-wired store commit; false when the chat was deleted before save. */
   persistCompletedTurn: TurnContext['persistCompletedTurn']
+  mode: TeachingTurnMode
+  systemPrompt: string
+  expectedAttemptId?: string
+}
+
+function isStandaloneChat(chat: { projectId?: string }): boolean {
+  return chat.projectId === undefined
+}
+
+/**
+ * Resolves turn mode from the request body + store eligibility.
+ * Returns a Response when the action is not allowed.
+ */
+function resolveMode(
+  c: Context,
+  learning: LearningStore,
+  body: ChatRequestBody,
+  chat: { id: string; projectId?: string },
+):
+  | {
+      mode: TeachingTurnMode
+      userText: string
+      expectedAttemptId?: string
+      feedback?: {
+        problemId: string
+        attemptId: string
+        response: string
+        solution: string
+      }
+      skipThisTurn: boolean
+      effectsPrelude: LearningEffect[]
+    }
+  | Response {
+  const teaching = learning.teachingState(chat.id)
+  const latest = learning.readPractice(chat.id)
+
+  if ('action' in body && body.action === 'practice') {
+    if (!isStandaloneChat(chat)) {
+      return c.json({ error: 'practice is only available in Standalone chats' }, 409)
+    }
+    if (hasUnfinishedPractice(latest)) {
+      return c.json({ error: 'finish or leave the current practice problem first' }, 409)
+    }
+    return {
+      mode: 'problem',
+      userText: PRACTICE_ACTION_USER_TEXT,
+      skipThisTurn: false,
+      effectsPrelude: [],
+    }
+  }
+
+  if ('action' in body && body.action === 'feedback') {
+    const problem = learning.readPracticeById(chat.id, body.problemId)
+    if (problem === null) {
+      return c.json({ error: `unknown practice problem: ${body.problemId}` }, 404)
+    }
+    if (problem.status !== 'submitted' || problem.attempt === undefined) {
+      return c.json({ error: 'feedback requires a submitted attempt' }, 409)
+    }
+    if (problem.attempt.feedback !== undefined) {
+      return c.json({ error: 'feedback was already given for this attempt' }, 409)
+    }
+    const solution = problem.solution
+    if (solution === undefined) {
+      return c.json({ error: 'feedback requires a submitted attempt' }, 409)
+    }
+    return {
+      mode: 'feedback',
+      userText: FEEDBACK_ACTION_USER_TEXT,
+      expectedAttemptId: problem.attempt.id,
+      feedback: {
+        problemId: problem.id,
+        attemptId: problem.attempt.id,
+        response: problem.attempt.response,
+        solution,
+      },
+      skipThisTurn: false,
+      effectsPrelude: [],
+    }
+  }
+
+  // Text turn (ChatRequest text variant).
+  if (!('text' in body)) {
+    return c.json({ error: 'invalid chat request' }, 400)
+  }
+  const text = body.text
+  const skipThisTurn = teaching.pendingCheck && isCheckSkipText(text)
+  const effectsPrelude: LearningEffect[] = []
+  if (skipThisTurn) {
+    effectsPrelude.push({ kind: 'skip' })
+  } else if (teaching.pendingCheck) {
+    effectsPrelude.push({ kind: 'answered-check' })
+  }
+
+  if (isStandaloneChat(chat) && !hasUnfinishedPractice(latest) && requestsPracticeProblem(text)) {
+    return {
+      mode: 'problem',
+      userText: text,
+      skipThisTurn,
+      effectsPrelude,
+    }
+  }
+
+  return {
+    mode: 'normal',
+    userText: text,
+    skipThisTurn,
+    effectsPrelude,
+  }
 }
 
 // Check the chat before preparing auth, then load history only if both are
@@ -62,9 +182,9 @@ async function resolveTurn(
   c: Context,
   session: AgentSession,
   learning: LearningStore,
-  chatId: string,
-  userText: string,
+  body: ChatRequestBody,
 ): Promise<PreparedChat | Response> {
+  const chatId = body.chatId
   if (!learning.hasChat(chatId)) {
     return c.json({ error: `unknown chat: ${chatId}` }, 404)
   }
@@ -84,36 +204,66 @@ async function resolveTurn(
     return c.json({ error: `unknown chat: ${chatId}` }, 404)
   }
 
-  // History for the agent: stored turns plus this request's user text in
-  // memory only. Persistence waits for a successful terminal reply.
+  const modeResult = resolveMode(c, learning, body, detail.chat)
+  if (modeResult instanceof Response) {
+    return modeResult
+  }
+
+  const teaching = learning.teachingState(chatId)
+  const practice = learning.readPractice(chatId)
+  const project =
+    detail.chat.projectId !== undefined
+      ? (learning.readProject(detail.chat.projectId) ?? null)
+      : null
+
+  const systemPrompt = buildTeachingSystemPrompt({
+    mode: modeResult.mode,
+    project,
+    practice,
+    pendingCheck: teaching.pendingCheck,
+    skippedChecks: teaching.skippedChecks,
+    skipThisTurn: modeResult.skipThisTurn,
+    feedback: modeResult.feedback,
+  })
+
   const history: ChatMessage[] = [
     ...detail.messages,
-    { role: 'user', text: userText, createdAt: Date.now() },
+    { role: 'user', text: modeResult.userText, createdAt: Date.now() },
   ]
 
+  const prelude = modeResult.effectsPrelude
   return {
     history,
     model: preparation.model,
     selection: preparation.selection,
     accountRowId: preparation.accountRowId,
     credential: preparation.credential,
-    persistCompletedTurn: (reply) => learning.commitTurn(chatId, userText, reply),
+    mode: modeResult.mode,
+    systemPrompt,
+    expectedAttemptId: modeResult.expectedAttemptId,
+    persistCompletedTurn: (reply, effects) => {
+      if (!learning.commitTurn(chatId, modeResult.userText, reply, [...prelude, ...effects])) {
+        return learning.hasChat(chatId)
+          ? 'The reply could not be saved.'
+          : 'Chat was deleted before the reply could be saved.'
+      }
+      return undefined
+    },
   }
 }
 
 /**
- * Builds the chat route handlers with their dependencies injected. Called
- * once by the composition root with the shared services; the returned
- * handler tuples close over the session and learning store, so no
- * module-level state is needed beyond the per-process in-flight set.
+ * Builds the chat route handlers with their dependencies injected.
  *
- * @param {AgentSession} session - the credential session.
- * @param {LearningStore} learning - the sidecar-owned chat store.
- * @returns the chat CRUD + POST /chat handler tuples.
+ * @returns chat CRUD + practice + POST /chat handler tuples. Keys
+ *   `practice` (GET) and `practiceAction` (POST) are mounted by the
+ *   composition root at `/chats/:chatId/practice` and
+ *   `/chats/:chatId/practice/:problemId`.
  */
 function createChatHandlers(session: AgentSession, learning: LearningStore) {
   // One streaming turn per chat: a second concurrent POST /chat for the same
-  // id would assemble stale history or interleave commits.
+  // id would assemble stale history or interleave commits. Practice actions
+  // share the same guard so Focus cannot race an in-flight turn.
   const inflight = new Set<string>()
 
   return {
@@ -123,6 +273,7 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
     }),
 
     create: factory.createHandlers((c) => {
+      // Standalone only here; Project chats use POST /projects/:id/chats.
       const payload = checked(ChatSummary, learning.createChat())
       return c.json(payload, 201)
     }),
@@ -141,31 +292,86 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
       if (!learning.deleteChat(chatId)) {
         return c.json({ error: `unknown chat: ${chatId}` }, 404)
       }
-      // In-flight turn for this id, if any, will see commitTurn return false
-      // and emit a terminal error instead of done (no resurrection).
       return noContent()
     }),
+
+    practice: factory.createHandlers(
+      arktypeValidator('param', ChatIdParams, failOnInvalid),
+      (c) => {
+        const { chatId } = c.req.valid('param')
+        if (!learning.hasChat(chatId)) {
+          return c.json({ error: `unknown chat: ${chatId}` }, 404)
+        }
+        const problem = learning.readPractice(chatId)
+        return c.json(checked(PracticeResponse, { problem }), 200)
+      },
+    ),
+
+    practiceAction: factory.createHandlers(
+      arktypeValidator('param', PracticeParams, failOnInvalid),
+      normalizeJsonBody,
+      arktypeValidator('json', PracticeAction, failOnInvalid),
+      (c) => {
+        const { chatId, problemId } = c.req.valid('param')
+        const action = c.req.valid('json')
+        if (!learning.hasChat(chatId)) {
+          return c.json({ error: `unknown chat: ${chatId}` }, 404)
+        }
+        const detail = learning.readChat(chatId)
+        if (detail === undefined) {
+          return c.json({ error: `unknown chat: ${chatId}` }, 404)
+        }
+        if (!isStandaloneChat(detail.chat)) {
+          return c.json({ error: 'practice is only available in Standalone chats' }, 409)
+        }
+        if (inflight.has(chatId)) {
+          return c.json({ error: 'a turn is already in progress for this chat' }, 409)
+        }
+        const updated = learning.practiceAction(chatId, problemId, action)
+        if (updated === null) {
+          // Missing problem vs invalid transition: distinguish via lookup.
+          if (learning.readPracticeById(chatId, problemId) === null) {
+            return c.json({ error: `unknown practice problem: ${problemId}` }, 404)
+          }
+          return c.json({ error: 'invalid practice action for this problem state' }, 409)
+        }
+        return c.json(checked(PracticeProblem, updated), 200)
+      },
+    ),
 
     chat: factory.createHandlers(
       normalizeJsonBody,
       arktypeValidator('json', ChatRequest, failOnInvalid),
       async (c) => {
-        const { chatId, text } = c.req.valid('json')
-        // Reserve before any await so a twin request cannot pass the guard.
+        const body = c.req.valid('json')
+        const chatId = body.chatId
         if (inflight.has(chatId)) {
           return c.json({ error: 'a turn is already in progress for this chat' }, 409)
         }
         inflight.add(chatId)
 
         try {
-          const prepared = await resolveTurn(c, session, learning, chatId, text)
+          const prepared = await resolveTurn(c, session, learning, body)
           if (prepared instanceof Response) {
             inflight.delete(chatId)
             return prepared
           }
 
           return streamSSE(c, async (stream) => {
-            const ctx: TurnContext = { stream, session, ...prepared, committed: 0 }
+            const ctx: TurnContext = {
+              stream,
+              session,
+              model: prepared.model,
+              selection: prepared.selection,
+              accountRowId: prepared.accountRowId,
+              credential: prepared.credential,
+              history: prepared.history,
+              committed: 0,
+              persistCompletedTurn: prepared.persistCompletedTurn,
+              mode: prepared.mode,
+              systemPrompt: prepared.systemPrompt,
+              expectedAttemptId: prepared.expectedAttemptId,
+            }
             try {
               await streamChat(ctx)
             } catch (error) {

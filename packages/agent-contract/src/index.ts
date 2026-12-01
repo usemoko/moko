@@ -60,26 +60,49 @@ const ChatMessage = type({
 type ChatMessage = typeof ChatMessage.infer
 
 /**
- * The POST /chat request: sidecar-owned history. The caller names the chat
- * and the new user text; the sidecar loads prior turns from the learning
- * store. Legacy caller-owned `messages` arrays are not accepted.
+ * The POST /chat request: sidecar-owned history. Strict union:
+ * learner text, explicit practice gate, or feedback on a submitted problem.
+ * Legacy caller-owned `messages` arrays are not accepted.
  */
 const ChatRequest = type({
   '+': 'reject',
   chatId: ChatId,
   text: NonBlankString,
 })
+  .or({
+    '+': 'reject',
+    chatId: ChatId,
+    action: "'practice'",
+  })
+  .or({
+    '+': 'reject',
+    chatId: ChatId,
+    action: "'feedback'",
+    problemId: ChatId,
+  })
 type ChatRequest = typeof ChatRequest.infer
 
 /** Path/query params that name one chat by UUID. */
 const ChatIdParams = type({ chatId: ChatId })
 type ChatIdParams = typeof ChatIdParams.infer
 
-/** One row of the chat list: id, display title, and creation time. */
+/** A Project's public id: UUID string on path params and nested chat summaries. */
+const ProjectId = type('string.uuid')
+type ProjectId = typeof ProjectId.infer
+
+/** Path params that name one Project by UUID. */
+const ProjectIdParams = type({ projectId: ProjectId })
+type ProjectIdParams = typeof ProjectIdParams.infer
+
+/**
+ * One row of the chat list: id, display title, creation time, and optional
+ * owning Project (absent for Standalone chats).
+ */
 const ChatSummary = type({
   id: ChatId,
   title: 'string',
   createdAt: EpochMs,
+  'projectId?': ProjectId,
 })
 type ChatSummary = typeof ChatSummary.infer
 
@@ -87,10 +110,18 @@ type ChatSummary = typeof ChatSummary.infer
 const ChatListResponse = type({ chats: ChatSummary.array() })
 type ChatListResponse = typeof ChatListResponse.infer
 
+/** Teaching counters on a chat detail when a check is pending or was skipped. */
+const ChatLearningState = type({
+  pendingCheck: 'boolean',
+  skippedChecks: 'number.integer >= 0',
+})
+type ChatLearningState = typeof ChatLearningState.infer
+
 /** GET /chats/:chatId response: summary plus ordered messages. */
 const ChatDetail = type({
   chat: ChatSummary,
   messages: ChatMessage.array(),
+  'learning?': ChatLearningState,
 })
 type ChatDetail = typeof ChatDetail.infer
 
@@ -225,15 +256,167 @@ const ChatDonePayload = type({
 })
 type ChatDonePayload = typeof ChatDonePayload.infer
 
+/** Lifecycle of one Standalone practice problem. */
+const PracticeStatus = type("'active' | 'left' | 'revealed' | 'submitted'")
+type PracticeStatus = typeof PracticeStatus.infer
+
+/** Practice problem / attempt public id (UUID). */
+const PracticeId = type('string.uuid')
+type PracticeId = typeof PracticeId.infer
+
+/**
+ * Independent attempt after submit-before-reveal. Optional feedback is the
+ * bound model reply (`ChatDonePayload`).
+ */
+const PracticeAttempt = type({
+  id: PracticeId,
+  response: 'string',
+  classification: "'independent'",
+  'feedback?': ChatDonePayload,
+})
+type PracticeAttempt = typeof PracticeAttempt.infer
+
+const PracticeProblemFields = {
+  id: PracticeId,
+  chatId: ChatId,
+  statement: type('string'),
+  draft: type('string'),
+} as const
+
+/**
+ * Practice problem wire shape. Active/left reject `solution` and `attempt`
+ * so Focus and SSE cannot leak the prepared solution; revealed/submitted may
+ * carry them. Discriminated on `status` for clean narrowing.
+ */
+const PracticeProblem = type({
+  '+': 'reject',
+  ...PracticeProblemFields,
+  status: "'active' | 'left'",
+  'solution?': 'never',
+  'attempt?': 'never',
+}).or({
+  '+': 'reject',
+  ...PracticeProblemFields,
+  status: "'revealed' | 'submitted'",
+  'solution?': 'string',
+  'attempt?': PracticeAttempt,
+})
+type PracticeProblem = typeof PracticeProblem.infer
+
+/** Focus action body for POST …/practice/:problemId. */
+const PracticeAction = type({
+  '+': 'reject',
+  action: "'leave'",
+  draft: 'string',
+})
+  .or({
+    '+': 'reject',
+    action: "'resume'",
+  })
+  .or({
+    '+': 'reject',
+    action: "'reveal'",
+  })
+  .or({
+    '+': 'reject',
+    action: "'submit'",
+    response: NonBlankString,
+  })
+type PracticeAction = typeof PracticeAction.infer
+
+/** GET /chats/:chatId/practice response. */
+const PracticeResponse = type({ problem: PracticeProblem.or(type.null) })
+type PracticeResponse = typeof PracticeResponse.infer
+
+/** Path params for a practice action on one problem. */
+const PracticeParams = type({ chatId: ChatId, problemId: PracticeId })
+type PracticeParams = typeof PracticeParams.infer
+
 /** Chat `error` payload: the turn failed. */
 const ChatErrorPayload = type({ message: 'string' })
 type ChatErrorPayload = typeof ChatErrorPayload.infer
+
+/**
+ * Chat `practice` payload: a newly opened problem. Solution and other keys
+ * are rejected so SSE cannot leak the prepared solution.
+ */
+const ChatPracticePayload = type({
+  '+': 'reject',
+  id: PracticeId,
+  statement: 'string',
+})
+type ChatPracticePayload = typeof ChatPracticePayload.infer
 
 /** The decoded POST /chat SSE frame: `{event, data}` after parsing `data:`. */
 const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'done'", data: ChatDonePayload })
   .or({ event: "'error'", data: ChatErrorPayload })
+  .or({ event: "'practice'", data: ChatPracticePayload })
 type ChatEvent = typeof ChatEvent.infer
+
+// --- Projects (spec #92) ----------------------------------------------------
+
+/** Ordered suggested path: non-blank steps, at most five (empty allowed on save). */
+const ProjectPath = NonBlankString.array().narrow(
+  (path, ctx) =>
+    path.length <= 5 ||
+    ctx.reject({ expected: 'at most 5 path steps', actual: `${path.length} steps` }),
+)
+
+/**
+ * Editable plan a learner reviews before create/update. Path may be empty and
+ * nextStep null when the learner skips suggestions.
+ */
+const ProjectPlan = type({
+  title: NonBlankString,
+  goal: NonBlankString,
+  path: ProjectPath,
+  nextStep: NonBlankString.or(type.null),
+})
+type ProjectPlan = typeof ProjectPlan.infer
+
+/**
+ * Provider draft result: same fields as {@link ProjectPlan}, but must include
+ * at least one path step and a non-blank nextStep. Incomplete drafts are a
+ * recoverable provider error, not a learner-facing empty plan.
+ */
+const ProjectDraftResult = type({
+  title: NonBlankString,
+  goal: NonBlankString,
+  path: NonBlankString.array().narrow(
+    (path, ctx) =>
+      (path.length >= 1 && path.length <= 5) ||
+      ctx.reject({
+        expected: '1 to 5 non-blank path steps',
+        actual: `${path.length} steps`,
+      }),
+  ),
+  nextStep: NonBlankString,
+})
+type ProjectDraftResult = typeof ProjectDraftResult.infer
+
+/** One entry in a Project's versioned goal history. */
+const ProjectGoalChange = type({ goal: NonBlankString, changedAt: EpochMs })
+type ProjectGoalChange = typeof ProjectGoalChange.infer
+
+/** Durable Project: plan plus id, creation time, and goal history. */
+const Project = ProjectPlan.and({
+  id: ProjectId,
+  createdAt: EpochMs,
+  goalHistory: ProjectGoalChange.array(),
+})
+type Project = typeof Project.infer
+
+/** GET /projects response. */
+const ProjectListResponse = type({ projects: Project.array() })
+type ProjectListResponse = typeof ProjectListResponse.infer
+
+/** POST /projects/draft body: goal required; optional title hint. */
+const ProjectDraftRequest = type({
+  goal: NonBlankString,
+  'title?': NonBlankString,
+})
+type ProjectDraftRequest = typeof ProjectDraftRequest.infer
 
 /** One option of a login `select` payload. */
 const LoginSelectOption = type({ id: 'string', label: 'string', 'description?': 'string' })
@@ -296,8 +479,10 @@ export {
   ChatEvent,
   ChatId,
   ChatIdParams,
+  ChatLearningState,
   ChatListResponse,
   ChatMessage,
+  ChatPracticePayload,
   ChatRequest,
   ChatSummary,
   DeleteAccountBody,
@@ -318,6 +503,21 @@ export {
   ModelOption,
   NonBlankString,
   PasteBody,
+  PracticeAction,
+  PracticeAttempt,
+  PracticeId,
+  PracticeParams,
+  PracticeProblem,
+  PracticeResponse,
+  PracticeStatus,
+  Project,
+  ProjectDraftRequest,
+  ProjectDraftResult,
+  ProjectGoalChange,
+  ProjectId,
+  ProjectIdParams,
+  ProjectListResponse,
+  ProjectPlan,
   ProviderAccount,
   ProviderDescriptor,
   ProviderModels,
