@@ -8,6 +8,7 @@ import {
   ProjectDraftResult,
   ProjectIdParams,
   ProjectListResponse,
+  ProjectCreateRequest,
   ProjectPlan,
 } from '@moko/agent-contract'
 import type { LearningStore } from '@moko/learning'
@@ -21,7 +22,7 @@ import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from '.
  *
  *   GET    /projects                     list Projects
  *   POST   /projects/draft               provider-drafted plan (no side effects)
- *   POST   /projects                     confirm reviewed ProjectPlan → create
+ *   POST   /projects                     confirm reviewed plan (+ optional includeChatId) → create
  *   PATCH  /projects/:projectId          replace reviewed plan (goal history)
  *   DELETE /projects/:projectId          cascade chats + records
  *   POST   /projects/:projectId/chats    new chat under the Project
@@ -169,11 +170,23 @@ function createProjectHandlers(session: AgentSession, learning: LearningStore) {
 
     create: factory.createHandlers(
       normalizeJsonBody,
-      arktypeValidator('json', ProjectPlan, failOnInvalid),
+      arktypeValidator('json', ProjectCreateRequest, failOnInvalid),
       (c) => {
-        const plan = c.req.valid('json')
-        const project = learning.createProject(plan)
-        return c.json(checked(Project, project), 201)
+        const body = c.req.valid('json')
+        const { includeChatId, ...plan } = body
+        try {
+          const project = learning.createProject(plan, includeChatId)
+          return c.json(checked(Project, project), 201)
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          if (message.startsWith('unknown chat:')) {
+            return c.json({ error: message }, 404)
+          }
+          if (message.startsWith('chat already belongs to a project:')) {
+            return c.json({ error: message }, 409)
+          }
+          throw error
+        }
       },
     ),
 

@@ -2,10 +2,11 @@
 import { type } from 'arktype'
 
 /**
- * Shared arktype contract for Standalone Focus recap HTTP (#90).
+ * Shared arktype contract for Focus recap HTTP.
+ * Standalone Focus (#90) and Project Focus (#93).
  * Consumed by the sidecar (validation) and the gui (typed client).
  */
-import { ChatId, EpochMs, NonBlankString } from './index.js'
+import { ChatId, EpochMs, NonBlankString, ProjectId } from './index.js'
 
 /** Local activity summary kinds for where the learner left off. */
 const FocusActivityKind = type(
@@ -13,7 +14,7 @@ const FocusActivityKind = type(
 )
 type FocusActivityKind = typeof FocusActivityKind.infer
 
-/** Dated local activity on a Standalone Focus scope. */
+/** Dated local activity on a Focus scope. */
 const FocusActivity = type({
   '+': 'reject',
   kind: FocusActivityKind,
@@ -27,6 +28,8 @@ const FocusClaim = type({
   '+': 'reject',
   text: NonBlankString,
   attemptIds: type('string.uuid').array(),
+  /** #91: comparable conflicting evidence; optional so Standalone stays compatible. */
+  'uncertain?': 'boolean',
 })
 type FocusClaim = typeof FocusClaim.infer
 
@@ -68,6 +71,7 @@ type FocusResponse = typeof FocusResponse.infer
 const FocusModelClaim = type({
   text: 'string',
   attemptIds: 'unknown[]',
+  'uncertain?': 'boolean',
 })
 type FocusModelClaim = typeof FocusModelClaim.infer
 
@@ -83,6 +87,66 @@ const FocusModelOutput = type({
 })
 type FocusModelOutput = typeof FocusModelOutput.infer
 
+// --- Project Focus (#93) ----------------------------------------------------
+
+/** Whether cited work was independent or assisted. */
+const ProjectFocusWork = type("'independent' | 'assisted'")
+type ProjectFocusWork = typeof ProjectFocusWork.infer
+
+/**
+ * How the claim relates to the current Project goal after (re)assessment.
+ * Conflicting comparable evidence uses `uncertainty` (not recency).
+ * Groundwork = relevant earlier work that is not direct progress on the goal.
+ */
+const ProjectFocusRole = type("'progress' | 'groundwork' | 'uncertainty'")
+type ProjectFocusRole = typeof ProjectFocusRole.infer
+
+/** Project-scope claim: cites attempts across chats; labels work + role. */
+const ProjectFocusClaim = type({
+  '+': 'reject',
+  text: NonBlankString,
+  attemptIds: type('string.uuid').array(),
+  work: ProjectFocusWork,
+  role: ProjectFocusRole,
+  'uncertain?': 'boolean',
+})
+type ProjectFocusClaim = typeof ProjectFocusClaim.infer
+
+/** Stored + local Focus recap for one Project under its current goal. */
+const ProjectFocusRecap = type({
+  '+': 'reject',
+  projectId: ProjectId,
+  goal: NonBlankString,
+  activity: FocusActivity,
+  claims: ProjectFocusClaim.array(),
+  nextStep: FocusNextStep.or(type.null),
+  generatedAt: EpochMs.or(type.null),
+})
+type ProjectFocusRecap = typeof ProjectFocusRecap.infer
+
+/** GET /projects/:projectId/focus response envelope. */
+const ProjectFocusResponse = type({
+  '+': 'reject',
+  focus: ProjectFocusRecap,
+})
+type ProjectFocusResponse = typeof ProjectFocusResponse.infer
+
+/** Loose model claim for Project Focus refresh. */
+const ProjectFocusModelClaim = type({
+  text: 'string',
+  attemptIds: 'unknown[]',
+  work: 'string',
+  role: 'string',
+  'uncertain?': 'boolean',
+})
+type ProjectFocusModelClaim = typeof ProjectFocusModelClaim.infer
+
+const ProjectFocusModelOutput = type({
+  claims: 'unknown[]',
+  'nextStep?': FocusModelNextStep.or(type.null),
+})
+type ProjectFocusModelOutput = typeof ProjectFocusModelOutput.infer
+
 export {
   FocusActivity,
   FocusActivityKind,
@@ -94,6 +158,13 @@ export {
   FocusNextStepKind,
   FocusRecap,
   FocusResponse,
+  ProjectFocusClaim,
+  ProjectFocusModelClaim,
+  ProjectFocusModelOutput,
+  ProjectFocusRecap,
+  ProjectFocusResponse,
+  ProjectFocusRole,
+  ProjectFocusWork,
 }
 
-export { ChatIdParams } from './index.js'
+export { ChatIdParams, ProjectIdParams } from './index.js'

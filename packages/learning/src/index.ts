@@ -1,10 +1,11 @@
 /**
- * Sidecar-owned learning store (#85–#88, #90, #92, #94, #97–#98): Projects,
+ * Sidecar-owned learning store (#85–#88, #90, #92, #94, #97–#98, #93): Projects,
  * Standalone chats, messages, practice, Focus, teaching checks, project
  * sources, grounding confirmations, and solution-passage withhold refs on
  * private `node:sqlite`, separate from credentials. Path:
  * `MOKO_LEARNING_STORE_PATH` or app-data `learning.db`. Schema via
- * `user_version` (v1 chats → v8 message grounding → v9 solution passages).
+ * `user_version` (v1 chats → v8 message grounding → v9 solution passages →
+ * v10 Project Focus #93).
  */
 
 import { randomUUID } from 'node:crypto'
@@ -25,7 +26,7 @@ import type {
   ProjectPlan,
 } from '@moko/agent-contract'
 
-import { createFocusStore, migrateFocus } from './focus.js'
+import { createFocusStore, migrateFocus, migrateProjectFocus } from './focus.js'
 import type { FocusStore } from './focus.js'
 import { createGroundingStore, migrateGrounding } from './grounding.js'
 import type { GroundingStore } from './grounding.js'
@@ -37,7 +38,7 @@ import {
 import type { ProjectSources } from './project-sources.js'
 
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
-const LEARNING_SCHEMA_VERSION = 9
+const LEARNING_SCHEMA_VERSION = 10
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -284,6 +285,10 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
       CREATE INDEX idx_practice_solution_passages_passage
         ON practice_solution_passages(passage_id);
     `)
+  },
+  // #93 Project Focus — user_version 10 immediately after #98 v9.
+  (db) => {
+    migrateProjectFocus(db)
   },
 ]
 
@@ -533,7 +538,7 @@ interface LearningStore {
   ): boolean
   listProjects(): Project[]
   readProject(id: string): Project | undefined
-  createProject(plan: ProjectPlan): Project
+  createProject(plan: ProjectPlan, includeChatId?: string): Project
   updateProject(id: string, plan: ProjectPlan): Project | undefined
   deleteProject(id: string): boolean
   /** Latest problem for the chat (any status), by rowid. */
@@ -711,7 +716,7 @@ class SqliteLearningStore implements LearningStore {
     return row === undefined ? undefined : toProject(row, this.#goalHistory(id))
   }
 
-  createProject(plan: ProjectPlan): Project {
+  createProject(plan: ProjectPlan, includeChatId?: string): Project {
     const id = randomUUID()
     const createdAt = Date.now()
     this.#transaction(() => {
@@ -723,6 +728,19 @@ class SqliteLearningStore implements LearningStore {
       this.#db
         .prepare('INSERT INTO project_goal_history (project_id, goal, changed_at) VALUES (?, ?, ?)')
         .run(id, plan.goal, createdAt)
+      if (includeChatId !== undefined) {
+        const chat = this.#db
+          .prepare('SELECT id, project_id FROM chats WHERE id = ?')
+          .get(includeChatId) as { id: string; project_id: string | null } | undefined
+        if (chat === undefined) {
+          throw new Error(`unknown chat: ${includeChatId}`)
+        }
+        if (chat.project_id !== null) {
+          throw new Error(`chat already belongs to a project: ${includeChatId}`)
+        }
+        // Move Standalone chat with history; do not promote chat material to sources.
+        this.#db.prepare('UPDATE chats SET project_id = ? WHERE id = ?').run(id, includeChatId)
+      }
     })
     return this.readProject(id)!
   }
@@ -742,6 +760,8 @@ class SqliteLearningStore implements LearningStore {
             'INSERT INTO project_goal_history (project_id, goal, changed_at) VALUES (?, ?, ?)',
           )
           .run(id, plan.goal, Date.now())
+        // Force reassessment against the new goal on next Focus read/refresh.
+        this.focus.clearProject(id)
       }
       return this.readProject(id)
     })

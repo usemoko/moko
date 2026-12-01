@@ -1,6 +1,6 @@
 import { arktypeValidator } from '@hono/arktype-validator'
-import { ChatIdParams } from '@moko/agent-contract'
-import { FocusResponse } from '@moko/agent-contract/focus'
+import { ChatIdParams, ProjectIdParams } from '@moko/agent-contract'
+import { FocusResponse, ProjectFocusResponse } from '@moko/agent-contract/focus'
 import type { LearningStore } from '@moko/learning'
 import type { Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
@@ -11,10 +11,15 @@ import type { TurnContext } from './chat/turn.js'
 import { checked, factory, failOnInvalid } from './shared.js'
 
 /**
- * Standalone Focus HTTP surface (spec #90).
+ * Focus HTTP surface:
+ *   Standalone (#90)
+ *     GET  /chats/:chatId/focus
+ *     POST /chats/:chatId/focus/refresh
+ *   Project (#93) — additive; chat routes stay Standalone-only
+ *     GET  /projects/:projectId/focus
+ *     POST /projects/:projectId/focus/refresh
  *
- * GET  /chats/:chatId/focus          offline recap (no provider call)
- * POST /chats/:chatId/focus/refresh  model JSON → saveModelOutput (no chat append)
+ * #99 will gate cross-Project reuse on the Project refresh boundary.
  */
 
 const FOCUS_SYSTEM_PROMPT = [
@@ -25,6 +30,20 @@ const FOCUS_SYSTEM_PROMPT = [
   'nextStep.kind must equal requiredNextStepKind from the evidence; nextStep must be null when requiredNextStepKind is null.',
   'Never produce mastery levels, percentages, review-due state, or persistent misconception labels.',
   'Label learner self-reports as self-assessment; never treat them as proof of competence.',
+  'Do not call tools. Do not write markdown fences. Do not append chat prose.',
+].join(' ')
+
+const PROJECT_FOCUS_SYSTEM_PROMPT = [
+  'You are Moko producing a Project Focus recap as JSON only.',
+  'Use the evidence JSON in the user message (this Project only).',
+  'Respond with a single JSON object: {"claims":[{"text":string,"attemptIds":string[],"work":"independent"|"assisted","role":"progress"|"groundwork"|"uncertainty","uncertain"?:boolean}],"nextStep":{"kind":string,"text":string}|null}.',
+  "Every claim must cite attemptIds from this Project's attempts and set work to independent or assisted to match those attempts.",
+  'role progress = direct evidence for the current goal; groundwork = relevant earlier work; uncertainty = comparable conflicting evidence (never resolve by recency).',
+  'Reassess all attempts against the current goal after a goal change.',
+  'Path steps are optional suggestions only — never gates or prerequisites the learner must complete.',
+  'nextStep.kind must equal requiredNextStepKind; nextStep must be null when requiredNextStepKind is null.',
+  'Never produce mastery levels, percentages, review-due state, or persistent misconception labels.',
+  'Do not include attempts from other Projects.',
   'Do not call tools. Do not write markdown fences. Do not append chat prose.',
 ].join(' ')
 
@@ -58,6 +77,22 @@ function focusChatGuard(c: Context, learning: LearningStore, chatId: string): Re
 }
 
 /**
+ * @param {Context} c - hono
+ * @param {LearningStore} learning - store
+ * @param {string} projectId - project id
+ * @returns {Response | undefined} error when project missing
+ */
+function focusProjectGuard(
+  c: Context,
+  learning: LearningStore,
+  projectId: string,
+): Response | undefined {
+  if (learning.readProject(projectId) === undefined) {
+    return c.json({ error: `unknown project: ${projectId}` }, 404)
+  }
+}
+
+/**
  * Offline Focus read for one chat.
  *
  * @param {Context} c - hono context
@@ -75,6 +110,26 @@ function readFocusRecap(c: Context, learning: LearningStore, chatId: string): Re
     return c.json({ error: `unknown chat: ${chatId}` }, 404)
   }
   return c.json(checked(FocusResponse, payload), 200)
+}
+
+/**
+ * Offline Project Focus read.
+ *
+ * @param {Context} c - hono
+ * @param {LearningStore} learning - store
+ * @param {string} projectId - project id
+ * @returns {Response} JSON ProjectFocusResponse or error
+ */
+function readProjectFocusRecap(c: Context, learning: LearningStore, projectId: string): Response {
+  const blocked = focusProjectGuard(c, learning, projectId)
+  if (blocked !== undefined) {
+    return blocked
+  }
+  const payload = learning.focus.readProject(projectId)
+  if (payload === undefined) {
+    return c.json({ error: `unknown project: ${projectId}` }, 404)
+  }
+  return c.json(checked(ProjectFocusResponse, payload), 200)
 }
 
 interface PreparedRefresh {
@@ -139,6 +194,33 @@ function guardFocusRefresh(input: {
 }
 
 /**
+ * @param {object} input - project refresh guard
+ * @returns {{ evidence: string; goal: string } | Response} evidence snapshot or error
+ */
+function guardProjectFocusRefresh(input: {
+  c: Context
+  learning: LearningStore
+  projectId: string
+  inflight: Set<string>
+}): { evidence: string; goal: string } | Response {
+  const { c, learning, projectId, inflight } = input
+  const blocked = focusProjectGuard(c, learning, projectId)
+  if (blocked !== undefined) {
+    return blocked
+  }
+  const key = `project:${projectId}`
+  if (inflight.has(key)) {
+    return c.json({ error: 'a turn is already in progress for this project' }, 409)
+  }
+  // #99: reuse confirmation will gate cross-Project evidence here before modelInput.
+  const prepared = learning.focus.modelInputProject(projectId)
+  if (prepared === undefined) {
+    return c.json({ error: `unknown project: ${projectId}` }, 404)
+  }
+  return prepared
+}
+
+/**
  * @param {object} args - turn context pieces
  * @returns {TurnContext} streamChat context
  */
@@ -147,10 +229,15 @@ function buildFocusTurnContext(args: {
   session: AgentSession
   prepared: PreparedRefresh
   evidence: string
-  chatId: string
-  learning: LearningStore
+  systemPrompt: string
+  persist: (reply: {
+    text: string
+    provider: string
+    account: string
+    model: string
+  }) => string | undefined
 }): TurnContext {
-  const { stream, session, prepared, evidence, chatId, learning } = args
+  const { stream, session, prepared, evidence, systemPrompt, persist } = args
   return {
     stream,
     session,
@@ -167,13 +254,14 @@ function buildFocusTurnContext(args: {
     ],
     committed: 0,
     persistCompletedTurn: (reply) =>
-      learning.focus.saveModelOutput(chatId, reply.text, {
+      persist({
+        text: reply.text,
         provider: reply.provider,
         account: reply.account,
         model: reply.model,
       }),
     mode: 'normal',
-    systemPrompt: FOCUS_SYSTEM_PROMPT,
+    systemPrompt,
   }
 }
 
@@ -185,31 +273,44 @@ function buildFocusTurnContext(args: {
  */
 function streamFocusRefresh(args: {
   c: Context
-  chatId: string
+  inflightKey: string
   evidence: string
   prepared: PreparedRefresh
-  learning: LearningStore
   session: AgentSession
   inflight: Set<string>
+  systemPrompt: string
+  persist: (reply: {
+    text: string
+    provider: string
+    account: string
+    model: string
+  }) => string | undefined
 }): Response {
-  const { c, chatId, evidence, prepared, learning, session, inflight } = args
-  inflight.add(chatId)
+  const { c, inflightKey, evidence, prepared, session, inflight, systemPrompt, persist } = args
+  inflight.add(inflightKey)
   try {
     return streamSSE(c, async (stream) => {
       try {
         await streamChat(
-          buildFocusTurnContext({ stream, session, prepared, evidence, chatId, learning }),
+          buildFocusTurnContext({
+            stream,
+            session,
+            prepared,
+            evidence,
+            systemPrompt,
+            persist,
+          }),
         )
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         await writeError(stream, message)
       } finally {
-        inflight.delete(chatId)
+        inflight.delete(inflightKey)
         stream.close()
       }
     })
   } catch (error) {
-    inflight.delete(chatId)
+    inflight.delete(inflightKey)
     throw error
   }
 }
@@ -219,7 +320,7 @@ function streamFocusRefresh(args: {
  *
  * @param {AgentSession} session - auth session
  * @param {LearningStore} learning - learning store
- * @returns {object} Focus read + refresh handler tuples
+ * @returns {object} Focus read + refresh handler tuples (chat + project)
  */
 function createFocusHandlers(session: AgentSession, learning: LearningStore) {
   const inflight = new Set<string>()
@@ -232,22 +333,72 @@ function createFocusHandlers(session: AgentSession, learning: LearningStore) {
       arktypeValidator('param', ChatIdParams, failOnInvalid),
       async (c) => {
         const { chatId } = c.req.valid('param')
-        const guarded = guardFocusRefresh({ c, learning, chatId, inflight })
-        if (guarded instanceof Response) {
-          return guarded
-        }
         const prepared = await prepareFocusRefresh(c, session)
         if (prepared instanceof Response) {
           return prepared
         }
+        const guarded = guardFocusRefresh({ c, learning, chatId, inflight })
+        if (guarded instanceof Response) {
+          return guarded
+        }
         return streamFocusRefresh({
           c,
-          chatId,
+          inflightKey: chatId,
           evidence: guarded.evidence,
           prepared,
-          learning,
           session,
           inflight,
+          systemPrompt: FOCUS_SYSTEM_PROMPT,
+          persist: (reply) =>
+            learning.focus.saveModelOutput(chatId, reply.text, {
+              provider: reply.provider,
+              account: reply.account,
+              model: reply.model,
+            }),
+        })
+      },
+    ),
+    readProject: factory.createHandlers(
+      arktypeValidator('param', ProjectIdParams, failOnInvalid),
+      (c) => {
+        const { projectId } = c.req.valid('param')
+        return readProjectFocusRecap(c, learning, projectId)
+      },
+    ),
+    refreshProject: factory.createHandlers(
+      arktypeValidator('param', ProjectIdParams, failOnInvalid),
+      async (c) => {
+        const { projectId } = c.req.valid('param')
+        // Resolve account/model before reading evidence so a long prepare
+        // cannot widen the window before the goal snapshot is taken.
+        const prepared = await prepareFocusRefresh(c, session)
+        if (prepared instanceof Response) {
+          return prepared
+        }
+        const guarded = guardProjectFocusRefresh({ c, learning, projectId, inflight })
+        if (guarded instanceof Response) {
+          return guarded
+        }
+        const { evidence, goal } = guarded
+        return streamFocusRefresh({
+          c,
+          inflightKey: `project:${projectId}`,
+          evidence,
+          prepared,
+          session,
+          inflight,
+          systemPrompt: PROJECT_FOCUS_SYSTEM_PROMPT,
+          persist: (reply) =>
+            learning.focus.saveProjectModelOutput(
+              projectId,
+              reply.text,
+              {
+                provider: reply.provider,
+                account: reply.account,
+                model: reply.model,
+              },
+              goal,
+            ),
         })
       },
     ),

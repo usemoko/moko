@@ -518,6 +518,16 @@ const ProjectPlan = type({
 type ProjectPlan = typeof ProjectPlan.infer
 
 /**
+ * POST /projects body (#93): reviewed plan plus optional Standalone chat to
+ * move into the Project. Omitted includeChatId leaves the chat Standalone.
+ * Chat-shared material never becomes a Project source on include.
+ */
+const ProjectCreateRequest = ProjectPlan.and({
+  'includeChatId?': ChatId,
+})
+type ProjectCreateRequest = typeof ProjectCreateRequest.infer
+
+/**
  * Provider draft result: same fields as {@link ProjectPlan}, but must include
  * at least one path step and a non-blank nextStep. Incomplete drafts are a
  * recoverable provider error, not a learner-facing empty plan.
@@ -668,6 +678,7 @@ export {
   ProjectId,
   ProjectIdParams,
   ProjectListResponse,
+  ProjectCreateRequest,
   ProjectPlan,
   ProviderAccount,
   ProviderDescriptor,

@@ -79,6 +79,8 @@ async function focusHarness(): Promise<FocusHarness> {
   const app = new Hono()
     .get('/chats/:chatId/focus', ...focus.read)
     .post('/chats/:chatId/focus/refresh', ...focus.refresh)
+    .get('/projects/:projectId/focus', ...focus.readProject)
+    .post('/projects/:projectId/focus/refresh', ...focus.refreshProject)
   return {
     app,
     server: createAgentServer({ session, learningStore: learning }),

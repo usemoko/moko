@@ -1,8 +1,11 @@
-import { FocusResponse } from '@moko/agent-contract/focus'
+import { FocusResponse, ProjectFocusResponse } from '@moko/agent-contract/focus'
 import type {
   FocusActivity,
   FocusNextStep,
   FocusRecap as FocusRecapData,
+  ProjectFocusRecap as ProjectFocusRecapData,
+  ProjectFocusRole,
+  ProjectFocusWork,
 } from '@moko/agent-contract/focus'
 
 import { agentClient, sidecarError } from '../lib/agent-client'
@@ -135,4 +138,71 @@ async function runFocusRefresh(chatId: string): Promise<void> {
   await awaitRefreshBody(body)
 }
 
-export { activityKindLabel, formatWhen, loadFocus, nextStepKindLabel, runFocusRefresh }
+function projectFocusRoutes() {
+  return agentClient.projects[':projectId'].focus
+}
+
+/**
+ * @param {string} projectId - project id
+ * @returns {Promise<ProjectFocusRecapData>} validated Project Focus recap
+ */
+async function loadProjectFocus(projectId: string): Promise<ProjectFocusRecapData> {
+  const response = await projectFocusRoutes().$get({ param: { projectId } })
+  if (!response.ok) throw await sidecarError(response)
+  return ProjectFocusResponse.assert(await response.json()).focus
+}
+
+/**
+ * POST project focus refresh and wait for terminal SSE.
+ *
+ * @param {string} projectId - project id
+ * @returns {Promise<void>}
+ */
+async function runProjectFocusRefresh(projectId: string): Promise<void> {
+  const response = await projectFocusRoutes().refresh.$post({ param: { projectId } })
+  if (!response.ok) throw await sidecarError(response)
+  if (response.body === null) {
+    throw new Error('Focus refresh returned an empty body')
+  }
+  await awaitRefreshBody(response.body)
+}
+
+function projectRoleLabel(role: ProjectFocusRole): string {
+  switch (role) {
+    case 'progress':
+      return 'Progress'
+    case 'groundwork':
+      return 'Groundwork'
+    case 'uncertainty':
+      return 'Uncertainty'
+    default: {
+      const exhaustive: never = role
+      return exhaustive
+    }
+  }
+}
+
+function projectWorkLabel(work: ProjectFocusWork): string {
+  switch (work) {
+    case 'independent':
+      return 'Independent'
+    case 'assisted':
+      return 'Assisted'
+    default: {
+      const exhaustive: never = work
+      return exhaustive
+    }
+  }
+}
+
+export {
+  activityKindLabel,
+  formatWhen,
+  loadFocus,
+  loadProjectFocus,
+  nextStepKindLabel,
+  projectRoleLabel,
+  projectWorkLabel,
+  runFocusRefresh,
+  runProjectFocusRefresh,
+}

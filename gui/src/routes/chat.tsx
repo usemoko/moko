@@ -10,6 +10,7 @@ import { ConversationView } from '../components/conversation-view'
 import { FocusRecap } from '../components/focus-recap'
 import { PracticeFocus } from '../components/practice-focus'
 import { ProjectDialog } from '../components/project-dialog'
+import { ProjectFocusRecap } from '../components/project-focus-recap'
 import { ProjectSources } from '../components/project-sources'
 import { useAgentAuthSnapshot } from '../components/use-agent-auth/snapshot'
 import { accountLabel, refreshAgentAuth } from '../lib/agent-auth'
@@ -134,11 +135,17 @@ function Chat() {
 
   // Project dialog: undefined = closed; null = create; Project = edit.
   const [projectDialog, setProjectDialog] = useState<Project | null | undefined>(undefined)
+  // Only set when create starts from a Standalone chat action (#93 include choice).
+  const [createIncludeChat, setCreateIncludeChat] = useState<
+    { id: string; title: string } | undefined
+  >(undefined)
   // Dedicated Sources workspace for one Project (#94).
   const [sourcesProject, setSourcesProject] = useState<Project | undefined>(undefined)
 
   // Standalone practice Focus surface.
   const [focusOpen, setFocusOpen] = useState(false)
+  /** Project Focus surface (#93); practice routes through practiceChatId. */
+  const [projectFocus, setProjectFocus] = useState<Project | undefined>(undefined)
   const [practice, setPractice] = useState<PracticeProblem | null>(null)
   const [practiceBusy, setPracticeBusy] = useState(false)
   const [practiceLoadError, setPracticeLoadError] = useState<string | undefined>(undefined)
@@ -170,7 +177,13 @@ function Chat() {
   const busy = streaming || navBusy || practiceBusy
   const standaloneSelected = selected !== undefined && selected.chat.projectId == null
   const showSources = sourcesProject !== undefined
-  const showFocus = focusOpen && standaloneSelected && !showSources
+  const showProjectFocus = projectFocus !== undefined && !showSources
+  const showFocus = ((focusOpen && standaloneSelected) || showProjectFocus) && !showSources
+  const practiceChatId = showProjectFocus
+    ? selected?.chat.projectId === projectFocus.id
+      ? selected.chat.id
+      : chats.find((chat) => chat.projectId === projectFocus.id)?.id
+    : selected?.chat.id
   // Block sidebar nav while Focus holds an in-progress draft, or Sources is open
   // only for stream/IO — Sources allows deliberate chat/project switches.
   const sidebarNavLocked = busy || showFocus
@@ -274,10 +287,8 @@ function Chat() {
         setFocusOpen(false)
         setPractice(null)
         setPracticeLoadError(undefined)
-        if (detail.chat.projectId == null) {
-          // Await under navBusy so Practice cannot act on a stale null/old id.
-          await loadPracticeForChat(chatId, generation, false)
-        }
+        // Load practice for Standalone and Project chats (Project Focus hosts PracticeFocus).
+        await loadPracticeForChat(chatId, generation, false)
       } catch (err) {
         if (generation !== generationRef.current) {
           return
@@ -419,14 +430,25 @@ function Chat() {
   )
 
   const handleSaveProject = useCallback(
-    async (plan: ProjectPlan) => {
+    async (plan: ProjectPlan, options?: { includeChatId?: string }) => {
       const editing = projectDialog
       if (editing === undefined) {
         return
       }
       if (editing === null) {
-        const created = await createProject(plan)
+        const created = await createProject(plan, options)
         setProjects((prev) => [created, ...prev.filter((project) => project.id !== created.id)])
+        if (options?.includeChatId !== undefined) {
+          const chatId = options.includeChatId
+          setChats((prev) =>
+            prev.map((chat) => (chat.id === chatId ? { ...chat, projectId: created.id } : chat)),
+          )
+          setSelected((prev) =>
+            prev !== undefined && prev.chat.id === chatId
+              ? { ...prev, chat: { ...prev.chat, projectId: created.id } }
+              : prev,
+          )
+        }
       } else {
         const updated = await updateProject(editing.id, plan)
         setProjects((prev) =>
@@ -435,24 +457,29 @@ function Chat() {
         if (sourcesProject?.id === updated.id) {
           setSourcesProject(updated)
         }
+        if (projectFocus?.id === updated.id) {
+          setProjectFocus(updated)
+        }
       }
+      setCreateIncludeChat(undefined)
       setProjectDialog(undefined)
       void refreshList(generationRef.current)
     },
-    [projectDialog, refreshList, sourcesProject?.id],
+    [projectDialog, projectFocus?.id, refreshList, sourcesProject?.id],
   )
 
   const handleOpenSources = useCallback(
     (project: Project) => {
       // Focus draft must not be abandoned by opening Sources.
-      if (busy || focusOpen) {
+      if (busy || focusOpen || projectFocus !== undefined) {
         return
       }
       setSourcesProject(project)
       setFocusOpen(false)
+      setProjectFocus(undefined)
       setProjectDialog(undefined)
     },
-    [busy, focusOpen],
+    [busy, focusOpen, projectFocus],
   )
 
   const handleSourcesBack = useCallback(() => {
@@ -808,14 +835,15 @@ function Chat() {
   ])
 
   const handleStartPractice = useCallback(() => {
-    const chatId = selected?.chat.id
+    const chatId = practiceChatId
+    // Standalone Focus or Project Focus (#93); sidecar practice guards lifted in #98.
     if (
       chatId === undefined ||
       busy ||
       !loggedIn ||
       auth.selection == null ||
-      !standaloneSelected ||
-      showSources
+      showSources ||
+      (!standaloneSelected && !showProjectFocus)
     ) {
       return
     }
@@ -827,7 +855,8 @@ function Chat() {
     bumpGeneration,
     busy,
     loggedIn,
-    selected?.chat.id,
+    practiceChatId,
+    showProjectFocus,
     showSources,
     standaloneSelected,
     startTurn,
@@ -835,7 +864,7 @@ function Chat() {
 
   const handlePracticeAction = useCallback(
     async (problemId: string, action: PracticeAction) => {
-      const chatId = selected?.chat.id
+      const chatId = practiceChatId
       if (chatId === undefined || busy) {
         return
       }
@@ -855,6 +884,7 @@ function Chat() {
         if (action.action === 'leave' || action.action === 'save-draft') {
           // Get help / leave: open existing chat surface without sending.
           setFocusOpen(false)
+          setProjectFocus(undefined)
           return
         }
         if (action.action === 'skip') {
@@ -877,6 +907,7 @@ function Chat() {
         if (action.action === 'submit') {
           // Attempt is recorded server-side before any provider call (#87).
           setFocusOpen(false)
+          setProjectFocus(undefined)
           setPracticeBusy(false)
           setPendingTurn({ kind: 'feedback', problemId })
           // No model yet: leave pending feedback for retry after reconnect.
@@ -900,18 +931,47 @@ function Chat() {
         }
       }
     },
-    [auth.selection, bumpGeneration, busy, loggedIn, selected?.chat.id, startTurn],
+    [auth.selection, bumpGeneration, busy, loggedIn, practiceChatId, startTurn],
   )
 
   const handleOpenFocus = useCallback(() => {
-    if (!standaloneSelected || showSources) {
+    if (!standaloneSelected || showSources || projectFocus !== undefined) {
       return
     }
     setFocusOpen(true)
-  }, [showSources, standaloneSelected])
+  }, [projectFocus, showSources, standaloneSelected])
+
+  const handleOpenProjectFocus = useCallback(
+    (project: Project) => {
+      if (busy || showSources || focusOpen) {
+        return
+      }
+      setProjectDialog(undefined)
+      setSourcesProject(undefined)
+      setProjectFocus(project)
+      // Practice/help routes through a real Project chat (shared PracticeFocus).
+      const nested = chats.filter((chat) => chat.projectId === project.id)
+      const preferred = selected?.chat.projectId === project.id ? selected.chat.id : nested[0]?.id
+      if (preferred !== undefined) {
+        if (selected?.chat.id !== preferred) {
+          void openChat(preferred)
+        } else {
+          void loadPracticeForChat(preferred, generationRef.current, false)
+        }
+      } else {
+        void (async () => {
+          const chat = await createChat(project.id)
+          await refreshList(generationRef.current)
+          await openChat(chat.id)
+        })()
+      }
+    },
+    [busy, chats, focusOpen, loadPracticeForChat, openChat, refreshList, selected, showSources],
+  )
 
   const handleFocusBack = useCallback(() => {
     setFocusOpen(false)
+    setProjectFocus(undefined)
   }, [])
 
   const handleRetryPracticeLoad = useCallback(() => {
@@ -951,17 +1011,20 @@ function Chat() {
           onOpenChat={(chatId) => void openChat(chatId)}
           onDeleteChat={(chatId) => void handleDeleteChat(chatId)}
           onNewProject={() => {
-            if (!showFocus && !showSources) {
+            if (!showFocus && !showSources && projectFocus === undefined) {
+              setCreateIncludeChat(undefined)
               setProjectDialog(null)
             }
           }}
           onEditProject={(project) => {
             if (!showFocus && !showSources) {
+              setCreateIncludeChat(undefined)
               setProjectDialog(project)
             }
           }}
           onDeleteProject={(projectId) => void handleDeleteProject(projectId)}
           onOpenSources={handleOpenSources}
+          onOpenProjectFocus={handleOpenProjectFocus}
         />
         <section
           className="flex min-w-0 flex-1 flex-col gap-3"
@@ -976,7 +1039,11 @@ function Chat() {
             />
           ) : showFocus ? (
             <>
-              {selected !== undefined ? <FocusRecap chatId={selected.chat.id} /> : undefined}
+              {showProjectFocus && projectFocus !== undefined ? (
+                <ProjectFocusRecap projectId={projectFocus.id} />
+              ) : selected !== undefined ? (
+                <FocusRecap chatId={selected.chat.id} />
+              ) : undefined}
               <PracticeFocus
                 problem={practice}
                 busy={practiceFocusBusy}
@@ -1116,6 +1183,20 @@ function Chat() {
                         ? 'Resume practice'
                         : 'Practice'}
                     </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => {
+                        setCreateIncludeChat({
+                          id: selected.chat.id,
+                          title: selected.chat.title,
+                        })
+                        setProjectDialog(null)
+                      }}
+                    >
+                      Start Project
+                    </Button>
                     {showFeedbackRetry ? (
                       <Button
                         type="button"
@@ -1168,7 +1249,11 @@ function Chat() {
       {projectDialog !== undefined ? (
         <ProjectDialog
           project={projectDialog ?? undefined}
-          onClose={() => setProjectDialog(undefined)}
+          includeFromChat={projectDialog === null ? createIncludeChat : undefined}
+          onClose={() => {
+            setCreateIncludeChat(undefined)
+            setProjectDialog(undefined)
+          }}
           onDraft={(input: ProjectDraftRequest) => draftProject(input)}
           onSave={handleSaveProject}
         />

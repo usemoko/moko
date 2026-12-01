@@ -2,6 +2,7 @@ import {
   ChatEvent,
   PracticeProblem,
   Project,
+  ProjectCreateRequest,
   ProjectPlan,
   type ChatConfirmationRequiredPayload,
   type ChatDoneGrounding,
@@ -212,9 +213,14 @@ async function draftProject(input: ProjectDraftRequest): Promise<ProjectPlan> {
   return ProjectPlan.assert(await response.json())
 }
 
-/** Persists a reviewed Project plan as a new Project. */
-async function createProject(plan: ProjectPlan): Promise<Project> {
-  const response = await agentClient.projects.$post({ json: plan })
+/** Persists a reviewed Project plan as a new Project; optional include moves a Standalone chat. */
+async function createProject(
+  plan: ProjectPlan,
+  options?: { includeChatId?: string },
+): Promise<Project> {
+  const body: ProjectCreateRequest =
+    options?.includeChatId === undefined ? plan : { ...plan, includeChatId: options.includeChatId }
+  const response = await agentClient.projects.$post({ json: body })
   if (!response.ok) throw await sidecarError(response)
   return Project.assert(await response.json())
 }

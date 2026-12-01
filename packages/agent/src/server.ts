@@ -87,6 +87,8 @@ function createApp(services: AgentServices) {
     .patch('/projects/:projectId', ...handlers.projects.update)
     .delete('/projects/:projectId', ...handlers.projects.delete)
     .post('/projects/:projectId/chats', ...handlers.projects.createChat)
+    .get('/projects/:projectId/focus', ...handlers.focus.readProject)
+    .post('/projects/:projectId/focus/refresh', ...handlers.focus.refreshProject)
     .get('/projects/:projectId/sources', ...handlers.sources.list)
     .post('/projects/:projectId/sources', ...handlers.sources.create)
     .post('/projects/:projectId/sources/preview', ...handlers.sources.preview)

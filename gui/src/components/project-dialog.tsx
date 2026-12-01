@@ -14,17 +14,19 @@ import { useId, useState } from 'react'
 import type { Project, ProjectDraftRequest, ProjectPlan } from '../lib/chat'
 
 /**
- * Centred Project create / Goal & path dialog (ticket #92). Mounted only while
- * open. Create: goal entry → editable draft review → explicit save. Edit: goal
- * and path stay editable; a path suggestion is always driven by the learner's
- * current goal text (skip restores prior path and next step; clear drops path).
+ * Centred Project create / Goal & path dialog (tickets #92, #93). Mounted only
+ * while open. Create: goal → draft review → save; optional includeFromChat
+ * requires an explicit include/exclude before Create. Edit: goal and path stay
+ * editable; path suggestion always uses the learner's current goal text.
  */
 
 interface ProjectDialogProps {
   project?: Project
+  /** When creating from a Standalone chat, require include/exclude choice (#93). */
+  includeFromChat?: { id: string; title: string }
   onClose: () => void
   onDraft: (input: ProjectDraftRequest) => Promise<ProjectPlan>
-  onSave: (plan: ProjectPlan) => Promise<void>
+  onSave: (plan: ProjectPlan, options?: { includeChatId?: string }) => Promise<void>
 }
 
 function pathToText(path: string[]): string {
@@ -38,7 +40,7 @@ function textToPath(text: string): string[] {
     .filter((step) => step.length > 0)
 }
 
-function ProjectDialog({ project, onClose, onDraft, onSave }: ProjectDialogProps) {
+function ProjectDialog({ project, includeFromChat, onClose, onDraft, onSave }: ProjectDialogProps) {
   const id = useId()
   const editing = project !== undefined
 
@@ -54,11 +56,14 @@ function ProjectDialog({ project, onClose, onDraft, onSave }: ProjectDialogProps
   >(undefined)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>(undefined)
+  // undefined until the learner picks; required when includeFromChat is set.
+  const [includeChoice, setIncludeChoice] = useState<'include' | 'exclude' | undefined>(undefined)
 
   const goalTrimmed = goal.trim()
   const titleTrimmed = title.trim()
   const canDraft = goalTrimmed.length > 0 && !busy
-  const canSave = goalTrimmed.length > 0 && titleTrimmed.length > 0 && !busy
+  const includeReady = includeFromChat === undefined || includeChoice !== undefined
+  const canSave = goalTrimmed.length > 0 && titleTrimmed.length > 0 && includeReady && !busy
   const goalChanged = editing && goalTrimmed !== project.goal.trim()
   const suggestionPending = beforeSuggestion !== undefined
 
@@ -100,12 +105,19 @@ function ProjectDialog({ project, onClose, onDraft, onSave }: ProjectDialogProps
     setBusy(true)
     setError(undefined)
     try {
-      await onSave({
-        title: titleTrimmed,
-        goal: goalTrimmed,
-        path: textToPath(pathText),
-        nextStep: nextStep.trim().length > 0 ? nextStep.trim() : null,
-      })
+      const options =
+        includeFromChat !== undefined && includeChoice === 'include'
+          ? { includeChatId: includeFromChat.id }
+          : undefined
+      await onSave(
+        {
+          title: titleTrimmed,
+          goal: goalTrimmed,
+          path: textToPath(pathText),
+          nextStep: nextStep.trim().length > 0 ? nextStep.trim() : null,
+        },
+        options,
+      )
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
       setBusy(false)
@@ -224,6 +236,50 @@ function ProjectDialog({ project, onClose, onDraft, onSave }: ProjectDialogProps
                 </FieldDescription>
               ) : undefined}
             </Field>
+
+            {includeFromChat !== undefined ? (
+              <fieldset className="grid gap-2">
+                <legend className="text-sm font-medium">This chat</legend>
+                <p className="text-sm text-muted-foreground">
+                  Include “
+                  {includeFromChat.title.trim().length > 0
+                    ? includeFromChat.title
+                    : 'Untitled chat'}
+                  ” in the Project? Included chats keep practice and attempts; chat-shared material
+                  does not become a Project source.
+                </p>
+                <div className="flex flex-col gap-2">
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name={`${id}-include`}
+                      value="include"
+                      checked={includeChoice === 'include'}
+                      disabled={busy}
+                      onChange={() => setIncludeChoice('include')}
+                    />
+                    Include this chat
+                  </label>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name={`${id}-include`}
+                      value="exclude"
+                      checked={includeChoice === 'exclude'}
+                      disabled={busy}
+                      onChange={() => setIncludeChoice('exclude')}
+                    />
+                    Start without this chat
+                  </label>
+                </div>
+                {includeChoice === undefined ? (
+                  <p className="text-sm text-muted-foreground">
+                    Choose whether to include the chat before creating.
+                  </p>
+                ) : undefined}
+              </fieldset>
+            ) : undefined}
+
             <Field>
               <FieldLabel htmlFor={`${id}-path`}>
                 {suggestionPending ? 'Suggested path update' : 'Suggested path'}{' '}

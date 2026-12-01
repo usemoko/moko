@@ -1,8 +1,20 @@
 /**
- * Model JSON parse + claim/next-step filtering for Standalone Focus (#90).
+ * Model JSON parse + claim/next-step filtering for Standalone Focus (#90)
+ * and Project Focus (#93).
  */
-import { FocusModelClaim, FocusModelNextStep, FocusModelOutput } from '@moko/agent-contract/focus'
-import type { FocusClaim, FocusNextStep, FocusNextStepKind } from '@moko/agent-contract/focus'
+import {
+  FocusModelClaim,
+  FocusModelNextStep,
+  FocusModelOutput,
+  ProjectFocusModelClaim,
+  ProjectFocusModelOutput,
+} from '@moko/agent-contract/focus'
+import type {
+  FocusClaim,
+  FocusNextStep,
+  FocusNextStepKind,
+  ProjectFocusClaim,
+} from '@moko/agent-contract/focus'
 
 import { isSqlNull, JSON_NULL, stripJsonFence } from './focus-json.js'
 
@@ -123,7 +135,14 @@ function claimFromEntry(entry: unknown, allowedAttempts: Set<string>): FocusClai
     return
   }
   const attemptIds = uniqueAllowedIds(parsed.attemptIds, allowedAttempts)
-  return attemptIds.length === 0 ? undefined : { text, attemptIds }
+  if (attemptIds.length === 0) {
+    return
+  }
+  const claim: FocusClaim = { text, attemptIds }
+  if (parsed.uncertain === true) {
+    claim.uncertain = true
+  }
+  return claim
 }
 
 /**
@@ -188,13 +207,20 @@ function storedClaimEntry(entry: unknown): FocusClaim | undefined {
   if (!entry || typeof entry !== 'object') {
     return
   }
-  const record = entry as { text?: unknown; attemptIds?: unknown }
+  const record = entry as { text?: unknown; attemptIds?: unknown; uncertain?: unknown }
   if (typeof record.text !== 'string' || !Array.isArray(record.attemptIds)) {
     return
   }
   const text = record.text.trim()
   const attemptIds = record.attemptIds.filter((id): id is string => typeof id === 'string')
-  return text.length > 0 && attemptIds.length > 0 ? { text, attemptIds } : undefined
+  if (text.length === 0 || attemptIds.length === 0) {
+    return
+  }
+  const claim: FocusClaim = { text, attemptIds }
+  if (record.uncertain === true) {
+    claim.uncertain = true
+  }
+  return claim
 }
 
 /**
@@ -264,8 +290,178 @@ function parseModelReplyJson(rawJson: string): ModelReplyResult {
   }
 }
 
+/** Inferred project model-output shape from the contract schema value. */
+type ProjectModelOutput = typeof ProjectFocusModelOutput.infer
+/** Inferred project model-claim shape from the contract schema value. */
+type ProjectModelClaim = typeof ProjectFocusModelClaim.infer
+
+/**
+ * @param {unknown} raw - project model output
+ * @returns {ProjectModelOutput | undefined} validated
+ */
+function asProjectModelOutput(raw: unknown): ProjectModelOutput | undefined {
+  // oxlint-disable-next-line new-cap -- arktype schema is a callable validator
+  const out = ProjectFocusModelOutput(raw)
+  if (out && typeof out === 'object' && 'claims' in out && Array.isArray(out.claims)) {
+    return out
+  }
+}
+
+/**
+ * @param {unknown} raw - one project model claim
+ * @returns {ProjectModelClaim | undefined} validated claim shape
+ */
+function asProjectModelClaim(raw: unknown): ProjectModelClaim | undefined {
+  // oxlint-disable-next-line new-cap -- arktype schema is a callable validator
+  const out = ProjectFocusModelClaim(raw)
+  if (
+    out &&
+    typeof out === 'object' &&
+    'text' in out &&
+    'attemptIds' in out &&
+    'work' in out &&
+    'role' in out &&
+    typeof out.text === 'string' &&
+    Array.isArray(out.attemptIds) &&
+    typeof out.work === 'string' &&
+    typeof out.role === 'string'
+  ) {
+    return out
+  }
+}
+
+/**
+ * @param {string} work - trimmed work label
+ * @returns {work is ProjectFocusClaim['work']} whether work is allowed
+ */
+function isProjectWork(work: string): work is ProjectFocusClaim['work'] {
+  return work === 'independent' || work === 'assisted'
+}
+
+/**
+ * @param {string} role - trimmed role label
+ * @returns {role is ProjectFocusClaim['role']} whether role is allowed
+ */
+function isProjectRole(role: string): role is ProjectFocusClaim['role'] {
+  return role === 'progress' || role === 'groundwork' || role === 'uncertainty'
+}
+
+/**
+ * @param {unknown} entry - one project model claim
+ * @param {Set<string>} allowedAttempts - project attempt ids
+ * @returns {ProjectFocusClaim | undefined} accepted claim
+ */
+function projectClaimFromEntry(
+  entry: unknown,
+  allowedAttempts: Set<string>,
+  workByAttempt?: Map<string, 'independent' | 'assisted'>,
+): ProjectFocusClaim | undefined {
+  const parsed = asProjectModelClaim(entry)
+  if (parsed === undefined) {
+    return
+  }
+  const text = labelSelfAssessment(parsed.text)
+  if (text.length === 0 || isForbiddenClaim(text)) {
+    return
+  }
+  const work = parsed.work.trim()
+  const role = parsed.role.trim()
+  if (!isProjectWork(work) || !isProjectRole(role)) {
+    return
+  }
+  const attemptIds = uniqueAllowedIds(parsed.attemptIds, allowedAttempts)
+  if (attemptIds.length === 0) {
+    return
+  }
+  if (workByAttempt !== undefined) {
+    for (const id of attemptIds) {
+      const actual = workByAttempt.get(id)
+      if (actual !== undefined && actual !== work) {
+        return
+      }
+    }
+  }
+  const claim: ProjectFocusClaim = {
+    text,
+    attemptIds,
+    work,
+    role,
+  }
+  if (parsed.uncertain === true || role === 'uncertainty') {
+    claim.uncertain = true
+  }
+  return claim
+}
+
+/**
+ * Keep cited Project Focus claims with work + role.
+ *
+ * @param {unknown[]} rawClaims - model claims
+ * @param {Set<string>} allowedAttempts - project attempts
+ * @returns {ProjectFocusClaim[]} filtered claims
+ */
+function filterProjectClaims(
+  rawClaims: unknown[],
+  allowedAttempts: Set<string>,
+  workByAttempt?: Map<string, 'independent' | 'assisted'>,
+): ProjectFocusClaim[] {
+  return rawClaims.flatMap((entry) => {
+    const claim = projectClaimFromEntry(entry, allowedAttempts, workByAttempt)
+    return claim === undefined ? [] : [claim]
+  })
+}
+
+/**
+ * Parse model reply into Project Focus model output.
+ *
+ * @param {string} rawJson - model text
+ * @returns {{ ok: true, value: typeof ProjectFocusModelOutput.infer } | { ok: false, error: string }}
+ */
+function parseProjectModelReplyJson(rawJson: string) {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(stripJsonFence(rawJson))
+  } catch {
+    return { ok: false as const, error: 'Focus model output was not valid JSON.' }
+  }
+  const value = asProjectModelOutput(parsed)
+  if (value === undefined) {
+    return { ok: false as const, error: 'Focus model output did not match the expected shape.' }
+  }
+  return { ok: true as const, value }
+}
+
+/**
+ * @param {string} raw - claims_json
+ * @returns {ProjectFocusClaim[]} recovered claims
+ */
+function parseStoredProjectClaims(raw: string): ProjectFocusClaim[] {
+  try {
+    const value: unknown = JSON.parse(raw)
+    if (!Array.isArray(value)) {
+      return []
+    }
+    // Recover with a permissive allow-set from the stored ids; live reads re-filter.
+    const allowed = new Set<string>()
+    for (const entry of value) {
+      if (!entry || typeof entry !== 'object' || !('attemptIds' in entry)) continue
+      const ids = (entry as { attemptIds: unknown }).attemptIds
+      if (!Array.isArray(ids)) continue
+      for (const id of ids) {
+        if (typeof id === 'string') allowed.add(id)
+      }
+    }
+    return filterProjectClaims(value, allowed)
+  } catch {
+    return []
+  }
+}
+
 export {
   filterClaims,
+  filterProjectClaims,
+  parseProjectModelReplyJson,
+  parseStoredProjectClaims,
   isForbiddenClaim,
   labelSelfAssessment,
   parseModelReplyJson,

@@ -1,9 +1,9 @@
 /**
- * Standalone Focus store (#90): last valid model interpretation per chat,
- * local activity summary, citation/forbidden filtering, and next-step kind.
+ * Focus store: Standalone (#90) and Project (#93) interpretations.
  *
  * Wire via {@link createFocusStore} on the shared db; call {@link migrateFocus}
- * from the learning schema ladder (v6).
+ * from the learning schema ladder (v6) and {@link migrateProjectFocus} (v10
+ * immediately after #98 v9 on this integrate branch).
  */
 /* oxlint-disable import/no-nodejs-modules -- learning store is Node/SQLite only */
 import type { DatabaseSync } from 'node:sqlite'
@@ -13,9 +13,11 @@ import type {
   FocusModelOutput,
   FocusNextStep,
   FocusResponse,
+  ProjectFocusClaim,
+  ProjectFocusResponse,
 } from '@moko/agent-contract/focus'
 
-import type { ChatScopeRow, MessageEvidenceRow } from './focus-activity.js'
+import type { ChatScopeRow, MessageEvidenceRow, PracticeEvidenceRow } from './focus-activity.js'
 import {
   deriveActivity,
   hasExplicitRequest,
@@ -24,20 +26,32 @@ import {
 } from './focus-activity.js'
 import {
   attemptIdsInChat,
+  attemptIdsInProject,
   buildEvidencePayload,
+  buildProjectEvidencePayload,
   isStandalone,
   loadChat,
   loadMessages,
   loadProblems,
+  loadProject,
+  loadProjectChats,
+  loadProjectMessages,
+  loadProjectProblems,
+  parsePathJson,
+  projectAsChatScope,
   readStored,
+  readStoredProject,
 } from './focus-evidence.js'
 import { JSON_NULL } from './focus-json.js'
 import {
   filterClaims,
+  filterProjectClaims,
   parseModelReplyJson,
   parseNextStep,
+  parseProjectModelReplyJson,
   parseStoredClaims,
   parseStoredNextStep,
+  parseStoredProjectClaims,
 } from './focus-model.js'
 
 /** Attribution stamped when a refresh persists a valid interpretation. */
@@ -64,6 +78,28 @@ interface FocusStore {
     rawJson: string,
     attribution: FocusAttribution,
   ) => string | undefined
+  /** Project Focus offline recap; undefined when the project is missing. */
+  readonly readProject: (projectId: string) => ProjectFocusResponse | undefined
+  /**
+   * Project evidence JSON + goal snapshot for refresh. Undefined when the
+   * project is missing. Scope is this Project only (no cross-Project reuse
+   * until #99). Caller must pass `goal` back into save so a mid-refresh goal
+   * change cannot stamp claims under the new goal.
+   */
+  readonly modelInputProject: (projectId: string) => { evidence: string; goal: string } | undefined
+  /**
+   * Persist Project Focus model JSON for `expectedGoal`. Undefined on success;
+   * error string when rejected (store unchanged), including when the live goal
+   * no longer matches `expectedGoal`.
+   */
+  readonly saveProjectModelOutput: (
+    projectId: string,
+    rawJson: string,
+    attribution: FocusAttribution,
+    expectedGoal: string,
+  ) => string | undefined
+  /** Drop stored Project interpretation (e.g. after goal change). */
+  readonly clearProject: (projectId: string) => void
 }
 
 /**
@@ -79,6 +115,28 @@ function migrateFocus(db: DatabaseSync): void {
       claims_json TEXT NOT NULL,
       next_step_json TEXT,
       generated_at INTEGER,
+      provider TEXT,
+      account TEXT,
+      model TEXT
+    );
+  `)
+}
+
+/**
+ * Project Focus recaps (#93). Integrate as user_version 11 after #98 (9) and
+ * #91 (10); this branch appends as the next ladder step without blank pads.
+ *
+ * @param {DatabaseSync} db - learning database
+ * @returns {void}
+ */
+function migrateProjectFocus(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE project_focus_recaps (
+      project_id TEXT PRIMARY KEY NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      claims_json TEXT NOT NULL,
+      next_step_json TEXT,
+      generated_at INTEGER,
+      goal_at_generation TEXT NOT NULL,
       provider TEXT,
       account TEXT,
       model TEXT
@@ -244,6 +302,189 @@ function saveFocusModelOutput(input: {
 }
 
 /**
+ * @param {DatabaseSync} db - db
+ * @param {string} projectId - project id
+ * @returns {ProjectFocusResponse | undefined} offline project recap
+ */
+
+/**
+ * @param {PracticeEvidenceRow[]} problems - problems
+ * @returns {Map<string, 'independent' | 'assisted'>} attempt work
+ */
+function attemptWorkMap(problems: PracticeEvidenceRow[]): Map<string, 'independent' | 'assisted'> {
+  const map = new Map<string, 'independent' | 'assisted'>()
+  for (const problem of problems) {
+    if (
+      problem.attempt_id &&
+      (problem.attempt_classification === 'independent' ||
+        problem.attempt_classification === 'assisted')
+    ) {
+      map.set(problem.attempt_id, problem.attempt_classification)
+    }
+  }
+  return map
+}
+
+function readProjectFocus(db: DatabaseSync, projectId: string): ProjectFocusResponse | undefined {
+  const project = loadProject(db, projectId)
+  if (project === undefined) {
+    return
+  }
+  const chats = loadProjectChats(db, projectId)
+  const messages = loadProjectMessages(db, projectId)
+  const problems = loadProjectProblems(db, projectId)
+  const scope = projectAsChatScope(project, chats)
+  const stored = readStoredProject(db, projectId)
+  // Goal change: drop prior interpretation until a refresh reassesses.
+  const goalMatches = stored !== undefined && stored.goal_at_generation === project.goal
+  const claims =
+    stored && goalMatches
+      ? filterProjectClaims(
+          parseStoredProjectClaims(stored.claims_json),
+          attemptIdsInProject(db, projectId),
+          attemptWorkMap(problems),
+        )
+      : []
+  const storedStep = stored && goalMatches ? parseStoredNextStep(stored.next_step_json) : JSON_NULL
+  return {
+    focus: {
+      projectId,
+      goal: project.goal,
+      activity: deriveActivity(scope, messages, problems),
+      claims,
+      nextStep: scrubStoredNextStep(scope, messages, storedStep),
+      generatedAt: stored && goalMatches ? (stored.generated_at ?? JSON_NULL) : JSON_NULL,
+    },
+  }
+}
+
+/**
+ * @param {DatabaseSync} db - db
+ * @param {string} projectId - project id
+ * @returns {{ evidence: string; goal: string } | undefined} evidence + goal snapshot
+ */
+function modelInputForProject(
+  db: DatabaseSync,
+  projectId: string,
+): { evidence: string; goal: string } | undefined {
+  const project = loadProject(db, projectId)
+  if (project === undefined) {
+    return
+  }
+  const chats = loadProjectChats(db, projectId)
+  const messages = loadProjectMessages(db, projectId)
+  const problems = loadProjectProblems(db, projectId)
+  const scope = projectAsChatScope(project, chats)
+  return {
+    goal: project.goal,
+    evidence: buildProjectEvidencePayload({
+      project,
+      chats,
+      messages,
+      problems,
+      db,
+      required: requiredNextStepKind(scope, messages, problems),
+      path: parsePathJson(project.path),
+    }),
+  }
+}
+
+/**
+ * @param {object} input - persist project recap
+ * @returns {void}
+ */
+function persistProjectFocusRecap(input: {
+  db: DatabaseSync
+  projectId: string
+  goal: string
+  claims: ProjectFocusClaim[]
+  nextStep: FocusNextStep | null
+  attribution: FocusAttribution
+}): void {
+  const { db, projectId, goal, claims, nextStep, attribution } = input
+  db.prepare(
+    `INSERT INTO project_focus_recaps (
+       project_id, claims_json, next_step_json, generated_at, goal_at_generation, provider, account, model
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(project_id) DO UPDATE SET
+       claims_json = excluded.claims_json,
+       next_step_json = excluded.next_step_json,
+       generated_at = excluded.generated_at,
+       goal_at_generation = excluded.goal_at_generation,
+       provider = excluded.provider,
+       account = excluded.account,
+       model = excluded.model`,
+  ).run(
+    projectId,
+    JSON.stringify(claims),
+    nextStep === JSON_NULL ? JSON_NULL : JSON.stringify(nextStep),
+    Date.now(),
+    goal,
+    attribution.provider,
+    attribution.account,
+    attribution.model,
+  )
+}
+
+/**
+ * @param {object} input - save project model output
+ * @returns {string | undefined} error or undefined
+ */
+function saveProjectFocusModelOutput(input: {
+  db: DatabaseSync
+  projectId: string
+  rawJson: string
+  attribution: FocusAttribution
+  expectedGoal: string
+}): string | undefined {
+  const { db, projectId, rawJson, attribution, expectedGoal } = input
+  const project = loadProject(db, projectId)
+  if (project === undefined) {
+    return 'unknown project'
+  }
+  // Evidence was built for expectedGoal; never stamp under a newer goal.
+  if (project.goal !== expectedGoal) {
+    return 'Project goal changed during Focus refresh.'
+  }
+  const parsed = parseProjectModelReplyJson(rawJson)
+  if (!parsed.ok) {
+    return parsed.error
+  }
+  const chats = loadProjectChats(db, projectId)
+  const messages = loadProjectMessages(db, projectId)
+  const problems = loadProjectProblems(db, projectId)
+  const scope = projectAsChatScope(project, chats)
+  const nextStep = parseNextStep(
+    parsed.value.nextStep ?? JSON_NULL,
+    requiredNextStepKind(scope, messages, problems),
+  )
+  if (nextStep === undefined) {
+    return 'Focus next step did not match the required kind.'
+  }
+  persistProjectFocusRecap({
+    db,
+    projectId,
+    goal: expectedGoal,
+    claims: filterProjectClaims(
+      parsed.value.claims,
+      attemptIdsInProject(db, projectId),
+      attemptWorkMap(problems),
+    ),
+    nextStep,
+    attribution,
+  })
+}
+
+/**
+ * @param {DatabaseSync} db - db
+ * @param {string} projectId - project id
+ * @returns {void}
+ */
+function clearProjectFocus(db: DatabaseSync, projectId: string): void {
+  db.prepare(`DELETE FROM project_focus_recaps WHERE project_id = ?`).run(projectId)
+}
+
+/**
  * @param {DatabaseSync} db - learning database
  * @returns {FocusStore} focus store API
  */
@@ -253,8 +494,13 @@ function createFocusStore(db: DatabaseSync): FocusStore {
     modelInput: (chatId) => modelInputForChat(db, chatId),
     saveModelOutput: (chatId, rawJson, attribution) =>
       saveFocusModelOutput({ db, chatId, rawJson, attribution }),
+    readProject: (projectId) => readProjectFocus(db, projectId),
+    modelInputProject: (projectId) => modelInputForProject(db, projectId),
+    saveProjectModelOutput: (projectId, rawJson, attribution, expectedGoal) =>
+      saveProjectFocusModelOutput({ db, projectId, rawJson, attribution, expectedGoal }),
+    clearProject: (projectId) => clearProjectFocus(db, projectId),
   }
 }
 
-export { createFocusStore, migrateFocus }
+export { createFocusStore, migrateFocus, migrateProjectFocus }
 export type { FocusAttribution, FocusStore }
