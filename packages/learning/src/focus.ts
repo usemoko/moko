@@ -14,13 +14,14 @@ import type {
   FocusClaim,
   FocusModelOutput,
   FocusNextStep,
+  FocusNextStepKind,
   FocusResponse,
   ProjectFocusClaim,
   ProjectFocusResponse,
 } from '@moko/agent-contract/focus'
 
 import { attemptChatId, projectAttempt } from './attempt-projection.js'
-import type { ChatScopeRow, MessageEvidenceRow, PracticeEvidenceRow } from './focus-activity.js'
+import type { ChatScopeRow, MessageEvidenceRow } from './focus-activity.js'
 import {
   deriveActivity,
   hasExplicitRequest,
@@ -56,12 +57,34 @@ import {
   parseStoredNextStep,
   parseStoredProjectClaims,
 } from './focus-model.js'
+import type { ProjectAttemptEvidence } from './focus-model.js'
+import { createReuseStore } from './reuse.js'
+import type { ReuseAttempt, ReuseStore } from './reuse.js'
 
 /** Attribution stamped when a refresh persists a valid interpretation. */
 interface FocusAttribution {
   provider: string
   account: string
   model: string
+}
+
+interface ProjectFocusInput {
+  evidence: string
+  projectId: string
+  goal: string
+  required: FocusNextStepKind | null
+  attempts: ReadonlyMap<string, ProjectAttemptEvidence>
+}
+
+interface DiscussionReference {
+  claimText: string
+  attemptIds: string[]
+}
+
+interface ProjectDiscussion {
+  claim: ProjectFocusClaim
+  attempts: FocusAttemptInspect[]
+  reuseDependencies: Pick<ReuseAttempt, 'attemptId' | 'originProjectId' | 'originProject'>[]
 }
 
 interface FocusStore {
@@ -84,22 +107,22 @@ interface FocusStore {
   /** Project Focus offline recap; undefined when the project is missing. */
   readonly readProject: (projectId: string) => ProjectFocusResponse | undefined
   /**
-   * Project evidence JSON + goal snapshot for refresh. Undefined when the
-   * project is missing. Scope is this Project only (no cross-Project reuse
-   * until #99). Caller must pass `goal` back into save so a mid-refresh goal
-   * change cannot stamp claims under the new goal.
+   * Project evidence JSON and its citation/goal snapshot. Only pass reuse
+   * selected and approved for the recipient account.
    */
-  readonly modelInputProject: (projectId: string) => { evidence: string; goal: string } | undefined
+  readonly modelInputProject: (
+    projectId: string,
+    reuseAttempts?: readonly ReuseAttempt[],
+  ) => ProjectFocusInput | undefined
   /**
-   * Persist Project Focus model JSON for `expectedGoal`. Undefined on success;
-   * error string when rejected (store unchanged), including when the live goal
-   * no longer matches `expectedGoal`.
+   * Persist only against the evidence that went out, if the goal and all
+   * dependencies are still live.
    */
   readonly saveProjectModelOutput: (
     projectId: string,
     rawJson: string,
     attribution: FocusAttribution,
-    expectedGoal: string,
+    snapshot: ProjectFocusInput,
   ) => string | undefined
   /** Drop stored Project interpretation (e.g. after goal change). */
   readonly clearProject: (projectId: string) => void
@@ -108,6 +131,10 @@ interface FocusStore {
    * Same shape {@link projectAttempt} — no solution/draft/sources/messages.
    */
   readonly inspectAttempt: (chatId: string, attemptId: string) => FocusAttemptInspect | undefined
+  readonly inspectProjectAttempt: (
+    projectId: string,
+    attemptId: string,
+  ) => FocusAttemptInspect | undefined
   /**
    * Validate a Focus discuss reference: claim text + attempt ids must match a
    * stored claim on this Standalone chat. Returns claim + attempt projections
@@ -117,12 +144,22 @@ interface FocusStore {
     chatId: string,
     reference: { claimText: string; attemptIds: string[] },
   ) => { claim: FocusClaim; attempts: FocusAttemptInspect[] } | undefined
+  readonly resolveProjectDiscussion: (
+    projectId: string,
+    reference: DiscussionReference,
+  ) => ProjectDiscussion | undefined
   /**
    * Challenge revision: replace claims; nextStep may be null to withdraw a
    * recommendation. Never mutates attempts, help, or original feedback.
    */
   readonly reviseFromChallenge: (
     chatId: string,
+    rawJson: string,
+    attribution: FocusAttribution,
+  ) => string | undefined
+  readonly reviseProjectFromChallenge: (
+    projectId: string,
+    reference: DiscussionReference,
     rawJson: string,
     attribution: FocusAttribution,
   ) => string | undefined
@@ -327,31 +364,46 @@ function saveFocusModelOutput(input: {
   return commitValidatedOutput({ db, chatId, chat, model: parsed.value, attribution })
 }
 
-/**
- * @param {DatabaseSync} db - db
- * @param {string} projectId - project id
- * @returns {ProjectFocusResponse | undefined} offline project recap
- */
-
-/**
- * @param {PracticeEvidenceRow[]} problems - problems
- * @returns {Map<string, 'independent' | 'assisted'>} attempt work
- */
-function attemptWorkMap(problems: PracticeEvidenceRow[]): Map<string, 'independent' | 'assisted'> {
-  const map = new Map<string, 'independent' | 'assisted'>()
-  for (const problem of problems) {
-    if (
-      problem.attempt_id &&
-      (problem.attempt_classification === 'independent' ||
-        problem.attempt_classification === 'assisted')
-    ) {
-      map.set(problem.attempt_id, problem.attempt_classification)
-    }
+function reusedAttemptEvidence(attempt: ReuseAttempt): ProjectAttemptEvidence {
+  return {
+    work: attempt.classification,
+    reuse: {
+      origin: {
+        attemptId: attempt.attemptId,
+        projectId: attempt.originProjectId,
+        projectLabel: attempt.originProject,
+      },
+      directGoal: attempt.directGoal,
+    },
   }
-  return map
 }
 
-function readProjectFocus(db: DatabaseSync, projectId: string): ProjectFocusResponse | undefined {
+function readCurrentProjectInterpretation(
+  db: DatabaseSync,
+  reuse: ReuseStore,
+  projectId: string,
+  goal: string,
+) {
+  const stored = readStoredProject(db, projectId)
+  if (stored === undefined || stored.goal_at_generation !== goal) return
+  const ownAttempts = attemptIdsInProject(db, projectId)
+  const dependencyIds = reuse.focusDependencyIds(projectId)
+  const dependencies = new Set(dependencyIds)
+  const claims = parseStoredProjectClaims(stored.claims_json).filter((claim) =>
+    claim.attemptIds.every(
+      (id) =>
+        ownAttempts.has(id) ||
+        (dependencies.has(id) && claim.reuseOrigins?.some((origin) => origin.attemptId === id)),
+    ),
+  )
+  return { stored, ownAttempts, dependencyIds, claims }
+}
+
+function readProjectFocus(
+  db: DatabaseSync,
+  reuse: ReuseStore,
+  projectId: string,
+): ProjectFocusResponse | undefined {
   const project = loadProject(db, projectId)
   if (project === undefined) {
     return
@@ -360,57 +412,58 @@ function readProjectFocus(db: DatabaseSync, projectId: string): ProjectFocusResp
   const messages = loadProjectMessages(db, projectId)
   const problems = loadProjectProblems(db, projectId)
   const scope = projectAsChatScope(project, chats)
-  const stored = readStoredProject(db, projectId)
-  // Goal change: drop prior interpretation until a refresh reassesses.
-  const goalMatches = stored !== undefined && stored.goal_at_generation === project.goal
-  const claims =
-    stored && goalMatches
-      ? filterProjectClaims(
-          parseStoredProjectClaims(stored.claims_json),
-          attemptIdsInProject(db, projectId),
-          attemptWorkMap(problems),
-        )
-      : []
-  const storedStep = stored && goalMatches ? parseStoredNextStep(stored.next_step_json) : JSON_NULL
+  const interpretation = readCurrentProjectInterpretation(db, reuse, projectId, project.goal)
+  const stored = interpretation?.stored
+  const storedStep = stored ? parseStoredNextStep(stored.next_step_json) : JSON_NULL
   return {
     focus: {
       projectId,
       goal: project.goal,
       activity: deriveActivity(scope, messages, problems),
-      claims,
+      claims: interpretation?.claims ?? [],
       nextStep: scrubStoredNextStep(scope, messages, storedStep),
-      generatedAt: stored && goalMatches ? (stored.generated_at ?? JSON_NULL) : JSON_NULL,
+      generatedAt: stored?.generated_at ?? JSON_NULL,
     },
   }
 }
 
-/**
- * @param {DatabaseSync} db - db
- * @param {string} projectId - project id
- * @returns {{ evidence: string; goal: string } | undefined} evidence + goal snapshot
- */
 function modelInputForProject(
   db: DatabaseSync,
   projectId: string,
-): { evidence: string; goal: string } | undefined {
+  reuseAttempts: readonly ReuseAttempt[] = [],
+): ProjectFocusInput | undefined {
   const project = loadProject(db, projectId)
   if (project === undefined) {
     return
   }
   const chats = loadProjectChats(db, projectId)
-  const messages = loadProjectMessages(db, projectId)
+  const messages = loadProjectMessages(db, projectId, true)
   const problems = loadProjectProblems(db, projectId)
   const scope = projectAsChatScope(project, chats)
+  const required = requiredNextStepKind(scope, messages, problems)
+  const attempts = new Map<string, ProjectAttemptEvidence>()
+  for (const problem of problems) {
+    if (problem.attempt_id !== null && problem.attempt_classification !== null) {
+      attempts.set(problem.attempt_id, { work: problem.attempt_classification })
+    }
+  }
+  for (const attempt of reuseAttempts) {
+    attempts.set(attempt.attemptId, reusedAttemptEvidence(attempt))
+  }
   return {
+    projectId,
     goal: project.goal,
+    required,
+    attempts,
     evidence: buildProjectEvidencePayload({
       project,
       chats,
       messages,
       problems,
       db,
-      required: requiredNextStepKind(scope, messages, problems),
+      required,
       path: parsePathJson(project.path),
+      reuseAttempts,
     }),
   }
 }
@@ -452,52 +505,54 @@ function persistProjectFocusRecap(input: {
   )
 }
 
+function transactProjectFocus(
+  db: DatabaseSync,
+  write: () => string | undefined,
+): string | undefined {
+  db.exec('SAVEPOINT project_focus_write')
+  try {
+    const error = write()
+    if (error !== undefined) db.exec('ROLLBACK TO project_focus_write')
+    return error
+  } catch (error) {
+    db.exec('ROLLBACK TO project_focus_write')
+    throw error
+  } finally {
+    db.exec('RELEASE project_focus_write')
+  }
+}
+
 /**
  * @param {object} input - save project model output
  * @returns {string | undefined} error or undefined
  */
 function saveProjectFocusModelOutput(input: {
   db: DatabaseSync
+  reuse: ReuseStore
   projectId: string
   rawJson: string
   attribution: FocusAttribution
-  expectedGoal: string
+  snapshot: ProjectFocusInput
 }): string | undefined {
-  const { db, projectId, rawJson, attribution, expectedGoal } = input
-  const project = loadProject(db, projectId)
-  if (project === undefined) {
-    return 'unknown project'
-  }
-  // Evidence was built for expectedGoal; never stamp under a newer goal.
-  if (project.goal !== expectedGoal) {
-    return 'Project goal changed during Focus refresh.'
-  }
+  const { db, reuse, projectId, rawJson, attribution, snapshot } = input
   const parsed = parseProjectModelReplyJson(rawJson)
   if (!parsed.ok) {
     return parsed.error
   }
-  const chats = loadProjectChats(db, projectId)
-  const messages = loadProjectMessages(db, projectId)
-  const problems = loadProjectProblems(db, projectId)
-  const scope = projectAsChatScope(project, chats)
-  const nextStep = parseNextStep(
-    parsed.value.nextStep ?? JSON_NULL,
-    requiredNextStepKind(scope, messages, problems),
-  )
+  const nextStep = parseNextStep(parsed.value.nextStep ?? JSON_NULL, snapshot.required)
   if (nextStep === undefined) {
     return 'Focus next step did not match the required kind.'
   }
-  persistProjectFocusRecap({
-    db,
-    projectId,
-    goal: expectedGoal,
-    claims: filterProjectClaims(
-      parsed.value.claims,
-      attemptIdsInProject(db, projectId),
-      attemptWorkMap(problems),
-    ),
-    nextStep,
-    attribution,
+  const claims = filterProjectClaims(parsed.value.claims, snapshot.attempts)
+  return transactProjectFocus(db, () => {
+    const project = loadProject(db, projectId)
+    if (project === undefined || snapshot.projectId !== projectId) return 'unknown project'
+    if (project.goal !== snapshot.goal) return 'Project goal changed during Focus refresh.'
+    persistProjectFocusRecap({ db, projectId, goal: snapshot.goal, claims, nextStep, attribution })
+    // The interpretation and next step can depend on evidence even if it wasn't cited.
+    if (!reuse.replaceFocusDependencies(projectId, [...snapshot.attempts.keys()])) {
+      return 'Focus evidence changed during refresh.'
+    }
   })
 }
 
@@ -522,6 +577,30 @@ function inspectAttemptForChat(
     return
   }
   return projectAttempt(db, attemptId)
+}
+
+function inspectAttemptForProject(
+  db: DatabaseSync,
+  reuse: ReuseStore,
+  projectId: string,
+  attemptId: string,
+): FocusAttemptInspect | undefined {
+  const project = loadProject(db, projectId)
+  const chatId = attemptChatId(db, attemptId)
+  if (project === undefined || chatId === undefined) return
+  const originProjectId = loadChat(db, chatId)?.project_id
+  if (originProjectId === projectId) return projectAttempt(db, attemptId)
+  if (originProjectId === undefined || originProjectId === null) return
+
+  const interpretation = readCurrentProjectInterpretation(db, reuse, projectId, project.goal)
+  const cited = interpretation?.claims.some(
+    (claim) =>
+      claim.attemptIds.includes(attemptId) &&
+      claim.reuseOrigins?.some(
+        (origin) => origin.attemptId === attemptId && origin.projectId === originProjectId,
+      ),
+  )
+  if (cited) return projectAttempt(db, attemptId)
 }
 
 /**
@@ -584,6 +663,50 @@ function resolveDiscussionForChat(
   return { claim, attempts }
 }
 
+function readProjectDiscussion(
+  db: DatabaseSync,
+  reuse: ReuseStore,
+  projectId: string,
+  reference: DiscussionReference,
+) {
+  const project = loadProject(db, projectId)
+  if (project === undefined) return
+  const interpretation = readCurrentProjectInterpretation(db, reuse, projectId, project.goal)
+  if (interpretation === undefined) return
+  const { claims } = interpretation
+  const index = claims.findIndex(
+    (entry) =>
+      entry.text === reference.claimText && sameAttemptIds(entry.attemptIds, reference.attemptIds),
+  )
+  const claim = claims[index]
+  if (claim !== undefined) return { ...interpretation, goal: project.goal, index, claim }
+}
+
+function resolveDiscussionForProject(
+  db: DatabaseSync,
+  reuse: ReuseStore,
+  projectId: string,
+  reference: DiscussionReference,
+): ProjectDiscussion | undefined {
+  const current = readProjectDiscussion(db, reuse, projectId, reference)
+  if (current === undefined) return
+  const attempts: FocusAttemptInspect[] = []
+  for (const id of current.claim.attemptIds) {
+    const attempt = projectAttempt(db, id)
+    if (attempt === undefined) return
+    attempts.push(attempt)
+  }
+  const reuseDependencies: ProjectDiscussion['reuseDependencies'] = []
+  for (const id of current.dependencyIds) {
+    if (current.ownAttempts.has(id)) continue
+    const attempt = reuse.projectForReuse(projectId, id)
+    if (attempt === undefined) return
+    const { attemptId, originProjectId, originProject } = attempt
+    reuseDependencies.push({ attemptId, originProjectId, originProject })
+  }
+  return { claim: current.claim, attempts, reuseDependencies }
+}
+
 /**
  * Challenge revision: claims filtered; nextStep null always allowed (withdraw).
  * Non-null nextStep still must match the locally required kind when one exists.
@@ -627,6 +750,50 @@ function reviseFocusFromChallenge(input: {
   })
 }
 
+function reviseProjectFocusFromChallenge(input: {
+  db: DatabaseSync
+  reuse: ReuseStore
+  projectId: string
+  reference: DiscussionReference
+  rawJson: string
+  attribution: FocusAttribution
+}): string | undefined {
+  const { db, reuse, projectId, reference, rawJson, attribution } = input
+  const parsed = parseProjectModelReplyJson(rawJson)
+  if (!parsed.ok) return parsed.error
+
+  return transactProjectFocus(db, () => {
+    const current = readProjectDiscussion(db, reuse, projectId, reference)
+    if (current === undefined) return 'This Project Focus claim is no longer current.'
+
+    const attempts = new Map<string, ProjectAttemptEvidence>()
+    for (const id of current.claim.attemptIds) {
+      if (current.ownAttempts.has(id)) {
+        const attempt = projectAttempt(db, id)
+        if (attempt === undefined) return 'This Project Focus attempt is no longer available.'
+        attempts.set(id, { work: attempt.classification })
+      } else {
+        const attempt = reuse.projectForReuse(projectId, id)
+        if (attempt === undefined) return 'This Project Focus attempt is no longer available.'
+        attempts.set(id, reusedAttemptEvidence(attempt))
+      }
+    }
+    const replacements = filterProjectClaims(parsed.value.claims, attempts)
+    if (replacements.length !== parsed.value.claims.length) {
+      return 'Project Focus revision must cite the discussed evidence.'
+    }
+    current.claims.splice(current.index, 1, ...replacements)
+    persistProjectFocusRecap({
+      db,
+      projectId,
+      goal: current.goal,
+      claims: current.claims,
+      nextStep: JSON_NULL,
+      attribution,
+    })
+  })
+}
+
 /**
  * @param {DatabaseSync} db - db
  * @param {string} projectId - project id
@@ -641,20 +808,28 @@ function clearProjectFocus(db: DatabaseSync, projectId: string): void {
  * @returns {FocusStore} focus store API
  */
 function createFocusStore(db: DatabaseSync): FocusStore {
+  const reuse = createReuseStore(db)
   return {
     read: (chatId) => readFocus(db, chatId),
     modelInput: (chatId) => modelInputForChat(db, chatId),
     saveModelOutput: (chatId, rawJson, attribution) =>
       saveFocusModelOutput({ db, chatId, rawJson, attribution }),
-    readProject: (projectId) => readProjectFocus(db, projectId),
-    modelInputProject: (projectId) => modelInputForProject(db, projectId),
-    saveProjectModelOutput: (projectId, rawJson, attribution, expectedGoal) =>
-      saveProjectFocusModelOutput({ db, projectId, rawJson, attribution, expectedGoal }),
+    readProject: (projectId) => readProjectFocus(db, reuse, projectId),
+    modelInputProject: (projectId, reuseAttempts) =>
+      modelInputForProject(db, projectId, reuseAttempts),
+    saveProjectModelOutput: (projectId, rawJson, attribution, snapshot) =>
+      saveProjectFocusModelOutput({ db, reuse, projectId, rawJson, attribution, snapshot }),
     clearProject: (projectId) => clearProjectFocus(db, projectId),
     inspectAttempt: (chatId, attemptId) => inspectAttemptForChat(db, chatId, attemptId),
+    inspectProjectAttempt: (projectId, attemptId) =>
+      inspectAttemptForProject(db, reuse, projectId, attemptId),
     resolveDiscussion: (chatId, reference) => resolveDiscussionForChat(db, chatId, reference),
+    resolveProjectDiscussion: (projectId, reference) =>
+      resolveDiscussionForProject(db, reuse, projectId, reference),
     reviseFromChallenge: (chatId, rawJson, attribution) =>
       reviseFocusFromChallenge({ db, chatId, rawJson, attribution }),
+    reviseProjectFromChallenge: (projectId, reference, rawJson, attribution) =>
+      reviseProjectFocusFromChallenge({ db, reuse, projectId, reference, rawJson, attribution }),
   }
 }
 

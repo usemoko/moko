@@ -41,8 +41,8 @@ interface ChatHandlers {
   /** Non-terminal: solution was marked seen for a problem. */
   onSolutionSeen?: (payload: { problemId: string }) => void
   /**
-   * Terminal gate: Project source excerpts need confirmation before a
-   * provider call. No reply text was produced.
+   * Terminal gate: Project source excerpts or reused attempts need
+   * confirmation before a provider call. No reply text was produced.
    */
   onConfirmationRequired?: (payload: ChatConfirmationRequiredPayload) => void
   /**
@@ -242,19 +242,19 @@ async function deleteProject(projectId: string): Promise<void> {
 }
 
 /**
- * Records Project source-excerpt confirmation for one (provider, account).
- * POST /projects/:projectId/grounding-confirmations → 204. Does not change
- * source selection or active model selection.
+ * Records confirmation for one Project and provider account.
+ * Omit `dataKind` for source excerpts, the default.
  */
 async function confirmProjectGrounding(
   projectId: string,
   provider: string,
   account: string,
+  dataKind?: ChatConfirmationRequiredPayload['dataKind'],
 ): Promise<void> {
   await ensureOk(
     agentClient.projects[':projectId']['grounding-confirmations'].$post({
       param: { projectId },
-      json: { provider, account },
+      json: { provider, account, ...(dataKind === undefined ? {} : { dataKind }) },
     }),
   )
 }

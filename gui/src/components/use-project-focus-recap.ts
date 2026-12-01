@@ -1,10 +1,11 @@
+import type { ChatConfirmationRequiredPayload } from '@moko/agent-contract'
 import type { ProjectFocusRecap as ProjectFocusRecapData } from '@moko/agent-contract/focus'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { loadProjectFocus, runProjectFocusRefresh } from './focus-recap-lib'
 
 /**
- * Load + refresh state for Project Focus recap UI (#93).
+ * Load + refresh state for Project Focus recap UI (#93, #99).
  */
 
 interface Snapshot {
@@ -14,12 +15,17 @@ interface Snapshot {
   status: 'loading' | 'ready' | 'error'
 }
 
+type ProjectFocusReuseConfirmation = Extract<
+  ChatConfirmationRequiredPayload,
+  { dataKind: 'reused-attempts' }
+>
+
 interface ProjectFocusRecapState {
   busy: boolean
   error: string | undefined
   visibleRecap: ProjectFocusRecapData | undefined
   generatedAt: number | undefined
-  onRefresh: () => Promise<void>
+  onRefresh: () => Promise<ProjectFocusReuseConfirmation | undefined>
 }
 
 function toErrorMessage(error_: unknown): string {
@@ -53,6 +59,7 @@ function useProjectFocusRecap(projectId: string): ProjectFocusRecapState {
     error: undefined,
     status: 'loading',
   }))
+  const scope = useRef<AbortController | undefined>(undefined)
 
   const isStale = snapshot.forProjectId !== projectId
   const busy = isStale || snapshot.status === 'loading'
@@ -62,33 +69,42 @@ function useProjectFocusRecap(projectId: string): ProjectFocusRecapState {
     typeof visibleRecap?.generatedAt === 'number' ? visibleRecap.generatedAt : undefined
 
   useEffect(() => {
-    let cancelled = false
+    const controller = new AbortController()
+    scope.current = controller
     void (async () => {
       const next = await loadSnapshot(projectId)
-      if (!cancelled) {
+      if (!controller.signal.aborted) {
         setSnapshot(next)
       }
     })()
-    return () => {
-      cancelled = true
-    }
+    return () => controller.abort()
   }, [projectId])
 
-  const onRefresh = useCallback(async () => {
-    if (busy) {
-      return
+  const onRefresh = useCallback(async (): Promise<ProjectFocusReuseConfirmation | undefined> => {
+    const signal = scope.current?.signal
+    if (busy || !signal || signal.aborted) {
+      return undefined
     }
     setSnapshot((prev) => ({ ...prev, status: 'loading', error: undefined }))
     try {
-      await runProjectFocusRefresh(projectId)
-      setSnapshot(readySnapshot(projectId, await loadProjectFocus(projectId)))
+      const confirmation = await runProjectFocusRefresh(projectId)
+      if (signal.aborted) return undefined
+      if (confirmation) {
+        setSnapshot((prev) => ({ ...prev, status: 'ready' }))
+        return confirmation
+      }
+      const recap = await loadProjectFocus(projectId)
+      if (!signal.aborted) setSnapshot(readySnapshot(projectId, recap))
     } catch (error_) {
-      setSnapshot((prev) => errorSnapshot(projectId, toErrorMessage(error_), prev.recap))
+      if (!signal.aborted) {
+        setSnapshot((prev) => errorSnapshot(projectId, toErrorMessage(error_), prev.recap))
+      }
     }
+    return undefined
   }, [busy, projectId])
 
   return { busy, error, visibleRecap, generatedAt, onRefresh }
 }
 
 export { useProjectFocusRecap }
-export type { ProjectFocusRecapState }
+export type { ProjectFocusRecapState, ProjectFocusReuseConfirmation }

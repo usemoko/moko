@@ -1,3 +1,4 @@
+import { ChatConfirmationRequiredPayload } from '@moko/agent-contract'
 import {
   FocusAttemptInspectResponse,
   FocusResponse,
@@ -130,13 +131,24 @@ function errorMessageFromSsePayload(data: string, fallback: string): string {
   return fallback
 }
 
-async function awaitRefreshBody(body: ReadableStream<Uint8Array>): Promise<void> {
+type ReuseConfirmation = Extract<ChatConfirmationRequiredPayload, { dataKind: 'reused-attempts' }>
+
+async function awaitRefreshBody(
+  body: ReadableStream<Uint8Array>,
+): Promise<ReuseConfirmation | undefined> {
   for await (const event of readSse(body)) {
     if (event.event === 'done') {
       return
     }
     if (event.event === 'error') {
       throw new Error(errorMessageFromSsePayload(event.data, 'Focus refresh failed'))
+    }
+    if (event.event === 'confirmation-required') {
+      const payload = ChatConfirmationRequiredPayload.assert(JSON.parse(event.data))
+      if (payload.dataKind === 'reused-attempts') {
+        return payload
+      }
+      throw new Error('Unexpected source confirmation on Focus refresh')
     }
   }
   throw new Error('Focus refresh ended without a terminal event')
@@ -175,18 +187,15 @@ async function loadProjectFocus(projectId: string): Promise<ProjectFocusRecapDat
 }
 
 /**
- * POST project focus refresh and wait for terminal SSE.
- *
- * @param {string} projectId - project id
- * @returns {Promise<void>}
+ * POST Project Focus refresh; return a terminal reuse gate without treating it as a failed refresh.
  */
-async function runProjectFocusRefresh(projectId: string): Promise<void> {
+async function runProjectFocusRefresh(projectId: string): Promise<ReuseConfirmation | undefined> {
   const response = await projectFocusRoutes().refresh.$post({ param: { projectId } })
   if (!response.ok) throw await sidecarError(response)
   if (response.body === null) {
     throw new Error('Focus refresh returned an empty body')
   }
-  await awaitRefreshBody(response.body)
+  return awaitRefreshBody(response.body)
 }
 
 function projectRoleLabel(role: ProjectFocusRole): string {

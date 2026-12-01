@@ -1,11 +1,6 @@
 /**
- * Sidecar-owned learning store (#85–#88, #90–#94, #97–#98, #91, #93): Projects,
- * Standalone chats, messages, practice, Focus, teaching checks, project
- * sources, grounding confirmations, solution-passage withhold refs, and
- * feedback corrections on private `node:sqlite`, separate from credentials.
- * Path: `MOKO_LEARNING_STORE_PATH` or app-data `learning.db`. Schema via
- * `user_version` (v1 chats → v8 message grounding → v9 solution passages →
- * v10 Project Focus #93 → v11 feedback corrections #91).
+ * Sidecar-owned learning record. Kept in a private SQLite database separate
+ * from credentials, at `MOKO_LEARNING_STORE_PATH` or app-data `learning.db`.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -16,6 +11,7 @@ import { DatabaseSync } from 'node:sqlite'
 
 import type {
   ChatDetail,
+  ChatDiscussionReference,
   ChatDonePayload,
   ChatMessage,
   ChatSummary,
@@ -41,10 +37,11 @@ import {
   migrateProjectSources,
 } from './project-sources.js'
 import type { ProjectSources } from './project-sources.js'
+import { createReuseStore, migrateReuse } from './reuse.js'
+import type { ReuseStore } from './reuse.js'
 
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
-/** #91 corrections after #93 Project Focus v10. */
-const LEARNING_SCHEMA_VERSION = 11
+const LEARNING_SCHEMA_VERSION = 12
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -302,6 +299,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   (db) => {
     migrateFeedbackCorrections(db)
   },
+  migrateReuse,
 ]
 
 // Hold one write lock for the whole migration ladder: concurrent openers
@@ -528,15 +526,21 @@ function toPracticeProblem(
   return problem
 }
 
+interface TurnEvidence {
+  reuseAttemptIds?: readonly string[]
+  discussion?: ChatDiscussionReference
+}
+
 interface LearningStore {
   readonly sources: ProjectSources
   readonly focus: FocusStore
   readonly grounding: GroundingStore
+  readonly reuse: ReuseStore
   close(): void
   listChats(): ChatSummary[]
   createChat(projectId?: string): ChatSummary
   hasChat(chatId: string): boolean
-  readChat(chatId: string): ChatDetail | undefined
+  readChat(chatId: string, options?: { forProvider: true }): ChatDetail | undefined
   deleteChat(chatId: string): boolean
   /**
    * Atomic messages + effects. Rejected structured effects roll back the turn
@@ -547,6 +551,7 @@ interface LearningStore {
     text: string,
     reply: ChatDonePayload,
     effects?: LearningEffect[],
+    evidence?: TurnEvidence,
   ): boolean
   listProjects(): Project[]
   readProject(id: string): Project | undefined
@@ -572,12 +577,14 @@ class SqliteLearningStore implements LearningStore {
   readonly sources: ProjectSources
   readonly focus: FocusStore
   readonly grounding: GroundingStore
+  readonly reuse: ReuseStore
 
   private constructor(db: DatabaseSync) {
     this.#db = db
     this.sources = createProjectSources(db)
     this.focus = createFocusStore(db)
     this.grounding = createGroundingStore(db)
+    this.reuse = createReuseStore(db)
   }
 
   static open(dbPath: string = learningStorePath()): SqliteLearningStore {
@@ -617,14 +624,15 @@ class SqliteLearningStore implements LearningStore {
     return this.#db.prepare('SELECT 1 FROM chats WHERE id = ?').get(chatId) !== undefined
   }
 
-  readChat(chatId: string): ChatDetail | undefined {
+  readChat(chatId: string, options?: { forProvider: true }): ChatDetail | undefined {
     const chat = this.#db
       .prepare('SELECT id, title, created_at, project_id FROM chats WHERE id = ?')
       .get(chatId) as ChatRow | undefined
     if (chat === undefined) return undefined
     const rows = this.#db
       .prepare(
-        'SELECT role, text, created_at, provider, account, model, grounding FROM messages WHERE chat_id = ? ORDER BY id ASC',
+        `SELECT role, text, created_at, provider, account, model, grounding FROM messages
+         WHERE chat_id = ? ${options?.forProvider ? 'AND reused_evidence = 0' : ''} ORDER BY id ASC`,
       )
       .all(chatId) as unknown as MessageRow[]
     const learning = this.#teachingStateFor(chatId)
@@ -647,6 +655,7 @@ class SqliteLearningStore implements LearningStore {
     text: string,
     reply: ChatDonePayload,
     effects?: LearningEffect[],
+    evidence?: TurnEvidence,
   ): boolean {
     try {
       return this.#transaction(() => {
@@ -654,6 +663,20 @@ class SqliteLearningStore implements LearningStore {
           .prepare('SELECT title, project_id FROM chats WHERE id = ?')
           .get(chatId) as Pick<ChatRow, 'title' | 'project_id'> | undefined
         if (chat === undefined) return false
+        const reuseAttemptIds = evidence?.reuseAttemptIds ?? []
+        if (reuseAttemptIds.length > 0) {
+          const attempt = this.#db.prepare('SELECT 1 FROM practice_attempts WHERE id = ?')
+          if (!reuseAttemptIds.every((id) => attempt.get(id) !== undefined)) return false
+        }
+        const projectDiscussion =
+          evidence?.discussion?.scope === 'project-focus' ? evidence.discussion : undefined
+        if (
+          projectDiscussion !== undefined &&
+          (chat.project_id === null ||
+            this.focus.resolveProjectDiscussion(chat.project_id, projectDiscussion) === undefined)
+        ) {
+          return false
+        }
 
         const list = effects ?? []
         for (const effect of list) {
@@ -666,7 +689,7 @@ class SqliteLearningStore implements LearningStore {
             effect.kind === 'clarification' ||
             effect.kind === 'solution-seen'
           ) {
-            this.#applyStructured(chatId, chat.project_id, reply, effect)
+            this.#applyStructured(chatId, chat.project_id, reply, effect, projectDiscussion)
           }
         }
 
@@ -684,7 +707,9 @@ class SqliteLearningStore implements LearningStore {
         const groundingJson = reply.grounding === undefined ? null : JSON.stringify(reply.grounding)
         this.#db
           .prepare(
-            'INSERT INTO messages (chat_id, role, text, created_at, provider, account, model, grounding) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            `INSERT INTO messages
+               (chat_id, role, text, created_at, provider, account, model, grounding, reused_evidence)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             chatId,
@@ -695,6 +720,7 @@ class SqliteLearningStore implements LearningStore {
             reply.account,
             reply.model,
             groundingJson,
+            reuseAttemptIds.length > 0 ? 1 : 0,
           )
 
         for (const effect of list) {
@@ -982,6 +1008,7 @@ class SqliteLearningStore implements LearningStore {
       | { kind: 'clarification' }
       | { kind: 'solution-seen' }
     >,
+    projectDiscussion?: ChatDiscussionReference,
   ): void {
     if (effect.kind === 'problem') {
       if (
@@ -1094,7 +1121,9 @@ class SqliteLearningStore implements LearningStore {
            WHERE a.id = ? AND p.chat_id = ?`,
         )
         .get(effect.attemptId, chatId) as { id: string } | undefined
-      if (owned === undefined) throw new StructuredEffectRejected()
+      if (owned === undefined && !projectDiscussion?.attemptIds.includes(effect.attemptId)) {
+        throw new StructuredEffectRejected()
+      }
       const ok = appendFeedbackCorrection({
         db: this.#db,
         attemptId: effect.attemptId,
@@ -1109,18 +1138,12 @@ class SqliteLearningStore implements LearningStore {
     }
 
     if (effect.kind === 'focus-revise') {
-      const error = this.focus.reviseFromChallenge(
-        chatId,
-        JSON.stringify({
-          claims: effect.claims,
-          nextStep: effect.nextStep ?? null,
-        }),
-        {
-          provider: reply.provider,
-          account: reply.account,
-          model: reply.model,
-        },
-      )
+      const output = JSON.stringify({ claims: effect.claims, nextStep: effect.nextStep ?? null })
+      const attribution = { provider: reply.provider, account: reply.account, model: reply.model }
+      const error =
+        projectId !== null && projectDiscussion !== undefined
+          ? this.focus.reviseProjectFromChallenge(projectId, projectDiscussion, output, attribution)
+          : this.focus.reviseFromChallenge(chatId, output, attribution)
       if (error !== undefined) throw new StructuredEffectRejected()
       return
     }
@@ -1233,4 +1256,5 @@ function createLearningStore(path?: string): LearningStore {
 export { createLearningStore }
 export { migrateFeedbackCorrections, projectAttempt } from './attempt-projection.js'
 export type { AttemptProjection } from './attempt-projection.js'
+export type { ReuseAttempt } from './reuse.js'
 export type { ChatLearningState, LearningEffect, LearningStore }

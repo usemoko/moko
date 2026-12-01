@@ -1,5 +1,6 @@
 import { arktypeValidator } from '@hono/arktype-validator'
 import { ChatIdParams, ProjectIdParams } from '@moko/agent-contract'
+import type { Project } from '@moko/agent-contract'
 import {
   FocusAttemptInspectResponse,
   FocusAttemptParams,
@@ -10,6 +11,7 @@ import type { LearningStore } from '@moko/learning'
 import type { Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
 
+import { reusedAttemptConfirmation } from '../grounding/reuse.js'
 import type { AgentSession } from '../session.js'
 import { streamChat, writeError } from './chat/turn.js'
 import type { TurnContext } from './chat/turn.js'
@@ -23,9 +25,8 @@ import { checked, factory, failOnInvalid } from './shared.js'
  *     GET  /chats/:chatId/focus/attempts/:attemptId inspect projection
  *   Project (#93) — additive; chat routes stay Standalone-only
  *     GET  /projects/:projectId/focus
+ *     GET  /projects/:projectId/focus/attempts/:attemptId inspect projection
  *     POST /projects/:projectId/focus/refresh
- *
- * #99 will gate cross-Project reuse on the Project refresh boundary.
  */
 
 const FOCUS_SYSTEM_PROMPT = [
@@ -42,19 +43,20 @@ const FOCUS_SYSTEM_PROMPT = [
 
 const PROJECT_FOCUS_SYSTEM_PROMPT = [
   'You are Moko producing a Project Focus recap as JSON only.',
-  'Use the evidence JSON in the user message (this Project only).',
+  'Use only the evidence JSON in the user message.',
   'Respond with a single JSON object: {"claims":[{"text":string,"attemptIds":string[],"work":"independent"|"assisted","role":"progress"|"groundwork"|"uncertainty","uncertain"?:boolean}],"nextStep":{"kind":string,"text":string}|null}.',
-  "Every claim must cite attemptIds from this Project's attempts and set work to independent or assisted to match those attempts.",
+  'Every claim must cite attemptIds from attempts or reuseAttempts, with work matching their original classification.',
   'role progress = direct evidence for the current goal; groundwork = relevant earlier work; uncertainty = comparable conflicting evidence (never resolve by recency).',
   'Reassess all attempts against the current goal after a goal change.',
   'Path steps are optional suggestions only — never gates or prerequisites the learner must complete.',
   'nextStep.kind must equal requiredNextStepKind; nextStep must be null when requiredNextStepKind is null.',
   'Never produce mastery levels, percentages, review-due state, or persistent misconception labels.',
-  'Do not include attempts from other Projects.',
+  'Reused attempts count as progress only when directGoal is true and the problem directly tested the current goal.',
   'Do not call tools. Do not write markdown fences. Do not append chat prose.',
 ].join(' ')
 
 const FOCUS_USER_TEXT = 'Return the Focus recap JSON for the evidence below.'
+const ProjectAttemptParams = ProjectIdParams.merge(FocusAttemptParams.pick('attemptId'))
 
 /**
  * @param {{ projectId?: string }} chat - chat summary
@@ -222,29 +224,23 @@ function guardFocusRefresh(input: {
 
 /**
  * @param {object} input - project refresh guard
- * @returns {{ evidence: string; goal: string } | Response} evidence snapshot or error
+ * @returns {Project | Response} live project or error
  */
 function guardProjectFocusRefresh(input: {
   c: Context
   learning: LearningStore
   projectId: string
   inflight: Set<string>
-}): { evidence: string; goal: string } | Response {
+}): Project | Response {
   const { c, learning, projectId, inflight } = input
-  const blocked = focusProjectGuard(c, learning, projectId)
-  if (blocked !== undefined) {
-    return blocked
-  }
-  const key = `project:${projectId}`
-  if (inflight.has(key)) {
-    return c.json({ error: 'a turn is already in progress for this project' }, 409)
-  }
-  // #99: reuse confirmation will gate cross-Project evidence here before modelInput.
-  const prepared = learning.focus.modelInputProject(projectId)
-  if (prepared === undefined) {
+  const project = learning.readProject(projectId)
+  if (project === undefined) {
     return c.json({ error: `unknown project: ${projectId}` }, 404)
   }
-  return prepared
+  if (inflight.has(`project:${projectId}`)) {
+    return c.json({ error: 'a turn is already in progress for this project' }, 409)
+  }
+  return project
 }
 
 /**
@@ -399,6 +395,17 @@ function createFocusHandlers(session: AgentSession, learning: LearningStore) {
         return readProjectFocusRecap(c, learning, projectId)
       },
     ),
+    inspectProject: factory.createHandlers(
+      arktypeValidator('param', ProjectAttemptParams, failOnInvalid),
+      (c) => {
+        const { projectId, attemptId } = c.req.valid('param')
+        const blocked = focusProjectGuard(c, learning, projectId)
+        if (blocked !== undefined) return blocked
+        const attempt = learning.focus.inspectProjectAttempt(projectId, attemptId)
+        if (attempt === undefined) return c.json({ error: `unknown attempt: ${attemptId}` }, 404)
+        return c.json(checked(FocusAttemptInspectResponse, { attempt }), 200)
+      },
+    ),
     refreshProject: factory.createHandlers(
       arktypeValidator('param', ProjectIdParams, failOnInvalid),
       async (c) => {
@@ -409,15 +416,27 @@ function createFocusHandlers(session: AgentSession, learning: LearningStore) {
         if (prepared instanceof Response) {
           return prepared
         }
-        const guarded = guardProjectFocusRefresh({ c, learning, projectId, inflight })
-        if (guarded instanceof Response) {
-          return guarded
+        const project = guardProjectFocusRefresh({ c, learning, projectId, inflight })
+        if (project instanceof Response) return project
+        const attempts = learning.reuse.select(projectId, project.goal)
+        const { provider, account } = prepared.selection
+        if (attempts.length > 0 && !learning.reuse.isConfirmed(projectId, provider, account)) {
+          const payload = await reusedAttemptConfirmation(
+            session,
+            prepared.selection,
+            projectId,
+            attempts,
+          )
+          return streamSSE(c, async (stream) => {
+            await stream.writeSSE({ event: 'confirmation-required', data: JSON.stringify(payload) })
+          })
         }
-        const { evidence, goal } = guarded
+        const snapshot = learning.focus.modelInputProject(projectId, attempts)
+        if (snapshot === undefined) return c.json({ error: `unknown project: ${projectId}` }, 404)
         return streamFocusRefresh({
           c,
           inflightKey: `project:${projectId}`,
-          evidence,
+          evidence: snapshot.evidence,
           prepared,
           session,
           inflight,
@@ -431,7 +450,7 @@ function createFocusHandlers(session: AgentSession, learning: LearningStore) {
                 account: reply.account,
                 model: reply.model,
               },
-              goal,
+              snapshot,
             ),
         })
       },

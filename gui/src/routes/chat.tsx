@@ -8,12 +8,19 @@ import { AgentModelPicker } from '../components/agent-model-picker'
 import { ChatSidebar } from '../components/chat-sidebar'
 import { ConversationView } from '../components/conversation-view'
 import { FocusRecap } from '../components/focus-recap'
+import { runProjectFocusRefresh } from '../components/focus-recap-lib'
 import { PracticeFocus } from '../components/practice-focus'
 import { ProjectDialog } from '../components/project-dialog'
 import { ProjectFocusRecap } from '../components/project-focus-recap'
 import { ProjectSources } from '../components/project-sources'
 import { useAgentAuthSnapshot } from '../components/use-agent-auth/snapshot'
-import { accountLabel, refreshAgentAuth } from '../lib/agent-auth'
+import {
+  accountLabel,
+  getAgentAuthState,
+  refreshAgentAuth,
+  subscribeAgentAuth,
+  type AgentAuthState,
+} from '../lib/agent-auth'
 import {
   applyPracticeAction,
   confirmProjectGrounding,
@@ -109,6 +116,30 @@ function needsFeedback(problem: PracticeProblem | null): boolean {
   )
 }
 
+type ChatContinuation = { kind: 'chat'; body: ChatRequest }
+type GroundingPrompt =
+  | {
+      kind: 'confirmation'
+      payload: ChatConfirmationRequiredPayload
+      continuation: ChatContinuation | { kind: 'project-focus'; project: Project }
+    }
+  | {
+      kind: 'unavailable'
+      payload: ChatGroundingUnavailablePayload
+      continuation: ChatContinuation
+    }
+
+function isSelectedAccount(
+  { status, selection }: AgentAuthState,
+  payload: { provider: string; account: string },
+): boolean {
+  return (
+    status === 'logged-in' &&
+    selection?.provider === payload.provider &&
+    selection.account === payload.account
+  )
+}
+
 /**
  * Chat route (spec #19, tickets #85–#94): sidecar-owned chats, Projects in
  * the sidebar, Standalone practice Focus, and Project Sources. Selection is
@@ -152,19 +183,11 @@ function Chat() {
   const [practice, setPractice] = useState<PracticeProblem | null>(null)
   const [practiceBusy, setPracticeBusy] = useState(false)
   const [practiceLoadError, setPracticeLoadError] = useState<string | undefined>(undefined)
-  // Kind of the in-flight/failed turn so Retry is never a no-op.
-  const [pendingTurn, setPendingTurn] = useState<
-    | { kind: 'text'; text: string; discussion?: ChatDiscussionReference }
-    | { kind: 'practice' }
-    | { kind: 'feedback'; problemId: string }
-    | undefined
-  >(undefined)
-  /** Project grounding gate waiting on learner confirm or general-help. */
-  const [groundingPrompt, setGroundingPrompt] = useState<
-    | ({ kind: 'confirmation'; pendingText: string } & ChatConfirmationRequiredPayload)
-    | ({ kind: 'unavailable'; pendingText: string } & ChatGroundingUnavailablePayload)
-    | undefined
-  >(undefined)
+  const [pendingTurn, setPendingTurn] = useState<ChatRequest | undefined>(undefined)
+  const [groundingPrompt, setGroundingPrompt] = useState<GroundingPrompt | undefined>(undefined)
+  const [confirmingPrompt, setConfirmingPrompt] = useState<GroundingPrompt | undefined>(undefined)
+  const confirmingRef = useRef<GroundingPrompt | undefined>(undefined)
+  const confirming = groundingPrompt !== undefined && confirmingPrompt === groundingPrompt
 
   // Generation token: chat switches and new sends invalidate in-flight
   // async completions so a slow response cannot paint on the wrong chat.
@@ -224,20 +247,25 @@ function Chat() {
     setPracticeLoadError(undefined)
     // Reopen can restore feedback retry from store without an in-memory id.
     if (needsFeedback(problem) && problem !== null) {
-      setPendingTurn({ kind: 'feedback', problemId: problem.id })
+      setPendingTurn({ chatId: problem.chatId, action: 'feedback', problemId: problem.id })
     }
   }, [])
 
   const loadPracticeForChat = useCallback(
-    async (chatId: string, generation: number, openFocus: boolean): Promise<boolean> => {
+    async (chatId: string, generation: number, openFocus: boolean | Project): Promise<boolean> => {
       try {
         const problem = await getPractice(chatId)
         if (generation !== generationRef.current) {
           return false
         }
         applyLoadedPractice(problem)
-        if (openFocus && problem !== null) {
-          setFocusOpen(true)
+        if (problem !== null && openFocus) {
+          if (openFocus === true) {
+            setFocusOpen(true)
+          } else {
+            setFocusOpen(false)
+            setProjectFocus(openFocus)
+          }
         }
         return true
       } catch (err) {
@@ -258,8 +286,16 @@ function Chat() {
     void refreshList(generation)
   }, [refreshList])
 
+  useEffect(
+    () => () => {
+      generationRef.current += 1
+      requestRef.current?.abort()
+    },
+    [],
+  )
+
   const openChat = useCallback(
-    async (chatId: string) => {
+    async (chatId: string, nextProjectFocus?: Project) => {
       // Focus holds an in-progress draft — leave first so nav cannot wipe it.
       if (busy || focusOpen) {
         return
@@ -268,6 +304,9 @@ function Chat() {
       if (selected?.chat.id === chatId) {
         if (showSources) {
           setSourcesProject(undefined)
+        }
+        if (nextProjectFocus !== undefined) {
+          setProjectFocus(nextProjectFocus)
         }
         return
       }
@@ -288,6 +327,7 @@ function Chat() {
         setTurnError(undefined)
         setPendingTurn(undefined)
         setGroundingPrompt(undefined)
+        setProjectFocus(nextProjectFocus)
         setFocusOpen(false)
         setPractice(null)
         setPracticeLoadError(undefined)
@@ -309,7 +349,7 @@ function Chat() {
   )
 
   const handleNewChat = useCallback(
-    async (projectId?: string) => {
+    async (projectId?: string, nextProjectFocus?: Project) => {
       if (busy || focusOpen) {
         return
       }
@@ -329,6 +369,7 @@ function Chat() {
         setTurnError(undefined)
         setPendingTurn(undefined)
         setGroundingPrompt(undefined)
+        setProjectFocus(nextProjectFocus)
         setFocusOpen(false)
         setPractice(null)
         setPracticeLoadError(undefined)
@@ -370,6 +411,8 @@ function Chat() {
           setPractice(null)
           setPracticeLoadError(undefined)
           setPendingTurn(undefined)
+          setDiscussion(undefined)
+          setGroundingPrompt(undefined)
         }
         void refreshList(generation)
       } catch (err) {
@@ -418,6 +461,8 @@ function Chat() {
           setPractice(null)
           setPracticeLoadError(undefined)
           setPendingTurn(undefined)
+          setDiscussion(undefined)
+          setGroundingPrompt(undefined)
         }
         void refreshList(generation)
       } catch (err) {
@@ -476,7 +521,7 @@ function Chat() {
   const handleOpenSources = useCallback(
     (project: Project) => {
       // Focus draft must not be abandoned by opening Sources.
-      if (busy || focusOpen || projectFocus !== undefined) {
+      if (busy || confirming || focusOpen || projectFocus !== undefined) {
         return
       }
       setSourcesProject(project)
@@ -484,7 +529,7 @@ function Chat() {
       setProjectFocus(undefined)
       setProjectDialog(undefined)
     },
-    [busy, focusOpen, projectFocus],
+    [busy, confirming, focusOpen, projectFocus],
   )
 
   const handleSourcesBack = useCallback(() => {
@@ -492,12 +537,11 @@ function Chat() {
   }, [])
 
   const startTurn = useCallback(
-    (body: ChatRequest, generation: number, options?: { optimisticText?: string }) => {
+    (body: ChatRequest, generation: number) => {
       const chatId = body.chatId
-      const optimisticText = options?.optimisticText
+      const optimisticText = 'text' in body ? body.text : undefined
       const isPracticeTurn = 'action' in body && body.action === 'practice'
       const isFeedbackTurn = 'action' in body && body.action === 'feedback'
-      const feedbackProblemId = isFeedbackTurn && 'problemId' in body ? body.problemId : undefined
       const isTextTurn = optimisticText !== undefined
       // Text while unfinished practice is a help turn — refresh after done.
       const currentPractice = practiceRef.current
@@ -513,22 +557,12 @@ function Chat() {
       setStreamText('')
       setTurnError(undefined)
       setGroundingPrompt(undefined)
-      if (optimisticText !== undefined) {
-        setPendingTurn({
-          kind: 'text',
-          text: optimisticText,
-          ...('discussion' in body && body.discussion !== undefined
-            ? { discussion: body.discussion }
-            : {}),
-        })
-      } else if (isPracticeTurn) {
-        setPendingTurn({ kind: 'practice' })
-      } else if (feedbackProblemId !== undefined) {
-        setPendingTurn({ kind: 'feedback', problemId: feedbackProblemId })
-      }
+      setPendingTurn(body)
       practiceEventIdRef.current = undefined
 
       if (optimisticText !== undefined) {
+        setDraft('')
+        setDiscussion(undefined)
         // Optimistic user line only — server commits user+assistant atomically
         // on success; failures must not leave a phantom committed turn.
         const optimisticUser: ChatMessage = {
@@ -555,28 +589,17 @@ function Chat() {
           return { ...prev, messages }
         })
         setDraft(text)
-        const attached =
-          'discussion' in body && body.discussion !== undefined ? body.discussion : undefined
-        if (attached !== undefined) {
-          setDiscussion(attached)
-        }
-        setPendingTurn({
-          kind: 'text',
-          text,
-          ...(attached !== undefined ? { discussion: attached } : {}),
-        })
+        setDiscussion('discussion' in body ? body.discussion : undefined)
       }
 
-      const endGroundingGate = (
-        prompt:
-          | ({ kind: 'confirmation'; pendingText: string } & ChatConfirmationRequiredPayload)
-          | ({ kind: 'unavailable'; pendingText: string } & ChatGroundingUnavailablePayload),
-      ) => {
+      const endGroundingGate = (prompt: GroundingPrompt) => {
         requestRef.current = undefined
         if (optimisticText !== undefined) {
           rollBackOptimisticText(optimisticText)
-          setGroundingPrompt(prompt)
         }
+        setGroundingPrompt(prompt)
+        setFocusOpen(false)
+        setProjectFocus(undefined)
         setStreamText(undefined)
         setStreaming(false)
         practiceEventIdRef.current = undefined
@@ -620,25 +643,13 @@ function Chat() {
           if (generation !== generationRef.current) {
             return
           }
-          if (optimisticText === undefined) {
-            requestRef.current = undefined
-            setStreamText(undefined)
-            setStreaming(false)
-            return
-          }
-          endGroundingGate({ kind: 'confirmation', pendingText: optimisticText, ...payload })
+          endGroundingGate({ kind: 'confirmation', payload, continuation: { kind: 'chat', body } })
         },
         onGroundingUnavailable: (payload) => {
           if (generation !== generationRef.current) {
             return
           }
-          if (optimisticText === undefined) {
-            requestRef.current = undefined
-            setStreamText(undefined)
-            setStreaming(false)
-            return
-          }
-          endGroundingGate({ kind: 'unavailable', pendingText: optimisticText, ...payload })
+          endGroundingGate({ kind: 'unavailable', payload, continuation: { kind: 'chat', body } })
         },
         onDone: (reply, attribution, grounding) => {
           if (generation !== generationRef.current) {
@@ -703,7 +714,12 @@ function Chat() {
           void refreshList(generation)
 
           if (openFocusAfterPractice) {
-            void loadPracticeForChat(chatId, generation, true)
+            const projectId = selected?.chat.projectId
+            const focus =
+              projectId === undefined
+                ? true
+                : (projects.find((project) => project.id === projectId) ?? false)
+            void loadPracticeForChat(chatId, generation, focus)
           } else if (isFeedbackTurn) {
             setFocusOpen(false)
             void loadPracticeForChat(chatId, generation, false)
@@ -719,18 +735,7 @@ function Chat() {
           }
           requestRef.current = undefined
           if (optimisticText !== undefined) {
-            // Drop the optimistic user line — nothing was committed server-side.
-            setSelected((prev) => {
-              if (!prev || prev.chat.id !== chatId) {
-                return prev
-              }
-              const messages =
-                prev.messages.length > 0 && prev.messages[prev.messages.length - 1]?.role === 'user'
-                  ? prev.messages.slice(0, -1)
-                  : prev.messages
-              return { ...prev, messages }
-            })
-            setDraft(optimisticText)
+            rollBackOptimisticText(optimisticText)
           }
           // pendingTurn already names text / practice / feedback for Retry.
           setStreamText(undefined)
@@ -743,69 +748,57 @@ function Chat() {
         },
       })
     },
-    [loadPracticeForChat, refreshList],
+    [loadPracticeForChat, projects, refreshList, selected?.chat.projectId],
   )
 
   const sendMessage = useCallback(
     (text: string) => {
       const chatId = selected?.chat.id
-      if (chatId === undefined || busy || !loggedIn || showSources) {
+      if (chatId === undefined || busy || confirming || !loggedIn || showSources) {
         return
       }
       const generation = bumpGeneration()
-      const attached = discussion
-      setDraft('')
-      setDiscussion(undefined)
       setCrudError(undefined)
       startTurn(
         {
           chatId,
           text,
-          ...(attached !== undefined ? { discussion: attached } : {}),
+          ...(discussion !== undefined ? { discussion } : {}),
         },
         generation,
-        { optimisticText: text },
       )
     },
-    [bumpGeneration, busy, discussion, loggedIn, selected?.chat.id, showSources, startTurn],
+    [
+      bumpGeneration,
+      busy,
+      confirming,
+      discussion,
+      loggedIn,
+      selected?.chat.id,
+      showSources,
+      startTurn,
+    ],
   )
 
   const retryTurn = useCallback(() => {
-    const chatId = selected?.chat.id
-    // Provider turns need a usable selection; never fire a dead-end Retry.
     if (
-      chatId === undefined ||
+      pendingTurn === undefined ||
+      pendingTurn.chatId !== selected?.chat.id ||
       busy ||
+      confirming ||
       !loggedIn ||
       auth.selection == null ||
-      pendingTurn === undefined ||
       showSources
     ) {
       return
     }
-    const generation = bumpGeneration()
     setCrudError(undefined)
-    if (pendingTurn.kind === 'feedback') {
-      startTurn({ chatId, action: 'feedback', problemId: pendingTurn.problemId }, generation)
-      return
-    }
-    if (pendingTurn.kind === 'practice') {
-      startTurn({ chatId, action: 'practice' }, generation)
-      return
-    }
-    startTurn(
-      {
-        chatId,
-        text: pendingTurn.text,
-        ...(pendingTurn.discussion !== undefined ? { discussion: pendingTurn.discussion } : {}),
-      },
-      generation,
-      { optimisticText: pendingTurn.text },
-    )
+    startTurn(pendingTurn, bumpGeneration())
   }, [
     auth.selection,
     bumpGeneration,
     busy,
+    confirming,
     loggedIn,
     pendingTurn,
     selected?.chat.id,
@@ -814,56 +807,103 @@ function Chat() {
   ])
 
   const handleConfirmGrounding = useCallback(() => {
-    const chatId = selected?.chat.id
+    const prompt = groundingPrompt
     if (
-      chatId === undefined ||
       busy ||
-      !loggedIn ||
-      groundingPrompt === undefined ||
-      groundingPrompt.kind !== 'confirmation'
+      prompt?.kind !== 'confirmation' ||
+      confirmingRef.current === prompt ||
+      selected?.chat.projectId !== prompt.payload.projectId ||
+      (prompt.continuation.kind === 'chat' &&
+        prompt.continuation.body.chatId !== selected.chat.id) ||
+      !isSelectedAccount(getAgentAuthState(), prompt.payload)
     ) {
       return
     }
-    const { projectId, provider, account, pendingText } = groundingPrompt
-    void (async () => {
-      setCrudError(undefined)
-      setTurnError(undefined)
-      try {
-        await confirmProjectGrounding(projectId, provider, account)
-        setGroundingPrompt(undefined)
-        setDraft('')
-        const generation = bumpGeneration()
-        startTurn({ chatId, text: pendingText }, generation, { optimisticText: pendingText })
-      } catch (err) {
-        setTurnError(err instanceof Error ? err.message : String(err))
-      }
-    })()
-  }, [bumpGeneration, busy, groundingPrompt, loggedIn, selected?.chat.id, startTurn])
+    const { payload, continuation } = prompt
+    const { projectId, provider, account, dataKind } = payload
+    const generation = generationRef.current
+    const model = getAgentAuthState().selection?.model
+    let selectionChanged = false
+    const selectionMatches = () => {
+      const current = getAgentAuthState()
+      return isSelectedAccount(current, payload) && current.selection?.model === model
+    }
+    const unsubscribe = subscribeAgentAuth(() => {
+      selectionChanged ||= !selectionMatches()
+    })
+    const stillCurrent = () =>
+      generation === generationRef.current && !selectionChanged && selectionMatches()
 
-  const handleGeneralHelp = useCallback(() => {
-    const chatId = selected?.chat.id
-    if (
-      chatId === undefined ||
-      busy ||
-      !loggedIn ||
-      groundingPrompt === undefined ||
-      auth.selection == null
-    ) {
-      return
-    }
-    const pendingText = groundingPrompt.pendingText
-    setGroundingPrompt(undefined)
-    setDraft('')
+    confirmingRef.current = prompt
+    setConfirmingPrompt(prompt)
     setCrudError(undefined)
     setTurnError(undefined)
-    const generation = bumpGeneration()
-    startTurn({ chatId, text: pendingText, grounding: 'general-help' }, generation, {
-      optimisticText: pendingText,
-    })
+    void (async () => {
+      try {
+        await confirmProjectGrounding(
+          projectId,
+          provider,
+          account,
+          dataKind === 'reused-attempts' ? dataKind : undefined,
+        )
+        if (!stillCurrent()) {
+          return
+        }
+        if (continuation.kind === 'chat') {
+          startTurn(continuation.body, bumpGeneration())
+          return
+        }
+        const nextPrompt = await runProjectFocusRefresh(projectId)
+        if (!stillCurrent()) {
+          return
+        }
+        if (nextPrompt !== undefined) {
+          setGroundingPrompt({ ...prompt, payload: nextPrompt })
+        } else {
+          setGroundingPrompt(undefined)
+          setProjectFocus(continuation.project)
+        }
+      } catch (err) {
+        if (stillCurrent()) {
+          setTurnError(err instanceof Error ? err.message : String(err))
+        }
+      } finally {
+        unsubscribe()
+        if (confirmingRef.current === prompt) {
+          confirmingRef.current = undefined
+        }
+        setConfirmingPrompt((current) => (current === prompt ? undefined : current))
+      }
+    })()
+  }, [
+    bumpGeneration,
+    busy,
+    groundingPrompt,
+    selected?.chat.id,
+    selected?.chat.projectId,
+    startTurn,
+  ])
+
+  const handleGeneralHelp = useCallback(() => {
+    const continuation = groundingPrompt?.continuation
+    if (
+      busy ||
+      confirming ||
+      !loggedIn ||
+      auth.selection == null ||
+      continuation?.kind !== 'chat' ||
+      continuation.body.chatId !== selected?.chat.id
+    ) {
+      return
+    }
+    // The sidecar omits only discussion evidence that needs reuse consent.
+    setCrudError(undefined)
+    startTurn({ ...continuation.body, grounding: 'general-help' }, bumpGeneration())
   }, [
     auth.selection,
     bumpGeneration,
     busy,
+    confirming,
     groundingPrompt,
     loggedIn,
     selected?.chat.id,
@@ -876,6 +916,7 @@ function Chat() {
     if (
       chatId === undefined ||
       busy ||
+      confirming ||
       !loggedIn ||
       auth.selection == null ||
       showSources ||
@@ -890,6 +931,7 @@ function Chat() {
     auth.selection,
     bumpGeneration,
     busy,
+    confirming,
     loggedIn,
     practiceChatId,
     showProjectFocus,
@@ -945,7 +987,7 @@ function Chat() {
           setFocusOpen(false)
           setProjectFocus(undefined)
           setPracticeBusy(false)
-          setPendingTurn({ kind: 'feedback', problemId })
+          setPendingTurn({ chatId, action: 'feedback', problemId })
           // No model yet: leave pending feedback for retry after reconnect.
           if (!loggedIn || auth.selection == null) {
             return
@@ -971,38 +1013,30 @@ function Chat() {
   )
 
   const handleOpenFocus = useCallback(() => {
-    if (!standaloneSelected || showSources || projectFocus !== undefined) {
+    if (confirming || !standaloneSelected || showSources || projectFocus !== undefined) {
       return
     }
     setFocusOpen(true)
-  }, [projectFocus, showSources, standaloneSelected])
+  }, [confirming, projectFocus, showSources, standaloneSelected])
 
   const handleOpenProjectFocus = useCallback(
     (project: Project) => {
-      if (busy || showSources || focusOpen) {
+      if (busy || confirming || showSources || focusOpen) {
         return
       }
       setProjectDialog(undefined)
-      setSourcesProject(undefined)
-      setProjectFocus(project)
       // Practice/help routes through a real Project chat (shared PracticeFocus).
-      const nested = chats.filter((chat) => chat.projectId === project.id)
-      const preferred = selected?.chat.projectId === project.id ? selected.chat.id : nested[0]?.id
-      if (preferred !== undefined) {
-        if (selected?.chat.id !== preferred) {
-          void openChat(preferred)
-        } else {
-          void loadPracticeForChat(preferred, generationRef.current, false)
-        }
+      const preferred =
+        selected?.chat.projectId === project.id
+          ? selected.chat
+          : chats.find((chat) => chat.projectId === project.id)
+      if (preferred === undefined) {
+        void handleNewChat(project.id, project)
       } else {
-        void (async () => {
-          const chat = await createChat(project.id)
-          await refreshList(generationRef.current)
-          await openChat(chat.id)
-        })()
+        void openChat(preferred.id, project)
       }
     },
-    [busy, chats, focusOpen, loadPracticeForChat, openChat, refreshList, selected, showSources],
+    [busy, chats, confirming, focusOpen, handleNewChat, openChat, selected?.chat, showSources],
   )
 
   const handleFocusBack = useCallback(() => {
@@ -1023,6 +1057,40 @@ function Chat() {
     })
   }, [])
 
+  const handleDiscussProjectClaim = useCallback(
+    (payload: ChatDiscussionReference) => {
+      if (busy || projectFocus === undefined || selected?.chat.projectId !== projectFocus.id) {
+        return
+      }
+      setProjectFocus(undefined)
+      setFocusOpen(false)
+      setGroundingPrompt(undefined)
+      setTurnError(undefined)
+      setDiscussion(payload)
+    },
+    [busy, projectFocus, selected?.chat.projectId],
+  )
+
+  const handleReuseConfirmation = useCallback(
+    (payload: Extract<ChatConfirmationRequiredPayload, { dataKind: 'reused-attempts' }>) => {
+      if (
+        projectFocus?.id !== payload.projectId ||
+        selected?.chat.projectId !== payload.projectId
+      ) {
+        return
+      }
+      setProjectFocus(undefined)
+      setFocusOpen(false)
+      setTurnError(undefined)
+      setGroundingPrompt({
+        kind: 'confirmation',
+        payload,
+        continuation: { kind: 'project-focus', project: projectFocus },
+      })
+    },
+    [projectFocus, selected?.chat.projectId],
+  )
+
   const handleRetryPracticeLoad = useCallback(() => {
     const chatId = selected?.chat.id
     if (chatId === undefined || busy || !standaloneSelected) {
@@ -1042,10 +1110,26 @@ function Chat() {
   const canUseProvider = loggedIn && auth.selection != null
   // Only mount Retry when it can actually call the provider.
   const turnRetry =
-    turnError !== undefined && pendingTurn !== undefined && canUseProvider && !showSources
+    turnError !== undefined &&
+    pendingTurn !== undefined &&
+    groundingPrompt === undefined &&
+    canUseProvider &&
+    !showSources
       ? retryTurn
       : undefined
-  const showFeedbackRetry = needsFeedback(practice) && canUseProvider && !busy && !showSources
+  const showFeedbackRetry =
+    needsFeedback(practice) &&
+    canUseProvider &&
+    !busy &&
+    groundingPrompt === undefined &&
+    !showSources
+
+  const confirmationPayload =
+    groundingPrompt?.kind === 'confirmation' ? groundingPrompt.payload : undefined
+  const reuseConfirmation =
+    confirmationPayload?.dataKind === 'reused-attempts' ? confirmationPayload : undefined
+  const isFocusRefresh = groundingPrompt?.continuation.kind === 'project-focus'
+  const showGroundingPrompt = !showSources && !showFocus && selected !== undefined
 
   return (
     <main className="container flex min-h-0 flex-1 flex-col gap-4 p-4">
@@ -1089,7 +1173,12 @@ function Chat() {
           ) : showFocus ? (
             <>
               {showProjectFocus && projectFocus !== undefined ? (
-                <ProjectFocusRecap projectId={projectFocus.id} />
+                <ProjectFocusRecap
+                  key={projectFocus.id}
+                  projectId={projectFocus.id}
+                  onDiscussClaim={handleDiscussProjectClaim}
+                  onReuseConfirmation={handleReuseConfirmation}
+                />
               ) : selected !== undefined ? (
                 <FocusRecap chatId={selected.chat.id} onDiscussClaim={handleDiscussClaim} />
               ) : undefined}
@@ -1111,72 +1200,6 @@ function Chat() {
                 streaming={streaming}
                 accounts={auth.accounts}
               />
-              {groundingPrompt?.kind === 'confirmation' ? (
-                <section
-                  role="region"
-                  aria-label="Grounding confirmation"
-                  className="flex flex-col gap-2 rounded-md border p-3"
-                >
-                  <p className="text-sm font-medium">
-                    Confirm sending source excerpts to {groundingPrompt.recipient}
-                  </p>
-                  <p className="text-muted-foreground text-sm">
-                    Relevant source excerpts from this Project will be included with your message
-                    (data kind: source excerpts).
-                  </p>
-                  <p className="text-sm">{groundingPrompt.trainingNote}</p>
-                  <div className="flex flex-wrap gap-2">
-                    <Button type="button" disabled={busy} onClick={handleConfirmGrounding}>
-                      Confirm and send
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={busy || auth.selection == null}
-                      onClick={handleGeneralHelp}
-                    >
-                      Continue with general help
-                    </Button>
-                  </div>
-                </section>
-              ) : undefined}
-              {groundingPrompt?.kind === 'unavailable' ? (
-                <section
-                  role="region"
-                  aria-label="Grounding unavailable"
-                  className="flex flex-col gap-2 rounded-md border p-3"
-                >
-                  <p className="text-sm font-medium">
-                    This account cannot receive Project source excerpts
-                  </p>
-                  {groundingPrompt.eligibleAccounts.length > 0 ? (
-                    <div className="flex flex-col gap-1">
-                      <p className="text-muted-foreground text-sm">
-                        Eligible connected accounts (switch in the model picker if you want grounded
-                        help):
-                      </p>
-                      <ul className="text-sm">
-                        {groundingPrompt.eligibleAccounts.map((account) => (
-                          <li key={`${account.provider}:${account.key}`}>
-                            {accountLabel(account)}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ) : (
-                    <p className="text-muted-foreground text-sm">
-                      No eligible accounts are connected right now.
-                    </p>
-                  )}
-                  <Button
-                    type="button"
-                    disabled={busy || auth.selection == null}
-                    onClick={handleGeneralHelp}
-                  >
-                    Continue with general help
-                  </Button>
-                </section>
-              ) : undefined}
               {standaloneSelected ? (
                 <div className="flex flex-col gap-2">
                   {practice !== null &&
@@ -1274,6 +1297,87 @@ function Chat() {
               ) : undefined}
             </>
           )}
+          {showGroundingPrompt && confirmationPayload !== undefined ? (
+            <section
+              aria-label={
+                reuseConfirmation === undefined ? 'Grounding confirmation' : 'Reuse confirmation'
+              }
+              className="flex flex-col gap-2 rounded-md border p-3"
+            >
+              <p className="text-sm font-medium">
+                {reuseConfirmation === undefined
+                  ? `Confirm sending source excerpts to ${confirmationPayload.recipient}`
+                  : `Confirm sending submitted attempts to ${confirmationPayload.recipient}`}
+              </p>
+              <p className="text-muted-foreground text-sm">
+                {reuseConfirmation === undefined
+                  ? 'Relevant source excerpts from this Project will be included with your message (data kind: source excerpts).'
+                  : `Only relevant submitted attempts from ${new Intl.ListFormat('en').format(reuseConfirmation.originProjects)} will be sent: problems, responses, help received, feedback, and corrections.`}
+              </p>
+              <p className="text-sm">{confirmationPayload.trainingNote}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  disabled={busy || confirming || !isSelectedAccount(auth, confirmationPayload)}
+                  onClick={handleConfirmGrounding}
+                >
+                  {isFocusRefresh ? 'Confirm and refresh Focus' : 'Confirm and send'}
+                </Button>
+                {isFocusRefresh ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy || confirming}
+                    onClick={() => {
+                      setGroundingPrompt(undefined)
+                      setTurnError(undefined)
+                    }}
+                  >
+                    Cancel refresh
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy || confirming || !canUseProvider}
+                    onClick={handleGeneralHelp}
+                  >
+                    Continue with general help
+                  </Button>
+                )}
+              </div>
+            </section>
+          ) : undefined}
+          {showGroundingPrompt && groundingPrompt?.kind === 'unavailable' ? (
+            <section
+              aria-label="Grounding unavailable"
+              className="flex flex-col gap-2 rounded-md border p-3"
+            >
+              <p className="text-sm font-medium">
+                This account cannot receive Project source excerpts
+              </p>
+              {groundingPrompt.payload.eligibleAccounts.length > 0 ? (
+                <div className="flex flex-col gap-1">
+                  <p className="text-muted-foreground text-sm">
+                    Eligible connected accounts (switch in the model picker if you want grounded
+                    help):
+                  </p>
+                  <ul className="text-sm">
+                    {groundingPrompt.payload.eligibleAccounts.map((account) => (
+                      <li key={`${account.provider}:${account.key}`}>{accountLabel(account)}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <p className="text-muted-foreground text-sm">
+                  No eligible accounts are connected right now.
+                </p>
+              )}
+              <Button type="button" disabled={busy || !canUseProvider} onClick={handleGeneralHelp}>
+                Continue with general help
+              </Button>
+            </section>
+          ) : undefined}
           {practiceLoadError ? (
             <ChatError message={practiceLoadError} onRetry={handleRetryPracticeLoad} />
           ) : undefined}
@@ -1288,7 +1392,10 @@ function Chat() {
                   data-testid="discuss-attachment"
                 >
                   <p className="min-w-0 flex-1 whitespace-pre-wrap">
-                    Discussing Focus claim: {discussion.claimText}
+                    {discussion.scope === 'project-focus'
+                      ? 'Discussing Project Focus claim:'
+                      : 'Discussing Focus claim:'}{' '}
+                    {discussion.claimText}
                   </p>
                   <Button
                     type="button"
@@ -1301,7 +1408,7 @@ function Chat() {
                 </div>
               ) : undefined}
               <Composer
-                disabled={selected === undefined || busy || !auth.selection}
+                disabled={selected === undefined || busy || confirming || !auth.selection}
                 draft={draft}
                 onDraftChange={setDraft}
                 onSubmit={sendMessage}

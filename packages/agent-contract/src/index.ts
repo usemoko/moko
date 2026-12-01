@@ -91,13 +91,12 @@ const ChatMessage = type({
 type ChatMessage = typeof ChatMessage.infer
 
 /**
- * Optional discussion attachment on a learner text turn (#91).
- * Discriminated on `scope` so Project Focus (#93) can extend without a new field.
- * Client sends claim text + attempt ids only; the sidecar resolves evidence.
+ * Optional Focus claim attached to a learner text turn.
+ * Clients send a reference only; the sidecar resolves the evidence.
  */
 const ChatDiscussionReference = type({
   '+': 'reject',
-  scope: "'focus'",
+  scope: "'focus' | 'project-focus'",
   claimText: NonBlankString,
   attemptIds: type('string.uuid').array(),
 }).narrow(
@@ -120,7 +119,7 @@ const ChatRequest = type({
   '+': 'reject',
   chatId: ChatId,
   text: NonBlankString,
-  /** Opt into labelled general help: no Project-source excerpts on this turn. */
+  /** Opt into labelled general help without sending sources or reused attempts. */
   'grounding?': "'general-help'",
   /**
    * Focus (or later Project) claim under discussion. Evidence is resolved
@@ -132,12 +131,14 @@ const ChatRequest = type({
     '+': 'reject',
     chatId: ChatId,
     action: "'practice'",
+    'grounding?': "'general-help'",
   })
   .or({
     '+': 'reject',
     chatId: ChatId,
     action: "'feedback'",
     problemId: ChatId,
+    'grounding?': "'general-help'",
   })
 type ChatRequest = typeof ChatRequest.infer
 
@@ -220,11 +221,14 @@ const DeleteAccountBody = type({ provider: 'string > 0', account: 'string > 0' }
 type DeleteAccountBody = typeof DeleteAccountBody.infer
 
 /**
- * POST /projects/:projectId/grounding-confirmations body: records source-excerpt
- * confirmation for one provider account on that Project. No source add or
- * account selection side effect counts as confirmation.
+ * POST /projects/:projectId/grounding-confirmations records consent for one
+ * account and data kind. The default is source excerpts.
  */
-const GroundingConfirmationBody = type({ provider: 'string > 0', account: 'string > 0' })
+const GroundingConfirmationBody = type({
+  provider: 'string > 0',
+  account: 'string > 0',
+  'dataKind?': "'source-excerpts' | 'reused-attempts'",
+})
 type GroundingConfirmationBody = typeof GroundingConfirmationBody.infer
 
 /**
@@ -498,18 +502,26 @@ const ChatSolutionSeenPayload = type({
 type ChatSolutionSeenPayload = typeof ChatSolutionSeenPayload.infer
 
 /**
- * Chat `confirmation-required` payload: first grounded turn to this
- * Project + account needs an explicit source-excerpt confirmation. No
- * provider call is made until the learner confirms.
+ * `confirmation-required` ends a turn before the first send of either kind of
+ * Project evidence to the selected account.
  */
-const ChatConfirmationRequiredPayload = type({
+const ConfirmationRecipient = type({
   projectId: ProjectId,
   provider: 'string',
   account: 'string',
-  dataKind: "'source-excerpts'",
   recipient: 'string',
   trainingNote: 'string',
 })
+const ChatConfirmationRequiredPayload = ConfirmationRecipient.merge({
+  '+': 'reject',
+  dataKind: "'source-excerpts'",
+}).or(
+  ConfirmationRecipient.merge({
+    '+': 'reject',
+    dataKind: "'reused-attempts'",
+    originProjects: 'string[]',
+  }),
+)
 type ChatConfirmationRequiredPayload = typeof ChatConfirmationRequiredPayload.infer
 
 /**

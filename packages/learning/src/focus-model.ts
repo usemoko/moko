@@ -6,15 +6,11 @@ import {
   FocusModelClaim,
   FocusModelNextStep,
   FocusModelOutput,
+  ProjectFocusClaim,
   ProjectFocusModelClaim,
   ProjectFocusModelOutput,
 } from '@moko/agent-contract/focus'
-import type {
-  FocusClaim,
-  FocusNextStep,
-  FocusNextStepKind,
-  ProjectFocusClaim,
-} from '@moko/agent-contract/focus'
+import type { FocusClaim, FocusNextStep, FocusNextStepKind } from '@moko/agent-contract/focus'
 
 import { isSqlNull, JSON_NULL, stripJsonFence } from './focus-json.js'
 
@@ -295,6 +291,14 @@ type ProjectModelOutput = typeof ProjectFocusModelOutput.infer
 /** Inferred project model-claim shape from the contract schema value. */
 type ProjectModelClaim = typeof ProjectFocusModelClaim.infer
 
+interface ProjectAttemptEvidence {
+  work: ProjectFocusClaim['work']
+  reuse?: {
+    origin: NonNullable<ProjectFocusClaim['reuseOrigins']>[number]
+    directGoal: boolean
+  }
+}
+
 /**
  * @param {unknown} raw - project model output
  * @returns {ProjectModelOutput | undefined} validated
@@ -348,13 +352,12 @@ function isProjectRole(role: string): role is ProjectFocusClaim['role'] {
 
 /**
  * @param {unknown} entry - one project model claim
- * @param {Set<string>} allowedAttempts - project attempt ids
+ * @param {ReadonlyMap<string, ProjectAttemptEvidence>} attempts - evidence sent to the model
  * @returns {ProjectFocusClaim | undefined} accepted claim
  */
 function projectClaimFromEntry(
   entry: unknown,
-  allowedAttempts: Set<string>,
-  workByAttempt?: Map<string, 'independent' | 'assisted'>,
+  attempts: ReadonlyMap<string, ProjectAttemptEvidence>,
 ): ProjectFocusClaim | undefined {
   const parsed = asProjectModelClaim(entry)
   if (parsed === undefined) {
@@ -365,31 +368,35 @@ function projectClaimFromEntry(
     return
   }
   const work = parsed.work.trim()
-  const role = parsed.role.trim()
-  if (!isProjectWork(work) || !isProjectRole(role)) {
+  const modelRole = parsed.role.trim()
+  if (!isProjectWork(work) || !isProjectRole(modelRole)) {
     return
   }
-  const attemptIds = uniqueAllowedIds(parsed.attemptIds, allowedAttempts)
-  if (attemptIds.length === 0) {
-    return
-  }
-  if (workByAttempt !== undefined) {
-    for (const id of attemptIds) {
-      const actual = workByAttempt.get(id)
-      if (actual !== undefined && actual !== work) {
-        return
-      }
+  let role: ProjectFocusClaim['role'] = modelRole
+  const cited = new Set<string>()
+  const reuseOrigins: NonNullable<ProjectFocusClaim['reuseOrigins']> = []
+  for (const id of parsed.attemptIds) {
+    if (typeof id !== 'string') return
+    if (cited.has(id)) continue
+    const evidence = attempts.get(id)
+    if (evidence === undefined || evidence.work !== work) return
+    cited.add(id)
+    if (evidence.reuse !== undefined) {
+      reuseOrigins.push(evidence.reuse.origin)
+      if (role === 'progress' && !evidence.reuse.directGoal) role = 'groundwork'
     }
   }
+  if (cited.size === 0) return
   const claim: ProjectFocusClaim = {
     text,
-    attemptIds,
+    attemptIds: [...cited],
     work,
     role,
   }
   if (parsed.uncertain === true || role === 'uncertainty') {
     claim.uncertain = true
   }
+  if (reuseOrigins.length > 0) claim.reuseOrigins = reuseOrigins
   return claim
 }
 
@@ -397,16 +404,15 @@ function projectClaimFromEntry(
  * Keep cited Project Focus claims with work + role.
  *
  * @param {unknown[]} rawClaims - model claims
- * @param {Set<string>} allowedAttempts - project attempts
+ * @param {ReadonlyMap<string, ProjectAttemptEvidence>} attempts - evidence sent to the model
  * @returns {ProjectFocusClaim[]} filtered claims
  */
 function filterProjectClaims(
   rawClaims: unknown[],
-  allowedAttempts: Set<string>,
-  workByAttempt?: Map<string, 'independent' | 'assisted'>,
+  attempts: ReadonlyMap<string, ProjectAttemptEvidence>,
 ): ProjectFocusClaim[] {
   return rawClaims.flatMap((entry) => {
-    const claim = projectClaimFromEntry(entry, allowedAttempts, workByAttempt)
+    const claim = projectClaimFromEntry(entry, attempts)
     return claim === undefined ? [] : [claim]
   })
 }
@@ -438,20 +444,7 @@ function parseProjectModelReplyJson(rawJson: string) {
 function parseStoredProjectClaims(raw: string): ProjectFocusClaim[] {
   try {
     const value: unknown = JSON.parse(raw)
-    if (!Array.isArray(value)) {
-      return []
-    }
-    // Recover with a permissive allow-set from the stored ids; live reads re-filter.
-    const allowed = new Set<string>()
-    for (const entry of value) {
-      if (!entry || typeof entry !== 'object' || !('attemptIds' in entry)) continue
-      const ids = (entry as { attemptIds: unknown }).attemptIds
-      if (!Array.isArray(ids)) continue
-      for (const id of ids) {
-        if (typeof id === 'string') allowed.add(id)
-      }
-    }
-    return filterProjectClaims(value, allowed)
+    return Array.isArray(value) ? value.filter((entry) => ProjectFocusClaim.allows(entry)) : []
   } catch {
     return []
   }
@@ -470,3 +463,4 @@ export {
   parseStoredNextStep,
   SELF_REPORT,
 }
+export type { ProjectAttemptEvidence }

@@ -109,6 +109,12 @@ const ProjectFocusClaim = type({
   work: ProjectFocusWork,
   role: ProjectFocusRole,
   'uncertain?': 'boolean',
+  'reuseOrigins?': type({
+    '+': 'reject',
+    attemptId: type('string.uuid'),
+    projectId: ProjectId,
+    projectLabel: NonBlankString,
+  }).array(),
 })
 type ProjectFocusClaim = typeof ProjectFocusClaim.infer
 

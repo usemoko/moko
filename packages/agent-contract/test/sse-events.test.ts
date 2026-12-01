@@ -2,6 +2,7 @@ import { type } from 'arktype'
 import { describe, expect, it } from 'vite-plus/test'
 
 import {
+  ChatConfirmationRequiredPayload,
   ChatDeltaPayload,
   ChatDonePayload,
   ChatErrorPayload,
@@ -133,6 +134,35 @@ describe('chat SSE events', () => {
     expectRejected(ChatEvent, {
       event: 'solution-seen',
       data: {},
+    })
+  })
+
+  it('round-trips confirmation-required for source-excerpts and reused-attempts', () => {
+    const destination = {
+      projectId: '550e8400-e29b-41d4-a716-446655440010',
+      provider: 'openai',
+      account: 'oauth',
+      recipient: 'ChatGPT (siwc@example.com)',
+      trainingNote: 'Uses your plan data controls.',
+    }
+    const sourceExcerpts = { ...destination, dataKind: 'source-excerpts' }
+    expectRoundTrip(ChatEvent, { event: 'confirmation-required', data: sourceExcerpts })
+
+    const reuse = { ...destination, dataKind: 'reused-attempts' }
+    const reused = {
+      ...reuse,
+      originProjects: ['Stale reads lab', 'Quorum basics'],
+    }
+    expectRoundTrip(ChatEvent, { event: 'confirmation-required', data: reused })
+
+    expectRejected(ChatEvent, { event: 'confirmation-required', data: reuse })
+    expectRejected(ChatConfirmationRequiredPayload, {
+      ...sourceExcerpts,
+      originProjects: ['should not appear on source-excerpts'],
+    })
+    expectRejected(ChatConfirmationRequiredPayload, {
+      ...reused,
+      dataKind: 'unknown-kind',
     })
   })
 

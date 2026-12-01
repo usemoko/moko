@@ -10,6 +10,7 @@ import type { FocusNextStepKind } from '@moko/agent-contract/focus'
 import { projectAttempt } from './attempt-projection.js'
 import type { ChatScopeRow, MessageEvidenceRow, PracticeEvidenceRow } from './focus-activity.js'
 import { isSqlNull, isStandaloneChat, JSON_NULL } from './focus-json.js'
+import type { ReuseAttempt } from './reuse.js'
 
 interface StoredFocusRow {
   claims_json: string
@@ -126,17 +127,26 @@ function loadMessages(db: DatabaseSync, chatId: string): MessageEvidenceRow[] {
 /**
  * @param {DatabaseSync} db - learning db
  * @param {string} projectId - project id
+ * @param {boolean} [providerOnly] - omit assistant messages containing protected evidence
  * @returns {MessageEvidenceRow[]} messages across project chats in time order
  */
-function loadProjectMessages(db: DatabaseSync, projectId: string): MessageEvidenceRow[] {
+function loadProjectMessages(
+  db: DatabaseSync,
+  projectId: string,
+  providerOnly = false,
+): MessageEvidenceRow[] {
   return db
     .prepare(
       `SELECT m.role, m.text, m.created_at FROM messages m
        INNER JOIN chats c ON c.id = m.chat_id
        WHERE c.project_id = ?
+         AND (? = 0 OR (
+           COALESCE(json_extract(m.grounding, '$.kind'), '') <> 'grounded'
+           AND m.reused_evidence = 0
+         ))
        ORDER BY m.created_at ASC, m.id ASC`,
     )
-    .all(projectId) as unknown as MessageEvidenceRow[]
+    .all(projectId, Number(providerOnly)) as unknown as MessageEvidenceRow[]
 }
 
 /**
@@ -256,8 +266,8 @@ function buildEvidencePayload(input: {
 }
 
 /**
- * Project-scoped evidence for Focus refresh (#93). Only this Project's chats;
- * no cross-Project reuse (#99). Path is optional suggestion, never a gate.
+ * Project-scoped evidence for Focus refresh, including confirmed reuse only.
+ * Source-grounded and reuse-dependent messages must already be omitted.
  *
  * @param {object} input - project evidence inputs
  * @returns {string} JSON string for the model
@@ -270,8 +280,9 @@ function buildProjectEvidencePayload(input: {
   db: DatabaseSync
   required: FocusNextStepKind | null
   path: string[]
+  reuseAttempts: readonly ReuseAttempt[]
 }): string {
-  const { project, chats, messages, problems, db, required, path } = input
+  const { project, chats, messages, problems, db, required, path, reuseAttempts } = input
   return JSON.stringify({
     projectId: project.id,
     goal: project.goal,
@@ -286,24 +297,11 @@ function buildProjectEvidencePayload(input: {
       createdAt: message.created_at,
     })),
     openProblems: openProblemPayloads(problems, db),
-    attempts: problems
-      .filter((problem) => !isSqlNull(problem.attempt_id))
-      .map((problem) => ({
-        attemptId: problem.attempt_id,
-        problemId: problem.id,
-        chatId: problem.chat_id,
-        statement: problem.statement,
-        response: problem.attempt_response,
-        classification: problem.attempt_classification,
-        feedback: problem.feedback_text,
-        help: loadHelp(db, problem.id),
-        status: problem.status,
-      })),
-    // #99 will authorize cross-Project reuse at this refresh boundary.
-    reuseAttempts: [],
+    attempts: attemptPayloads(problems, db),
+    reuseAttempts,
     notes: [
       'Reply with JSON only: { "claims": [{ "text": string, "attemptIds": string[], "work": "independent"|"assisted", "role": "progress"|"groundwork"|"uncertainty", "uncertain"?: boolean }], "nextStep": { "kind": string, "text": string } | null }.',
-      'Every claim must cite at least one attemptId from attempts in this Project.',
+      'Every claim must cite at least one attemptId from attempts or reuseAttempts.',
       "work must match the cited attempts' classification (independent vs assisted).",
       'role progress = direct evidence for the current goal; groundwork = relevant earlier work; uncertainty = comparable conflicting evidence (do not prefer recency).',
       'Set uncertain true when the claim itself is unsettled; prefer role uncertainty for conflicts.',
@@ -313,7 +311,7 @@ function buildProjectEvidencePayload(input: {
       'nextStep.kind must equal requiredNextStepKind; use null nextStep only when requiredNextStepKind is null.',
       'Path steps are optional suggestions only — never block or gate the learner.',
       'Do not mention hidden solutions or unaccepted hint text.',
-      'Do not include attempts from other Projects (reuseAttempts is empty until authorized).',
+      'A reused attempt can count as progress only when directGoal is true and it directly tested this goal.',
     ],
   })
 }
@@ -349,6 +347,7 @@ function attemptPayloads(problems: PracticeEvidenceRow[], db: DatabaseSync) {
       return {
         attemptId,
         problemId: problem.id,
+        chatId: problem.chat_id,
         statement: problem.statement,
         response: problem.attempt_response,
         classification: problem.attempt_classification,

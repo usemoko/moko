@@ -91,6 +91,36 @@ describe('chat request', () => {
     expectRejected(ChatRequest, { chatId: CHAT_ID, action: 'feedback' })
   })
 
+  it('accepts optional general-help grounding on text, practice, and feedback', () => {
+    expectRoundTrip(ChatRequest, {
+      chatId: CHAT_ID,
+      text: 'Explain quorum',
+      grounding: 'general-help',
+    })
+    expectRoundTrip(ChatRequest, {
+      chatId: CHAT_ID,
+      action: 'practice',
+      grounding: 'general-help',
+    })
+    expectRoundTrip(ChatRequest, {
+      chatId: CHAT_ID,
+      action: 'feedback',
+      problemId: '550e8400-e29b-41d4-a716-446655440001',
+      grounding: 'general-help',
+    })
+    expectRejected(ChatRequest, {
+      chatId: CHAT_ID,
+      action: 'practice',
+      grounding: 'grounded',
+    })
+    expectRejected(ChatRequest, {
+      chatId: CHAT_ID,
+      action: 'feedback',
+      problemId: '550e8400-e29b-41d4-a716-446655440001',
+      grounding: 'excerpts',
+    })
+  })
+
   it('rejects blank text and non-uuid chat ids', () => {
     expectRejected(ChatRequest, { chatId: CHAT_ID, text: '   ' })
     expectRejected(ChatRequest, { chatId: CHAT_ID, text: '' })

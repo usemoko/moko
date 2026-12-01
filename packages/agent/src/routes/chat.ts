@@ -32,6 +32,7 @@ import type { Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
 
 import { groundingRecipient, groundingTrainingNote } from '../grounding/policy.js'
+import { reusedAttemptConfirmation } from '../grounding/reuse.js'
 import type { ActiveModelSelection, AgentSession } from '../session.js'
 import { streamChat, writeError } from './chat/turn.js'
 import type { TurnContext } from './chat/turn.js'
@@ -255,6 +256,9 @@ async function resolveGrounding(input: {
 }> {
   const { learning, session, selection, projectId, query, body } = input
   if (projectId === undefined) return {}
+  if (body.grounding === 'general-help') {
+    return { grounding: { kind: 'general-help', sources: [] } }
+  }
 
   const passages = learning.sources.passages(projectId)
   if (passages === undefined || passages.length === 0) return {}
@@ -263,10 +267,6 @@ async function resolveGrounding(input: {
   const excludeIds = new Set(learning.withheldSolutionPassageIds(projectId))
   const excerpts = selectGroundingExcerpts(passages, query, undefined, { excludeIds })
   if (excerpts.length === 0) return {}
-
-  if ('grounding' in body && body.grounding === 'general-help') {
-    return { grounding: { kind: 'general-help', sources: [] } }
-  }
 
   const accounts = await session.listAccounts()
   const selected = accounts.find(
@@ -320,7 +320,7 @@ async function omitGroundedHistory(input: {
 }): Promise<boolean> {
   const { learning, session, selection, projectId, body } = input
   if (projectId === undefined) return false
-  if ('grounding' in body && body.grounding === 'general-help') return true
+  if (body.grounding === 'general-help') return true
   // Conservative: any unfinished solution-passage withhold strips prior grounded replies.
   if (learning.withheldSolutionPassageIds(projectId).length > 0) return true
   const accounts = await session.listAccounts()
@@ -335,8 +335,8 @@ async function omitGroundedHistory(input: {
 function projectProviderHistory(
   messages: readonly ChatMessage[],
   omitGrounded: boolean,
-): ChatMessage[] {
-  if (!omitGrounded) return [...messages]
+): readonly ChatMessage[] {
+  if (!omitGrounded) return messages
   return messages.filter(
     (message) => message.role !== 'assistant' || message.grounding?.kind !== 'grounded',
   )
@@ -383,7 +383,7 @@ async function resolveTurn(
   if (preparation.status === 'catalog-unavailable') {
     return c.json({ error: 'model catalog temporarily unavailable' }, 502)
   }
-  const detail = learning.readChat(chatId)
+  const detail = learning.readChat(chatId, { forProvider: true })
   if (detail === undefined) {
     return c.json({ error: `unknown chat: ${chatId}` }, 404)
   }
@@ -391,51 +391,6 @@ async function resolveTurn(
   const modeResult = resolveMode(c, learning, body, detail.chat)
   if (modeResult instanceof Response) {
     return modeResult
-  }
-
-  let discussionContext:
-    | {
-        claimText: string
-        uncertain?: boolean
-        attempts: {
-          attemptId: string
-          problemId: string
-          statement: string
-          response: string
-          classification: string
-          help: { kind: string; text: string }[]
-          feedback?: { text: string }
-          corrections: { text: string }[]
-        }[]
-      }
-    | undefined
-  let allowFocusRevise = false
-  if ('text' in body && body.discussion !== undefined) {
-    if (body.discussion.scope !== 'focus') {
-      return c.json({ error: 'unsupported discussion scope' }, 400)
-    }
-    const resolved = learning.focus.resolveDiscussion(chatId, {
-      claimText: body.discussion.claimText,
-      attemptIds: body.discussion.attemptIds,
-    })
-    if (resolved === undefined) {
-      return c.json({ error: 'discussion reference is not in the current Focus scope' }, 400)
-    }
-    allowFocusRevise = modeResult.mode === 'normal'
-    discussionContext = {
-      claimText: resolved.claim.text,
-      ...(resolved.claim.uncertain === true ? { uncertain: true } : {}),
-      attempts: resolved.attempts.map((attempt) => ({
-        attemptId: attempt.attemptId,
-        problemId: attempt.problemId,
-        statement: attempt.statement,
-        response: attempt.response,
-        classification: attempt.classification,
-        help: attempt.help.map((entry) => ({ kind: entry.kind, text: entry.text })),
-        ...(attempt.feedback !== null ? { feedback: { text: attempt.feedback.text } } : {}),
-        corrections: attempt.corrections.map((entry) => ({ text: entry.text })),
-      })),
-    }
   }
 
   const teaching = learning.teachingState(chatId)
@@ -461,14 +416,93 @@ async function resolveTurn(
       (modeResult.mode === 'feedback' ? practice?.statement : undefined),
   })
 
-  const grounding = await resolveGrounding({
-    learning,
-    session,
-    selection: preparation.selection,
-    projectId: detail.chat.projectId,
-    query,
-    body,
-  })
+  const reference = 'text' in body ? body.discussion : undefined
+  const projectChallenge = reference?.scope === 'project-focus'
+  const generalHelp = body.grounding === 'general-help'
+  // A Project revision must not pick up sources outside its Focus evidence.
+  const grounding =
+    projectChallenge && !generalHelp
+      ? {}
+      : await resolveGrounding({
+          learning,
+          session,
+          selection: preparation.selection,
+          projectId: detail.chat.projectId,
+          query,
+          body,
+        })
+  const omitGrounded =
+    projectChallenge ||
+    (detail.messages.some(
+      (message) => message.role === 'assistant' && message.grounding?.kind === 'grounded',
+    ) &&
+      (await omitGroundedHistory({
+        learning,
+        session,
+        selection: preparation.selection,
+        projectId: detail.chat.projectId,
+        body,
+      })))
+  if (!learning.hasChat(chatId)) {
+    return c.json({ error: `unknown chat: ${chatId}` }, 404)
+  }
+
+  const projectDiscussion =
+    reference?.scope === 'project-focus' && project !== null
+      ? learning.focus.resolveProjectDiscussion(project.id, reference)
+      : undefined
+  const discussion =
+    reference?.scope === 'focus'
+      ? learning.focus.resolveDiscussion(chatId, reference)
+      : projectDiscussion
+  if (reference !== undefined && discussion === undefined) {
+    return c.json({ error: 'discussion reference is not in the current Focus scope' }, 400)
+  }
+  const discussionDependencies = projectDiscussion?.reuseDependencies ?? []
+  const includeDiscussion =
+    discussion !== undefined && !(generalHelp && discussionDependencies.length > 0)
+  const reusedAttempts =
+    project === null || generalHelp || projectChallenge || grounding.gate !== undefined
+      ? []
+      : learning.reuse.select(project.id, query)
+  const reuseDependencies = generalHelp ? [] : [...reusedAttempts, ...discussionDependencies]
+  const { provider, account } = preparation.selection
+  const groundingGate =
+    grounding.gate ??
+    (project !== null &&
+    reuseDependencies.length > 0 &&
+    !learning.reuse.isConfirmed(project.id, provider, account)
+      ? {
+          kind: 'confirmation-required' as const,
+          payload: await reusedAttemptConfirmation(
+            session,
+            preparation.selection,
+            project.id,
+            reuseDependencies,
+          ),
+        }
+      : undefined)
+
+  const discussionContext = !includeDiscussion
+    ? undefined
+    : {
+        claimText: discussion.claim.text,
+        uncertain: discussion.claim.uncertain,
+        projectScope: projectDiscussion !== undefined,
+        attempts: discussion.attempts.map((attempt) => ({
+          attemptId: attempt.attemptId,
+          problemId: attempt.problemId,
+          statement: attempt.statement,
+          response: attempt.response,
+          classification: attempt.classification,
+          originProject: projectDiscussion?.claim.reuseOrigins?.find(
+            (origin) => origin.attemptId === attempt.attemptId,
+          )?.projectLabel,
+          help: attempt.help.map(({ kind, text }) => ({ kind, text })),
+          ...(attempt.feedback !== null ? { feedback: { text: attempt.feedback.text } } : {}),
+          corrections: attempt.corrections.map(({ text }) => ({ text })),
+        })),
+      }
 
   const topic = project === null && detail.chat.title !== '' ? detail.chat.title : undefined
 
@@ -488,16 +522,10 @@ async function resolveTurn(
       text: excerpt.text,
       ...(excerpt.page !== undefined ? { page: excerpt.page } : {}),
     })),
+    reusedAttempts,
     ...(discussionContext !== undefined ? { discussion: discussionContext } : {}),
   })
 
-  const omitGrounded = await omitGroundedHistory({
-    learning,
-    session,
-    selection: preparation.selection,
-    projectId: detail.chat.projectId,
-    body,
-  })
   const history: ChatMessage[] = [
     ...projectProviderHistory(detail.messages, omitGrounded),
     { role: 'user', text: modeResult.userText, createdAt: Date.now() },
@@ -514,14 +542,19 @@ async function resolveTurn(
     systemPrompt,
     expectedAttemptId: modeResult.expectedAttemptId,
     problemId: modeResult.problemId,
-    ...(allowFocusRevise ? { allowFocusRevise: true } : {}),
-    ...(grounding.gate !== undefined ? { groundingGate: grounding.gate } : {}),
+    ...(includeDiscussion && modeResult.mode === 'normal' ? { allowFocusRevise: true } : {}),
+    ...(groundingGate !== undefined ? { groundingGate } : {}),
     ...(grounding.grounding !== undefined ? { grounding: grounding.grounding } : {}),
     ...(grounding.excerpts !== undefined && grounding.excerpts.length > 0
       ? { offeredPassageIds: new Set(grounding.excerpts.map((excerpt) => excerpt.id)) }
       : {}),
     persistCompletedTurn: (reply, effects) => {
-      if (!learning.commitTurn(chatId, modeResult.userText, reply, [...prelude, ...effects])) {
+      if (
+        !learning.commitTurn(chatId, modeResult.userText, reply, [...prelude, ...effects], {
+          reuseAttemptIds: [...new Set(reuseDependencies.map(({ attemptId }) => attemptId))],
+          ...(includeDiscussion && reference !== undefined ? { discussion: reference } : {}),
+        })
+      ) {
         return learning.hasChat(chatId)
           ? 'The reply could not be saved.'
           : 'Chat was deleted before the reply could be saved.'
