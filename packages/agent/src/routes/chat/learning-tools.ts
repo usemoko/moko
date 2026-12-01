@@ -1,11 +1,11 @@
 /**
- * Moko-owned learning tools for chat turns (specs #86, #87).
+ * Moko-owned learning tools for chat turns (specs #86–#88).
  *
  * Tools always terminate the agent loop after the batch so hidden arguments
- * (especially prepared solutions) never ride a second provider request.
- * Parameter objects are intentionally loose JSON Schema; strict non-blank
- * checks and mode gates live in execute so validation errors never echo
- * secrets into tool-result text.
+ * (especially prepared solutions and unaccepted hints) never ride a second
+ * provider request. Parameter objects are intentionally loose JSON Schema;
+ * strict non-blank checks and mode gates live in execute so validation errors
+ * never echo secrets into tool-result text.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -19,12 +19,13 @@ const ERR_MALFORMED = 'Invalid tool arguments.'
 const ERR_WRONG_MODE = 'That tool is not available on this turn.'
 const ERR_DUPLICATE_SOLUTION = 'The prepared solution must not appear in the statement.'
 const ERR_UNKNOWN_ATTEMPT = 'Unknown or ineligible attempt.'
+const ERR_NO_PROBLEM = 'No unfinished practice problem for this turn.'
 
 /** Mutable outcomes collected for one provider attempt (reset on OAuth retry). */
 interface LearningRunState {
   mode: TeachingTurnMode
   effects: LearningEffect[]
-  /** Reply text taken from a structured tool (check question or feedback). */
+  /** Reply text taken from a structured tool (check, feedback, clarification). */
   replyText: string | undefined
   /** Successful practice proposal to emit after commit. */
   practice: { id: string; statement: string } | undefined
@@ -32,6 +33,8 @@ interface LearningRunState {
   sawToolCall: boolean
   /** Feedback turn may only bind this attempt. */
   expectedAttemptId: string | undefined
+  /** Help turn binds tools to this unfinished problem. */
+  problemId: string | undefined
 }
 
 function textResult(
@@ -172,7 +175,93 @@ function giveAttemptFeedbackTool(state: LearningRunState): AgentTool {
   }
 }
 
-/** Exactly the learning tool allowed for this turn mode. */
+function offerHintTool(state: LearningRunState): AgentTool {
+  return {
+    name: 'offer_hint',
+    label: 'Offer hint',
+    description:
+      'Offer a method hint for the unfinished practice problem. The learner sees the text only after accepting in Focus — never write the hint in chat prose.',
+    parameters: {
+      ...looseObject,
+      properties: { text: { type: 'string' } },
+    },
+    execute: async (_id, params) => {
+      state.sawToolCall = true
+      if (state.mode !== 'help') {
+        return textResult(ERR_WRONG_MODE, { isError: true })
+      }
+      const problemId = state.problemId
+      if (problemId === undefined) {
+        return textResult(ERR_NO_PROBLEM, { isError: true })
+      }
+      const text = nonBlank(readParam(params, 'text'))
+      if (text === undefined) {
+        return textResult(ERR_MALFORMED, { isError: true })
+      }
+      const id = randomUUID()
+      state.effects.push({ kind: 'hint-offered', problemId, id, text })
+      // Intentionally no replyText: hint body must not become durable chat text.
+      return textResult('Hint offer recorded for Focus acceptance.')
+    },
+  }
+}
+
+function recordClarificationTool(state: LearningRunState): AgentTool {
+  return {
+    name: 'record_clarification',
+    label: 'Record clarification',
+    description:
+      'Clarify what the unfinished practice problem asks or assumes, without teaching how to solve it. This text is shown to the learner.',
+    parameters: {
+      ...looseObject,
+      properties: { text: { type: 'string' } },
+    },
+    execute: async (_id, params) => {
+      state.sawToolCall = true
+      if (state.mode !== 'help') {
+        return textResult(ERR_WRONG_MODE, { isError: true })
+      }
+      const problemId = state.problemId
+      if (problemId === undefined) {
+        return textResult(ERR_NO_PROBLEM, { isError: true })
+      }
+      const text = nonBlank(readParam(params, 'text'))
+      if (text === undefined) {
+        return textResult(ERR_MALFORMED, { isError: true })
+      }
+      state.effects.push({ kind: 'clarification', problemId, text })
+      state.replyText = text
+      return textResult(text)
+    },
+  }
+}
+
+function markSolutionSeenTool(state: LearningRunState): AgentTool {
+  return {
+    name: 'mark_solution_seen',
+    label: 'Mark solution seen',
+    description:
+      'Record that the solution to the unfinished practice problem was given away before submission.',
+    parameters: {
+      ...looseObject,
+      properties: {},
+    },
+    execute: async () => {
+      state.sawToolCall = true
+      if (state.mode !== 'help') {
+        return textResult(ERR_WRONG_MODE, { isError: true })
+      }
+      const problemId = state.problemId
+      if (problemId === undefined) {
+        return textResult(ERR_NO_PROBLEM, { isError: true })
+      }
+      state.effects.push({ kind: 'solution-seen', problemId })
+      return textResult('Solution-seen recorded.')
+    },
+  }
+}
+
+/** Exactly the learning tools allowed for this turn mode. */
 function toolsForMode(state: LearningRunState): AgentTool[] {
   switch (state.mode) {
     case 'normal':
@@ -181,12 +270,15 @@ function toolsForMode(state: LearningRunState): AgentTool[] {
       return [proposePracticeProblemTool(state)]
     case 'feedback':
       return [giveAttemptFeedbackTool(state)]
+    case 'help':
+      return [offerHintTool(state), recordClarificationTool(state), markSolutionSeenTool(state)]
   }
 }
 
 function createLearningRunState(
   mode: TeachingTurnMode,
   expectedAttemptId?: string,
+  problemId?: string,
 ): LearningRunState {
   return {
     mode,
@@ -195,6 +287,7 @@ function createLearningRunState(
     practice: undefined,
     sawToolCall: false,
     expectedAttemptId,
+    problemId,
   }
 }
 

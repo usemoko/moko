@@ -20,12 +20,12 @@ import { useState } from 'react'
 import type { ChatSummary, Project } from '../lib/chat'
 
 /**
- * Workspace sidebar (tickets #85, #92): Projects as compact folders with
+ * Workspace sidebar (tickets #85, #92, #94): Projects as compact folders with
  * nested chats, Standalone chats listed separately. Parent owns selection
  * and fetch; this component is presentational plus delete confirmations.
  * Empty store titles render as "Untitled chat". Delete is icon-only so the
  * title button keeps width; the accessible name stays `Delete <title>`.
- * Project menu: Goal & path and confirmed Delete only (no Sources/Focus).
+ * Project menu: Sources, Goal & path, and confirmed Delete.
  */
 
 interface ChatSidebarProps {
@@ -40,6 +40,8 @@ interface ChatSidebarProps {
   onNewProject: () => void
   onEditProject: (project: Project) => void
   onDeleteProject: (projectId: string) => void
+  /** Open the dedicated Sources view for one Project (ticket #94). */
+  onOpenSources: (project: Project) => void
 }
 
 function displayTitle(title: string): string {
@@ -121,6 +123,7 @@ function ChatSidebar({
   onNewProject,
   onEditProject,
   onDeleteProject,
+  onOpenSources,
 }: ChatSidebarProps) {
   const [pendingDeleteChat, setPendingDeleteChat] = useState<ChatSummary | undefined>(undefined)
   const [pendingDeleteProject, setPendingDeleteProject] = useState<Project | undefined>(undefined)
@@ -182,6 +185,9 @@ function ChatSidebar({
                       <span aria-hidden="true">⋯</span>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="min-w-44">
+                      <DropdownMenuItem disabled={disabled} onClick={() => onOpenSources(project)}>
+                        Sources
+                      </DropdownMenuItem>
                       <DropdownMenuItem disabled={disabled} onClick={() => onEditProject(project)}>
                         Goal &amp; path
                       </DropdownMenuItem>

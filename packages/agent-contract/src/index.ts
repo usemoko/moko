@@ -257,21 +257,40 @@ const ChatDonePayload = type({
 type ChatDonePayload = typeof ChatDonePayload.infer
 
 /** Lifecycle of one Standalone practice problem. */
-const PracticeStatus = type("'active' | 'left' | 'revealed' | 'submitted'")
+const PracticeStatus = type("'active' | 'left' | 'skipped' | 'revealed' | 'submitted'")
 type PracticeStatus = typeof PracticeStatus.infer
 
-/** Practice problem / attempt public id (UUID). */
+/** Practice problem / attempt / hint-offer public id (UUID). */
 const PracticeId = type('string.uuid')
 type PracticeId = typeof PracticeId.infer
 
 /**
+ * Accepted help on a problem. Hints gate attempt classification; clarifications
+ * do not. Unaccepted offer text never appears here.
+ */
+const PracticeHelpEvent = type({
+  kind: "'hint' | 'clarification'",
+  text: 'string',
+  createdAt: EpochMs,
+})
+type PracticeHelpEvent = typeof PracticeHelpEvent.infer
+
+/** Pending hint offer on the wire: id only — never the unaccepted text. */
+const PracticeHintOffer = type({
+  '+': 'reject',
+  id: PracticeId,
+})
+type PracticeHintOffer = typeof PracticeHintOffer.infer
+
+/**
  * Independent attempt after submit-before-reveal. Optional feedback is the
- * bound model reply (`ChatDonePayload`).
+ * bound model reply (`ChatDonePayload`). Classification is fixed at submit
+ * from accepted hint events (`assisted` if any, else `independent`).
  */
 const PracticeAttempt = type({
   id: PracticeId,
   response: 'string',
-  classification: "'independent'",
+  classification: "'independent' | 'assisted'",
   'feedback?': ChatDonePayload,
 })
 type PracticeAttempt = typeof PracticeAttempt.infer
@@ -281,17 +300,20 @@ const PracticeProblemFields = {
   chatId: ChatId,
   statement: type('string'),
   draft: type('string'),
+  'help?': PracticeHelpEvent.array(),
+  'hintOffer?': PracticeHintOffer,
 } as const
 
 /**
- * Practice problem wire shape. Active/left reject `solution` and `attempt`
- * so Focus and SSE cannot leak the prepared solution; revealed/submitted may
- * carry them. Discriminated on `status` for clean narrowing.
+ * Practice problem wire shape. Active/left/skipped reject `solution` and
+ * `attempt` so Focus and SSE cannot leak the prepared solution; revealed/
+ * submitted may carry them. Discriminated on `status` for clean narrowing.
+ * Pending `hintOffer` is id-only; accepted help lives in `help`.
  */
 const PracticeProblem = type({
   '+': 'reject',
   ...PracticeProblemFields,
-  status: "'active' | 'left'",
+  status: "'active' | 'left' | 'skipped'",
   'solution?': 'never',
   'attempt?': 'never',
 }).or({
@@ -322,6 +344,29 @@ const PracticeAction = type({
     action: "'submit'",
     response: NonBlankString,
   })
+  .or({
+    '+': 'reject',
+    action: "'save-draft'",
+    draft: 'string',
+  })
+  .or({
+    '+': 'reject',
+    action: "'accept-hint'",
+    hintId: PracticeId,
+  })
+  .or({
+    '+': 'reject',
+    action: "'decline-hint'",
+    hintId: PracticeId,
+  })
+  .or({
+    '+': 'reject',
+    action: "'solution-seen'",
+  })
+  .or({
+    '+': 'reject',
+    action: "'skip'",
+  })
 type PracticeAction = typeof PracticeAction.infer
 
 /** GET /chats/:chatId/practice response. */
@@ -347,11 +392,31 @@ const ChatPracticePayload = type({
 })
 type ChatPracticePayload = typeof ChatPracticePayload.infer
 
+/**
+ * Chat `hint-offered` payload: pending offer id only. Unaccepted hint text
+ * must never ride the SSE frame.
+ */
+const ChatHintOfferedPayload = type({
+  '+': 'reject',
+  problemId: PracticeId,
+  id: PracticeId,
+})
+type ChatHintOfferedPayload = typeof ChatHintOfferedPayload.infer
+
+/** Chat `solution-seen` payload: problem moved to revealed. */
+const ChatSolutionSeenPayload = type({
+  '+': 'reject',
+  problemId: PracticeId,
+})
+type ChatSolutionSeenPayload = typeof ChatSolutionSeenPayload.infer
+
 /** The decoded POST /chat SSE frame: `{event, data}` after parsing `data:`. */
 const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'done'", data: ChatDonePayload })
   .or({ event: "'error'", data: ChatErrorPayload })
   .or({ event: "'practice'", data: ChatPracticePayload })
+  .or({ event: "'hint-offered'", data: ChatHintOfferedPayload })
+  .or({ event: "'solution-seen'", data: ChatSolutionSeenPayload })
 type ChatEvent = typeof ChatEvent.infer
 
 // --- Projects (spec #92) ----------------------------------------------------
@@ -477,6 +542,7 @@ export {
   ChatDonePayload,
   ChatErrorPayload,
   ChatEvent,
+  ChatHintOfferedPayload,
   ChatId,
   ChatIdParams,
   ChatLearningState,
@@ -484,6 +550,7 @@ export {
   ChatMessage,
   ChatPracticePayload,
   ChatRequest,
+  ChatSolutionSeenPayload,
   ChatSummary,
   DeleteAccountBody,
   EpochMs,
@@ -505,6 +572,8 @@ export {
   PasteBody,
   PracticeAction,
   PracticeAttempt,
+  PracticeHelpEvent,
+  PracticeHintOffer,
   PracticeId,
   PracticeParams,
   PracticeProblem,

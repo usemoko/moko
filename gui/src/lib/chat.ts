@@ -14,7 +14,7 @@ import { readSse } from './sse'
 import type { SseEvent } from './sse'
 
 /**
- * Chat client (spec #19, tickets #85–#92): typed `hc` transport for
+ * Chat client (spec #19, tickets #85–#94): typed `hc` transport for
  * sidecar-owned chats, projects, and Standalone practice. History lives in
  * the learning store; the gui streams turns and projects list/detail.
  */
@@ -25,6 +25,10 @@ interface ChatHandlers {
   onDelta: (text: string) => void
   /** Non-terminal: a practice problem was proposed for this turn. */
   onPractice?: (problem: { id: string; statement: string }) => void
+  /** Non-terminal: a pending hint offer (text gated until accept). */
+  onHintOffered?: (offer: { problemId: string; id: string }) => void
+  /** Non-terminal: solution was marked seen for a problem. */
+  onSolutionSeen?: (payload: { problemId: string }) => void
   /** Terminal: the turn completed with the full reply text and the
    *  (provider, account, model) selection that produced it. */
   onDone: (text: string, attribution: ActiveModelSelection) => void
@@ -66,6 +70,12 @@ function handleChatEvent(event: SseEvent, handlers: ChatHandlers): boolean {
       return false
     case 'practice':
       handlers.onPractice?.(decoded.data)
+      return false
+    case 'hint-offered':
+      handlers.onHintOffered?.(decoded.data)
+      return false
+    case 'solution-seen':
+      handlers.onSolutionSeen?.(decoded.data)
       return false
     case 'done':
       handlers.onDone(decoded.data.text, {
@@ -202,7 +212,7 @@ async function getPractice(chatId: string): Promise<PracticeProblem | null> {
   return (await response.json()).problem
 }
 
-/** Applies a Focus action (leave/resume/reveal/submit) to one problem. */
+/** Applies a Focus action (leave/resume/reveal/submit/help/skip) to one problem. */
 async function applyPracticeAction(
   chatId: string,
   problemId: string,

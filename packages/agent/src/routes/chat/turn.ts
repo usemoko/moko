@@ -6,7 +6,9 @@ import {
   ChatDeltaPayload,
   ChatDonePayload as ChatDoneSchema,
   ChatErrorPayload,
+  ChatHintOfferedPayload,
   ChatPracticePayload,
+  ChatSolutionSeenPayload,
 } from '@moko/agent-contract'
 import type { LearningEffect } from '@moko/learning'
 import type { TeachingTurnMode } from '@moko/learning/teaching'
@@ -54,6 +56,8 @@ interface TurnContext {
   systemPrompt: string
   /** Feedback turns bind only this attempt id. */
   expectedAttemptId?: string
+  /** Help turns bind tools to this unfinished problem id. */
+  problemId?: string
 }
 
 type TurnResult =
@@ -65,6 +69,19 @@ type TurnResult =
     }
   | { outcome: 'auth-expired'; message: string }
   | { outcome: 'error'; message: string }
+
+/** Safe notices for help turns — never include hint/solution tool args. */
+const HELP_FALLBACK =
+  'I can clarify what the problem asks, offer a hint you can accept above the chat, or note if a solution was given away. Ask about the problem when you are ready.'
+const HELP_HINT_NOTICE =
+  'I prepared a hint. Accept it above the chat when you want to see it — it will not appear until then.'
+const HELP_SOLUTION_NOTICE =
+  'I recorded that the solution was given away. You can open a fresh practice problem when you want one.'
+const STRUCTURED_TURN_ERROR = 'The model could not complete this turn.'
+
+function isStructuredMode(mode: TeachingTurnMode): boolean {
+  return mode === 'problem' || mode === 'feedback' || mode === 'help'
+}
 
 function toPiMessage(message: ChatMessage, ctx: TurnContext): Message {
   if (message.role === 'user') {
@@ -94,15 +111,37 @@ function isAuthFailure(message: string): boolean {
   return /\b401\b/iu.test(message)
 }
 
+/** Client-facing errors must never carry tool args or freeform model dumps. */
+function safeErrorMessage(mode: TeachingTurnMode, message: string): string {
+  if (!isStructuredMode(mode)) {
+    return message
+  }
+  if (isAuthFailure(message)) {
+    return message
+  }
+  // Keep our own short terminal messages; strip anything that might echo tools.
+  if (
+    message === 'No practice problem was created.' ||
+    message === 'No attempt feedback was produced.' ||
+    message === 'turn ended without an assistant message' ||
+    message === 'turn ended without a terminal event' ||
+    message === 'stream ended without a terminal event' ||
+    message.startsWith('ChatGPT ended the response')
+  ) {
+    return message
+  }
+  return STRUCTURED_TURN_ERROR
+}
+
 async function writeError(stream: SSEStreamingApi, message: string): Promise<void> {
   const payload = checked(ChatErrorPayload, { message })
   await stream.writeSSE({ event: 'error', data: JSON.stringify(payload) })
 }
 
 /**
- * Persists via the host callback then emits optional `practice` and terminal
- * `done`. Commit runs first so a client that stops at `done` always sees
- * durable history. Persist error → terminal error (no practice, no done).
+ * Persists via the host callback then emits optional structured frames and
+ * terminal `done`. Commit runs first so a client that stops at `done` always
+ * sees durable history. Persist error → terminal error (no practice, no done).
  */
 async function writeDone(
   ctx: TurnContext,
@@ -127,7 +166,25 @@ async function writeDone(
       data: JSON.stringify(frame),
     })
   }
-  // SSE transport: practice (if any) then terminal done with durable text.
+  for (const effect of effects) {
+    if (effect.kind === 'hint-offered') {
+      const frame = checked(ChatHintOfferedPayload, {
+        problemId: effect.problemId,
+        id: effect.id,
+      })
+      await ctx.stream.writeSSE({
+        event: 'hint-offered',
+        data: JSON.stringify(frame),
+      })
+    } else if (effect.kind === 'solution-seen') {
+      const frame = checked(ChatSolutionSeenPayload, { problemId: effect.problemId })
+      await ctx.stream.writeSSE({
+        event: 'solution-seen',
+        data: JSON.stringify(frame),
+      })
+    }
+  }
+  // SSE transport: structured frames (if any) then terminal done with durable text.
   await ctx.stream.writeSSE({
     event: 'done',
     data: JSON.stringify(payload),
@@ -148,9 +205,23 @@ async function emitDelta(ctx: TurnContext, text: string, delta: string): Promise
   return full
 }
 
-/** Problem/feedback turns never stream freeform prose (solution leak risk). */
+/** Problem/feedback/help turns never stream freeform prose (solution leak risk). */
 function suppressDeltas(ctx: TurnContext): boolean {
-  return ctx.mode === 'problem' || ctx.mode === 'feedback'
+  return isStructuredMode(ctx.mode)
+}
+
+function helpDoneText(run: LearningRunState): string {
+  if (run.replyText !== undefined) {
+    // Authoritative clarification only — never mix streamed freeform.
+    return run.replyText
+  }
+  if (run.effects.some((effect) => effect.kind === 'hint-offered')) {
+    return HELP_HINT_NOTICE
+  }
+  if (run.effects.some((effect) => effect.kind === 'solution-seen')) {
+    return HELP_SOLUTION_NOTICE
+  }
+  return HELP_FALLBACK
 }
 
 function turnOutcome(message: AgentMessage, siwc: boolean, run: LearningRunState): TurnResult {
@@ -159,9 +230,13 @@ function turnOutcome(message: AgentMessage, siwc: boolean, run: LearningRunState
   }
   if (message.stopReason === 'error' || message.stopReason === 'aborted') {
     const detail = message.errorMessage ?? 'unknown error'
-    return isAuthFailure(detail)
-      ? { outcome: 'auth-expired', message: detail }
-      : { outcome: 'error', message: detail }
+    if (isAuthFailure(detail)) {
+      return { outcome: 'auth-expired', message: detail }
+    }
+    return {
+      outcome: 'error',
+      message: safeErrorMessage(run.mode, detail),
+    }
   }
   // SIWC length stop is not a successful completion on the Responses route.
   if (siwc && message.stopReason === 'length') {
@@ -178,13 +253,16 @@ function turnOutcome(message: AgentMessage, siwc: boolean, run: LearningRunState
     .join('')
 
   // Problem: statement is the durable assistant text (no freeform leak).
-  // Feedback: tool text only. Normal check: keep streamed explanation and
-  // append the authoritative question when it is not already present.
+  // Feedback: tool text only. Help: clarification or safe notice only.
+  // Normal check: keep streamed explanation and append the authoritative
+  // question when it is not already present.
   let text = streamedText
   if (run.mode === 'problem') {
     text = run.practice?.statement ?? ''
   } else if (run.mode === 'feedback') {
     text = run.replyText ?? ''
+  } else if (run.mode === 'help') {
+    text = helpDoneText(run)
   } else if (run.replyText !== undefined) {
     if (streamedText.length === 0) {
       text = run.replyText
@@ -221,11 +299,11 @@ function turnOutcome(message: AgentMessage, siwc: boolean, run: LearningRunState
 async function runTurn(ctx: TurnContext): Promise<TurnResult> {
   let text = ''
   let outcome = undefined as TurnResult | undefined
-  const run = createLearningRunState(ctx.mode, ctx.expectedAttemptId)
+  const run = createLearningRunState(ctx.mode, ctx.expectedAttemptId, ctx.problemId)
   const siwc = ctx.selection.provider === 'openai' && ctx.credential.type === 'oauth'
 
   let providerCalls = 0
-  let lockFurtherProviderCalls = ctx.mode === 'problem' || ctx.mode === 'feedback'
+  let lockFurtherProviderCalls = isStructuredMode(ctx.mode)
 
   const agent = new Agent({
     initialState: {
@@ -308,7 +386,7 @@ async function retryOnce(ctx: TurnContext): Promise<void> {
   } else if (retry.outcome === 'auth-expired') {
     await writeError(ctx.stream, 'provider credential is still rejected after refresh')
   } else {
-    await writeError(ctx.stream, retry.message)
+    await writeError(ctx.stream, safeErrorMessage(ctx.mode, retry.message))
   }
 }
 
@@ -317,9 +395,9 @@ async function streamChat(ctx: TurnContext): Promise<void> {
   if (first.outcome === 'done') {
     await writeDone(ctx, first.text, first.effects, first.practice)
   } else if (first.outcome === 'error') {
-    await writeError(ctx.stream, first.message)
+    await writeError(ctx.stream, safeErrorMessage(ctx.mode, first.message))
   } else if (ctx.credential.type !== 'oauth') {
-    await writeError(ctx.stream, first.message)
+    await writeError(ctx.stream, safeErrorMessage(ctx.mode, first.message))
   } else if (await refreshAfterAuthFailure(ctx)) {
     await retryOnce(ctx)
   }

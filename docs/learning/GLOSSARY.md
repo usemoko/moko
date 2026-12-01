@@ -50,6 +50,12 @@ _Avoid_: quiz item, exercise card
 The solution the teaching model supplies with a **Practice problem**, kept out of Focus reads, SSE frames, and outbound model requests while the problem is active or left, and available after submit or reveal.
 _Avoid_: answer key (client-owned), spoiler text
 
+**Hint**:
+Help with how to solve a **Practice problem**, shown only if the learner accepts the offer. Receiving a hint before submission makes the response an **Assisted attempt**.
+
+**Clarification**:
+Help understanding what a **Practice problem** asks or assumes, without teaching how to solve it. A clarification does not change whether an attempt is independent.
+
 **Learning evidence**:
 An observation about how a learner handled a specific problem, grounded in their submitted response and the help they received.
 

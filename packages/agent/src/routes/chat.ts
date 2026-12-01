@@ -29,7 +29,7 @@ import type { TurnContext } from './chat/turn.js'
 import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from './shared.js'
 
 /**
- * Chat HTTP surface for the gui (specs #85–#87).
+ * Chat HTTP surface for the gui (specs #85–#88).
  *
  * CRUD:
  *   GET    /chats           list chat summaries
@@ -45,12 +45,15 @@ import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from '.
  * `{ chatId, action:'feedback', problemId }`. Streams the model's reply over
  * SSE, commits user + assistant (+ learning effects) atomically before
  * terminal `done`, and may emit a `practice` frame first when a problem opens.
+ * Help turns may also emit `hint-offered` / `solution-seen` after commit.
  *
  * SSE events:
- *   delta     {text}
- *   practice  {id,statement}
- *   done      {text, provider, account, model}
- *   error     {message}
+ *   delta          {text}
+ *   practice       {id,statement}
+ *   hint-offered   {problemId,id}
+ *   solution-seen  {problemId}
+ *   done           {text, provider, account, model}
+ *   error          {message}
  */
 
 /** Synthetic user text for action-only turns (not shown as freeform intent). */
@@ -68,6 +71,7 @@ interface PreparedChat {
   mode: TeachingTurnMode
   systemPrompt: string
   expectedAttemptId?: string
+  problemId?: string
 }
 
 function isStandaloneChat(chat: { projectId?: string }): boolean {
@@ -88,6 +92,7 @@ function resolveMode(
       mode: TeachingTurnMode
       userText: string
       expectedAttemptId?: string
+      problemId?: string
       feedback?: {
         problemId: string
         attemptId: string
@@ -159,6 +164,17 @@ function resolveMode(
     effectsPrelude.push({ kind: 'answered-check' })
   }
 
+  // Active Standalone practice (Get help): help tools only — left stays normal teaching.
+  if (isStandaloneChat(chat) && latest !== null && latest.status === 'active') {
+    return {
+      mode: 'help',
+      userText: text,
+      problemId: latest.id,
+      skipThisTurn,
+      effectsPrelude,
+    }
+  }
+
   if (isStandaloneChat(chat) && !hasUnfinishedPractice(latest) && requestsPracticeProblem(text)) {
     return {
       mode: 'problem',
@@ -215,6 +231,7 @@ async function resolveTurn(
     detail.chat.projectId !== undefined
       ? (learning.readProject(detail.chat.projectId) ?? null)
       : null
+  const practiceSkipped = learning.practiceSkipped(chatId)
 
   const systemPrompt = buildTeachingSystemPrompt({
     mode: modeResult.mode,
@@ -223,6 +240,7 @@ async function resolveTurn(
     pendingCheck: teaching.pendingCheck,
     skippedChecks: teaching.skippedChecks,
     skipThisTurn: modeResult.skipThisTurn,
+    practiceSkipped,
     feedback: modeResult.feedback,
   })
 
@@ -241,6 +259,7 @@ async function resolveTurn(
     mode: modeResult.mode,
     systemPrompt,
     expectedAttemptId: modeResult.expectedAttemptId,
+    problemId: modeResult.problemId,
     persistCompletedTurn: (reply, effects) => {
       if (!learning.commitTurn(chatId, modeResult.userText, reply, [...prelude, ...effects])) {
         return learning.hasChat(chatId)
@@ -327,9 +346,12 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
         if (inflight.has(chatId)) {
           return c.json({ error: 'a turn is already in progress for this chat' }, 409)
         }
+
+        // Lifecycle: save-draft / accept|decline-hint / solution-seen / skip and
+        // the classic leave/resume/reveal/submit transitions are enforced in the
+        // store. Unknown problem → 404; wrong status or stale hint id → 409.
         const updated = learning.practiceAction(chatId, problemId, action)
         if (updated === null) {
-          // Missing problem vs invalid transition: distinguish via lookup.
           if (learning.readPracticeById(chatId, problemId) === null) {
             return c.json({ error: `unknown practice problem: ${problemId}` }, 404)
           }
@@ -371,12 +393,20 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
               mode: prepared.mode,
               systemPrompt: prepared.systemPrompt,
               expectedAttemptId: prepared.expectedAttemptId,
+              problemId: prepared.problemId,
             }
             try {
               await streamChat(ctx)
             } catch (error) {
               const message = error instanceof Error ? error.message : String(error)
-              await writeError(stream, message)
+              // Never forward raw provider/tool dumps on structured modes.
+              const safe =
+                prepared.mode === 'help' ||
+                prepared.mode === 'problem' ||
+                prepared.mode === 'feedback'
+                  ? 'The model could not complete this turn.'
+                  : message
+              await writeError(stream, safe)
             } finally {
               inflight.delete(chatId)
               stream.close()
