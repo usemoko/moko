@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+
 import { createCredentialStore } from '@moko/agent-auth'
 import type { AuthCredentialStore } from '@moko/agent-auth'
 import { createLearningStore } from '@moko/learning'
@@ -14,10 +16,11 @@ import { createTempCredentialStore, postJson } from './helpers'
 import type { TempCredentialStore } from './helpers'
 
 /**
- * HTTP seam tests for Project Sources (#94, #95, #96): paste/file/PDF import,
+ * HTTP seam tests for Project Sources (#94, #95, #96, #98): paste/file/PDF import,
  * open, rename, replace (incl. PDF via replaceSourceId), remove, partial OCR
- * confirm, URL rename-then-refresh, project scoping, and chat history
- * independence. Fetch is stubbed; PDF OCR uses local language data only.
+ * confirm, URL rename-then-refresh, project scoping, chat history independence,
+ * and learner-facing withhold of solution passages. Fetch is stubbed; PDF OCR
+ * uses local language data only.
  */
 
 let temp = undefined as TempCredentialStore | undefined
@@ -33,17 +36,23 @@ afterEach(async () => {
   temp = undefined
 })
 
-async function appWithAccount(): Promise<AgentApp> {
+async function appWithLearning(): Promise<{ app: AgentApp; learning: LearningStore }> {
   temp = await createTempCredentialStore()
   const store = createCredentialStore(temp.path)
   stores.push(store)
   store.upsertAuthCredential('anthropic', CHAT_CREDENTIAL)
   const learning = createLearningStore(':memory:')
   learningStores.push(learning)
-  return createAgentServer({
+  const app = createAgentServer({
     session: createSession({ credentialStore: store }),
     learningStore: learning,
   })
+  return { app, learning }
+}
+
+async function appWithAccount(): Promise<AgentApp> {
+  const { app } = await appWithLearning()
+  return app
 }
 
 async function createProject(app: AgentApp): Promise<{ id: string }> {
@@ -773,5 +782,273 @@ describe('Project sources PDF import (#95)', () => {
     expect(second.passages.map((p) => p.text).join('')).toContain('second copy')
     expect(second.fetchedAt).toBeGreaterThanOrEqual(first.fetchedAt as number)
     expect(generation).toBe(2)
+  })
+})
+
+const ANSWER_MARKER = 'WITHHELD_ANSWER_PASSAGE_TOKEN'
+const OPEN_MARKER = 'OPEN_SOURCE_PASSAGE_TOKEN'
+
+type SourceDetailBody = {
+  source: {
+    id: string
+    name: string
+    kind: string
+    passages: { text: string; page?: number }[]
+    passagesWithheld?: true
+  }
+}
+
+function passageBlob(body: SourceDetailBody): string {
+  return body.source.passages.map((p) => p.text).join('')
+}
+
+describe('Project sources solution passage withhold (#98)', () => {
+  it('withholds answer passages on GET/rename while active or left; restores after submit and reveal', async () => {
+    const { app, learning } = await appWithLearning()
+    const project = await createProject(app)
+
+    const created = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'text',
+      name: 'Quorum notes',
+      text: `${OPEN_MARKER}: followers may lag.\n\n${ANSWER_MARKER}: majority of voting nodes must agree.`,
+    })
+    expect(created.status).toBe(201)
+    const createdBody = (await created.json()) as SourceDetailBody
+    const sourceId = createdBody.source.id
+    expect(passageBlob(createdBody)).toContain(ANSWER_MARKER)
+    expect(createdBody.source.passagesWithheld).toBeUndefined()
+    // Internal passage ids never appear on the learner wire.
+    expect(JSON.stringify(createdBody)).not.toMatch(/"id"\s*:\s*"\d+"/)
+
+    const passages = learning.sources.passages(project.id) ?? []
+    const answer = passages.find((p) => p.text.includes(ANSWER_MARKER))
+    const open = passages.find((p) => p.text.includes(OPEN_MARKER))
+    expect(answer?.id).toEqual(expect.any(String))
+    expect(open?.id).toEqual(expect.any(String))
+
+    const chatRes = await app.request(`http://127.0.0.1/projects/${project.id}/chats`, {
+      method: 'POST',
+    })
+    expect(chatRes.status).toBe(201)
+    const chat = (await chatRes.json()) as { id: string }
+
+    const problemId = randomUUID()
+    const seeded = learning.commitTurn(
+      chat.id,
+      'Please give me a fresh practice problem.',
+      {
+        text: 'Here is a problem.',
+        provider: 'anthropic',
+        account: 'test@example.com',
+        model: 'claude-sonnet-5-5',
+      },
+      [
+        {
+          kind: 'problem',
+          id: problemId,
+          statement: 'What is a quorum?',
+          solution: 'majority agree',
+          solutionPassageIds: [answer!.id],
+        },
+      ],
+    )
+    expect(seeded).toBe(true)
+
+    const active = await getSource(app, project.id, sourceId)
+    expect(active.status).toBe(200)
+    const activeBody = active.body as unknown as SourceDetailBody
+    expect(passageBlob(activeBody)).toContain(OPEN_MARKER)
+    expect(passageBlob(activeBody)).not.toContain(ANSWER_MARKER)
+    expect(JSON.stringify(activeBody)).not.toContain(ANSWER_MARKER)
+    // Passage ids are internal; public detail must not list withheld answer text.
+    expect(activeBody.source.passages.every((p) => !p.text.includes(ANSWER_MARKER))).toBe(true)
+    expect(activeBody.source.passagesWithheld).toBe(true)
+
+    // No-op rewrite: public response stays withheld (no-op body proves retention).
+    const noop = await app.request(`http://127.0.0.1/projects/${project.id}/sources/${sourceId}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'text',
+        name: 'Quorum notes',
+        text: `${OPEN_MARKER}: followers may lag.\n\n${ANSWER_MARKER}: majority of voting nodes must agree.`,
+      }),
+    })
+    expect(noop.status).toBe(200)
+    const noopBody = (await noop.json()) as SourceDetailBody
+    expect(passageBlob(noopBody)).not.toContain(ANSWER_MARKER)
+    expect(noopBody.source.passagesWithheld).toBe(true)
+
+    const renamed = await app.request(
+      `http://127.0.0.1/projects/${project.id}/sources/${sourceId}`,
+      {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Renamed while withheld' }),
+      },
+    )
+    expect(renamed.status).toBe(200)
+    const renamedBody = (await renamed.json()) as SourceDetailBody
+    expect(renamedBody.source.name).toBe('Renamed while withheld')
+    expect(passageBlob(renamedBody)).not.toContain(ANSWER_MARKER)
+    expect(renamedBody.source.passagesWithheld).toBe(true)
+
+    const left = await app.request(`http://127.0.0.1/chats/${chat.id}/practice/${problemId}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'leave', draft: 'partial' }),
+    })
+    expect(left.status).toBe(200)
+    const leftGet = await getSource(app, project.id, sourceId)
+    expect(leftGet.status).toBe(200)
+    const leftBody = leftGet.body as unknown as SourceDetailBody
+    expect(passageBlob(leftBody)).not.toContain(ANSWER_MARKER)
+    expect(leftBody.source.passagesWithheld).toBe(true)
+
+    const resume = await app.request(`http://127.0.0.1/chats/${chat.id}/practice/${problemId}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'resume' }),
+    })
+    expect(resume.status).toBe(200)
+
+    const submitted = await app.request(`http://127.0.0.1/chats/${chat.id}/practice/${problemId}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'submit', response: 'majority' }),
+    })
+    expect(submitted.status).toBe(200)
+    const afterSubmit = await getSource(app, project.id, sourceId)
+    expect(afterSubmit.status).toBe(200)
+    const submitBody = afterSubmit.body as unknown as SourceDetailBody
+    expect(passageBlob(submitBody)).toContain(ANSWER_MARKER)
+    expect(submitBody.source.passagesWithheld).toBeUndefined()
+
+    // Fresh problem + reveal path.
+    const created2 = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'text',
+      name: 'Second notes',
+      text: `${OPEN_MARKER} two.\n\n${ANSWER_MARKER} two answer.`,
+    })
+    expect(created2.status).toBe(201)
+    const source2 = ((await created2.json()) as SourceDetailBody).source.id
+    const answer2 = (learning.sources.passages(project.id) ?? []).find(
+      (p) => p.text.includes(ANSWER_MARKER) && p.sourceId === source2,
+    )
+    expect(answer2?.id).toEqual(expect.any(String))
+
+    const chat2Res = await app.request(`http://127.0.0.1/projects/${project.id}/chats`, {
+      method: 'POST',
+    })
+    expect(chat2Res.status).toBe(201)
+    const chat2 = (await chat2Res.json()) as { id: string }
+    const problem2 = randomUUID()
+    expect(
+      learning.commitTurn(
+        chat2.id,
+        'Please give me a fresh practice problem.',
+        {
+          text: 'Another problem.',
+          provider: 'anthropic',
+          account: 'test@example.com',
+          model: 'claude-sonnet-5-5',
+        },
+        [
+          {
+            kind: 'problem',
+            id: problem2,
+            statement: 'Second quorum?',
+            solution: 'still majority',
+            solutionPassageIds: [answer2!.id],
+          },
+        ],
+      ),
+    ).toBe(true)
+
+    const beforeReveal = await getSource(app, project.id, source2)
+    expect(passageBlob(beforeReveal.body as unknown as SourceDetailBody)).not.toContain(
+      ANSWER_MARKER,
+    )
+
+    // Remove of a different source stays operational while withhold is active.
+    const removed = await app.request(
+      `http://127.0.0.1/projects/${project.id}/sources/${sourceId}`,
+      { method: 'DELETE' },
+    )
+    expect(removed.status).toBe(204)
+
+    const revealed = await app.request(`http://127.0.0.1/chats/${chat2.id}/practice/${problem2}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'reveal' }),
+    })
+    expect(revealed.status).toBe(200)
+    const afterReveal = await getSource(app, project.id, source2)
+    expect(afterReveal.status).toBe(200)
+    const revealBody = afterReveal.body as unknown as SourceDetailBody
+    expect(passageBlob(revealBody)).toContain(ANSWER_MARKER)
+    expect(revealBody.source.passagesWithheld).toBeUndefined()
+  })
+
+  it('exposes a genuinely different replacement passage while keeping withhold on unmatched answer text', async () => {
+    const { app, learning } = await appWithLearning()
+    const project = await createProject(app)
+    const created = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'text',
+      name: 'Notes',
+      text: `${OPEN_MARKER}.\n\n${ANSWER_MARKER} secret.`,
+    })
+    expect(created.status).toBe(201)
+    const sourceId = ((await created.json()) as SourceDetailBody).source.id
+    const answer = (learning.sources.passages(project.id) ?? []).find((p) =>
+      p.text.includes(ANSWER_MARKER),
+    )!
+
+    const chatRes = await app.request(`http://127.0.0.1/projects/${project.id}/chats`, {
+      method: 'POST',
+    })
+    const chat = (await chatRes.json()) as { id: string }
+    const problemId = randomUUID()
+    expect(
+      learning.commitTurn(
+        chat.id,
+        'practice',
+        {
+          text: 'ok',
+          provider: 'anthropic',
+          account: 'test@example.com',
+          model: 'claude-sonnet-5-5',
+        },
+        [
+          {
+            kind: 'problem',
+            id: problemId,
+            statement: 'Q?',
+            solution: 'A',
+            solutionPassageIds: [answer.id],
+          },
+        ],
+      ),
+    ).toBe(true)
+
+    const replaced = await app.request(
+      `http://127.0.0.1/projects/${project.id}/sources/${sourceId}`,
+      {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'text',
+          name: 'Notes',
+          text: `${OPEN_MARKER}.\n\nBRAND_NEW_DIFFERENT_PASSAGE not the answer.`,
+        }),
+      },
+    )
+    expect(replaced.status).toBe(200)
+    const body = (await replaced.json()) as SourceDetailBody
+    expect(passageBlob(body)).toContain('BRAND_NEW_DIFFERENT_PASSAGE')
+    expect(passageBlob(body)).not.toContain(ANSWER_MARKER)
+    // Old answer id is gone; new different passage is visible (not the old exact passage).
+    expect(body.source.passagesWithheld).toBeUndefined()
+    expect(learning.sources.passages(project.id)?.some((p) => p.id === answer.id)).toBe(false)
   })
 })

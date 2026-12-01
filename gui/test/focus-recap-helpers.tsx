@@ -16,7 +16,7 @@ const WIRE_NULL = JSON.parse('null') as null
 interface FocusPayload {
   chatId: string
   activity: { kind: string; text: string; createdAt: number }
-  claims: { text: string; attemptIds: string[] }[]
+  claims: { text: string; attemptIds: string[]; uncertain?: boolean }[]
   nextStep: { kind: string; text: string } | null
   generatedAt: number | null
 }

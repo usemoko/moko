@@ -25,7 +25,7 @@ A learner's recorded approval for a **Project** to send relevant **Project sourc
 _Avoid_: Source consent, account confirmation
 
 **General help**:
-A response to a **Project** learning request that sends no **Project source** excerpts to the **Selected provider account**.
+A response to a **Project** learning request that sends no **Project source** excerpts or **Reused attempts** to the **Selected provider account**.
 _Avoid_: Ungrounded turn, source-free answer
 
 **Provider account**:
@@ -45,7 +45,7 @@ The surface for returning to learning and attempting fresh problems, scoped to o
 _Avoid_: Dashboard, practice mode
 
 **Focus recap**:
-A short dated account of where the learner left off in one **Standalone chat**, with claims cited to attempts in scope and at most one optional next step.
+A short dated account of where the learner left off in a **Project** or **Standalone chat**, with claims cited to attempts in scope and at most one optional next step.
 _Avoid_: Mastery summary, progress score
 
 **Independent attempt**:
@@ -55,7 +55,7 @@ A learner's submitted response to a fresh problem before receiving a hint about 
 A learner's submitted response after receiving a hint about how to solve the problem.
 
 **Practice problem**:
-A fresh problem opened in Focus from an explicit learner choice in a **Standalone chat**, with a hidden **Prepared solution** until the learner submits a response or reveals it.
+A fresh problem opened in **Focus** by the learner, with a hidden **Prepared solution** until they submit a response or reveal it.
 _Avoid_: quiz item, exercise card
 
 **Prepared solution**:
@@ -70,6 +70,13 @@ Help understanding what a **Practice problem** asks or assumes, without teaching
 
 **Learning evidence**:
 An observation about how a learner handled a specific problem, grounded in their submitted response and the help they received.
+
+**Reused attempt**:
+A submitted attempt from another **Project** that is relevant to the current goal. It keeps its original help classification and corrections, and is labelled with the **Project** it came from.
+
+**Correction**:
+An append-only record that references earlier **feedback** on an attempt when that feedback was wrong. The original feedback stays; later recaps, inspect views, and turn excerpts show the correction alongside it, including after a model switch.
+_Avoid_: rewritten feedback, feedback edit
 
 **Learning record**:
 The durable product state of learning activity the sidecar keeps for the learner — **Project**s, Standalone chats, messages, practice, and teaching check state — projected to the client and never owned there.

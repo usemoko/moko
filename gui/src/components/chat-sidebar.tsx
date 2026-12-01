@@ -25,7 +25,7 @@ import type { ChatSummary, Project } from '../lib/chat'
  * and fetch; this component is presentational plus delete confirmations.
  * Empty store titles render as "Untitled chat". Delete is icon-only so the
  * title button keeps width; the accessible name stays `Delete <title>`.
- * Project menu: Sources, Goal & path, and confirmed Delete.
+ * Project menu: Focus, Sources, Goal & path, and confirmed Delete.
  */
 
 interface ChatSidebarProps {
@@ -42,6 +42,8 @@ interface ChatSidebarProps {
   onDeleteProject: (projectId: string) => void
   /** Open the dedicated Sources view for one Project (ticket #94). */
   onOpenSources: (project: Project) => void
+  /** Open Project Focus recap + practice (#93). */
+  onOpenProjectFocus: (project: Project) => void
 }
 
 function displayTitle(title: string): string {
@@ -124,6 +126,7 @@ function ChatSidebar({
   onEditProject,
   onDeleteProject,
   onOpenSources,
+  onOpenProjectFocus,
 }: ChatSidebarProps) {
   const [pendingDeleteChat, setPendingDeleteChat] = useState<ChatSummary | undefined>(undefined)
   const [pendingDeleteProject, setPendingDeleteProject] = useState<Project | undefined>(undefined)
@@ -185,6 +188,12 @@ function ChatSidebar({
                       <span aria-hidden="true">⋯</span>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="min-w-44">
+                      <DropdownMenuItem
+                        disabled={disabled}
+                        onClick={() => onOpenProjectFocus(project)}
+                      >
+                        Focus
+                      </DropdownMenuItem>
                       <DropdownMenuItem disabled={disabled} onClick={() => onOpenSources(project)}>
                         Sources
                       </DropdownMenuItem>

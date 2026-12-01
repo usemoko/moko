@@ -1,19 +1,28 @@
-import { FocusResponse } from '@moko/agent-contract/focus'
+import { ChatConfirmationRequiredPayload } from '@moko/agent-contract'
+import {
+  FocusAttemptInspectResponse,
+  FocusResponse,
+  ProjectFocusResponse,
+} from '@moko/agent-contract/focus'
 import type {
   FocusActivity,
+  FocusAttemptInspect,
   FocusNextStep,
   FocusRecap as FocusRecapData,
+  ProjectFocusRecap as ProjectFocusRecapData,
+  ProjectFocusRole,
+  ProjectFocusWork,
 } from '@moko/agent-contract/focus'
 
 import { agentClient, sidecarError } from '../lib/agent-client'
 import { readSse } from '../lib/sse'
 
 /**
- * Focus recap fetch + label helpers (#90).
+ * Focus recap fetch + label helpers (#90, #91).
  */
 
 /**
- * @returns {(typeof agentClient.chats)[':chatId']['focus']} typed Focus route client
+ * @returns typed Focus route client
  */
 function focusRoutes() {
   return agentClient.chats[':chatId'].focus
@@ -86,6 +95,23 @@ async function loadFocus(chatId: string): Promise<FocusRecapData> {
   return FocusResponse.assert(await response.json()).focus
 }
 
+/**
+ * Shared attempt projection for inspect-in-place (#91).
+ *
+ * @param {string} chatId - Standalone chat id
+ * @param {string} attemptId - attempt id
+ * @returns {Promise<FocusAttemptInspect>} inspect payload
+ */
+async function loadFocusAttempt(chatId: string, attemptId: string): Promise<FocusAttemptInspect> {
+  const response = await focusRoutes().attempts[':attemptId'].$get({
+    param: { chatId, attemptId },
+  })
+  if (response.status !== 200) {
+    throw await sidecarError(response)
+  }
+  return FocusAttemptInspectResponse.assert(await response.json()).attempt
+}
+
 function errorMessageFromSsePayload(data: string, fallback: string): string {
   try {
     const payload: unknown = JSON.parse(data)
@@ -105,13 +131,24 @@ function errorMessageFromSsePayload(data: string, fallback: string): string {
   return fallback
 }
 
-async function awaitRefreshBody(body: ReadableStream<Uint8Array>): Promise<void> {
+type ReuseConfirmation = Extract<ChatConfirmationRequiredPayload, { dataKind: 'reused-attempts' }>
+
+async function awaitRefreshBody(
+  body: ReadableStream<Uint8Array>,
+): Promise<ReuseConfirmation | undefined> {
   for await (const event of readSse(body)) {
     if (event.event === 'done') {
       return
     }
     if (event.event === 'error') {
       throw new Error(errorMessageFromSsePayload(event.data, 'Focus refresh failed'))
+    }
+    if (event.event === 'confirmation-required') {
+      const payload = ChatConfirmationRequiredPayload.assert(JSON.parse(event.data))
+      if (payload.dataKind === 'reused-attempts') {
+        return payload
+      }
+      throw new Error('Unexpected source confirmation on Focus refresh')
     }
   }
   throw new Error('Focus refresh ended without a terminal event')
@@ -135,4 +172,69 @@ async function runFocusRefresh(chatId: string): Promise<void> {
   await awaitRefreshBody(body)
 }
 
-export { activityKindLabel, formatWhen, loadFocus, nextStepKindLabel, runFocusRefresh }
+function projectFocusRoutes() {
+  return agentClient.projects[':projectId'].focus
+}
+
+/**
+ * @param {string} projectId - project id
+ * @returns {Promise<ProjectFocusRecapData>} validated Project Focus recap
+ */
+async function loadProjectFocus(projectId: string): Promise<ProjectFocusRecapData> {
+  const response = await projectFocusRoutes().$get({ param: { projectId } })
+  if (!response.ok) throw await sidecarError(response)
+  return ProjectFocusResponse.assert(await response.json()).focus
+}
+
+/**
+ * POST Project Focus refresh; return a terminal reuse gate without treating it as a failed refresh.
+ */
+async function runProjectFocusRefresh(projectId: string): Promise<ReuseConfirmation | undefined> {
+  const response = await projectFocusRoutes().refresh.$post({ param: { projectId } })
+  if (!response.ok) throw await sidecarError(response)
+  if (response.body === null) {
+    throw new Error('Focus refresh returned an empty body')
+  }
+  return awaitRefreshBody(response.body)
+}
+
+function projectRoleLabel(role: ProjectFocusRole): string {
+  switch (role) {
+    case 'progress':
+      return 'Progress'
+    case 'groundwork':
+      return 'Groundwork'
+    case 'uncertainty':
+      return 'Uncertainty'
+    default: {
+      const exhaustive: never = role
+      return exhaustive
+    }
+  }
+}
+
+function projectWorkLabel(work: ProjectFocusWork): string {
+  switch (work) {
+    case 'independent':
+      return 'Independent'
+    case 'assisted':
+      return 'Assisted'
+    default: {
+      const exhaustive: never = work
+      return exhaustive
+    }
+  }
+}
+
+export {
+  activityKindLabel,
+  formatWhen,
+  loadFocus,
+  loadFocusAttempt,
+  loadProjectFocus,
+  nextStepKindLabel,
+  projectRoleLabel,
+  projectWorkLabel,
+  runFocusRefresh,
+  runProjectFocusRefresh,
+}

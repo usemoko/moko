@@ -682,6 +682,7 @@ describe('ChatSidebar Sources menu', () => {
         onEditProject={() => {}}
         onDeleteProject={() => {}}
         onOpenSources={onOpenSources}
+        onOpenProjectFocus={() => undefined}
       />,
     )
 
@@ -689,5 +690,29 @@ describe('ChatSidebar Sources menu', () => {
     fireEvent.click(within(sidebar).getByRole('button', { name: `Actions for ${PROJECT.title}` }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Sources' }))
     expect(onOpenSources).toHaveBeenCalledWith(PROJECT)
+  })
+
+  it('exposes Focus and calls onOpenProjectFocus with the project', async () => {
+    const onOpenProjectFocus = vi.fn()
+    render(
+      <ChatSidebar
+        chats={[]}
+        projects={[PROJECT]}
+        selectedId={undefined}
+        onNewChat={() => {}}
+        onOpenChat={() => {}}
+        onDeleteChat={() => {}}
+        onNewProject={() => {}}
+        onEditProject={() => {}}
+        onDeleteProject={() => {}}
+        onOpenSources={() => {}}
+        onOpenProjectFocus={onOpenProjectFocus}
+      />,
+    )
+
+    const sidebar = screen.getByRole('complementary', { name: 'Chats' })
+    fireEvent.click(within(sidebar).getByRole('button', { name: `Actions for ${PROJECT.title}` }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Focus' }))
+    expect(onOpenProjectFocus).toHaveBeenCalledWith(PROJECT)
   })
 })

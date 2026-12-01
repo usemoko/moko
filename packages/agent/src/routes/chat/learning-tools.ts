@@ -1,5 +1,5 @@
 /**
- * Moko-owned learning tools for chat turns (specs #86–#88).
+ * Moko-owned learning tools for chat turns (specs #86–#88, #98).
  *
  * Tools always terminate the agent loop after the batch so hidden arguments
  * (especially prepared solutions and unaccepted hints) never ride a second
@@ -35,6 +35,13 @@ interface LearningRunState {
   expectedAttemptId: string | undefined
   /** Help turn binds tools to this unfinished problem. */
   problemId: string | undefined
+  /**
+   * Passage ids offered as Project source excerpts this turn. Solution refs
+   * must be a subset; empty means no solution-passage citations allowed.
+   */
+  offeredPassageIds: ReadonlySet<string>
+  /** True when POST /chat carried a validated Focus discussion reference. */
+  allowFocusRevise: boolean
 }
 
 function textResult(
@@ -76,6 +83,31 @@ function solutionLeaksIntoStatement(statement: string, solution: string): boolea
   return sol.length >= 8 && s.includes(sol)
 }
 
+/** Parse solutionPassageIds; undefined means malformed (not merely empty). */
+function readPassageIds(value: unknown): string[] | undefined {
+  if (value === undefined || value === null) {
+    return []
+  }
+  if (!Array.isArray(value)) {
+    return undefined
+  }
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const entry of value) {
+    if (typeof entry !== 'string') {
+      return undefined
+    }
+    const id = entry.trim()
+    if (id.length === 0) {
+      return undefined
+    }
+    if (seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+  }
+  return out
+}
+
 /** Loose object schema so pi validation never stringifies secret args on failure. */
 const looseObject = {
   type: 'object',
@@ -113,12 +145,13 @@ function proposePracticeProblemTool(state: LearningRunState): AgentTool {
     name: 'propose_practice_problem',
     label: 'Propose practice problem',
     description:
-      'Propose one fresh practice problem with a hidden prepared solution. Only on an explicit practice turn.',
+      'Propose one fresh practice problem with a hidden prepared solution. Only on an explicit practice turn. When Project source excerpts are present and the solution relies on them, pass their passage ids as solutionPassageIds.',
     parameters: {
       ...looseObject,
       properties: {
         statement: { type: 'string' },
         solution: { type: 'string' },
+        solutionPassageIds: { type: 'array', items: { type: 'string' } },
       },
     },
     execute: async (_id, params) => {
@@ -134,8 +167,23 @@ function proposePracticeProblemTool(state: LearningRunState): AgentTool {
       if (solutionLeaksIntoStatement(statement, solution)) {
         return textResult(ERR_DUPLICATE_SOLUTION, { isError: true })
       }
+      const passageIds = readPassageIds(readParam(params, 'solutionPassageIds'))
+      if (passageIds === undefined) {
+        return textResult(ERR_MALFORMED, { isError: true })
+      }
+      for (const passageId of passageIds) {
+        if (!state.offeredPassageIds.has(passageId)) {
+          return textResult(ERR_MALFORMED, { isError: true })
+        }
+      }
       const id = randomUUID()
-      state.effects.push({ kind: 'problem', id, statement, solution })
+      state.effects.push({
+        kind: 'problem',
+        id,
+        statement,
+        solution,
+        ...(passageIds.length > 0 ? { solutionPassageIds: passageIds } : {}),
+      })
       state.practice = { id, statement }
       return textResult('Practice problem recorded.')
     },
@@ -261,11 +309,80 @@ function markSolutionSeenTool(state: LearningRunState): AgentTool {
   }
 }
 
+function correctFeedbackTool(state: LearningRunState): AgentTool {
+  return {
+    name: 'correct_feedback',
+    label: 'Correct feedback',
+    description:
+      'Append a correction when earlier attempt feedback was wrong. Never rewrites the original feedback; bind to the attempt id under discussion.',
+    parameters: {
+      ...looseObject,
+      properties: {
+        attemptId: { type: 'string' },
+        text: { type: 'string' },
+      },
+    },
+    execute: async (_id, params) => {
+      state.sawToolCall = true
+      if (state.mode !== 'normal') {
+        return textResult(ERR_WRONG_MODE, { isError: true })
+      }
+      const attemptId = nonBlank(readParam(params, 'attemptId'))
+      const text = nonBlank(readParam(params, 'text'))
+      if (attemptId === undefined || text === undefined) {
+        return textResult(ERR_MALFORMED, { isError: true })
+      }
+      const id = randomUUID()
+      state.effects.push({ kind: 'correction', attemptId, id, text })
+      state.replyText = text
+      return textResult(text)
+    },
+  }
+}
+
+function reviseFocusTool(state: LearningRunState): AgentTool {
+  return {
+    name: 'revise_focus',
+    label: 'Revise Focus claims',
+    description:
+      'After a successful challenge of the Focus claim under discussion, replace Focus claims (remove or narrow unsupported ones; mark uncertain when evidence is ambiguous). Set nextStep to null to withdraw a recommendation that relied on a removed claim.',
+    parameters: {
+      ...looseObject,
+      properties: {
+        claims: { type: 'array' },
+        nextStep: {},
+      },
+    },
+    execute: async (_id, params) => {
+      state.sawToolCall = true
+      if (state.mode !== 'normal' || !state.allowFocusRevise) {
+        return textResult(ERR_WRONG_MODE, { isError: true })
+      }
+      const claims = readParam(params, 'claims')
+      if (!Array.isArray(claims)) {
+        return textResult(ERR_MALFORMED, { isError: true })
+      }
+      const nextStep = readParam(params, 'nextStep')
+      state.effects.push({
+        kind: 'focus-revise',
+        claims,
+        ...(nextStep !== undefined ? { nextStep } : {}),
+      })
+      return textResult('Focus interpretation revised.')
+    },
+  }
+}
+
 /** Exactly the learning tools allowed for this turn mode. */
 function toolsForMode(state: LearningRunState): AgentTool[] {
   switch (state.mode) {
-    case 'normal':
-      return [askCheckQuestionTool(state)]
+    case 'normal': {
+      const tools = [askCheckQuestionTool(state), correctFeedbackTool(state)]
+      if (state.allowFocusRevise) {
+        tools.push(reviseFocusTool(state))
+      }
+      return tools
+    }
     case 'problem':
       return [proposePracticeProblemTool(state)]
     case 'feedback':
@@ -279,6 +396,8 @@ function createLearningRunState(
   mode: TeachingTurnMode,
   expectedAttemptId?: string,
   problemId?: string,
+  offeredPassageIds?: ReadonlySet<string>,
+  allowFocusRevise = false,
 ): LearningRunState {
   return {
     mode,
@@ -288,6 +407,8 @@ function createLearningRunState(
     sawToolCall: false,
     expectedAttemptId,
     problemId,
+    offeredPassageIds: offeredPassageIds ?? new Set(),
+    allowFocusRevise,
   }
 }
 

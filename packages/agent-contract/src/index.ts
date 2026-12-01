@@ -91,6 +91,26 @@ const ChatMessage = type({
 type ChatMessage = typeof ChatMessage.infer
 
 /**
+ * Optional Focus claim attached to a learner text turn.
+ * Clients send a reference only; the sidecar resolves the evidence.
+ */
+const ChatDiscussionReference = type({
+  '+': 'reject',
+  scope: "'focus' | 'project-focus'",
+  claimText: NonBlankString,
+  attemptIds: type('string.uuid').array(),
+}).narrow(
+  (value, ctx) =>
+    value.attemptIds.length > 0 ||
+    ctx.reject({
+      expected: 'at least one attempt id',
+      actual: 'none',
+      path: ['attemptIds'],
+    }),
+)
+type ChatDiscussionReference = typeof ChatDiscussionReference.infer
+
+/**
  * The POST /chat request: sidecar-owned history. Strict union:
  * learner text, explicit practice gate, or feedback on a submitted problem.
  * Legacy caller-owned `messages` arrays are not accepted.
@@ -99,19 +119,26 @@ const ChatRequest = type({
   '+': 'reject',
   chatId: ChatId,
   text: NonBlankString,
-  /** Opt into labelled general help: no Project-source excerpts on this turn. */
+  /** Opt into labelled general help without sending sources or reused attempts. */
   'grounding?': "'general-help'",
+  /**
+   * Focus (or later Project) claim under discussion. Evidence is resolved
+   * server-side; clients must not supply attempt bodies.
+   */
+  'discussion?': ChatDiscussionReference,
 })
   .or({
     '+': 'reject',
     chatId: ChatId,
     action: "'practice'",
+    'grounding?': "'general-help'",
   })
   .or({
     '+': 'reject',
     chatId: ChatId,
     action: "'feedback'",
     problemId: ChatId,
+    'grounding?': "'general-help'",
   })
 type ChatRequest = typeof ChatRequest.infer
 
@@ -194,11 +221,14 @@ const DeleteAccountBody = type({ provider: 'string > 0', account: 'string > 0' }
 type DeleteAccountBody = typeof DeleteAccountBody.infer
 
 /**
- * POST /projects/:projectId/grounding-confirmations body: records source-excerpt
- * confirmation for one provider account on that Project. No source add or
- * account selection side effect counts as confirmation.
+ * POST /projects/:projectId/grounding-confirmations records consent for one
+ * account and data kind. The default is source excerpts.
  */
-const GroundingConfirmationBody = type({ provider: 'string > 0', account: 'string > 0' })
+const GroundingConfirmationBody = type({
+  provider: 'string > 0',
+  account: 'string > 0',
+  'dataKind?': "'source-excerpts' | 'reused-attempts'",
+})
 type GroundingConfirmationBody = typeof GroundingConfirmationBody.infer
 
 /**
@@ -334,12 +364,25 @@ type PracticeHintOffer = typeof PracticeHintOffer.infer
  * Independent attempt after submit-before-reveal. Optional feedback is the
  * bound model reply (`ChatDonePayload`). Classification is fixed at submit
  * from accepted hint events (`assisted` if any, else `independent`).
+ * Corrections (#91) are append-only and never rewrite original feedback.
  */
+const FeedbackCorrection = type({
+  '+': 'reject',
+  id: PracticeId,
+  text: NonBlankString,
+  provider: NonBlankString,
+  account: NonBlankString,
+  model: NonBlankString,
+  createdAt: EpochMs,
+})
+type FeedbackCorrection = typeof FeedbackCorrection.infer
+
 const PracticeAttempt = type({
   id: PracticeId,
   response: 'string',
   classification: "'independent' | 'assisted'",
   'feedback?': ChatDonePayload,
+  'corrections?': FeedbackCorrection.array(),
 })
 type PracticeAttempt = typeof PracticeAttempt.infer
 
@@ -459,18 +502,26 @@ const ChatSolutionSeenPayload = type({
 type ChatSolutionSeenPayload = typeof ChatSolutionSeenPayload.infer
 
 /**
- * Chat `confirmation-required` payload: first grounded turn to this
- * Project + account needs an explicit source-excerpt confirmation. No
- * provider call is made until the learner confirms.
+ * `confirmation-required` ends a turn before the first send of either kind of
+ * Project evidence to the selected account.
  */
-const ChatConfirmationRequiredPayload = type({
+const ConfirmationRecipient = type({
   projectId: ProjectId,
   provider: 'string',
   account: 'string',
-  dataKind: "'source-excerpts'",
   recipient: 'string',
   trainingNote: 'string',
 })
+const ChatConfirmationRequiredPayload = ConfirmationRecipient.merge({
+  '+': 'reject',
+  dataKind: "'source-excerpts'",
+}).or(
+  ConfirmationRecipient.merge({
+    '+': 'reject',
+    dataKind: "'reused-attempts'",
+    originProjects: 'string[]',
+  }),
+)
 type ChatConfirmationRequiredPayload = typeof ChatConfirmationRequiredPayload.infer
 
 /**
@@ -516,6 +567,16 @@ const ProjectPlan = type({
   nextStep: NonBlankString.or(type.null),
 })
 type ProjectPlan = typeof ProjectPlan.infer
+
+/**
+ * POST /projects body (#93): reviewed plan plus optional Standalone chat to
+ * move into the Project. Omitted includeChatId leaves the chat Standalone.
+ * Chat-shared material never becomes a Project source on include.
+ */
+const ProjectCreateRequest = ProjectPlan.and({
+  'includeChatId?': ChatId,
+})
+type ProjectCreateRequest = typeof ProjectCreateRequest.infer
 
 /**
  * Provider draft result: same fields as {@link ProjectPlan}, but must include
@@ -617,6 +678,7 @@ export {
   ChatConfirmationRequiredPayload,
   ChatDeltaPayload,
   ChatDetail,
+  ChatDiscussionReference,
   ChatDoneGrounding,
   ChatDoneGroundingSource,
   ChatDonePayload,
@@ -652,6 +714,7 @@ export {
   ModelOption,
   NonBlankString,
   PasteBody,
+  FeedbackCorrection,
   PracticeAction,
   PracticeAttempt,
   PracticeHelpEvent,
@@ -668,6 +731,7 @@ export {
   ProjectId,
   ProjectIdParams,
   ProjectListResponse,
+  ProjectCreateRequest,
   ProjectPlan,
   ProviderAccount,
   ProviderDescriptor,

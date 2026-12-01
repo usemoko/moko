@@ -21,6 +21,23 @@ solution, mark it as seen and try a fresh problem. Skipping practice stops
 suggestions until you ask again. You can also leave and resume, or submit to
 unlock the prepared solution and get feedback in chat.
 
+Project Focus gathers evidence from all chats in the Project, including
+Standalone chats you move into it. Inspect a claim to see the submitted
+answer, help, feedback, and subsequent corrections, or discuss the claim in
+chat. Corrections are appended rather than replacing the original feedback.
+Project Focus can resume unfinished practice in its original chat.
+
+During source-backed practice, Moko withholds passages that contain the
+prepared solution. Submit or reveal the solution to see it locally; sending
+source-backed feedback still requires an eligible, confirmed account.
+
+Project Focus can also use relevant submitted attempts from other Projects
+after you approve sending them to the selected account. This permission is
+separate from approval to send source excerpts. Reused attempts show their
+origin and whether they are groundwork or direct evidence for the current
+goal. Deleting an originating Project or chat removes its attempts from
+future reuse and clears dependent recaps.
+
 The local sidecar saves Projects, chats, practice, and grounding confirmations
 across restarts, separately from provider credentials. Connect a provider
 account and select a model for teaching, practice feedback, and drafting

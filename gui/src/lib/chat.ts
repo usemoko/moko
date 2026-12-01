@@ -2,6 +2,7 @@ import {
   ChatEvent,
   PracticeProblem,
   Project,
+  ProjectCreateRequest,
   ProjectPlan,
   type ChatConfirmationRequiredPayload,
   type ChatDoneGrounding,
@@ -10,6 +11,7 @@ import {
 import type {
   ChatDetail,
   ChatMessage,
+  ChatDiscussionReference,
   ChatRequest,
   ChatSummary,
   PracticeAction,
@@ -39,8 +41,8 @@ interface ChatHandlers {
   /** Non-terminal: solution was marked seen for a problem. */
   onSolutionSeen?: (payload: { problemId: string }) => void
   /**
-   * Terminal gate: Project source excerpts need confirmation before a
-   * provider call. No reply text was produced.
+   * Terminal gate: Project source excerpts or reused attempts need
+   * confirmation before a provider call. No reply text was produced.
    */
   onConfirmationRequired?: (payload: ChatConfirmationRequiredPayload) => void
   /**
@@ -212,9 +214,14 @@ async function draftProject(input: ProjectDraftRequest): Promise<ProjectPlan> {
   return ProjectPlan.assert(await response.json())
 }
 
-/** Persists a reviewed Project plan as a new Project. */
-async function createProject(plan: ProjectPlan): Promise<Project> {
-  const response = await agentClient.projects.$post({ json: plan })
+/** Persists a reviewed Project plan as a new Project; optional include moves a Standalone chat. */
+async function createProject(
+  plan: ProjectPlan,
+  options?: { includeChatId?: string },
+): Promise<Project> {
+  const body: ProjectCreateRequest =
+    options?.includeChatId === undefined ? plan : { ...plan, includeChatId: options.includeChatId }
+  const response = await agentClient.projects.$post({ json: body })
   if (!response.ok) throw await sidecarError(response)
   return Project.assert(await response.json())
 }
@@ -235,19 +242,19 @@ async function deleteProject(projectId: string): Promise<void> {
 }
 
 /**
- * Records Project source-excerpt confirmation for one (provider, account).
- * POST /projects/:projectId/grounding-confirmations → 204. Does not change
- * source selection or active model selection.
+ * Records confirmation for one Project and provider account.
+ * Omit `dataKind` for source excerpts, the default.
  */
 async function confirmProjectGrounding(
   projectId: string,
   provider: string,
   account: string,
+  dataKind?: ChatConfirmationRequiredPayload['dataKind'],
 ): Promise<void> {
   await ensureOk(
     agentClient.projects[':projectId']['grounding-confirmations'].$post({
       param: { projectId },
-      json: { provider, account },
+      json: { provider, account, ...(dataKind === undefined ? {} : { dataKind }) },
     }),
   )
 }
@@ -293,6 +300,7 @@ export {
   type ChatGroundingUnavailablePayload,
   type ChatHandlers,
   type ChatMessage,
+  type ChatDiscussionReference,
   type ChatRequest,
   type ChatStreamHandle,
   type ChatSummary,

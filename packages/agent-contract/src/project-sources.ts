@@ -2,11 +2,12 @@
 import { type } from 'arktype'
 
 /**
- * Shared arktype contract for Project sources HTTP (#94, #95, #96).
+ * Shared arktype contract for Project sources HTTP (#94, #95, #96, #98).
  * Browser-safe: arktype only. Import via `@moko/agent-contract/project-sources`.
  *
  * Detail `passages[].text` reassemble with `passages.map((p) => p.text).join('')`
  * (separators live on adjacent passages; no extra glue). PDF passages carry `page`.
+ * `passagesWithheld` marks omitted solution passages; internal passage ids stay off-wire.
  *
  * PDF replace: POST create with optional `replaceSourceId`; confirm may repeat it.
  * PATCH is rename / text / file only.
@@ -78,6 +79,8 @@ const ProjectSource = type({
   name: NonBlankString,
   kind: ProjectSourceKind,
   passages: ProjectSourcePassage.array(),
+  /** True when solution passages for an unfinished problem are omitted. */
+  'passagesWithheld?': 'true',
   ...ProjectSourceCoverageFields,
 })
 type ProjectSource = typeof ProjectSource.infer

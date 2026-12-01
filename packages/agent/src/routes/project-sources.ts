@@ -23,13 +23,14 @@ import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from '.
 import { fetchWebSource } from './web-source.js'
 
 /**
- * Project sources HTTP surface (#94, #95, #96): list/create/detail/rename-
+ * Project sources HTTP surface (#94, #95, #96, #98): list/create/detail/rename-
  * replace/remove, PDF import with local OCR, URL import/refresh, and partial
- * PDF confirm. Passages live in the learning store.
+ * PDF confirm. Passages live in the learning store; detail omits solution
+ * passages while a Project problem is active/left (passagesWithheld).
  *
  * PDF replace: POST create with optional `replaceSourceId` (full → 201 same id;
  * partial → 200 preview). Confirm may pass `replaceSourceId` again.
- * Reassemble detail text with `source.passages.map((p) => p.text).join('')`.
+ * Reassemble visible detail text with `source.passages.map((p) => p.text).join('')`.
  */
 
 const require = createRequire(import.meta.url)

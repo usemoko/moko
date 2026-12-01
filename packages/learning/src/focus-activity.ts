@@ -29,6 +29,7 @@ interface PracticeEvidenceRow {
   attempt_response: string | null
   attempt_classification: 'independent' | 'assisted' | null
   feedback_text: string | null
+  chat_id?: string
 }
 
 interface MessageEvidenceRow {

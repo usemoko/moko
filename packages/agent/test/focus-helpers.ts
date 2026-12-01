@@ -1,5 +1,6 @@
 import { createCredentialStore } from '@moko/agent-auth'
 import type { AuthCredentialStore } from '@moko/agent-auth'
+import { ChatConfirmationRequiredPayload } from '@moko/agent-contract'
 import { createLearningStore } from '@moko/learning'
 import type { LearningStore } from '@moko/learning'
 import { Hono } from 'hono'
@@ -43,7 +44,7 @@ interface FocusHarness {
 interface FocusView {
   chatId: string
   activity: { kind: string; text: string; createdAt: number }
-  claims: { text: string; attemptIds: string[] }[]
+  claims: { text: string; attemptIds: string[]; uncertain?: boolean }[]
   nextStep: { kind: string; text: string } | null
   generatedAt: number | null
 }
@@ -58,6 +59,7 @@ interface DrainResult {
   names: string[]
   done?: Record<string, unknown>
   error?: string
+  confirmation?: ChatConfirmationRequiredPayload
 }
 
 const ATTR = {
@@ -78,7 +80,11 @@ async function focusHarness(): Promise<FocusHarness> {
   const focus = createFocusHandlers(session, learning)
   const app = new Hono()
     .get('/chats/:chatId/focus', ...focus.read)
+    .get('/chats/:chatId/focus/attempts/:attemptId', ...focus.inspect)
     .post('/chats/:chatId/focus/refresh', ...focus.refresh)
+    .get('/projects/:projectId/focus', ...focus.readProject)
+    .get('/projects/:projectId/focus/attempts/:attemptId', ...focus.inspectProject)
+    .post('/projects/:projectId/focus/refresh', ...focus.refreshProject)
   return {
     app,
     server: createAgentServer({ session, learningStore: learning }),
@@ -204,6 +210,10 @@ function takeTerminal(frame: SseEvent): {
  */
 function applyFrame(acc: DrainResult, frame: SseEvent): boolean {
   acc.names.push(frame.event)
+  if (frame.event === 'confirmation-required') {
+    acc.confirmation = ChatConfirmationRequiredPayload.assert(JSON.parse(frame.data))
+    return true
+  }
   const { done, error } = takeTerminal(frame)
   if (done !== undefined) {
     acc.done = done
@@ -217,7 +227,7 @@ function applyFrame(acc: DrainResult, frame: SseEvent): boolean {
 }
 
 /**
- * Drain SSE until done/error. Frames must stay ordered.
+ * Drain SSE until a terminal frame. Frames must stay ordered.
  *
  * @param {AsyncGenerator<SseEvent>} events - SSE frames
  * @returns {Promise<DrainResult>} drain result
