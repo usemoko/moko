@@ -7,6 +7,9 @@ The terms Moko uses for the learner's experience of learning and practice.
 **Project**:
 A space for pursuing a learning goal across conversations, with a shared record of learning activity and **learning evidence**.
 
+**Project progress**:
+An account of what a learner has demonstrated toward a **Project**’s current goal, grounded in **learning evidence** and bounded by the problems attempted and the help received.
+
 **Standalone chat**:
 A conversation outside a **Project** with its own learning and practice history.
 
