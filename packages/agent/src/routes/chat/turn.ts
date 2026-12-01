@@ -6,19 +6,26 @@ import {
   ChatDeltaPayload,
   ChatDonePayload as ChatDoneSchema,
   ChatErrorPayload,
+  ChatPracticePayload,
 } from '@moko/agent-contract'
+import type { LearningEffect } from '@moko/learning'
+import type { TeachingTurnMode } from '@moko/learning/teaching'
 import type { SSEStreamingApi } from 'hono/streaming'
 
 import type { ActiveModelSelection, AgentSession } from '../../session.js'
 import { checked } from '../shared.js'
+import { createLearningRunState, toolsForMode } from './learning-tools.js'
+import type { LearningRunState } from './learning-tools.js'
 
 /**
- * Host-supplied persistence for a completed reply. Returns false when the
- * host cannot save (e.g. chat deleted mid-stream); the runner then emits a
- * terminal error instead of `done`. The provider loop never imports product
- * storage — the route wires this closure.
+ * Host-supplied persistence for a completed reply. Returns an error message
+ * when the host cannot save (chat deleted, or a structured effect refused);
+ * the runner then emits a terminal error instead of `done` / `practice`.
  */
-type PersistCompletedTurn = (reply: ChatDonePayload) => boolean
+type PersistCompletedTurn = (
+  reply: ChatDonePayload,
+  effects: LearningEffect[],
+) => string | undefined
 
 /** Everything one streaming turn needs, threaded through the helpers. */
 interface TurnContext {
@@ -39,13 +46,23 @@ interface TurnContext {
   history: ChatMessage[]
   /** Assistant text already emitted to the client (across attempts). */
   committed: number
-  /** Host persistence boundary; false means do not emit successful `done`. */
+  /** Host persistence boundary; a message means do not emit successful `done`. */
   persistCompletedTurn: PersistCompletedTurn
+  /** Teaching / practice turn mode for tool restriction. */
+  mode: TeachingTurnMode
+  /** Full system prompt including contextual sections. */
+  systemPrompt: string
+  /** Feedback turns bind only this attempt id. */
+  expectedAttemptId?: string
 }
 
 type TurnResult =
-  | { outcome: 'done'; text: string }
-  /** The credential was rejected; `message` is the provider's own detail. */
+  | {
+      outcome: 'done'
+      text: string
+      effects: LearningEffect[]
+      practice?: { id: string; statement: string }
+    }
   | { outcome: 'auth-expired'; message: string }
   | { outcome: 'error'; message: string }
 
@@ -53,9 +70,6 @@ function toPiMessage(message: ChatMessage, ctx: TurnContext): Message {
   if (message.role === 'user') {
     return { role: 'user', content: message.text, timestamp: message.createdAt }
   }
-  // History attribution: the recorded triple when the store supplied one.
-  // The catalog lookup keeps api and canonical model id faithful to the turn
-  // that produced the message; SIWC-only slugs fall back to the live model.
   const recorded = ctx.session.models.getModel(message.provider, message.model) ?? ctx.model
   return {
     role: 'assistant',
@@ -76,9 +90,6 @@ function toPiMessage(message: ChatMessage, ctx: TurnContext): Message {
   }
 }
 
-// pi never retries 401s; the SDK surfaces them as an error whose message
-// carries the status ("401 {...}"), which is the only auth-failure signal
-// available at the stream seam.
 function isAuthFailure(message: string): boolean {
   return /\b401\b/iu.test(message)
 }
@@ -89,26 +100,40 @@ async function writeError(stream: SSEStreamingApi, message: string): Promise<voi
 }
 
 /**
- * Persists via the host callback then emits terminal `done`. Commit runs
- * first so a client that stops at `done` always sees durable history. A
- * false persist (e.g. chat deleted mid-stream) emits a terminal error
- * instead — never a successful `done` without a saved reply.
+ * Persists via the host callback then emits optional `practice` and terminal
+ * `done`. Commit runs first so a client that stops at `done` always sees
+ * durable history. Persist error → terminal error (no practice, no done).
  */
-async function writeDone(ctx: TurnContext, text: string): Promise<void> {
+async function writeDone(
+  ctx: TurnContext,
+  text: string,
+  effects: LearningEffect[],
+  practice: { id: string; statement: string } | undefined,
+): Promise<void> {
   const { provider, account, model } = ctx.selection
   const payload = checked(ChatDoneSchema, { text, provider, account, model })
-  if (!ctx.persistCompletedTurn(payload)) {
-    await writeError(ctx.stream, 'Chat was deleted before the reply could be saved.')
+  const persistError = ctx.persistCompletedTurn(payload, effects)
+  if (persistError !== undefined) {
+    await writeError(ctx.stream, persistError)
     return
   }
+  if (practice !== undefined) {
+    const frame = checked(ChatPracticePayload, {
+      id: practice.id,
+      statement: practice.statement,
+    })
+    await ctx.stream.writeSSE({
+      event: 'practice',
+      data: JSON.stringify(frame),
+    })
+  }
+  // SSE transport: practice (if any) then terminal done with durable text.
   await ctx.stream.writeSSE({
     event: 'done',
     data: JSON.stringify(payload),
   })
 }
 
-// Forwards one delta, skipping text the client already received before an
-// auth failure so a retry never re-sends it.
 async function emitDelta(ctx: TurnContext, text: string, delta: string): Promise<string> {
   const full = text + delta
   if (full.length <= ctx.committed) {
@@ -123,16 +148,12 @@ async function emitDelta(ctx: TurnContext, text: string, delta: string): Promise
   return full
 }
 
-// Maps the terminal assistant message of a turn cycle to the turn result:
-// a completed message yields the reply text; an error/aborted stop carries
-// the failure (a 401 means the credential was rejected — recoverable only
-// when the credential is OAuth; the provider's detail is kept either way).
-// On the Sign in with ChatGPT route (`siwc`) success is exclusively a
-// Responses `response.completed`: pi-ai maps a `response.incomplete`
-// terminal to stopReason 'length' (max_output_tokens), which everywhere
-// else means a legitimate truncation — here it is a failure, with any
-// deltas already sent kept and no done fabricated.
-function turnOutcome(message: AgentMessage, siwc: boolean): TurnResult {
+/** Problem/feedback turns never stream freeform prose (solution leak risk). */
+function suppressDeltas(ctx: TurnContext): boolean {
+  return ctx.mode === 'problem' || ctx.mode === 'feedback'
+}
+
+function turnOutcome(message: AgentMessage, siwc: boolean, run: LearningRunState): TurnResult {
   if (message.role !== 'assistant') {
     return { outcome: 'error', message: 'turn ended without an assistant message' }
   }
@@ -142,6 +163,7 @@ function turnOutcome(message: AgentMessage, siwc: boolean): TurnResult {
       ? { outcome: 'auth-expired', message: detail }
       : { outcome: 'error', message: detail }
   }
+  // SIWC length stop is not a successful completion on the Responses route.
   if (siwc && message.stopReason === 'length') {
     return {
       outcome: 'error',
@@ -149,53 +171,124 @@ function turnOutcome(message: AgentMessage, siwc: boolean): TurnResult {
         'ChatGPT ended the response before completing it (the reply was cut off at the model output limit); please ask again',
     }
   }
-  const text = message.content
+
+  const streamedText = message.content
     .filter((block) => block.type === 'text')
     .map((block) => block.text)
     .join('')
-  return { outcome: 'done', text }
+
+  // Problem: statement is the durable assistant text (no freeform leak).
+  // Feedback: tool text only. Normal check: keep streamed explanation and
+  // append the authoritative question when it is not already present.
+  let text = streamedText
+  if (run.mode === 'problem') {
+    text = run.practice?.statement ?? ''
+  } else if (run.mode === 'feedback') {
+    text = run.replyText ?? ''
+  } else if (run.replyText !== undefined) {
+    if (streamedText.length === 0) {
+      text = run.replyText
+    } else if (streamedText === run.replyText || streamedText.includes(run.replyText)) {
+      text = streamedText
+    } else {
+      text = `${streamedText.trimEnd()}\n\n${run.replyText}`
+    }
+  } else if (run.sawToolCall) {
+    text = ''
+  }
+
+  if (run.mode === 'problem' && run.practice === undefined) {
+    return { outcome: 'error', message: 'No practice problem was created.' }
+  }
+  if (run.mode === 'feedback' && run.replyText === undefined) {
+    return { outcome: 'error', message: 'No attempt feedback was produced.' }
+  }
+
+  return {
+    outcome: 'done',
+    text,
+    effects: [...run.effects],
+    practice: run.practice,
+  }
 }
 
 /**
- * Runs one streaming turn, forwarding text deltas.
- *
- * @param {TurnContext} ctx - the turn context (mutated: `committed`).
- * @returns {Promise<TurnResult>} how the turn ended.
+ * One streaming turn with the teaching system prompt and mode-scoped learning
+ * tools. A hard streamFn gate blocks any second provider request after the
+ * first assistant response that involved tools (or structured modes), so
+ * mixed/unknown batches cannot echo hidden arguments outbound.
  */
 async function runTurn(ctx: TurnContext): Promise<TurnResult> {
   let text = ''
   let outcome = undefined as TurnResult | undefined
-  // The Sign in with ChatGPT route: the openai provider on an OAuth
-  // credential. Only there is a 'length' terminal a failure (see
-  // turnOutcome); an API-key openai turn keeps the truncation-as-done
-  // behavior, as does every other provider.
+  const run = createLearningRunState(ctx.mode, ctx.expectedAttemptId)
   const siwc = ctx.selection.provider === 'openai' && ctx.credential.type === 'oauth'
-  // pi-agent-core runs the turn cycle: the selected model, pi's default
-  // system prompt (none is set), transcript assembled server-side. A fresh
-  // agent per attempt keeps no chat state in the runner. The transport is
-  // pinned to SSE: the sidecar is a server process (the Codex WebSocket
-  // optimization buys nothing there), and every provider call must stay a
-  // plain HTTP request at this seam.
+
+  let providerCalls = 0
+  let lockFurtherProviderCalls = ctx.mode === 'problem' || ctx.mode === 'feedback'
+
   const agent = new Agent({
-    initialState: { model: ctx.model },
-    streamFn: (model, context, options) =>
-      ctx.session.models.streamSimple(model, context, { ...options, transport: 'sse' }),
+    initialState: {
+      model: ctx.model,
+      systemPrompt: ctx.systemPrompt,
+      tools: toolsForMode(run),
+    },
+    streamFn: (model, context, options) => {
+      if (lockFurtherProviderCalls && providerCalls >= 1) {
+        throw new Error('provider request blocked after structured tool turn')
+      }
+      providerCalls += 1
+      return ctx.session.models.streamSimple(model, context, { ...options, transport: 'sse' })
+    },
+    finishTurn: async (turn) => {
+      // Unknown/unparseable tool paths may omit terminate; end whenever any
+      // tool result landed so mixed batches never continue to the provider.
+      if (turn.toolResults.length > 0 || lockFurtherProviderCalls) {
+        return { action: 'end' }
+      }
+      return undefined
+    },
+    afterToolCall: async () => ({ terminate: true }),
+    toolExecution: 'sequential',
   })
+
   const unsubscribe = agent.subscribe(async (event) => {
-    if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
+    if (event.type === 'tool_execution_start') {
+      run.sawToolCall = true
+      lockFurtherProviderCalls = true
+    } else if (
+      event.type === 'message_update' &&
+      event.assistantMessageEvent.type === 'text_delta'
+    ) {
+      if (suppressDeltas(ctx) || run.sawToolCall) {
+        text += event.assistantMessageEvent.delta
+        return
+      }
       text = await emitDelta(ctx, text, event.assistantMessageEvent.delta)
     } else if (event.type === 'turn_end') {
-      outcome = turnOutcome(event.message, siwc)
+      outcome = turnOutcome(event.message, siwc, run)
     }
   })
-  await agent.prompt(ctx.history.map((message) => toPiMessage(message, ctx)))
+
+  try {
+    await agent.prompt(ctx.history.map((message) => toPiMessage(message, ctx)))
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    unsubscribe()
+    if (message.includes('provider request blocked after structured tool turn')) {
+      return (
+        outcome ?? {
+          outcome: 'error',
+          message: 'turn ended without a terminal event',
+        }
+      )
+    }
+    throw error
+  }
   unsubscribe()
   return outcome ?? { outcome: 'error', message: 'stream ended without a terminal event' }
 }
 
-// Force an OAuth rotation after an auth failure; the rotated credential is
-// persisted into the credential store by the session layer. Only OAuth
-// credentials reach this: an API-key 401 never attempts a refresh.
 async function refreshAfterAuthFailure(ctx: TurnContext): Promise<boolean> {
   try {
     await ctx.session.forceRefresh(ctx.accountRowId)
@@ -208,9 +301,10 @@ async function refreshAfterAuthFailure(ctx: TurnContext): Promise<boolean> {
 }
 
 async function retryOnce(ctx: TurnContext): Promise<void> {
+  // runTurn builds a fresh LearningRunState; prior attempt effects are gone.
   const retry = await runTurn(ctx)
   if (retry.outcome === 'done') {
-    await writeDone(ctx, retry.text)
+    await writeDone(ctx, retry.text, retry.effects, retry.practice)
   } else if (retry.outcome === 'auth-expired') {
     await writeError(ctx.stream, 'provider credential is still rejected after refresh')
   } else {
@@ -221,14 +315,10 @@ async function retryOnce(ctx: TurnContext): Promise<void> {
 async function streamChat(ctx: TurnContext): Promise<void> {
   const first = await runTurn(ctx)
   if (first.outcome === 'done') {
-    await writeDone(ctx, first.text)
+    await writeDone(ctx, first.text, first.effects, first.practice)
   } else if (first.outcome === 'error') {
     await writeError(ctx.stream, first.message)
   } else if (ctx.credential.type !== 'oauth') {
-    // An API-key credential has no refresh path: surface the provider's own
-    // rejection as-is — no rotation attempt, no retry, no account/provider
-    // fallback. Deltas already sent stay sent; no done event is fabricated
-    // and nothing is committed through the host callback.
     await writeError(ctx.stream, first.message)
   } else if (await refreshAfterAuthFailure(ctx)) {
     await retryOnce(ctx)

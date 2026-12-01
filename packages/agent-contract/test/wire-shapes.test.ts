@@ -40,6 +40,17 @@ describe('chat request', () => {
     expectRoundTrip(ChatRequest, { chatId: CHAT_ID, text: 'Hi' })
   })
 
+  it('keeps explicit practice and feedback actions separate from learner text', () => {
+    expectRoundTrip(ChatRequest, { chatId: CHAT_ID, action: 'practice' })
+    expectRoundTrip(ChatRequest, {
+      chatId: CHAT_ID,
+      action: 'feedback',
+      problemId: '550e8400-e29b-41d4-a716-446655440001',
+    })
+    expectRejected(ChatRequest, { chatId: CHAT_ID, action: 'practice', text: 'Explain first' })
+    expectRejected(ChatRequest, { chatId: CHAT_ID, action: 'feedback' })
+  })
+
   it('rejects blank text and non-uuid chat ids', () => {
     expectRejected(ChatRequest, { chatId: CHAT_ID, text: '   ' })
     expectRejected(ChatRequest, { chatId: CHAT_ID, text: '' })

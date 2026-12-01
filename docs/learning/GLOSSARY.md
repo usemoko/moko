@@ -42,9 +42,17 @@ A learner's submitted response to a fresh problem before receiving a hint about 
 **Assisted attempt**:
 A learner's submitted response after receiving a hint about how to solve the problem.
 
+**Practice problem**:
+A fresh problem opened in Focus from an explicit learner choice in a **Standalone chat**, with a hidden **Prepared solution** until the learner submits a response or reveals it.
+_Avoid_: quiz item, exercise card
+
+**Prepared solution**:
+The solution the teaching model supplies with a **Practice problem**, kept out of Focus reads, SSE frames, and outbound model requests while the problem is active or left, and available after submit or reveal.
+_Avoid_: answer key (client-owned), spoiler text
+
 **Learning evidence**:
 An observation about how a learner handled a specific problem, grounded in their submitted response and the help they received.
 
 **Learning record**:
-The durable product state of learning activity the sidecar keeps for the learner — Standalone chats and their messages today, and later **Project** state — projected to the client and never owned there.
+The durable product state of learning activity the sidecar keeps for the learner — **Project**s, Standalone chats, messages, practice, and teaching check state — projected to the client and never owned there.
 _Avoid_: conversation store, chat history (client-owned), session log

@@ -14,7 +14,8 @@ Standalone chats must survive app restart, appear in a sidebar, and delete clean
 
 ## Consequences
 
-- **Wire cutover**: `ChatRequest` is strictly `{ chatId, text }`; legacy `messages` bodies are rejected. Stored `ChatMessage` is role-discriminated with epoch-ms `createdAt` and full assistant attribution (`provider`, `account`, `model`). Chat SSE `delta` / `done` / `error` shapes are unchanged.
+- **Wire cutover**: `POST /chat` accepts `{ chatId, text }` for learner text and explicit `practice` and `feedback` actions. Legacy `messages` bodies are rejected. Stored `ChatMessage` is role-discriminated with epoch-ms `createdAt` and full assistant attribution (`provider`, `account`, `model`). A `practice` SSE frame announces the problem without its solution.
 - **Atomic completed turns**: a successful turn commits user + assistant together before `done`; failed turns leave no phantom user row or provider artifact in the store.
 - **Client model**: gui state is server projection + in-flight stream + draft input only.
+- **Learning tools**: The sidecar offers only the learning tools valid for the current turn. It validates their results before saving and never replays tool arguments into a later provider request. An unfinished problem's prepared solution is not part of the webview projection or the model context.
 - **Hard to reverse**: once clients drop local history, restoring caller-owned transcripts would break persistence and the sidebar contract.

@@ -36,7 +36,7 @@ function failOnInvalid(
 }
 
 /**
- * Normalizes the JSON request body for every body-accepting POST route
+ * Normalizes the JSON request body for routes that accept it
  * before the arktype validator runs on it. It reads the body text once
  * through hono's own `c.req.text()` — empty on both transports the sidecar
  * answers to (`app.request` reports a null body; `@hono/node-server` hands

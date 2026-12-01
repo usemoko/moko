@@ -27,5 +27,5 @@ The global (provider, account, model) triple the sidecar applies to the next tur
 _Avoid_: current model, chat model
 
 **Learning store**:
-The sidecar-owned SQLite store for the **learning record** (chats, messages, and later project state), separate from the **credential store**, with its own migration ladder. The gui reads and mutates it only through the sidecar HTTP API; `MOKO_LEARNING_STORE_PATH` overrides the on-disk path for tests and local mode.
+The sidecar-owned SQLite store for the **learning record** (Projects, chats, messages, problems, attempts and feedback), separate from the **credential store**, with its own migration ladder. The gui reads and mutates it only through the sidecar HTTP API; `MOKO_LEARNING_STORE_PATH` overrides the on-disk path for tests and local mode.
 _Avoid_: chat database, GUI conversation store, credential store

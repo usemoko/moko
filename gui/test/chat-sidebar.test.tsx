@@ -133,6 +133,14 @@ function installSidecar(options?: {
       })
     }
 
+    if (path === '/projects' && method === 'GET') {
+      return jsonResponse({ projects: [] })
+    }
+
+    if (method === 'GET' && /^\/chats\/[^/]+\/practice$/u.test(path)) {
+      return jsonResponse({ problem: null })
+    }
+
     if (path === '/chats' && method === 'GET') {
       const chats = [...store.values()]
         .map(({ id, title, createdAt }) => ({ id, title, createdAt }))

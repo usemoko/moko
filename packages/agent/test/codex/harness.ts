@@ -182,8 +182,11 @@ async function runTurnOn(
 function expectSwitchedProviderCalls(anthropic: AnthropicMock, codex: OpenAiCodexMock): void {
   expect(anthropic.messages[0]?.body.model).toBe('claude-fable-5')
   expect(codex.responses[0]?.body.model).toBe('gpt-5.6-sol')
-  const sent = (codex.responses[0]?.body.input ?? []) as { role: string; content: unknown }[]
-  expect(sent.map((message) => message.role)).toEqual(['user', 'assistant', 'user'])
+  const sent = (codex.responses[0]?.body.input ?? []) as { role: string }[]
+  expect(
+    sent.filter((message) => message.role !== 'developer').map((message) => message.role),
+  ).toEqual(['user', 'assistant', 'user'])
+  expect(codex.responses[0]?.body.instructions).toEqual(expect.stringContaining('You are Moko'))
   expect(JSON.stringify(sent)).toContain('Claude here')
 }
 
