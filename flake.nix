@@ -63,8 +63,11 @@
         '';
 
         darwinHook = ''
-          export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
-          echo "SDK: $(xcrun --sdk macosx --show-sdk-path)"
+          unset DEVELOPER_DIR
+          export DEVELOPER_DIR="$(/usr/bin/xcode-select -p)"
+          export SDKROOT="$(/usr/bin/xcrun --sdk macosx --show-sdk-path)"
+          export PATH="/usr/bin:$PATH"
+          echo "SDK: $SDKROOT"
         '';
       in
       {
