@@ -4,6 +4,15 @@ The terms Moko uses for the learner's experience of learning and practice.
 
 ## Language
 
+**Project**:
+A space for pursuing a learning goal across conversations, with a shared record of learning activity and **learning evidence**.
+
+**Standalone chat**:
+A conversation outside a **Project** with its own learning and practice history.
+
+**Project source**:
+Material the learner adds to a **Project** for reuse across its conversations and practice.
+
 **Independent attempt**:
 A learner's submitted response to a fresh problem before receiving a hint about how to solve it or seeing its solution. Prior teaching and clarification of the problem's assumptions are compatible with an independent attempt.
 
