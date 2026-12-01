@@ -7,13 +7,15 @@ import { AgentAuthSection } from '../components/agent-auth-section'
 import { AgentModelPicker } from '../components/agent-model-picker'
 import { ChatSidebar } from '../components/chat-sidebar'
 import { ConversationView } from '../components/conversation-view'
+import { FocusRecap } from '../components/focus-recap'
 import { PracticeFocus } from '../components/practice-focus'
 import { ProjectDialog } from '../components/project-dialog'
 import { ProjectSources } from '../components/project-sources'
 import { useAgentAuthSnapshot } from '../components/use-agent-auth/snapshot'
-import { refreshAgentAuth } from '../lib/agent-auth'
+import { accountLabel, refreshAgentAuth } from '../lib/agent-auth'
 import {
   applyPracticeAction,
+  confirmProjectGrounding,
   createChat,
   createProject,
   deleteChat,
@@ -27,7 +29,9 @@ import {
   updateProject,
 } from '../lib/chat'
 import type {
+  ChatConfirmationRequiredPayload,
   ChatDetail,
+  ChatGroundingUnavailablePayload,
   ChatMessage,
   ChatRequest,
   ChatStreamHandle,
@@ -145,6 +149,12 @@ function Chat() {
     | { kind: 'feedback'; problemId: string }
     | undefined
   >(undefined)
+  /** Project grounding gate waiting on learner confirm or general-help. */
+  const [groundingPrompt, setGroundingPrompt] = useState<
+    | ({ kind: 'confirmation'; pendingText: string } & ChatConfirmationRequiredPayload)
+    | ({ kind: 'unavailable'; pendingText: string } & ChatGroundingUnavailablePayload)
+    | undefined
+  >(undefined)
 
   // Generation token: chat switches and new sends invalidate in-flight
   // async completions so a slow response cannot paint on the wrong chat.
@@ -260,6 +270,7 @@ function Chat() {
         setDraft('')
         setTurnError(undefined)
         setPendingTurn(undefined)
+        setGroundingPrompt(undefined)
         setFocusOpen(false)
         setPractice(null)
         setPracticeLoadError(undefined)
@@ -301,6 +312,7 @@ function Chat() {
         setDraft('')
         setTurnError(undefined)
         setPendingTurn(undefined)
+        setGroundingPrompt(undefined)
         setFocusOpen(false)
         setPractice(null)
         setPracticeLoadError(undefined)
@@ -468,6 +480,7 @@ function Chat() {
       setStreaming(true)
       setStreamText('')
       setTurnError(undefined)
+      setGroundingPrompt(undefined)
       if (optimisticText !== undefined) {
         setPendingTurn({ kind: 'text', text: optimisticText })
       } else if (isPracticeTurn) {
@@ -490,6 +503,37 @@ function Chat() {
             ? { ...prev, messages: [...prev.messages, optimisticUser] }
             : prev,
         )
+      }
+
+      const rollBackOptimisticText = (text: string) => {
+        setSelected((prev) => {
+          if (!prev || prev.chat.id !== chatId) {
+            return prev
+          }
+          const messages =
+            prev.messages.length > 0 && prev.messages[prev.messages.length - 1]?.role === 'user'
+              ? prev.messages.slice(0, -1)
+              : prev.messages
+          return { ...prev, messages }
+        })
+        setDraft(text)
+        setPendingTurn({ kind: 'text', text })
+      }
+
+      const endGroundingGate = (
+        prompt:
+          | ({ kind: 'confirmation'; pendingText: string } & ChatConfirmationRequiredPayload)
+          | ({ kind: 'unavailable'; pendingText: string } & ChatGroundingUnavailablePayload),
+      ) => {
+        requestRef.current = undefined
+        if (optimisticText !== undefined) {
+          rollBackOptimisticText(optimisticText)
+          setGroundingPrompt(prompt)
+        }
+        setStreamText(undefined)
+        setStreaming(false)
+        practiceEventIdRef.current = undefined
+        practiceHelpTouchRef.current = false
       }
 
       requestRef.current = streamChat(body, {
@@ -525,19 +569,45 @@ function Chat() {
           void loadPracticeForChat(chatId, generation, false)
           void payload.problemId
         },
-        onDone: (reply, attribution) => {
+        onConfirmationRequired: (payload) => {
+          if (generation !== generationRef.current) {
+            return
+          }
+          if (optimisticText === undefined) {
+            requestRef.current = undefined
+            setStreamText(undefined)
+            setStreaming(false)
+            return
+          }
+          endGroundingGate({ kind: 'confirmation', pendingText: optimisticText, ...payload })
+        },
+        onGroundingUnavailable: (payload) => {
+          if (generation !== generationRef.current) {
+            return
+          }
+          if (optimisticText === undefined) {
+            requestRef.current = undefined
+            setStreamText(undefined)
+            setStreaming(false)
+            return
+          }
+          endGroundingGate({ kind: 'unavailable', pendingText: optimisticText, ...payload })
+        },
+        onDone: (reply, attribution, grounding) => {
           if (generation !== generationRef.current) {
             return
           }
           requestRef.current = undefined
-          const assistant: ChatMessage = {
-            role: 'assistant',
+          const assistant = {
+            role: 'assistant' as const,
             text: reply,
             createdAt: Date.now(),
             provider: attribution.provider,
             account: attribution.account,
             model: attribution.model,
-          }
+            // onDone projects grounding onto the assistant row until GET history.
+            ...(grounding === undefined ? {} : { grounding }),
+          } as ChatMessage
           setSelected((prev) => {
             if (!prev || prev.chat.id !== chatId) {
               return prev
@@ -559,6 +629,7 @@ function Chat() {
             }
             return { ...prev, messages }
           })
+          setGroundingPrompt(undefined)
           setStreamText(undefined)
           setStreaming(false)
           setPendingTurn(undefined)
@@ -676,6 +747,63 @@ function Chat() {
     pendingTurn,
     selected?.chat.id,
     showSources,
+    startTurn,
+  ])
+
+  const handleConfirmGrounding = useCallback(() => {
+    const chatId = selected?.chat.id
+    if (
+      chatId === undefined ||
+      busy ||
+      !loggedIn ||
+      groundingPrompt === undefined ||
+      groundingPrompt.kind !== 'confirmation'
+    ) {
+      return
+    }
+    const { projectId, provider, account, pendingText } = groundingPrompt
+    void (async () => {
+      setCrudError(undefined)
+      setTurnError(undefined)
+      try {
+        await confirmProjectGrounding(projectId, provider, account)
+        setGroundingPrompt(undefined)
+        setDraft('')
+        const generation = bumpGeneration()
+        startTurn({ chatId, text: pendingText }, generation, { optimisticText: pendingText })
+      } catch (err) {
+        setTurnError(err instanceof Error ? err.message : String(err))
+      }
+    })()
+  }, [bumpGeneration, busy, groundingPrompt, loggedIn, selected?.chat.id, startTurn])
+
+  const handleGeneralHelp = useCallback(() => {
+    const chatId = selected?.chat.id
+    if (
+      chatId === undefined ||
+      busy ||
+      !loggedIn ||
+      groundingPrompt === undefined ||
+      auth.selection == null
+    ) {
+      return
+    }
+    const pendingText = groundingPrompt.pendingText
+    setGroundingPrompt(undefined)
+    setDraft('')
+    setCrudError(undefined)
+    setTurnError(undefined)
+    const generation = bumpGeneration()
+    startTurn({ chatId, text: pendingText, grounding: 'general-help' }, generation, {
+      optimisticText: pendingText,
+    })
+  }, [
+    auth.selection,
+    bumpGeneration,
+    busy,
+    groundingPrompt,
+    loggedIn,
+    selected?.chat.id,
     startTurn,
   ])
 
@@ -847,13 +975,16 @@ function Chat() {
               onBack={handleSourcesBack}
             />
           ) : showFocus ? (
-            <PracticeFocus
-              problem={practice}
-              busy={practiceFocusBusy}
-              onStart={handleStartPractice}
-              onAction={handlePracticeAction}
-              onBack={handleFocusBack}
-            />
+            <>
+              {selected !== undefined ? <FocusRecap chatId={selected.chat.id} /> : undefined}
+              <PracticeFocus
+                problem={practice}
+                busy={practiceFocusBusy}
+                onStart={handleStartPractice}
+                onAction={handlePracticeAction}
+                onBack={handleFocusBack}
+              />
+            </>
           ) : selected === undefined ? (
             <p className="text-muted-foreground">Select a chat or create a new one.</p>
           ) : (
@@ -864,6 +995,72 @@ function Chat() {
                 streaming={streaming}
                 accounts={auth.accounts}
               />
+              {groundingPrompt?.kind === 'confirmation' ? (
+                <section
+                  role="region"
+                  aria-label="Grounding confirmation"
+                  className="flex flex-col gap-2 rounded-md border p-3"
+                >
+                  <p className="text-sm font-medium">
+                    Confirm sending source excerpts to {groundingPrompt.recipient}
+                  </p>
+                  <p className="text-muted-foreground text-sm">
+                    Relevant source excerpts from this Project will be included with your message
+                    (data kind: source excerpts).
+                  </p>
+                  <p className="text-sm">{groundingPrompt.trainingNote}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" disabled={busy} onClick={handleConfirmGrounding}>
+                      Confirm and send
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={busy || auth.selection == null}
+                      onClick={handleGeneralHelp}
+                    >
+                      Continue with general help
+                    </Button>
+                  </div>
+                </section>
+              ) : undefined}
+              {groundingPrompt?.kind === 'unavailable' ? (
+                <section
+                  role="region"
+                  aria-label="Grounding unavailable"
+                  className="flex flex-col gap-2 rounded-md border p-3"
+                >
+                  <p className="text-sm font-medium">
+                    This account cannot receive Project source excerpts
+                  </p>
+                  {groundingPrompt.eligibleAccounts.length > 0 ? (
+                    <div className="flex flex-col gap-1">
+                      <p className="text-muted-foreground text-sm">
+                        Eligible connected accounts (switch in the model picker if you want grounded
+                        help):
+                      </p>
+                      <ul className="text-sm">
+                        {groundingPrompt.eligibleAccounts.map((account) => (
+                          <li key={`${account.provider}:${account.key}`}>
+                            {accountLabel(account)}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : (
+                    <p className="text-muted-foreground text-sm">
+                      No eligible accounts are connected right now.
+                    </p>
+                  )}
+                  <Button
+                    type="button"
+                    disabled={busy || auth.selection == null}
+                    onClick={handleGeneralHelp}
+                  >
+                    Continue with general help
+                  </Button>
+                </section>
+              ) : undefined}
               {standaloneSelected ? (
                 <div className="flex flex-col gap-2">
                   {practice !== null &&

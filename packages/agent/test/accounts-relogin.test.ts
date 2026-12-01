@@ -198,8 +198,8 @@ async function expectTurnFails(
 async function failBothAccounts(
   app: AgentApp,
 ): Promise<{ ada: Record<string, unknown>; grace: Record<string, unknown> }> {
-  const ada = anthropicAccount('ada@example.com')
-  const grace = anthropicAccount('grace@example.com')
+  const ada = { ...anthropicAccount('ada@example.com'), groundingEligible: false }
+  const grace = { ...anthropicAccount('grace@example.com'), groundingEligible: false }
   await expectTurnFails(app, ada, 409)
   await expectTurnFails(app, grace, 401)
   const status = await authStatus(app)
@@ -254,7 +254,7 @@ describe('re-login persistence across restart', () => {
     store.upsertAuthCredential('anthropic', nearExpiryAccount('ada@example.com'))
     const app = openApp(store)
     const path = temp.path
-    const ada = anthropicAccount('ada@example.com')
+    const ada = { ...anthropicAccount('ada@example.com'), groundingEligible: false }
     await expectTurnFails(app, ada, 401)
 
     const before = await authStatus(app)
@@ -283,7 +283,7 @@ describe('re-login cleared through logout HTTP', () => {
   it('clears provider-specific re-login on POST /auth/logout {provider}', async () => {
     mockClaudeApiWithDeadGrants()
     const { app } = await appWithOneDeadAccount()
-    const ada = anthropicAccount('ada@example.com')
+    const ada = { ...anthropicAccount('ada@example.com'), groundingEligible: false }
     await expectTurnFails(app, ada, 401)
     expect((await authStatus(app)).reLogin).toHaveLength(1)
 
@@ -339,7 +339,7 @@ describe('transient refresh failures', () => {
   it('does not persist a re-login prompt', async () => {
     mockClaudeApiWithTransientRefreshFailure()
     const { app } = await appWithOneDeadAccount()
-    const ada = anthropicAccount('ada@example.com')
+    const ada = { ...anthropicAccount('ada@example.com'), groundingEligible: false }
     const select = await postJson(app, '/auth/selection', {
       provider: 'anthropic',
       account: ada.key,

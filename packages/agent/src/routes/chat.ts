@@ -1,6 +1,12 @@
 import type { Api, Credential, Model } from '@earendil-works/pi-ai'
 import { arktypeValidator } from '@hono/arktype-validator'
-import type { ChatMessage, ChatRequest as ChatRequestBody } from '@moko/agent-contract'
+import type {
+  ChatConfirmationRequiredPayload,
+  ChatDoneGrounding,
+  ChatGroundingUnavailablePayload,
+  ChatMessage,
+  ChatRequest as ChatRequestBody,
+} from '@moko/agent-contract'
 import {
   ChatDetail,
   ChatIdParams,
@@ -13,6 +19,8 @@ import {
   PracticeResponse,
 } from '@moko/agent-contract'
 import type { LearningEffect, LearningStore } from '@moko/learning'
+import { selectGroundingExcerpts } from '@moko/learning/grounding'
+import type { StoredSourcePassage } from '@moko/learning/grounding'
 import {
   buildTeachingSystemPrompt,
   hasUnfinishedPractice,
@@ -23,6 +31,7 @@ import type { TeachingTurnMode } from '@moko/learning/teaching'
 import type { Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
 
+import { groundingRecipient, groundingTrainingNote } from '../grounding/policy.js'
 import type { ActiveModelSelection, AgentSession } from '../session.js'
 import { streamChat, writeError } from './chat/turn.js'
 import type { TurnContext } from './chat/turn.js'
@@ -48,17 +57,24 @@ import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from '.
  * Help turns may also emit `hint-offered` / `solution-seen` after commit.
  *
  * SSE events:
- *   delta          {text}
- *   practice       {id,statement}
- *   hint-offered   {problemId,id}
- *   solution-seen  {problemId}
- *   done           {text, provider, account, model}
- *   error          {message}
+ *   delta                   {text}
+ *   practice                {id,statement}
+ *   hint-offered            {problemId,id}
+ *   solution-seen           {problemId}
+ *   confirmation-required   grounding gate (no provider)
+ *   grounding-unavailable   grounding gate (no provider)
+ *   done                    {text, provider, account, model, grounding?}
+ *   error                   {message}
  */
 
 /** Synthetic user text for action-only turns (not shown as freeform intent). */
 const PRACTICE_ACTION_USER_TEXT = 'Please give me a fresh practice problem.'
 const FEEDBACK_ACTION_USER_TEXT = 'Please give feedback on my submitted attempt.'
+
+/** Short-circuit grounding SSE (no provider call). */
+type GroundingGate =
+  | { kind: 'confirmation-required'; payload: ChatConfirmationRequiredPayload }
+  | { kind: 'grounding-unavailable'; payload: ChatGroundingUnavailablePayload }
 
 /** A validated chat request: the turn inputs the SSE stream closes over. */
 interface PreparedChat {
@@ -72,6 +88,10 @@ interface PreparedChat {
   systemPrompt: string
   expectedAttemptId?: string
   problemId?: string
+  /** When set, stream emits this frame and closes without calling the provider. */
+  groundingGate?: GroundingGate
+  /** Optional done.grounding label when the provider turn completes. */
+  grounding?: ChatDoneGrounding
 }
 
 function isStandaloneChat(chat: { projectId?: string }): boolean {
@@ -194,6 +214,98 @@ function resolveMode(
 
 // Check the chat before preparing auth, then load history only if both are
 // still usable. A deletion during auth refresh must not reach the provider.
+
+/** Unique source citations for done.grounding.kind grounded. */
+function groundingCitations(
+  excerpts: StoredSourcePassage[],
+): { sourceId: string; name: string; page?: number }[] {
+  const seen = new Set<string>()
+  const sources: { sourceId: string; name: string; page?: number }[] = []
+  for (const excerpt of excerpts) {
+    const key = `${excerpt.sourceId}\0${excerpt.page ?? ''}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    sources.push({
+      sourceId: excerpt.sourceId,
+      name: excerpt.sourceName,
+      ...(excerpt.page !== undefined ? { page: excerpt.page } : {}),
+    })
+  }
+  return sources
+}
+
+/**
+ * Project grounding gate: relevant passages → general-help / ineligible /
+ * unconfirmed / confirmed excerpts. Empty relevant set → no gate.
+ */
+async function resolveGrounding(input: {
+  learning: LearningStore
+  session: AgentSession
+  selection: ActiveModelSelection
+  projectId: string | undefined
+  userText: string
+  body: ChatRequestBody
+}): Promise<{
+  gate?: GroundingGate
+  excerpts?: StoredSourcePassage[]
+  grounding?: ChatDoneGrounding
+}> {
+  const { learning, session, selection, projectId, userText, body } = input
+  if (projectId === undefined) return {}
+
+  const passages = learning.sources.passages(projectId)
+  if (passages === undefined || passages.length === 0) return {}
+
+  // Learner message only — Project goal must not force every turn through the gate.
+  const excerpts = selectGroundingExcerpts(passages, userText)
+  if (excerpts.length === 0) return {}
+
+  if ('grounding' in body && body.grounding === 'general-help') {
+    return { grounding: { kind: 'general-help', sources: [] } }
+  }
+
+  const accounts = await session.listAccounts()
+  const selected = accounts.find(
+    (account) => account.provider === selection.provider && account.key === selection.account,
+  )
+  const eligible = selected?.groundingEligible === true
+
+  if (!eligible) {
+    return {
+      gate: {
+        kind: 'grounding-unavailable',
+        payload: {
+          projectId,
+          provider: selection.provider,
+          account: selection.account,
+          eligibleAccounts: accounts.filter((account) => account.groundingEligible),
+        },
+      },
+    }
+  }
+
+  if (!learning.grounding.isConfirmed(projectId, selection.provider, selection.account)) {
+    return {
+      gate: {
+        kind: 'confirmation-required',
+        payload: {
+          projectId,
+          provider: selection.provider,
+          account: selection.account,
+          dataKind: 'source-excerpts',
+          recipient: groundingRecipient(selected!),
+          trainingNote: groundingTrainingNote(selected!),
+        },
+      },
+    }
+  }
+
+  return {
+    excerpts,
+    grounding: { kind: 'grounded', sources: groundingCitations(excerpts) },
+  }
+}
+
 async function resolveTurn(
   c: Context,
   session: AgentSession,
@@ -233,15 +345,32 @@ async function resolveTurn(
       : null
   const practiceSkipped = learning.practiceSkipped(chatId)
 
+  const grounding = await resolveGrounding({
+    learning,
+    session,
+    selection: preparation.selection,
+    projectId: detail.chat.projectId,
+    userText: modeResult.userText,
+    body,
+  })
+
+  const topic = project === null && detail.chat.title !== '' ? detail.chat.title : undefined
+
   const systemPrompt = buildTeachingSystemPrompt({
     mode: modeResult.mode,
     project,
+    topic,
     practice,
     pendingCheck: teaching.pendingCheck,
     skippedChecks: teaching.skippedChecks,
     skipThisTurn: modeResult.skipThisTurn,
     practiceSkipped,
     feedback: modeResult.feedback,
+    sourceExcerpts: grounding.excerpts?.map((excerpt) => ({
+      sourceName: excerpt.sourceName,
+      text: excerpt.text,
+      ...(excerpt.page !== undefined ? { page: excerpt.page } : {}),
+    })),
   })
 
   const history: ChatMessage[] = [
@@ -260,6 +389,8 @@ async function resolveTurn(
     systemPrompt,
     expectedAttemptId: modeResult.expectedAttemptId,
     problemId: modeResult.problemId,
+    ...(grounding.gate !== undefined ? { groundingGate: grounding.gate } : {}),
+    ...(grounding.grounding !== undefined ? { grounding: grounding.grounding } : {}),
     persistCompletedTurn: (reply, effects) => {
       if (!learning.commitTurn(chatId, modeResult.userText, reply, [...prelude, ...effects])) {
         return learning.hasChat(chatId)
@@ -270,7 +401,6 @@ async function resolveTurn(
     },
   }
 }
-
 /**
  * Builds the chat route handlers with their dependencies injected.
  *
@@ -380,22 +510,31 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
           }
 
           return streamSSE(c, async (stream) => {
-            const ctx: TurnContext = {
-              stream,
-              session,
-              model: prepared.model,
-              selection: prepared.selection,
-              accountRowId: prepared.accountRowId,
-              credential: prepared.credential,
-              history: prepared.history,
-              committed: 0,
-              persistCompletedTurn: prepared.persistCompletedTurn,
-              mode: prepared.mode,
-              systemPrompt: prepared.systemPrompt,
-              expectedAttemptId: prepared.expectedAttemptId,
-              problemId: prepared.problemId,
-            }
             try {
+              if (prepared.groundingGate !== undefined) {
+                await stream.writeSSE({
+                  event: prepared.groundingGate.kind,
+                  data: JSON.stringify(prepared.groundingGate.payload),
+                })
+                return
+              }
+
+              const ctx: TurnContext = {
+                stream,
+                session,
+                model: prepared.model,
+                selection: prepared.selection,
+                accountRowId: prepared.accountRowId,
+                credential: prepared.credential,
+                history: prepared.history,
+                committed: 0,
+                persistCompletedTurn: prepared.persistCompletedTurn,
+                mode: prepared.mode,
+                systemPrompt: prepared.systemPrompt,
+                expectedAttemptId: prepared.expectedAttemptId,
+                problemId: prepared.problemId,
+                ...(prepared.grounding !== undefined ? { grounding: prepared.grounding } : {}),
+              }
               await streamChat(ctx)
             } catch (error) {
               const message = error instanceof Error ? error.message : String(error)

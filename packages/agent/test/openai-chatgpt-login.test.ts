@@ -49,8 +49,13 @@ const ISSUED_CLIENT_ID = 'issued-client-id-1'
 
 /** New user turn text for POST /chat (sidecar-owned history). */
 const USER_HI = 'Hi'
-/** The identity-less public account the openai login stores. */
-const OPENAI_ACCOUNT = { provider: 'openai', type: 'oauth', key: 'oauth' }
+/** Identity-less public SIWC account. Grounding-eligible until a terminal sharing block. */
+const OPENAI_ACCOUNT = {
+  provider: 'openai',
+  type: 'oauth',
+  key: 'oauth',
+  groundingEligible: true,
+}
 
 /** Unknown-to-pi slug returned by a SIWC account catalog (must still be usable). */
 const ACCOUNT_ONLY_MODEL = 'gpt-account-only-slug'
@@ -472,7 +477,7 @@ describe('openai Sign in with ChatGPT session and failure paths', () => {
     expect(calls.tokens[0]).toMatchObject({ grant_type: 'authorization_code' })
     const status = await app.request('http://127.0.0.1/auth/status')
     const body = (await status.json()) as { accounts: unknown[]; reLogin: unknown[] }
-    expect(body.accounts).toEqual([OPENAI_ACCOUNT])
+    expect(body.accounts).toEqual([{ ...OPENAI_ACCOUNT, groundingEligible: false }])
     expect(body.reLogin).toEqual([])
     expect(storedOpenAiCredential(path)).toMatchObject({ type: 'oauth' })
     expect(readFileSync(chatGptHostIdPath(), 'utf8').trim()).toBe(hostIdAfterLogin)

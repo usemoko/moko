@@ -1,4 +1,12 @@
-import { ChatEvent, PracticeProblem, Project, ProjectPlan } from '@moko/agent-contract'
+import {
+  ChatEvent,
+  PracticeProblem,
+  Project,
+  ProjectPlan,
+  type ChatConfirmationRequiredPayload,
+  type ChatDoneGrounding,
+  type ChatGroundingUnavailablePayload,
+} from '@moko/agent-contract'
 import type {
   ChatDetail,
   ChatMessage,
@@ -14,9 +22,10 @@ import { readSse } from './sse'
 import type { SseEvent } from './sse'
 
 /**
- * Chat client (spec #19, tickets #85–#94): typed `hc` transport for
- * sidecar-owned chats, projects, and Standalone practice. History lives in
- * the learning store; the gui streams turns and projects list/detail.
+ * Chat client (spec #19, tickets #85–#94, #97): typed `hc` transport for
+ * sidecar-owned chats, projects, Standalone practice, and Project grounding
+ * gates. History lives in the learning store; the gui streams turns and
+ * projects list/detail.
  */
 
 /** UI callbacks for one streamed turn. */
@@ -29,9 +38,19 @@ interface ChatHandlers {
   onHintOffered?: (offer: { problemId: string; id: string }) => void
   /** Non-terminal: solution was marked seen for a problem. */
   onSolutionSeen?: (payload: { problemId: string }) => void
-  /** Terminal: the turn completed with the full reply text and the
-   *  (provider, account, model) selection that produced it. */
-  onDone: (text: string, attribution: ActiveModelSelection) => void
+  /**
+   * Terminal gate: Project source excerpts need confirmation before a
+   * provider call. No reply text was produced.
+   */
+  onConfirmationRequired?: (payload: ChatConfirmationRequiredPayload) => void
+  /**
+   * Terminal gate: selected account cannot receive excerpts; lists eligible
+   * connected accounts for the learner (no silent switch).
+   */
+  onGroundingUnavailable?: (payload: ChatGroundingUnavailablePayload) => void
+  /** Terminal: the turn completed with the full reply text, selection
+   *  attribution, and optional grounding label/citations. */
+  onDone: (text: string, attribution: ActiveModelSelection, grounding?: ChatDoneGrounding) => void
   /** Terminal: the turn failed (HTTP error, stream error, or abort). */
   onError: (message: string) => void
 }
@@ -59,9 +78,9 @@ async function consumeChatStream(
 }
 
 // Dispatches one chat SSE frame to the turn's handlers; true once a
-// terminal event (done/error) was handled. Frames that fail contract
-// validation reject the stream at the parse, like malformed JSON did
-// before the typed client.
+// terminal event (done/error/grounding gate) was handled. Frames that fail
+// contract validation reject the stream at the parse, like malformed JSON
+// did before the typed client.
 function handleChatEvent(event: SseEvent, handlers: ChatHandlers): boolean {
   const decoded = ChatEvent.assert({ event: event.event, data: JSON.parse(event.data) })
   switch (decoded.event) {
@@ -77,12 +96,22 @@ function handleChatEvent(event: SseEvent, handlers: ChatHandlers): boolean {
     case 'solution-seen':
       handlers.onSolutionSeen?.(decoded.data)
       return false
+    case 'confirmation-required':
+      handlers.onConfirmationRequired?.(decoded.data)
+      return true
+    case 'grounding-unavailable':
+      handlers.onGroundingUnavailable?.(decoded.data)
+      return true
     case 'done':
-      handlers.onDone(decoded.data.text, {
-        provider: decoded.data.provider,
-        account: decoded.data.account,
-        model: decoded.data.model,
-      })
+      handlers.onDone(
+        decoded.data.text,
+        {
+          provider: decoded.data.provider,
+          account: decoded.data.account,
+          model: decoded.data.model,
+        },
+        decoded.data.grounding,
+      )
       return true
     case 'error':
       handlers.onError(decoded.data.message)
@@ -205,6 +234,24 @@ async function deleteProject(projectId: string): Promise<void> {
   await ensureOk(agentClient.projects[':projectId'].$delete({ param: { projectId } }))
 }
 
+/**
+ * Records Project source-excerpt confirmation for one (provider, account).
+ * POST /projects/:projectId/grounding-confirmations → 204. Does not change
+ * source selection or active model selection.
+ */
+async function confirmProjectGrounding(
+  projectId: string,
+  provider: string,
+  account: string,
+): Promise<void> {
+  await ensureOk(
+    agentClient.projects[':projectId']['grounding-confirmations'].$post({
+      param: { projectId },
+      json: { provider, account },
+    }),
+  )
+}
+
 /** Loads the latest practice problem for a chat (any status), or null. */
 async function getPractice(chatId: string): Promise<PracticeProblem | null> {
   const response = await agentClient.chats[':chatId'].practice.$get({ param: { chatId } })
@@ -228,6 +275,7 @@ async function applyPracticeAction(
 
 export {
   applyPracticeAction,
+  confirmProjectGrounding,
   createChat,
   createProject,
   deleteChat,
@@ -239,7 +287,10 @@ export {
   listProjects,
   streamChat,
   updateProject,
+  type ChatConfirmationRequiredPayload,
   type ChatDetail,
+  type ChatDoneGrounding,
+  type ChatGroundingUnavailablePayload,
   type ChatHandlers,
   type ChatMessage,
   type ChatRequest,

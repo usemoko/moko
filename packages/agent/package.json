@@ -21,12 +21,18 @@
     "@moko/agent-auth": "workspace:*",
     "@moko/agent-contract": "workspace:*",
     "@moko/learning": "workspace:*",
+    "@napi-rs/canvas": "^1.2.1",
+    "@tesseract.js-data/eng": "^1.0.0",
     "arktype": "catalog:",
     "hono": "catalog:",
+    "mupdf": "^1.28.6",
+    "node-html-parser": "catalog:",
+    "tesseract.js": "^7.0.0",
     "varlock": "catalog:"
   },
   "devDependencies": {
     "@moko/config": "workspace:*",
+    "pdf-lib": "^1.17.1",
     "typescript": "catalog:"
   }
 }

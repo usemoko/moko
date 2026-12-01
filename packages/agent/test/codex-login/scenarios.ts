@@ -16,7 +16,10 @@ import { chooseBrowserLogin, completeCodexLoopbackRedirect, expectBrowserAuthUrl
 // profile emails, so the per-user identity is the email and two members
 // must coexist as distinct accounts (spec #29).
 const CODEX_MEMBERS: Record<string, { account: Record<string, unknown>; email: string }> = {
-  'code-ada': { account: CODEX_ACCOUNT, email: 'ada@example.com' },
+  'code-ada': {
+    account: { ...CODEX_ACCOUNT, groundingEligible: false },
+    email: 'ada@example.com',
+  },
   'code-grace': {
     account: {
       provider: 'openai-codex',
@@ -24,6 +27,7 @@ const CODEX_MEMBERS: Record<string, { account: Record<string, unknown>; email: s
       key: 'email:grace@example.com|org:chatgpt-acc-1',
       email: 'grace@example.com',
       orgName: 'plus',
+      groundingEligible: false,
     },
     email: 'grace@example.com',
   },

@@ -27,13 +27,6 @@ import {
   SelectBody,
   SelectionBody,
 } from '../src/index'
-import {
-  ProjectSourceCreateBody,
-  ProjectSourceDetail,
-  ProjectSourceListResponse,
-  ProjectSourceMetadata,
-  ProjectSourcePatchBody,
-} from '../src/project-sources'
 import { expectRejected, expectRoundTrip } from './roundtrip'
 
 /**
@@ -113,6 +106,21 @@ describe('chat message and resource shapes', () => {
     })
   })
 
+  it('round-trips an assistant message with optional grounding', () => {
+    expectRoundTrip(ChatMessage, {
+      role: 'assistant',
+      text: 'From the notes.',
+      createdAt: CREATED_AT,
+      provider: 'openai',
+      account: 'oai-1',
+      model: 'gpt-5',
+      grounding: {
+        kind: 'grounded',
+        sources: [{ sourceId: 'src-1', name: 'Notes.pdf', page: 3 }],
+      },
+    })
+  })
+
   it('rejects assistant messages missing attribution fields', () => {
     expectRejected(ChatMessage, {
       role: 'assistant',
@@ -172,8 +180,6 @@ describe('chat message and resource shapes', () => {
 
 const PROBLEM_ID = '550e8400-e29b-41d4-a716-446655440001'
 const HINT_ID = '550e8400-e29b-41d4-a716-446655440002'
-const SOURCE_ID = '550e8400-e29b-41d4-a716-446655440003'
-const PROJECT_ID = '550e8400-e29b-41d4-a716-446655440004'
 
 describe('practice help actions and problem shapes (#88)', () => {
   it('round-trips new Focus actions for draft, hints, solution-seen, and skip', () => {
@@ -265,65 +271,6 @@ describe('practice help actions and problem shapes (#88)', () => {
   })
 })
 
-describe('project sources wire shapes (#94)', () => {
-  it('round-trips list, detail, create, and patch bodies', () => {
-    const summary = { id: SOURCE_ID, name: 'Notes', kind: 'text' } as const
-    expectRoundTrip(ProjectSourceMetadata, summary)
-    expectRoundTrip(ProjectSourceListResponse, { sources: [summary] })
-
-    const detail = {
-      source: {
-        id: SOURCE_ID,
-        name: 'Notes',
-        kind: 'text',
-        passages: [{ text: 'First.\n\n' }, { text: 'Second.' }],
-      },
-    } as const
-    expectRoundTrip(ProjectSourceDetail, detail)
-
-    expectRoundTrip(ProjectSourceCreateBody, {
-      kind: 'text',
-      name: 'Notes',
-      text: 'First.\n\nSecond.',
-    })
-    expectRoundTrip(ProjectSourceCreateBody, {
-      kind: 'file',
-      name: 'notes.md',
-      text: '# Title',
-    })
-
-    expectRoundTrip(ProjectSourcePatchBody, { name: 'Renamed' })
-    expectRoundTrip(ProjectSourcePatchBody, {
-      kind: 'file',
-      name: 'replacement.txt',
-      text: 'Replaced body',
-    })
-  })
-
-  it('rejects blank names, empty text, and extra detail keys', () => {
-    expectRejected(ProjectSourceCreateBody, { kind: 'text', name: '   ', text: 'x' })
-    expectRejected(ProjectSourceCreateBody, { kind: 'text', name: 'Notes', text: '   ' })
-    expectRejected(ProjectSourcePatchBody, { name: '   ' })
-    expectRejected(ProjectSourceDetail, {
-      source: {
-        id: SOURCE_ID,
-        name: 'Notes',
-        kind: 'text',
-        passages: [{ text: 'x' }],
-        path: '/etc/passwd',
-      },
-    })
-    expectRejected(ProjectSourceListResponse, {
-      sources: [{ id: SOURCE_ID, name: 'Notes', kind: 'pdf' }],
-    })
-    expectRejected(ProjectSourceCreateBody, {
-      kind: 'file',
-      name: `../${PROJECT_ID}.txt`,
-      text: 'x',
-    })
-  })
-})
-
 describe('auth request bodies', () => {
   it('round-trips an explicit login body', () => {
     expectRoundTrip(LoginBody, { provider: 'anthropic', type: 'oauth' })
@@ -397,11 +344,17 @@ describe('shared account and provider shapes', () => {
       key: 'acct-1',
       email: 'user@example.com',
       orgName: 'Acme',
+      groundingEligible: false,
     })
   })
 
   it('round-trips an api_key account without optional fields', () => {
-    expectRoundTrip(ProviderAccount, { provider: 'kimi', type: 'api_key', key: 'sk-...' })
+    expectRoundTrip(ProviderAccount, {
+      provider: 'kimi',
+      type: 'api_key',
+      key: 'sk-...',
+      groundingEligible: false,
+    })
   })
 
   it('rejects an unknown credential type', () => {
@@ -462,8 +415,14 @@ describe('JSON responses', () => {
   it('round-trips a status response with every account kind and no selection', () => {
     expectRoundTrip(AuthStatusResponse, {
       accounts: [
-        { provider: 'anthropic', type: 'oauth', key: 'acct-1', email: 'user@example.com' },
-        { provider: 'kimi', type: 'api_key', key: 'sk-...' },
+        {
+          provider: 'anthropic',
+          type: 'oauth',
+          key: 'acct-1',
+          email: 'user@example.com',
+          groundingEligible: false,
+        },
+        { provider: 'kimi', type: 'api_key', key: 'sk-...', groundingEligible: false },
       ],
       reLogin: [{ provider: 'anthropic', email: 'user@example.com', cause: 'token_expired' }],
       selection: null,

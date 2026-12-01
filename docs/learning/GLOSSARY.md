@@ -20,6 +20,14 @@ Material the learner adds to a **Project** for reuse across its conversations an
 A learning request that sends relevant excerpts from **Project sources** to a **Provider account** permitted to receive them.
 _Avoid_: Source-grounded request, RAG turn
 
+**Grounding confirmation**:
+A learner's recorded approval for a **Project** to send relevant **Project source** excerpts to a specific **Eligible provider account** before their first **Grounded turn** to that account.
+_Avoid_: Source consent, account confirmation
+
+**General help**:
+A response to a **Project** learning request that sends no **Project source** excerpts to the **Selected provider account**.
+_Avoid_: Ungrounded turn, source-free answer
+
 **Provider account**:
 A learner-owned subscription sign-in or API key used to request a model turn.
 _Avoid_: Login, credential, billing account
@@ -35,6 +43,10 @@ _Avoid_: Project provider, current Project's account
 **Focus**:
 The surface for returning to learning and attempting fresh problems, scoped to one **Project** or one **Standalone chat**.
 _Avoid_: Dashboard, practice mode
+
+**Focus recap**:
+A short dated account of where the learner left off in one **Standalone chat**, with claims cited to attempts in scope and at most one optional next step.
+_Avoid_: Mastery summary, progress score
 
 **Independent attempt**:
 A learner's submitted response to a fresh problem before receiving a hint about how to solve it or seeing its solution. Prior teaching and clarification of the problem's assumptions are compatible with an independent attempt.

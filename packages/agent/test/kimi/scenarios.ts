@@ -66,7 +66,7 @@ async function expectKimiLoginAccount(
   events: AsyncGenerator<SseEvent>,
   key: string,
 ): Promise<void> {
-  const account = { provider: KIMI, type: 'oauth', key }
+  const account = { provider: KIMI, type: 'oauth', key, groundingEligible: false }
   await expectDoneAccount(events, account)
   await expectAccounts(app, [account], { provider: KIMI, account: key, model: 'k3' })
 }

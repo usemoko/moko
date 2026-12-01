@@ -31,6 +31,9 @@ import {
   startLoginStream,
 } from './sse'
 
+/** Public Anthropic OAuth account. Not grounding-eligible. */
+const ANTHROPIC_OAUTH_ACCOUNT = { ...LOGGED_IN_ACCOUNT, groundingEligible: false }
+
 /**
  * Seam tests: the real Hono app in-process over a temp-file credential
  * store, pi's real OAuth flow driving a real loopback callback server, and
@@ -44,9 +47,9 @@ async function emitsDoneAccountOnCompletion(): Promise<void> {
   const { app, calls } = await appWithMockedLogin()
   const { stream, account } = await loginToDone(app)
   expectSseOk(stream.response)
-  // The account exposes only the public provider/type/identity fields —
+  // Public account fields are provider/type/identity plus groundingEligible —
   // no store row id or token expiry leaks to the gui.
-  expect(account).toEqual(LOGGED_IN_ACCOUNT)
+  expect(account).toEqual(ANTHROPIC_OAUTH_ACCOUNT)
   // The bootstrap identity call went out with the fresh access token.
   expect(calls.bootstraps).toEqual(['Bearer live-access'])
   // The account persisted in the credential store, with the single-account
@@ -147,12 +150,12 @@ describe('POST /auth/login loopback redirect', () => {
     // cancelled once the callback wins.
     await expectEvent(stream.events, 'paste')
     await expectProgress(stream.events, 'Exchanging')
-    await expectDoneAccount(stream.events, LOGGED_IN_ACCOUNT)
+    await expectDoneAccount(stream.events, ANTHROPIC_OAUTH_ACCOUNT)
     expect(calls.tokens[0]).toMatchObject({
       grant_type: 'authorization_code',
       code: 'loopback-authorization-code',
     })
-    await expectAccounts(app, [LOGGED_IN_ACCOUNT], DEFAULT_SELECTION)
+    await expectAccounts(app, [ANTHROPIC_OAUTH_ACCOUNT], DEFAULT_SELECTION)
   })
 })
 
@@ -199,11 +202,15 @@ describe('environment override', () => {
 
       // The same path through the sidecar's default session sees the row.
       const app = createAgentServer()
-      await expectAccounts(app, [{ provider: 'anthropic', type: 'oauth', key: 'oauth' }], {
-        provider: 'anthropic',
-        account: 'oauth',
-        model: 'claude-fable-5',
-      })
+      await expectAccounts(
+        app,
+        [{ provider: 'anthropic', type: 'oauth', key: 'oauth', groundingEligible: false }],
+        {
+          provider: 'anthropic',
+          account: 'oauth',
+          model: 'claude-fable-5',
+        },
+      )
     } finally {
       await cleanup()
     }
