@@ -1,12 +1,14 @@
 import { Button } from '@moko/ui/components/button'
 import { Textarea } from '@moko/ui/components/textarea'
 import { createRoute } from '@tanstack/react-router'
-import { useEffect, useReducer, useState } from 'react'
+import { lazy, Suspense, useEffect, useReducer, useState } from 'react'
 
 import { AgentAuthSection } from '../components/agent-auth-section'
 import { AgentModelPicker } from '../components/agent-model-picker'
 import { ConversationView } from '../components/conversation-view'
+import { projectVariant } from '../components/project-prototype/project-variant-picker'
 import { useAgentAuthSnapshot } from '../components/use-agent-auth/snapshot'
+import { restoreAgentSession } from '../lib/agent-auth'
 import {
   getConversationState,
   retryChatTurn,
@@ -15,11 +17,37 @@ import {
 } from '../lib/chat/conversation'
 import { Route as rootRoute } from './__root'
 
+const ProjectPrototype = import.meta.env.DEV
+  ? lazy(() =>
+      import('../components/project-prototype/project-prototype').then(({ ProjectPrototype }) => ({
+        default: ProjectPrototype,
+      })),
+    )
+  : null
+
 export const Route = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  component: Chat,
+  validateSearch: (search) => ({ __variant: projectVariant(search['__variant']) }),
+  component: ChatPage,
 })
+
+function ChatPage() {
+  const { __variant } = Route.useSearch()
+  const navigate = Route.useNavigate()
+  return ProjectPrototype && __variant ? (
+    <Suspense fallback={<p>Loading Project prototype…</p>}>
+      <ProjectPrototype
+        variant={__variant}
+        onVariantChange={(variant) => {
+          void navigate({ search: { __variant: variant }, replace: true, resetScroll: false })
+        }}
+      />
+    </Suspense>
+  ) : (
+    <Chat />
+  )
+}
 
 interface ChatErrorProps {
   message: string
@@ -80,6 +108,9 @@ function Composer({ disabled, onSubmit }: ComposerProps) {
  */
 function Chat() {
   const auth = useAgentAuthSnapshot()
+  useEffect(() => {
+    void restoreAgentSession()
+  }, [])
   const [, bump] = useReducer((count: number) => count + 1, 0)
   useEffect(() => subscribeConversation(bump), [])
   const { messages, streaming, error } = getConversationState()
