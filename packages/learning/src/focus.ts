@@ -9,6 +9,7 @@
 /* oxlint-disable import/no-nodejs-modules -- learning store is Node/SQLite only */
 import type { DatabaseSync } from 'node:sqlite'
 
+import { ProjectFocusNextStep } from '@moko/agent-contract/focus'
 import type {
   FocusAttemptInspect,
   FocusClaim,
@@ -17,6 +18,7 @@ import type {
   FocusNextStepKind,
   FocusResponse,
   ProjectFocusClaim,
+  ProjectFocusNextStep as ProjectFocusNextStepType,
   ProjectFocusResponse,
 } from '@moko/agent-contract/focus'
 
@@ -73,6 +75,7 @@ interface ProjectFocusInput {
   projectId: string
   goal: string
   required: FocusNextStepKind | null
+  resumeChatId?: string
   attempts: ReadonlyMap<string, ProjectAttemptEvidence>
 }
 
@@ -149,11 +152,11 @@ interface FocusStore {
     reference: DiscussionReference,
   ) => ProjectDiscussion | undefined
   /**
-   * Challenge revision: replace claims; nextStep may be null to withdraw a
-   * recommendation. Never mutates attempts, help, or original feedback.
+   * Challenge revision replaces only the attached claim and withdraws its recommendation.
    */
   readonly reviseFromChallenge: (
     chatId: string,
+    reference: DiscussionReference,
     rawJson: string,
     attribution: FocusAttribution,
   ) => string | undefined
@@ -414,14 +417,30 @@ function readProjectFocus(
   const scope = projectAsChatScope(project, chats)
   const interpretation = readCurrentProjectInterpretation(db, reuse, projectId, project.goal)
   const stored = interpretation?.stored
-  const storedStep = stored ? parseStoredNextStep(stored.next_step_json) : JSON_NULL
+  let storedStep: ProjectFocusNextStepType | null = null
+  if (stored?.next_step_json) {
+    try {
+      const step = ProjectFocusNextStep(JSON.parse(stored.next_step_json))
+      if ('kind' in step) storedStep = step
+    } catch {
+      // Ignore invalid or legacy stored steps.
+    }
+  }
+  const latestProblem = problems.at(-1)
+  if (
+    storedStep?.kind === 'resume' &&
+    (latestProblem?.chat_id !== storedStep.chatId ||
+      (latestProblem.status !== 'active' && latestProblem.status !== 'left'))
+  ) {
+    storedStep = null
+  }
   return {
     focus: {
       projectId,
       goal: project.goal,
       activity: deriveActivity(scope, messages, problems),
       claims: interpretation?.claims ?? [],
-      nextStep: scrubStoredNextStep(scope, messages, storedStep),
+      nextStep: scrubStoredNextStep(scope, messages, storedStep) === null ? null : storedStep,
       generatedAt: stored?.generated_at ?? JSON_NULL,
     },
   }
@@ -454,6 +473,9 @@ function modelInputForProject(
     projectId,
     goal: project.goal,
     required,
+    ...(required === 'resume' && problems.at(-1)?.chat_id !== undefined
+      ? { resumeChatId: problems.at(-1)!.chat_id }
+      : {}),
     attempts,
     evidence: buildProjectEvidencePayload({
       project,
@@ -477,7 +499,7 @@ function persistProjectFocusRecap(input: {
   projectId: string
   goal: string
   claims: ProjectFocusClaim[]
-  nextStep: FocusNextStep | null
+  nextStep: ProjectFocusNextStepType | null
   attribution: FocusAttribution
 }): void {
   const { db, projectId, goal, claims, nextStep, attribution } = input
@@ -539,9 +561,20 @@ function saveProjectFocusModelOutput(input: {
   if (!parsed.ok) {
     return parsed.error
   }
-  const nextStep = parseNextStep(parsed.value.nextStep ?? JSON_NULL, snapshot.required)
-  if (nextStep === undefined) {
+  const parsedStep = parseNextStep(parsed.value.nextStep ?? JSON_NULL, snapshot.required)
+  if (parsedStep === undefined) {
     return 'Focus next step did not match the required kind.'
+  }
+  const nextStep: ProjectFocusNextStepType | null =
+    parsedStep?.kind === 'resume'
+      ? snapshot.resumeChatId === undefined
+        ? null
+        : { ...parsedStep, kind: 'resume', chatId: snapshot.resumeChatId }
+      : parsedStep === null
+        ? null
+        : { ...parsedStep, kind: parsedStep.kind as Exclude<FocusNextStepKind, 'resume'> }
+  if (parsedStep?.kind === 'resume' && nextStep === null) {
+    return 'Focus resume target is unavailable.'
   }
   const claims = filterProjectClaims(parsed.value.claims, snapshot.attempts)
   return transactProjectFocus(db, () => {
@@ -708,8 +741,7 @@ function resolveDiscussionForProject(
 }
 
 /**
- * Challenge revision: claims filtered; nextStep null always allowed (withdraw).
- * Non-null nextStep still must match the locally required kind when one exists.
+ * Challenge revision replaces the attached claim and withdraws the next step.
  *
  * @param {object} input - revise args
  * @returns {string | undefined} error or undefined on success
@@ -717,10 +749,11 @@ function resolveDiscussionForProject(
 function reviseFocusFromChallenge(input: {
   db: DatabaseSync
   chatId: string
+  reference: DiscussionReference
   rawJson: string
   attribution: FocusAttribution
 }): string | undefined {
-  const { db, chatId, rawJson, attribution } = input
+  const { db, chatId, reference, rawJson, attribution } = input
   const chat = loadChat(db, chatId)
   if (chat === undefined || !isStandalone(chat)) {
     return 'Focus is only available for Standalone chats.'
@@ -729,23 +762,37 @@ function reviseFocusFromChallenge(input: {
   if (!parsed.ok) {
     return parsed.error
   }
-  const required = requiredNextStepKind(chat, loadMessages(db, chatId), loadProblems(db, chatId))
-  const rawStep = parsed.value.nextStep ?? JSON_NULL
-  let nextStep: FocusNextStep | null
-  if (rawStep === JSON_NULL || rawStep === undefined) {
-    nextStep = JSON_NULL
-  } else {
-    const matched = parseNextStep(rawStep, required)
-    if (matched === undefined) {
-      return 'Focus next step did not match the required kind.'
-    }
-    nextStep = matched
-  }
+  const recap = readFocus(db, chatId)
+  const current = resolveDiscussionForChat(db, chatId, reference)
+  if (recap === undefined || current === undefined) return 'This Focus claim is no longer current.'
+  const allowed = new Set(current.claim.attemptIds)
+  if (
+    parsed.value.claims.some((claim) => {
+      if (
+        typeof claim !== 'object' ||
+        claim === null ||
+        !('attemptIds' in claim) ||
+        !Array.isArray(claim.attemptIds)
+      )
+        return true
+      return claim.attemptIds.some((id: unknown) => typeof id !== 'string' || !allowed.has(id))
+    })
+  )
+    return 'Focus revision must cite the discussed evidence.'
+  const replacements = filterClaims(parsed.value.claims, allowed)
+  if (replacements.length !== parsed.value.claims.length)
+    return 'Focus revision must cite the discussed evidence.'
+  const claims = [...recap.focus.claims]
+  const index = claims.findIndex(
+    (claim) =>
+      claim.text === reference.claimText && sameAttemptIds(claim.attemptIds, reference.attemptIds),
+  )
+  claims.splice(index, 1, ...replacements)
   persistFocusRecap({
     db,
     chatId,
-    claims: filterClaims(parsed.value.claims, attemptIdsInChat(db, chatId)),
-    nextStep,
+    claims,
+    nextStep: JSON_NULL,
     attribution,
   })
 }
@@ -826,8 +873,8 @@ function createFocusStore(db: DatabaseSync): FocusStore {
     resolveDiscussion: (chatId, reference) => resolveDiscussionForChat(db, chatId, reference),
     resolveProjectDiscussion: (projectId, reference) =>
       resolveDiscussionForProject(db, reuse, projectId, reference),
-    reviseFromChallenge: (chatId, rawJson, attribution) =>
-      reviseFocusFromChallenge({ db, chatId, rawJson, attribution }),
+    reviseFromChallenge: (chatId, reference, rawJson, attribution) =>
+      reviseFocusFromChallenge({ db, chatId, reference, rawJson, attribution }),
     reviseProjectFromChallenge: (projectId, reference, rawJson, attribution) =>
       reviseProjectFocusFromChallenge({ db, reuse, projectId, reference, rawJson, attribution }),
   }

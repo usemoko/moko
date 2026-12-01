@@ -565,6 +565,7 @@ interface LearningStore {
   /** Whether unprompted practice is suppressed for this chat until an explicit new problem. */
   practiceSkipped(chatId: string): boolean
   teachingState(chatId: string): ChatLearningState
+  isSourceBackedPractice(chatId: string, problemId: string): boolean
   /**
    * Passage ids cited as solution sources on unfinished (active/left) problems
    * in this Project. Used to withhold excerpts until submit or reveal.
@@ -668,12 +669,15 @@ class SqliteLearningStore implements LearningStore {
           const attempt = this.#db.prepare('SELECT 1 FROM practice_attempts WHERE id = ?')
           if (!reuseAttemptIds.every((id) => attempt.get(id) !== undefined)) return false
         }
-        const projectDiscussion =
-          evidence?.discussion?.scope === 'project-focus' ? evidence.discussion : undefined
+        const discussion = evidence?.discussion
+        const projectDiscussion = discussion?.scope === 'project-focus' ? discussion : undefined
         if (
-          projectDiscussion !== undefined &&
-          (chat.project_id === null ||
-            this.focus.resolveProjectDiscussion(chat.project_id, projectDiscussion) === undefined)
+          (discussion?.scope === 'focus' &&
+            this.focus.resolveDiscussion(chatId, discussion) === undefined) ||
+          (projectDiscussion !== undefined &&
+            (chat.project_id === null ||
+              this.focus.resolveProjectDiscussion(chat.project_id, projectDiscussion) ===
+                undefined))
         ) {
           return false
         }
@@ -689,7 +693,7 @@ class SqliteLearningStore implements LearningStore {
             effect.kind === 'clarification' ||
             effect.kind === 'solution-seen'
           ) {
-            this.#applyStructured(chatId, chat.project_id, reply, effect, projectDiscussion)
+            this.#applyStructured(chatId, chat.project_id, reply, effect, discussion)
           }
         }
 
@@ -940,6 +944,17 @@ class SqliteLearningStore implements LearningStore {
     if (!this.hasChat(chatId)) return { pendingCheck: false, skippedChecks: 0 }
     return this.#teachingStateFor(chatId)
   }
+  isSourceBackedPractice(chatId: string, problemId: string): boolean {
+    return (
+      this.#db
+        .prepare(
+          `SELECT 1 FROM practice_solution_passages sp
+       JOIN practice_problems p ON p.id = sp.problem_id
+       WHERE p.chat_id = ? AND p.id = ? LIMIT 1`,
+        )
+        .get(chatId, problemId) !== undefined
+    )
+  }
 
   withheldSolutionPassageIds(projectId: string): string[] {
     const rows = this.#db
@@ -1008,7 +1023,7 @@ class SqliteLearningStore implements LearningStore {
       | { kind: 'clarification' }
       | { kind: 'solution-seen' }
     >,
-    projectDiscussion?: ChatDiscussionReference,
+    discussion?: ChatDiscussionReference,
   ): void {
     if (effect.kind === 'problem') {
       if (
@@ -1121,7 +1136,10 @@ class SqliteLearningStore implements LearningStore {
            WHERE a.id = ? AND p.chat_id = ?`,
         )
         .get(effect.attemptId, chatId) as { id: string } | undefined
-      if (owned === undefined && !projectDiscussion?.attemptIds.includes(effect.attemptId)) {
+      if (
+        owned === undefined &&
+        !(discussion?.scope === 'project-focus' && discussion.attemptIds.includes(effect.attemptId))
+      ) {
         throw new StructuredEffectRejected()
       }
       const ok = appendFeedbackCorrection({
@@ -1141,9 +1159,11 @@ class SqliteLearningStore implements LearningStore {
       const output = JSON.stringify({ claims: effect.claims, nextStep: effect.nextStep ?? null })
       const attribution = { provider: reply.provider, account: reply.account, model: reply.model }
       const error =
-        projectId !== null && projectDiscussion !== undefined
-          ? this.focus.reviseProjectFromChallenge(projectId, projectDiscussion, output, attribution)
-          : this.focus.reviseFromChallenge(chatId, output, attribution)
+        discussion?.scope === 'project-focus' && projectId !== null
+          ? this.focus.reviseProjectFromChallenge(projectId, discussion, output, attribution)
+          : discussion?.scope === 'focus'
+            ? this.focus.reviseFromChallenge(chatId, discussion, output, attribution)
+            : 'No Focus claim is attached.'
       if (error !== undefined) throw new StructuredEffectRejected()
       return
     }

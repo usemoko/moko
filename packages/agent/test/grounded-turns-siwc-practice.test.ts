@@ -451,7 +451,7 @@ async function assertFeedbackGroundsSolution(args: {
 async function caseWithholdUntilSubmit(): Promise<void> {
   let solutionPassageId = ''
   let feedbackAttemptId = ''
-  const { app, learning, session } = await harness('kimi')
+  const { app, learning, session, store } = await harness('kimi')
   const { chats } = mockKimiChatSequence((body) => {
     if (kimiTools(body).includes('propose_practice_problem')) {
       return kimiToolReply('propose_practice_problem', {
@@ -521,6 +521,59 @@ async function caseWithholdUntilSubmit(): Promise<void> {
   const attempt = submitted.body.attempt as { id?: string } | undefined
   expect(attempt?.id).toEqual(expect.any(String))
   feedbackAttemptId = String(attempt!.id)
+  const feedbackRequest = (grounding?: string) =>
+    app.request('http://127.0.0.1/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ chatId: seeded.chatId, action: 'feedback', problemId, grounding }),
+    })
+  const beforeBlocked = chats.length
+  const general = await feedbackRequest('general-help')
+  expect(general.status).toBe(409)
+  expect(JSON.stringify(await general.json())).toMatch(/eligible account.*confirm/i)
+  expect(chats).toHaveLength(beforeBlocked)
+
+  store.upsertAuthCredential('kimi-coding', {
+    type: 'api_key',
+    key: 'another-kimi-console-key-grounding-test-987654321',
+  })
+  const accounts = await listSessionAccounts(session)
+  const other = accounts.find(
+    (account) => account.provider === 'kimi-coding' && account.key !== accountKey,
+  )
+  expect(other).toBeDefined()
+  const modelsResponse = await app.request('http://127.0.0.1/auth/models')
+  const models = (await modelsResponse.json()) as {
+    providers: { provider: string; models: { id: string }[] }[]
+  }
+  const model = models.providers.find((entry) => entry.provider === 'kimi-coding')!.models[0]!.id
+  const selectAccount = (account: string) =>
+    app.request('http://127.0.0.1/auth/selection', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ provider: 'kimi-coding', account, model }),
+    })
+  expect((await selectAccount(other!.key)).status).toBe(204)
+  const unconfirmed = await feedbackRequest()
+  expectSseOk(unconfirmed)
+  const events = readSse(unconfirmed.body as ReadableStream<Uint8Array>)
+  const event = await events.next()
+  expect(event.value?.event).toBe('confirmation-required')
+  expect(chats).toHaveLength(beforeBlocked)
+
+  const generalText = await app.request('http://127.0.0.1/chat', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      chatId: seeded.chatId,
+      text: 'Explain in general',
+      grounding: 'general-help',
+    }),
+  })
+  expectSseOk(generalText)
+  await expectSettledDone(readSse(generalText.body as ReadableStream<Uint8Array>), 'grounded-ok')
+  expect(JSON.stringify(chats.at(-1))).not.toContain(HIDDEN_SOLUTION)
+  expect((await selectAccount(accountKey)).status).toBe(204)
 
   await assertRestoredOnOutbound({
     app,
@@ -586,6 +639,68 @@ async function caseWithholdUntilReveal(): Promise<void> {
   })
 }
 
+async function caseFeedbackRequiresConsentWithoutMatchingExcerpt(): Promise<void> {
+  let passageId = ''
+  const { app, learning, session, store } = await harness('kimi')
+  const { chats } = mockKimiChatSequence(() =>
+    kimiToolReply('propose_practice_problem', {
+      statement: 'Solve the puzzle.',
+      solution: HIDDEN_SOLUTION,
+      solutionPassageIds: [passageId],
+    }),
+  )
+  const accountKey = findAccount(await listSessionAccounts(session), {
+    provider: 'kimi-coding',
+  })!.key
+  const seeded = await seedGroundedProject(app, learning, accountKey)
+  passageId = seeded.solutionPassageId
+  const response = await app.request('http://127.0.0.1/chat', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ chatId: seeded.chatId, action: 'practice' }),
+  })
+  expectSseOk(response)
+  const { practice } = await drainPractice(readSse(response.body as ReadableStream<Uint8Array>))
+  const problemId = String(practice.id)
+  expect(
+    (
+      await postPracticeAction(app, seeded.chatId, problemId, {
+        action: 'submit',
+        response: 'An answer.',
+      })
+    ).status,
+  ).toBe(200)
+
+  store.upsertAuthCredential('kimi-coding', {
+    type: 'api_key',
+    key: 'unconfirmed-kimi-console-key-0987654321',
+  })
+  const other = (await listSessionAccounts(session)).find(
+    (account) => account.provider === 'kimi-coding' && account.key !== accountKey,
+  )!
+  const modelsResponse = await app.request('http://127.0.0.1/auth/models')
+  const models = (await modelsResponse.json()) as {
+    providers: { provider: string; models: { id: string }[] }[]
+  }
+  const model = models.providers.find((entry) => entry.provider === 'kimi-coding')!.models[0]!.id
+  const selection = await app.request('http://127.0.0.1/auth/selection', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ provider: 'kimi-coding', account: other.key, model }),
+  })
+  expect(selection.status).toBe(204)
+  const count = chats.length
+  const feedback = await app.request('http://127.0.0.1/chat', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ chatId: seeded.chatId, action: 'feedback', problemId }),
+  })
+  expectSseOk(feedback)
+  const events = readSse(feedback.body as ReadableStream<Uint8Array>)
+  expect((await events.next()).value?.event).toBe('confirmation-required')
+  expect(chats).toHaveLength(count)
+}
+
 describe('SIWC grounding terminal (#97)', () => {
   it('marks SIWC groundingEligible false on subscription_sharing_user_not_eligible', async () => {
     await caseSiwcTerminalMark()
@@ -605,6 +720,10 @@ describe('practice continuity with Project goal (#89)', () => {
 describe('solution passage withhold (#98)', () => {
   it('omits solution passages from provider payloads while active/left and restores after submit', async () => {
     await caseWithholdUntilSubmit()
+  })
+
+  it('requires consent for source-backed feedback even without matching excerpts', async () => {
+    await caseFeedbackRequiresConsentWithoutMatchingExcerpt()
   })
 
   it('grounds practice action via Project goal and restores after reveal', async () => {

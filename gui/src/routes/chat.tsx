@@ -490,6 +490,7 @@ function Chat() {
         setProjects((prev) => [created, ...prev.filter((project) => project.id !== created.id)])
         if (options?.includeChatId !== undefined) {
           const chatId = options.includeChatId
+          setDiscussion(undefined)
           setChats((prev) =>
             prev.map((chat) => (chat.id === chatId ? { ...chat, projectId: created.id } : chat)),
           )
@@ -714,7 +715,7 @@ function Chat() {
           void refreshList(generation)
 
           if (openFocusAfterPractice) {
-            const projectId = selected?.chat.projectId
+            const projectId = projectFocus?.id ?? selected?.chat.projectId
             const focus =
               projectId === undefined
                 ? true
@@ -748,7 +749,7 @@ function Chat() {
         },
       })
     },
-    [loadPracticeForChat, projects, refreshList, selected?.chat.projectId],
+    [loadPracticeForChat, projectFocus?.id, projects, refreshList, selected?.chat.projectId],
   )
 
   const sendMessage = useCallback(
@@ -910,11 +911,9 @@ function Chat() {
     startTurn,
   ])
 
-  const handleStartPractice = useCallback(() => {
-    const chatId = practiceChatId
-    // Standalone Focus or Project Focus (#93); sidecar practice guards lifted in #98.
+  const handleStartPractice = useCallback(async () => {
+    let chatId = practiceChatId
     if (
-      chatId === undefined ||
       busy ||
       confirming ||
       !loggedIn ||
@@ -924,6 +923,34 @@ function Chat() {
     ) {
       return
     }
+    if (chatId === undefined && projectFocus !== undefined) {
+      const generation = bumpGeneration()
+      setNavBusy(true)
+      setCrudError(undefined)
+      try {
+        const created = await createChat(projectFocus.id)
+        if (generation !== generationRef.current) return
+        setChats((prev) => [created, ...prev.filter((chat) => chat.id !== created.id)])
+        setSelected({ chat: created, messages: [] })
+        setDraft('')
+        setDiscussion(undefined)
+        setTurnError(undefined)
+        setPendingTurn(undefined)
+        setGroundingPrompt(undefined)
+        setPractice(null)
+        setPracticeLoadError(undefined)
+        void refreshList(generation)
+        chatId = created.id
+      } catch (err) {
+        if (generation === generationRef.current) {
+          setCrudError(err instanceof Error ? err.message : String(err))
+        }
+        return
+      } finally {
+        if (generation === generationRef.current) setNavBusy(false)
+      }
+    }
+    if (chatId === undefined) return
     const generation = bumpGeneration()
     setCrudError(undefined)
     startTurn({ chatId, action: 'practice' }, generation)
@@ -934,6 +961,8 @@ function Chat() {
     confirming,
     loggedIn,
     practiceChatId,
+    projectFocus,
+    refreshList,
     showProjectFocus,
     showSources,
     standaloneSelected,
@@ -1031,7 +1060,9 @@ function Chat() {
           ? selected.chat
           : chats.find((chat) => chat.projectId === project.id)
       if (preferred === undefined) {
-        void handleNewChat(project.id, project)
+        setProjectFocus(project)
+        setPractice(null)
+        setPracticeLoadError(undefined)
       } else {
         void openChat(preferred.id, project)
       }
@@ -1093,7 +1124,7 @@ function Chat() {
 
   const handleRetryPracticeLoad = useCallback(() => {
     const chatId = selected?.chat.id
-    if (chatId === undefined || busy || !standaloneSelected) {
+    if (chatId === undefined || busy) {
       return
     }
     const generation = generationRef.current
@@ -1103,7 +1134,7 @@ function Chat() {
         setNavBusy(false)
       }
     })
-  }, [busy, loadPracticeForChat, selected?.chat.id, standaloneSelected])
+  }, [busy, loadPracticeForChat, selected?.chat.id])
 
   // Leave/resume/reveal/submit stay usable offline; model turns need selection.
   const practiceFocusBusy = practiceBusy || navBusy || streaming
@@ -1130,6 +1161,10 @@ function Chat() {
     confirmationPayload?.dataKind === 'reused-attempts' ? confirmationPayload : undefined
   const isFocusRefresh = groundingPrompt?.continuation.kind === 'project-focus'
   const showGroundingPrompt = !showSources && !showFocus && selected !== undefined
+  const feedbackGrounding =
+    groundingPrompt?.continuation.kind === 'chat' &&
+    'action' in groundingPrompt.continuation.body &&
+    groundingPrompt.continuation.body.action === 'feedback'
 
   return (
     <main className="container flex min-h-0 flex-1 flex-col gap-4 p-4">
@@ -1176,19 +1211,42 @@ function Chat() {
                 <ProjectFocusRecap
                   key={projectFocus.id}
                   projectId={projectFocus.id}
-                  onDiscussClaim={handleDiscussProjectClaim}
-                  onReuseConfirmation={handleReuseConfirmation}
+                  onDiscussClaim={
+                    practice?.status === 'active' ? undefined : handleDiscussProjectClaim
+                  }
+                  onReuseConfirmation={
+                    practice?.status === 'active' ? undefined : handleReuseConfirmation
+                  }
+                  onResume={
+                    practice?.status === 'active'
+                      ? undefined
+                      : (chatId) => void openChat(chatId, projectFocus)
+                  }
+                  onPractice={
+                    practice?.status === 'active' ? undefined : () => void handleStartPractice()
+                  }
+                  blockedByPractice={practice?.status === 'active'}
                 />
               ) : selected !== undefined ? (
-                <FocusRecap chatId={selected.chat.id} onDiscussClaim={handleDiscussClaim} />
+                <FocusRecap
+                  chatId={selected.chat.id}
+                  onDiscussClaim={practice?.status === 'active' ? undefined : handleDiscussClaim}
+                />
               ) : undefined}
-              <PracticeFocus
-                problem={practice}
-                busy={practiceFocusBusy}
-                onStart={handleStartPractice}
-                onAction={handlePracticeAction}
-                onBack={handleFocusBack}
-              />
+              {!showProjectFocus || practice?.status === 'active' || practice?.status === 'left' ? (
+                <PracticeFocus
+                  problem={practice}
+                  busy={practiceFocusBusy}
+                  onStart={() => void handleStartPractice()}
+                  onAction={handlePracticeAction}
+                  onBack={handleFocusBack}
+                />
+              ) : undefined}
+              {practice?.status === 'active' ? (
+                <p className="text-sm text-muted-foreground">
+                  Leave the problem to save your draft before discussing claims or refreshing Focus.
+                </p>
+              ) : undefined}
             </>
           ) : selected === undefined ? (
             <p className="text-muted-foreground">Select a chat or create a new one.</p>
@@ -1200,7 +1258,7 @@ function Chat() {
                 streaming={streaming}
                 accounts={auth.accounts}
               />
-              {standaloneSelected ? (
+              {standaloneSelected || practice !== null ? (
                 <div className="flex flex-col gap-2">
                   {practice !== null &&
                   practice.status === 'active' &&
@@ -1245,30 +1303,34 @@ function Chat() {
                     </section>
                   ) : undefined}
                   <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={handleOpenFocus}
-                    >
-                      {practice !== null && practice.status === 'left'
-                        ? 'Resume practice'
-                        : 'Practice'}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={() => {
-                        setCreateIncludeChat({
-                          id: selected.chat.id,
-                          title: selected.chat.title,
-                        })
-                        setProjectDialog(null)
-                      }}
-                    >
-                      Start Project
-                    </Button>
+                    {standaloneSelected ? (
+                      <>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={busy}
+                          onClick={handleOpenFocus}
+                        >
+                          {practice !== null && practice.status === 'left'
+                            ? 'Resume practice'
+                            : 'Practice'}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={busy}
+                          onClick={() => {
+                            setCreateIncludeChat({
+                              id: selected.chat.id,
+                              title: selected.chat.title,
+                            })
+                            setProjectDialog(null)
+                          }}
+                        >
+                          Start Project
+                        </Button>
+                      </>
+                    ) : undefined}
                     {showFeedbackRetry ? (
                       <Button
                         type="button"
@@ -1335,7 +1397,7 @@ function Chat() {
                   >
                     Cancel refresh
                   </Button>
-                ) : (
+                ) : !feedbackGrounding ? (
                   <Button
                     type="button"
                     variant="outline"
@@ -1344,7 +1406,7 @@ function Chat() {
                   >
                     Continue with general help
                   </Button>
-                )}
+                ) : undefined}
               </div>
             </section>
           ) : undefined}
@@ -1373,9 +1435,15 @@ function Chat() {
                   No eligible accounts are connected right now.
                 </p>
               )}
-              <Button type="button" disabled={busy || !canUseProvider} onClick={handleGeneralHelp}>
-                Continue with general help
-              </Button>
+              {!feedbackGrounding ? (
+                <Button
+                  type="button"
+                  disabled={busy || !canUseProvider}
+                  onClick={handleGeneralHelp}
+                >
+                  Continue with general help
+                </Button>
+              ) : undefined}
             </section>
           ) : undefined}
           {practiceLoadError ? (

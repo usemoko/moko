@@ -383,7 +383,8 @@ function projectClaimFromEntry(
     cited.add(id)
     if (evidence.reuse !== undefined) {
       reuseOrigins.push(evidence.reuse.origin)
-      if (role === 'progress' && !evidence.reuse.directGoal) role = 'groundwork'
+      if (role === 'progress' && (!evidence.reuse.directGoal || parsed.directlyTestsGoal !== true))
+        role = 'groundwork'
     }
   }
   if (cited.size === 0) return

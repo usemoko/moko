@@ -13,6 +13,7 @@ const PROJECT_ID = '770e8400-e29b-41d4-a716-446655440070'
 const ORIGIN_PROJECT_ID = '770e8400-e29b-41d4-a716-446655440071'
 const LOCAL_ATTEMPT_ID = '660e8400-e29b-41d4-a716-446655440009'
 const REUSED_ATTEMPT_ID = '660e8400-e29b-41d4-a716-446655440010'
+const CHAT_ID = '550e8400-e29b-41d4-a716-446655440001'
 const ORIGIN_LABEL = 'Replica systems lab'
 
 const ATTEMPT_INSPECT = {
@@ -73,6 +74,7 @@ function projectFocusPayload(nextStepKind = 'fresh-problem') {
     nextStep: {
       kind: nextStepKind,
       text: 'Try a fresh problem on read-your-writes.',
+      ...(nextStepKind === 'resume' ? { chatId: CHAT_ID } : {}),
     },
     generatedAt: GENERATED_AT,
   }
@@ -169,7 +171,16 @@ describe('ProjectFocusRecap practice and resume callbacks', () => {
     render(<ProjectFocusRecap projectId={PROJECT_ID} onResume={onResume} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Resume practice' }))
     expect(onResume).toHaveBeenCalledTimes(1)
+    expect(onResume).toHaveBeenCalledWith(CHAT_ID)
   })
+})
+
+it('blocks refresh while a practice draft is active', async () => {
+  const calls = installProjectFocusFetch()
+  render(<ProjectFocusRecap projectId={PROJECT_ID} blockedByPractice />)
+  await screen.findByText('Named replication lag as a cause of stale reads.')
+  expect(screen.getByRole('button', { name: 'Refresh' })).toHaveProperty('disabled', true)
+  expect(calls).toEqual([{ method: 'GET', path: `/projects/${PROJECT_ID}/focus` }])
 })
 
 describe('ProjectFocusRecap reuse confirmation from refresh SSE', () => {

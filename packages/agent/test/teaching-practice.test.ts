@@ -298,7 +298,7 @@ describe('teaching system prompt and tools (#86)', () => {
     expect(system.toLowerCase()).toMatch(/skip|quiz|question|check/)
 
     const names = learningTools(first!)
-    expect(names).toEqual(['ask_check_question'])
+    expect(names).toEqual(['ask_check_question', 'correct_feedback'])
     expectNoDesktopTools(names)
   })
 
@@ -399,7 +399,7 @@ describe('standalone practice (#87)', () => {
     expect(bad.names).not.toContain('delta')
     for (const request of api.messages) {
       expect(bodyHas(request, SOLUTION)).toBe(false)
-      expect(learningTools(request)).toEqual(['ask_check_question'])
+      expect(learningTools(request)).toEqual(['ask_check_question', 'correct_feedback'])
     }
 
     vi.unstubAllGlobals()
@@ -467,7 +467,7 @@ describe('standalone practice (#87)', () => {
     await drainStream(afterLeave.events)
     const leaveOutbound = api.messages.at(-1)!
     // Left problem restores normal teaching tools (#87).
-    expect(learningTools(leaveOutbound)).toEqual(['ask_check_question'])
+    expect(learningTools(leaveOutbound)).toEqual(['ask_check_question', 'correct_feedback'])
     expect(bodyHas(leaveOutbound, STATEMENT)).toBe(true)
     expect(bodyHas(leaveOutbound, 'my partial reasoning')).toBe(true)
     expect(bodyHas(leaveOutbound, SOLUTION)).toBe(false)

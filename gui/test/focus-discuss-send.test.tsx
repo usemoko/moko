@@ -179,7 +179,7 @@ function installSidecar({
           claims: [
             { text: CLAIM, attemptIds: [ATTEMPT_ID], work: 'independent', role: 'progress' },
           ],
-          nextStep: WIRE_NULL,
+          nextStep: { kind: 'fresh-problem', text: 'Try a fresh derivative problem.' },
           generatedAt: recap.generatedAt,
         },
       })

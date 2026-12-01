@@ -279,7 +279,7 @@ describe('Project attempt reuse (#99)', () => {
       account: account.key,
       dataKind: 'reused-attempts',
     })
-    const direct = progressClaim(origin.directId)
+    const direct = { ...progressClaim(origin.directId), directlyTestsGoal: true }
     const partial = {
       text: 'Defined a stale value in a cache.',
       attemptIds: [origin.partialId],
@@ -302,7 +302,7 @@ describe('Project attempt reuse (#99)', () => {
     const { claims } = await readFocus(app, projectId)
     expect(claims.filter((claim) => claim.role === 'progress')).toEqual([
       {
-        ...direct,
+        ...progressClaim(origin.directId),
         reuseOrigins: [
           { attemptId: origin.directId, projectId: origin.projectId, projectLabel: ORIGIN_TITLE },
         ],

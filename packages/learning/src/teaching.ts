@@ -129,7 +129,10 @@ function hasUnfinishedPractice(problem: PracticeProblem | null | undefined): boo
  * included so later turns and feedback stay grounded.
  */
 
-function safePracticeExcerpt(problem: PracticeProblem | null | undefined): string | undefined {
+function safePracticeExcerpt(
+  problem: PracticeProblem | null | undefined,
+  omitSolution = false,
+): string | undefined {
   if (problem === null || problem === undefined) {
     return undefined
   }
@@ -150,6 +153,7 @@ function safePracticeExcerpt(problem: PracticeProblem | null | undefined): strin
     }
   }
   if (
+    !omitSolution &&
     (problem.status === 'revealed' || problem.status === 'submitted') &&
     problem.solution !== undefined
   ) {
@@ -178,6 +182,7 @@ function buildTeachingSystemPrompt(input: {
   /** Standalone chat topic (title) when set and no Project is attached. */
   topic?: string
   practice?: PracticeProblem | null
+  omitPracticeSolution?: boolean
   pendingCheck?: boolean
   skippedChecks?: number
   skipThisTurn?: boolean
@@ -321,17 +326,15 @@ function buildTeachingSystemPrompt(input: {
         'Focus claim under discussion (learner attached this reference; evidence resolved server-side):',
         `Claim${uncertain}: ${input.discussion.claimText}`,
         'If the learner successfully challenges this claim, call revise_focus to remove or narrow claims and set nextStep null when a recommendation depended on it. Never rewrite attempts, help, or original feedback.',
-        ...(input.discussion.projectScope
-          ? [
-              'For Project Focus, send only replacements for the attached claim (or an empty list to remove it). Include work and role on each replacement; keep its existing help level and goal relationship.',
-            ]
-          : []),
+        input.discussion.projectScope
+          ? 'For Project Focus, send only replacements for the attached claim (or an empty list to remove it). Include work and role on each replacement; keep its existing help level and goal relationship.'
+          : 'Send only replacements for the attached claim (or an empty list to remove it); cite only its attempts.',
         attemptBlocks.join('\n\n'),
       ].join('\n'),
     )
   }
 
-  const practice = safePracticeExcerpt(input.practice)
+  const practice = safePracticeExcerpt(input.practice, input.omitPracticeSolution)
   if (practice !== undefined) {
     sections.push(`Practice state (safe projection; hidden solutions omitted):\n${practice}`)
   }

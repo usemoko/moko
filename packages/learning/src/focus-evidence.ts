@@ -300,7 +300,7 @@ function buildProjectEvidencePayload(input: {
     attempts: attemptPayloads(problems, db),
     reuseAttempts,
     notes: [
-      'Reply with JSON only: { "claims": [{ "text": string, "attemptIds": string[], "work": "independent"|"assisted", "role": "progress"|"groundwork"|"uncertainty", "uncertain"?: boolean }], "nextStep": { "kind": string, "text": string } | null }.',
+      'Reply with JSON only: { "claims": [{ "text": string, "attemptIds": string[], "work": "independent"|"assisted", "role": "progress"|"groundwork"|"uncertainty", "directlyTestsGoal"?: boolean, "uncertain"?: boolean }], "nextStep": { "kind": string, "text": string } | null }.',
       'Every claim must cite at least one attemptId from attempts or reuseAttempts.',
       "work must match the cited attempts' classification (independent vs assisted).",
       'role progress = direct evidence for the current goal; groundwork = relevant earlier work; uncertainty = comparable conflicting evidence (do not prefer recency).',
@@ -311,7 +311,7 @@ function buildProjectEvidencePayload(input: {
       'nextStep.kind must equal requiredNextStepKind; use null nextStep only when requiredNextStepKind is null.',
       'Path steps are optional suggestions only — never block or gate the learner.',
       'Do not mention hidden solutions or unaccepted hint text.',
-      'A reused attempt can count as progress only when directGoal is true and it directly tested this goal.',
+      'A reused attempt can count as progress only when directGoal is true and directlyTestsGoal is explicitly true: the exact task must exercise the action in the current goal, not merely share its topic or vocabulary.',
     ],
   })
 }
@@ -352,7 +352,7 @@ function attemptPayloads(problems: PracticeEvidenceRow[], db: DatabaseSync) {
         response: problem.attempt_response,
         classification: problem.attempt_classification,
         feedback: problem.feedback_text,
-        corrections: projection?.corrections ?? [],
+        corrections: projection?.corrections.map(({ text }) => ({ text })) ?? [],
         help: projection?.help ?? loadHelp(db, problem.id),
         status: problem.status,
       }

@@ -46,6 +46,20 @@ const FocusNextStep = type({
 })
 type FocusNextStep = typeof FocusNextStep.infer
 
+const ProjectFocusNextStep = type({
+  '+': 'reject',
+  kind: "'resume'",
+  text: NonBlankString,
+  chatId: ChatId,
+}).or(
+  type({
+    '+': 'reject',
+    kind: "'explicit-request' | 'sticking-point' | 'fresh-problem' | 'continue'",
+    text: NonBlankString,
+  }),
+)
+type ProjectFocusNextStep = typeof ProjectFocusNextStep.infer
+
 /** Stored + local Focus recap for one Standalone chat. */
 const FocusRecap = type({
   '+': 'reject',
@@ -125,7 +139,7 @@ const ProjectFocusRecap = type({
   goal: NonBlankString,
   activity: FocusActivity,
   claims: ProjectFocusClaim.array(),
-  nextStep: FocusNextStep.or(type.null),
+  nextStep: ProjectFocusNextStep.or(type.null),
   generatedAt: EpochMs.or(type.null),
 })
 type ProjectFocusRecap = typeof ProjectFocusRecap.infer
@@ -143,6 +157,7 @@ const ProjectFocusModelClaim = type({
   attemptIds: 'unknown[]',
   work: 'string',
   role: 'string',
+  'directlyTestsGoal?': 'boolean',
   'uncertain?': 'boolean',
 })
 type ProjectFocusModelClaim = typeof ProjectFocusModelClaim.infer
@@ -219,6 +234,7 @@ export {
   ProjectFocusClaim,
   ProjectFocusModelClaim,
   ProjectFocusModelOutput,
+  ProjectFocusNextStep,
   ProjectFocusRecap,
   ProjectFocusResponse,
   ProjectFocusRole,

@@ -2,7 +2,6 @@ import { FocusAttemptInspectResponse } from '@moko/agent-contract/focus'
 import type {
   FocusActivity,
   FocusAttemptInspect,
-  FocusNextStep,
   ProjectFocusClaim,
   ProjectFocusRecap as ProjectFocusRecapData,
 } from '@moko/agent-contract/focus'
@@ -43,9 +42,10 @@ interface ProjectFocusRecapProps {
   /** Next-step fresh-problem action (parent starts practice). */
   onPractice?: () => void
   /** Next-step resume action (parent resumes unfinished practice). */
-  onResume?: () => void
+  onResume?: (chatId: string) => void
   /** Show confirmation in chat; refreshing alone does not give consent. */
   onReuseConfirmation?: (payload: ProjectFocusReuseConfirmation) => void
+  blockedByPractice?: boolean
 }
 
 function ActivityBlock({ activity }: { activity: FocusActivity }) {
@@ -216,11 +216,17 @@ function NextStepBlock({
   onPractice,
   onResume,
 }: {
-  nextStep: FocusNextStep
+  nextStep: NonNullable<ProjectFocusRecapData['nextStep']>
   onPractice?: () => void
-  onResume?: () => void
+  onResume?: (chatId: string) => void
 }) {
-  const action = nextStep.kind === 'resume' ? onResume : onPractice
+  const chatId = 'chatId' in nextStep ? nextStep.chatId : undefined
+  const action =
+    nextStep.kind === 'resume'
+      ? onResume && typeof chatId === 'string'
+        ? () => onResume(chatId)
+        : undefined
+      : onPractice
   const actionLabel = nextStep.kind === 'resume' ? 'Resume practice' : 'Start a problem'
   return (
     <section aria-label="Next step" className="flex flex-col gap-2 rounded-md border p-3">
@@ -259,7 +265,7 @@ function FocusBody({
   busy: boolean
   onDiscussClaim?: (payload: ProjectFocusDiscussPayload) => void
   onPractice?: () => void
-  onResume?: () => void
+  onResume?: (chatId: string) => void
 }) {
   const alert = error ? (
     <p role="alert" className="text-destructive">
@@ -300,6 +306,7 @@ function ProjectFocusRecap({
   onPractice,
   onResume,
   onReuseConfirmation,
+  blockedByPractice = false,
 }: ProjectFocusRecapProps) {
   const titleId = useId()
   const { busy, error, visibleRecap, generatedAt, onRefresh } = useProjectFocusRecap(projectId)
@@ -328,7 +335,7 @@ function ProjectFocusRecap({
           type="button"
           variant="outline"
           size="sm"
-          disabled={busy}
+          disabled={busy || blockedByPractice}
           onClick={() => void handleRefresh()}
         >
           Refresh

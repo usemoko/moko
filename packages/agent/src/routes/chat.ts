@@ -249,24 +249,25 @@ async function resolveGrounding(input: {
   projectId: string | undefined
   query: string
   body: ChatRequestBody
+  required?: boolean
 }): Promise<{
   gate?: GroundingGate
   excerpts?: StoredSourcePassage[]
   grounding?: ChatDoneGrounding
 }> {
-  const { learning, session, selection, projectId, query, body } = input
+  const { learning, session, selection, projectId, query, body, required = false } = input
   if (projectId === undefined) return {}
   if (body.grounding === 'general-help') {
     return { grounding: { kind: 'general-help', sources: [] } }
   }
 
   const passages = learning.sources.passages(projectId)
-  if (passages === undefined || passages.length === 0) return {}
+  if (!required && (passages === undefined || passages.length === 0)) return {}
 
   // Withhold solution passages for unfinished (active/left) Project problems.
   const excludeIds = new Set(learning.withheldSolutionPassageIds(projectId))
-  const excerpts = selectGroundingExcerpts(passages, query, undefined, { excludeIds })
-  if (excerpts.length === 0) return {}
+  const excerpts = selectGroundingExcerpts(passages ?? [], query, undefined, { excludeIds })
+  if (!required && excerpts.length === 0) return {}
 
   const accounts = await session.listAccounts()
   const selected = accounts.find(
@@ -304,10 +305,7 @@ async function resolveGrounding(input: {
     }
   }
 
-  return {
-    excerpts,
-    grounding: { kind: 'grounded', sources: groundingCitations(excerpts) },
-  }
+  return { excerpts, grounding: { kind: 'grounded', sources: groundingCitations(excerpts) } }
 }
 
 /** True when prior source-grounded assistant text must not leave the machine. */
@@ -406,6 +404,17 @@ async function resolveTurn(
     modeResult.feedback !== undefined
       ? learning.readPracticeById(chatId, modeResult.feedback.problemId)
       : null
+  const sourceBackedFeedback =
+    feedbackProblem !== null && learning.isSourceBackedPractice(chatId, feedbackProblem.id)
+  if (sourceBackedFeedback && body.grounding === 'general-help') {
+    return c.json(
+      {
+        error:
+          'Select an eligible account and confirm Project sources to get feedback on this problem.',
+      },
+      409,
+    )
+  }
   const query = groundingQuery({
     mode: modeResult.mode,
     userText: modeResult.userText,
@@ -430,6 +439,7 @@ async function resolveTurn(
           projectId: detail.chat.projectId,
           query,
           body,
+          required: sourceBackedFeedback,
         })
   const omitGrounded =
     projectChallenge ||
@@ -511,6 +521,7 @@ async function resolveTurn(
     project,
     topic,
     practice,
+    omitPracticeSolution: practice !== null && learning.isSourceBackedPractice(chatId, practice.id),
     pendingCheck: teaching.pendingCheck,
     skippedChecks: teaching.skippedChecks,
     skipThisTurn: modeResult.skipThisTurn,
