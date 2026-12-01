@@ -21,6 +21,7 @@
   },
   "devDependencies": {
     "@moko/agent": "workspace:*",
+    "@tailwindcss/vite": "catalog:",
     "@tauri-apps/cli": "^2",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
