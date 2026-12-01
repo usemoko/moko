@@ -2,12 +2,12 @@ import { createCredentialStore } from '@moko/agent-auth'
 import type { AuthCredentialStore } from '@moko/agent-auth'
 import { expect } from 'vite-plus/test'
 
+import { createAgentServer } from '../../src/index'
+import type { AgentApp } from '../../src/index'
+import { createSession } from '../../src/session'
 import { CHAT_CREDENTIAL } from '../chat/helpers'
 import { createTempCredentialStore } from '../helpers'
 import type { TempCredentialStore } from '../helpers'
-import { createAgentServer } from '../src/index'
-import type { AgentApp } from '../src/index'
-import { createSession } from '../src/session'
 
 /** A seeded OAuth credential row payload. */
 interface SeedOAuthCredential {

@@ -9,12 +9,12 @@ import type { AuthCredentialStore } from '@moko/agent-auth'
 import { createCredentialStore } from '@moko/agent-auth'
 import { afterEach, vi } from 'vite-plus/test'
 
+import { createAgentServer } from '../../src/index'
+import type { AgentApp } from '../../src/index'
+import { createSession } from '../../src/session'
 import { createTempCredentialStore } from '../helpers'
 import type { TempCredentialStore } from '../helpers'
 import type { SeedOAuthCredential } from '../selection/harness'
-import { createAgentServer } from '../src/index'
-import type { AgentApp } from '../src/index'
-import { createSession } from '../src/session'
 
 /** The Kimi coding provider id. */
 const KIMI = 'kimi-coding'

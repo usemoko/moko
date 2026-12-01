@@ -1,6 +1,6 @@
 import { vi } from 'vite-plus/test'
 
-import type { AgentApp } from '../src/index'
+import type { AgentApp } from '../../src/index'
 import { readSse } from '../sse'
 import type { SseEvent } from '../sse'
 

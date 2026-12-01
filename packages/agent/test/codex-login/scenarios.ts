@@ -5,10 +5,10 @@
 
 import { expect } from 'vite-plus/test'
 
+import type { AgentApp } from '../../src/index'
 import { CODEX_ACCOUNT } from '../codex/harness'
 import { expectAccounts } from '../helpers'
 import { codexAccessToken, codexTokenResponse } from '../openai-codex/helpers'
-import type { AgentApp } from '../src/index'
 import { expectDoneAccount, expectEvent, startLoginStream } from '../sse'
 import { chooseBrowserLogin, completeCodexLoopbackRedirect, expectBrowserAuthUrl } from './harness'
 

@@ -9,9 +9,9 @@ import { dirname, join } from 'node:path'
 
 import { expect } from 'vite-plus/test'
 
+import type { AgentApp } from '../../src/index'
 import { expectAccounts, postJson } from '../helpers'
 import { pickerCatalog } from '../selection/harness'
-import type { AgentApp } from '../src/index'
 import { expectDoneAccount, expectEvent, expectSseOk, startLoginStream } from '../sse'
 import type { SseEvent } from '../sse'
 import { appOver, KIMI, kimiAccount, tempPath, trackedStore } from './harness'

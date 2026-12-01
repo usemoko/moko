@@ -2,11 +2,11 @@ import { request } from 'node:http'
 
 import { expect } from 'vite-plus/test'
 
+import type { AgentApp } from '../../src/index'
 import { CODEX_ACCOUNT } from '../codex/harness'
 import { postJson } from '../helpers'
 import type { OpenAiCodexCalls } from '../openai-codex/helpers'
 import { DEVICE_VERIFICATION_URI } from '../openai-codex/helpers'
-import type { AgentApp } from '../src/index'
 import { expectDoneAccount, expectEvent, expectSelect } from '../sse'
 import type { SseEvent } from '../sse'
 

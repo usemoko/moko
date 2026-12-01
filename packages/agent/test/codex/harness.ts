@@ -2,15 +2,15 @@ import { createCredentialStore } from '@moko/agent-auth'
 import type { AuthCredentialStore, OAuthCredential } from '@moko/agent-auth'
 import { afterEach, expect, vi } from 'vite-plus/test'
 
+import { createAgentServer } from '../../src/index'
+import type { AgentApp } from '../../src/index'
+import { createSession } from '../../src/session'
 import { startChatStream } from '../chat/helpers'
 import type { AnthropicMock } from '../chat/helpers'
 import { createTempCredentialStore, postJson } from '../helpers'
 import type { TempCredentialStore } from '../helpers'
 import { codexAccessToken, mockOpenAiCodexApi } from '../openai-codex/helpers'
 import type { OpenAiCodexCalls, OpenAiCodexMock } from '../openai-codex/helpers'
-import { createAgentServer } from '../src/index'
-import type { AgentApp } from '../src/index'
-import { createSession } from '../src/session'
 import { expectDelta, expectDoneText } from '../sse'
 
 /**

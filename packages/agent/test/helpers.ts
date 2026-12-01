@@ -1,6 +1,7 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 import type { AuthCredentialStore } from '@moko/agent-auth'
 import { expect, vi } from 'vite-plus/test'
@@ -269,6 +270,38 @@ async function completePasteLogin(
   expect(response.status).toBe(204)
 }
 
+/** Locks older than this are from a killed test process and are reclaimed. */
+const LOOPBACK_LOCK_STALE_MS = 60_000
+
+/**
+ * Holds a cross-process lock on a fixed OAuth loopback port. pi's openai
+ * (Sign in with ChatGPT) and openai-codex browser flows both bind 1455, and
+ * vitest runs test files in parallel workers, so files driving either flow
+ * take this lock for their whole run.
+ *
+ * @param port - The loopback callback port the flow binds.
+ * @returns Releases the lock.
+ */
+async function holdLoopbackPort(port: number): Promise<() => Promise<void>> {
+  const lock = join(tmpdir(), `moko-test-loopback-${port}.lock`)
+  for (;;) {
+    try {
+      await mkdir(lock)
+      return () => rm(lock, { recursive: true, force: true })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+        throw error
+      }
+      const held = await stat(lock).catch(() => undefined)
+      if (held && Date.now() - held.mtimeMs > LOOPBACK_LOCK_STALE_MS) {
+        await rm(lock, { recursive: true, force: true })
+      } else {
+        await sleep(25)
+      }
+    }
+  }
+}
+
 export {
   answerLoginSelect,
   bootstrapResponse,
@@ -276,6 +309,7 @@ export {
   createTempCredentialStore,
   CREDENTIAL_STORE_PATH_ENV,
   expectAccounts,
+  holdLoopbackPort,
   mockAnthropicEndpoints,
   postJson,
   tokenResponse,

@@ -5,9 +5,9 @@
 
 import { expect } from 'vite-plus/test'
 
+import { createAgentServer } from '../../src/index'
+import type { AgentApp } from '../../src/index'
 import { expectAccounts, postJson } from '../helpers'
-import { createAgentServer } from '../src/index'
-import type { AgentApp } from '../src/index'
 import { expectDelta, expectDoneText, readSse } from '../sse'
 import {
   CHAT_MODEL,

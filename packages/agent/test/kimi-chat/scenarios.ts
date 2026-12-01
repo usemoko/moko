@@ -6,6 +6,7 @@
 
 import { expect } from 'vite-plus/test'
 
+import type { AgentApp } from '../../src/index'
 import {
   AnthropicMock,
   assistantReply,
@@ -33,7 +34,6 @@ import {
 } from '../kimi/helpers'
 import type { KimiCalls } from '../kimi/helpers'
 import { USER_HI } from '../selection/harness'
-import type { AgentApp } from '../src/index'
 import { expectDelta, expectDoneText } from '../sse'
 
 /**

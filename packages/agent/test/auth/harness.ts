@@ -2,6 +2,8 @@ import { request } from 'node:http'
 
 import { afterEach, vi } from 'vite-plus/test'
 
+import { createAgentServer } from '../../src/index'
+import type { AgentApp } from '../../src/index'
 import {
   bootstrapResponse,
   completePasteLogin,
@@ -10,8 +12,6 @@ import {
   tokenResponse,
 } from '../helpers'
 import type { AnthropicEndpointCalls, TempCredentialStore } from '../helpers'
-import { createAgentServer } from '../src/index'
-import type { AgentApp } from '../src/index'
 import { expectDoneAccount, expectEvent, expectProgress, startLoginStream } from '../sse'
 import type { SseEvent } from '../sse'
 

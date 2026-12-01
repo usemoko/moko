@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto'
 
 import { expect, vi } from 'vite-plus/test'
 
+import type { AgentApp } from '../../src/index'
 import { assistantReply, sseResponse } from '../chat/helpers'
 import {
   bootstrapResponse,
@@ -18,7 +19,6 @@ import {
   tokenResponse,
 } from '../helpers'
 import type { TempCredentialStore } from '../helpers'
-import type { AgentApp } from '../src/index'
 import { expectDoneAccount, expectEvent, expectProgress, expectSseOk, readSse } from '../sse'
 import type { SseEvent } from '../sse'
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 
 import {
   chooseBrowserLogin,
@@ -19,11 +19,21 @@ import {
   CODEX_DEFAULT_SELECTION,
   installCodexStoreCleanup,
 } from './codex/harness'
-import { answerLoginSelect, expectAccounts } from './helpers'
+import { answerLoginSelect, expectAccounts, holdLoopbackPort } from './helpers'
 import { codexAccessToken, codexTokenResponse, DEVICE_REDIRECT_URI } from './openai-codex/helpers'
 import { expectDoneAccount, expectError, expectEvent, expectSseOk, startLoginStream } from './sse'
 
 installCodexStoreCleanup()
+
+// pi's browser flow binds loopback port 1455, shared with the openai
+// Sign in with ChatGPT tests in another worker.
+let releaseLoopback: (() => Promise<void>) | undefined
+beforeAll(async () => {
+  releaseLoopback = await holdLoopbackPort(1455)
+})
+afterAll(async () => {
+  await releaseLoopback?.()
+})
 
 /**
  * Login-flow seams for the OpenAI Codex provider (ticket #27): pi's real
