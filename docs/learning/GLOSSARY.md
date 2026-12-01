@@ -44,3 +44,7 @@ A learner's submitted response after receiving a hint about how to solve the pro
 
 **Learning evidence**:
 An observation about how a learner handled a specific problem, grounded in their submitted response and the help they received.
+
+**Learning record**:
+The durable product state of learning activity the sidecar keeps for the learner — Standalone chats and their messages today, and later **Project** state — projected to the client and never owned there.
+_Avoid_: conversation store, chat history (client-owned), session log

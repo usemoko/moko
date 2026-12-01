@@ -16,7 +16,7 @@ pi's Claude OAuth flow needs a loopback callback server built on `node:http` to 
 
 The channel is bound to `127.0.0.1` and carries **no authentication in v1** — it is localhost-only scaffolding, not a security boundary; anything on the machine can reach it. The sidecar starts as a separate dev process via `pnpm dev`. Tauri-spawned sidecar lifecycle, bundling a Node runtime, and production packaging are out of scope. The sidecar owns the SQLite store for provider credentials; see [ADR 0002](0002-vendored-multi-account-auth.md).
 
-The HTTP surface has one composition root: `createAgentServer(env)` constructs the credential session and login registry once per process, and `createApp(services)` mounts handlers for health, chat SSE, and provider authentication. Handlers close over their dependencies rather than using module-level singletons; `src/index.ts` re-exports the assembly.
+The HTTP surface has one composition root: `createAgentServer(env)` constructs the credential session, login registry, and [learning store](0003-sidecar-owned-learning-state.md) once per process, and `createApp(services)` mounts handlers for health, standalone chats, chat SSE, and provider authentication. Handlers close over their dependencies rather than using module-level singletons; `src/index.ts` re-exports the assembly.
 
 ## Validation, shared contract, typed client (amended for spec #22, ticket #31)
 

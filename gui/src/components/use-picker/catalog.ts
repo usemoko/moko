@@ -3,10 +3,12 @@ import { useEffect } from 'react'
 import { getAgentAuthState, refreshAgentModels, subscribeAgentAuth } from '../../lib/agent-auth'
 
 /**
- * Picker catalog refresh (spec #21, ticket #26): the catalog from
+ * Picker catalog refresh (spec #21, tickets #26/#100): the catalog from
  * /auth/models follows the signed-in account set, so it refetches whenever
  * the account set changes (login, removal) — and once on mount. Best-effort:
- * an unreachable sidecar leaves the previous catalog standing.
+ * an unreachable sidecar leaves the previous catalog standing. Account-scoped
+ * OAuth entries (Sign in with ChatGPT) are resolved by the selection helpers
+ * beside provider-wide static rows.
  */
 
 /**

@@ -22,8 +22,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-p
 import { createAgentServer } from '../src/index'
 import type { AgentApp } from '../src/index'
 import { chatGptHostIdPath } from '../src/session/login-options'
+import { keyFingerprint, loginApiKey } from './accounts/harness'
 import { sseResponse, startChatStream } from './chat/helpers'
-import { createTempCredentialStore, holdLoopbackPort } from './helpers'
+import { createTempCredentialStore, holdLoopbackPort, postJson } from './helpers'
 import type { TempCredentialStore } from './helpers'
 import {
   expectDelta,
@@ -39,20 +40,39 @@ import type { SseEvent } from './sse'
 
 const AUTHORIZE_URL = 'https://auth.openai.com/api/accounts/authorize'
 const TOKEN_URL = 'https://auth.openai.com/api/accounts/oauth/token'
-const RESPONSES_URL = 'https://api.openai.com/v1/responses'
 const RESOURCE = 'https://api.openai.com/v1'
+const MODELS_URL = 'https://api.openai.com/v1/models'
+const RESPONSES_URL = 'https://api.openai.com/v1/responses'
 const DIRECT_TOKEN_SCOPE = 'chatgpt.tokens.use.direct'
 const FULL_SCOPE = `openid profile email offline_access resource.invoke ${DIRECT_TOKEN_SCOPE}`
 const ISSUED_CLIENT_ID = 'issued-client-id-1'
 
-const USER_HI = [{ role: 'user', content: 'Hi' }]
+/** New user turn text for POST /chat (sidecar-owned history). */
+const USER_HI = 'Hi'
 /** The identity-less public account the openai login stores. */
 const OPENAI_ACCOUNT = { provider: 'openai', type: 'oauth', key: 'oauth' }
+
+/** Unknown-to-pi slug returned by a SIWC account catalog (must still be usable). */
+const ACCOUNT_ONLY_MODEL = 'gpt-account-only-slug'
+
+/** Default /v1/models payload for SIWC catalog stubs. */
+const DEFAULT_MODELS_BODY = {
+  data: [
+    { id: 'chat-latest', object: 'model' },
+    { id: ACCOUNT_ONLY_MODEL, object: 'model' },
+    { id: 'gpt-4.1', object: 'model' },
+  ],
+}
 
 /** One recorded Responses API request. */
 interface ResponsesRequest {
   authorization: string | null
   body: Record<string, unknown>
+}
+
+/** One recorded /v1/models request. */
+interface ModelsRequest {
+  authorization: string | null
 }
 
 /** Everything the mocked OpenAI endpoints observed, live. */
@@ -61,6 +81,8 @@ interface ChatGptCalls {
   readonly tokens: Record<string, unknown>[]
   /** Responses API requests, one per attempt. */
   readonly responses: ResponsesRequest[]
+  /** Official /v1/models list requests (SIWC catalog). */
+  readonly models: ModelsRequest[]
 }
 
 interface ChatGptMockOptions {
@@ -68,6 +90,8 @@ interface ChatGptMockOptions {
   token?: (body: Record<string, unknown>) => Response | Promise<Response>
   /** Produces the Responses API response for each request. */
   responses?: (request: ResponsesRequest, index: number) => Response | Promise<Response>
+  /** Produces the /v1/models response for each request (default DEFAULT_MODELS_BODY). */
+  models?: (request: ModelsRequest, index: number) => Response | Promise<Response>
 }
 
 function requestUrl(input: RequestInfo | URL): string {
@@ -77,10 +101,11 @@ function requestUrl(input: RequestInfo | URL): string {
   return input instanceof URL ? input.href : input.url
 }
 
-// Mocks globalThis.fetch so the Sign in with ChatGPT token endpoint and the
-// public Responses API are handled locally; every other URL fails the test.
+// Mocks globalThis.fetch so the Sign in with ChatGPT token endpoint, the
+// official /v1/models catalog, and the public Responses API are handled
+// locally; every other URL fails the test.
 function mockChatGptApi(options: ChatGptMockOptions = {}): ChatGptCalls {
-  const calls: ChatGptCalls = { tokens: [], responses: [] }
+  const calls: ChatGptCalls = { tokens: [], responses: [], models: [] }
   vi.stubGlobal(
     'fetch',
     vi.fn((input: RequestInfo | URL, init?: RequestInit): Response | Promise<Response> => {
@@ -90,6 +115,15 @@ function mockChatGptApi(options: ChatGptMockOptions = {}): ChatGptCalls {
         calls.tokens.push(body)
         return (
           options.token?.(body) ?? chatGptTokenResponse('chatgpt-access-1', 'chatgpt-refresh-1')
+        )
+      }
+      if (url === MODELS_URL || url.startsWith(`${MODELS_URL}?`)) {
+        const recorded: ModelsRequest = {
+          authorization: new Headers(init?.headers).get('authorization'),
+        }
+        calls.models.push(recorded)
+        return (
+          options.models?.(recorded, calls.models.length - 1) ?? Response.json(DEFAULT_MODELS_BODY)
         )
       }
       if (url === RESPONSES_URL) {
@@ -586,6 +620,297 @@ describe('openai Sign in with ChatGPT session and failure paths', () => {
     expect(body.accounts).toEqual([])
     expect(body.reLogin).toHaveLength(1)
     expect(body.reLogin[0]).toMatchObject({ provider: 'openai' })
-    expect(body.reLogin[0]?.cause).toContain('invalid_grant')
+    expect(body.reLogin[0]?.cause).toBe('oauth_refresh_failed')
+  })
+})
+
+/** Picker catalog entry shape from GET /auth/models. */
+interface CatalogEntry {
+  provider: string
+  account?: string
+  models: { id: string; name: string }[]
+}
+
+async function pickerCatalog(app: AgentApp): Promise<CatalogEntry[]> {
+  const response = await app.request('http://127.0.0.1/auth/models')
+  expect(response.status).toBe(200)
+  const body = (await response.json()) as { providers: CatalogEntry[] }
+  return body.providers
+}
+
+async function authStatus(app: AgentApp): Promise<{
+  accounts: { provider: string; type: string; key: string }[]
+  selection: { provider: string; account: string; model: string } | null
+}> {
+  const response = await app.request('http://127.0.0.1/auth/status')
+  expect(response.status).toBe(200)
+  return (await response.json()) as {
+    accounts: { provider: string; type: string; key: string }[]
+    selection: { provider: string; account: string; model: string } | null
+  }
+}
+
+describe('openai Sign in with ChatGPT account catalog (#100)', () => {
+  it('reflects /v1/models under the SIWC bearer, defaults past chat-latest, and sends unknown slugs', async () => {
+    const { app, calls } = await freshApp({
+      responses: () => sseResponse(chatGptReply('from-account-catalog')),
+    })
+    await loginChatGpt(app)
+
+    const catalog = await pickerCatalog(app)
+    expect(calls.models.length).toBeGreaterThanOrEqual(1)
+    expect(calls.models[0]?.authorization).toBe('Bearer chatgpt-access-1')
+
+    const scoped = catalog.find(
+      (entry) => entry.provider === 'openai' && entry.account === OPENAI_ACCOUNT.key,
+    )
+    expect(scoped).toBeDefined()
+    const ids = scoped?.models.map((model) => model.id) ?? []
+    expect(ids).toEqual(expect.arrayContaining(['chat-latest', ACCOUNT_ONLY_MODEL, 'gpt-4.1']))
+    // One openai row only: account-scoped, not a duplicate provider-wide twin.
+    expect(catalog.filter((entry) => entry.provider === 'openai')).toHaveLength(1)
+
+    const status = await authStatus(app)
+    expect(status.selection).toEqual({
+      provider: 'openai',
+      account: OPENAI_ACCOUNT.key,
+      model: ACCOUNT_ONLY_MODEL,
+    })
+
+    const chat = await startChatStream(app, USER_HI)
+    await expectDelta(chat.events, 'from-account-catalog')
+    const doneBody = await expectDoneText(chat.events, 'from-account-catalog')
+    expect(doneBody).toMatchObject({
+      model: ACCOUNT_ONLY_MODEL,
+      provider: 'openai',
+      account: OPENAI_ACCOUNT.key,
+    })
+    expect(calls.responses).toHaveLength(1)
+    expect(calls.responses[0]?.authorization).toBe('Bearer chatgpt-access-1')
+    expect(calls.responses[0]?.body).toMatchObject({ model: ACCOUNT_ONLY_MODEL })
+  })
+
+  it('rejects selecting a model outside the account catalog', async () => {
+    const { app } = await freshApp()
+    await loginChatGpt(app)
+
+    const response = await postJson(app, '/auth/selection', {
+      provider: 'openai',
+      account: OPENAI_ACCOUNT.key,
+      model: 'not-in-account-catalog',
+    })
+    expect(response.status).toBeGreaterThanOrEqual(400)
+    const status = await authStatus(app)
+    expect(status.selection?.model).toBe(ACCOUNT_ONLY_MODEL)
+  })
+
+  it('keeps the static openai catalog for API-key accounts (no /v1/models)', async () => {
+    const { app, calls } = await freshApp()
+    const account = await loginApiKey(app, 'openai', 'sk-test-openai-key')
+
+    expect(calls.models).toHaveLength(0)
+    const catalog = await pickerCatalog(app)
+    expect(calls.models).toHaveLength(0)
+    const entry = catalog.find((candidate) => candidate.provider === 'openai')
+    expect(entry?.account).toBeUndefined()
+    const ids = entry?.models.map((model) => model.id) ?? []
+    expect(ids).toContain('chat-latest')
+    expect(ids).not.toContain(ACCOUNT_ONLY_MODEL)
+
+    const status = await authStatus(app)
+    expect(status.selection).toEqual({
+      provider: 'openai',
+      account: String(account.key),
+      model: 'chat-latest',
+    })
+  })
+
+  it('does not apply a removed account’s catalog to the remaining API-key account', async () => {
+    const { promise: started, resolve: markStarted } = Promise.withResolvers<void>()
+    const { promise: release, resolve: releaseCatalog } = Promise.withResolvers<void>()
+    let delayCatalog = false
+    const { app } = await freshApp({
+      models: async () => {
+        if (!delayCatalog) {
+          return Response.json(DEFAULT_MODELS_BODY)
+        }
+        markStarted()
+        await release
+        return Response.json({ data: [{ id: 'removed-account-only' }] })
+      },
+    })
+    await loginChatGpt(app)
+    const apiKey = await loginApiKey(app, 'openai', 'sk-remaining-openai')
+    const persist = await postJson(app, '/auth/selection', {
+      provider: 'openai',
+      account: OPENAI_ACCOUNT.key,
+      model: ACCOUNT_ONLY_MODEL,
+    })
+    expect(persist.status).toBe(204)
+
+    delayCatalog = true
+    const pendingStatus = authStatus(app)
+    await started
+    try {
+      const removed = await postJson(app, '/auth/accounts/delete', {
+        provider: 'openai',
+        account: OPENAI_ACCOUNT.key,
+      })
+      expect(removed.status).toBe(204)
+    } finally {
+      releaseCatalog()
+    }
+    expect((await pendingStatus).selection).toEqual({
+      provider: 'openai',
+      account: String(apiKey.key),
+      model: 'chat-latest',
+    })
+  })
+
+  it('keeps status selection and returns 502 when /v1/models is temporarily down', async () => {
+    // A transient catalog failure must not look like "select a model" (409):
+    // keep a persisted selection on status, refuse the turn with 502, never
+    // hit Responses, and omit the SIWC account from the picker (no static
+    // openai fallback).
+    let modelsDown = false
+    const { app, calls } = await freshApp({
+      models: () =>
+        modelsDown
+          ? new Response('unavailable', { status: 503 })
+          : Response.json(DEFAULT_MODELS_BODY),
+    })
+    await loginChatGpt(app)
+
+    // Persist the default so status can keep it when the live catalog fails.
+    const persist = await postJson(app, '/auth/selection', {
+      provider: 'openai',
+      account: OPENAI_ACCOUNT.key,
+      model: ACCOUNT_ONLY_MODEL,
+    })
+    expect(persist.status).toBe(204)
+    const before = await authStatus(app)
+    expect(before.selection).toEqual({
+      provider: 'openai',
+      account: OPENAI_ACCOUNT.key,
+      model: ACCOUNT_ONLY_MODEL,
+    })
+    const modelsAfterSetup = calls.models.length
+
+    modelsDown = true
+    const status = await authStatus(app)
+    expect(status.selection).toEqual(before.selection)
+    expect(status.accounts).toEqual([OPENAI_ACCOUNT])
+    // One catalog probe for status resolve — not a second identical retry.
+    expect(calls.models.length).toBe(modelsAfterSetup + 1)
+
+    const modelsBeforeChat = calls.models.length
+    const chat = await startChatStream(app, USER_HI)
+    expect(chat.response.status).toBe(502)
+    const body = (await chat.response.json()) as { error: string }
+    expect(body.error).toBe('model catalog temporarily unavailable')
+    expect(calls.responses).toHaveLength(0)
+    // prepareTurn resolves once; no duplicate failed lookup in that resolve.
+    expect(calls.models.length).toBe(modelsBeforeChat + 1)
+
+    // Picker omits the unavailable SIWC account; no static openai fallback.
+    const catalog = await pickerCatalog(app)
+    expect(catalog.filter((entry) => entry.provider === 'openai')).toHaveLength(0)
+  })
+
+  it('reports re-login when still-valid SIWC access gets 401 from /v1/models and refresh is revoked', async () => {
+    // Access expiry is still in the future (default expires_in 3600), so the
+    // catalog path would otherwise skip refresh — until /v1/models 401s and
+    // forces rejectedAccess through the durable refresher. A dead grant must
+    // surface re-login rather than leave the account stranded before chat.
+    const { app, calls } = await freshApp({
+      token: (body) =>
+        body.grant_type === 'refresh_token'
+          ? Response.json(
+              { error: 'invalid_grant', error_description: 'Refresh token revoked' },
+              { status: 400 },
+            )
+          : chatGptTokenResponse('chatgpt-access-1', 'chatgpt-refresh-1'),
+      models: () =>
+        Response.json(
+          {
+            error: { message: 'Invalid authentication credentials', type: 'invalid_request_error' },
+          },
+          { status: 401 },
+        ),
+    })
+    await loginChatGpt(app)
+
+    const catalog = await pickerCatalog(app)
+    expect(catalog.filter((entry) => entry.provider === 'openai')).toHaveLength(0)
+
+    // One models probe under the still-fresh access token, then one forced
+    // refresh that dies on invalid_grant — no second models attempt.
+    expect(calls.models).toHaveLength(1)
+    expect(calls.models[0]?.authorization).toBe('Bearer chatgpt-access-1')
+    expect(calls.tokens).toHaveLength(2)
+    expect(calls.tokens[1]).toMatchObject({ grant_type: 'refresh_token' })
+    expect(calls.responses).toHaveLength(0)
+
+    const status = await app.request('http://127.0.0.1/auth/status')
+    const body = (await status.json()) as {
+      accounts: unknown[]
+      reLogin: { provider: string; cause: string }[]
+    }
+    expect(body.accounts).toEqual([])
+    expect(body.reLogin).toHaveLength(1)
+    expect(body.reLogin[0]).toMatchObject({ provider: 'openai' })
+    expect(body.reLogin[0]?.cause).toBe('oauth_refresh_failed')
+  })
+
+  it('switches selection between SIWC and API-key openai accounts without leaking catalogs', async () => {
+    const { app, calls } = await freshApp({
+      responses: () => sseResponse(chatGptReply('switched')),
+    })
+    await loginChatGpt(app)
+    const apiKeyAccount = await loginApiKey(app, 'openai', 'sk-test-openai-key')
+    const apiKey = String(apiKeyAccount.key)
+
+    const catalog = await pickerCatalog(app)
+    const oauthEntry = catalog.find(
+      (entry) => entry.provider === 'openai' && entry.account === OPENAI_ACCOUNT.key,
+    )
+    const keyEntry = catalog.find(
+      (entry) => entry.provider === 'openai' && entry.account === undefined,
+    )
+    expect(oauthEntry?.models.map((model) => model.id)).toEqual(
+      expect.arrayContaining([ACCOUNT_ONLY_MODEL]),
+    )
+    expect(keyEntry?.models.map((model) => model.id)).toContain('chat-latest')
+    expect(keyEntry?.models.map((model) => model.id)).not.toContain(ACCOUNT_ONLY_MODEL)
+
+    const toKey = await postJson(app, '/auth/selection', {
+      provider: 'openai',
+      account: apiKey,
+      model: 'chat-latest',
+    })
+    expect(toKey.status).toBe(204)
+    expect((await authStatus(app)).selection).toEqual({
+      provider: 'openai',
+      account: apiKey,
+      model: 'chat-latest',
+    })
+
+    const back = await postJson(app, '/auth/selection', {
+      provider: 'openai',
+      account: OPENAI_ACCOUNT.key,
+      model: 'gpt-4.1',
+    })
+    expect(back.status).toBe(204)
+    expect((await authStatus(app)).selection).toEqual({
+      provider: 'openai',
+      account: OPENAI_ACCOUNT.key,
+      model: 'gpt-4.1',
+    })
+
+    const chat = await startChatStream(app, USER_HI)
+    await expectDelta(chat.events, 'switched')
+    await expectDoneText(chat.events, 'switched')
+    expect(calls.responses[0]?.body).toMatchObject({ model: 'gpt-4.1' })
+    expect(keyFingerprint('sk-test-openai-key')).toBe(apiKey)
   })
 })

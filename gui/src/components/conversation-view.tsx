@@ -3,12 +3,14 @@ import { Spinner } from '@moko/ui/components/spinner'
 
 import type { ActiveModelSelection, ProviderAccount } from '../lib/agent-auth'
 import { accountLabel, PROVIDER_LABELS } from '../lib/agent-auth'
-import type { ConversationMessage } from '../lib/chat/conversation'
+import type { ChatMessage } from '../lib/chat'
 
 /**
- * Conversation rendering for the chat route (spec #19, spec #21 ticket #26):
- * the message list with the (provider, account, model) attribution badge on
- * each assistant message and the streaming indicator.
+ * Conversation rendering for the chat route (spec #19, ticket #85): the
+ * server-projected message list with the (provider, account, model)
+ * attribution badge on each assistant message and the streaming indicator.
+ * The gui never owns history — it only projects sidecar messages plus a
+ * transient in-flight assistant stream.
  */
 
 /**
@@ -34,30 +36,51 @@ function AttributionBadge({
   const label = (
     account ? [provider, accountLabel(account), attribution.model] : [provider, attribution.model]
   ).join(' · ')
-  return <span className="model-badge">{label}</span>
+  return <span className="model-badge text-muted-foreground">{label}</span>
 }
 
 interface ConversationViewProps {
-  messages: ConversationMessage[]
+  messages: ChatMessage[]
+  /** Accumulated assistant text for the in-flight turn (not yet on the server). */
+  streamText: string | undefined
   streaming: boolean
   accounts: ProviderAccount[]
 }
 
-function ConversationView({ messages, streaming, accounts }: ConversationViewProps) {
+function ConversationView({ messages, streamText, streaming, accounts }: ConversationViewProps) {
   return (
-    <MessageGroup aria-label="Conversation">
-      {messages.map((message) => (
-        <Message key={message.id} align={message.role === 'user' ? 'end' : 'start'}>
-          {message.attribution ? (
-            <AttributionBadge attribution={message.attribution} accounts={accounts} />
-          ) : undefined}
-          <MessageContent>{message.content}</MessageContent>
-        </Message>
-      ))}
+    <MessageGroup role="group" aria-label="Conversation">
+      {messages.map((message, index) => {
+        const attribution =
+          message.role === 'assistant'
+            ? {
+                provider: message.provider,
+                account: message.account,
+                model: message.model,
+              }
+            : undefined
+        return (
+          <Message
+            key={`${message.role}-${message.createdAt}-${index}`}
+            align={message.role === 'user' ? 'end' : 'start'}
+          >
+            {attribution ? (
+              <AttributionBadge attribution={attribution} accounts={accounts} />
+            ) : undefined}
+            <MessageContent>{message.text}</MessageContent>
+          </Message>
+        )
+      })}
       {streaming ? (
         <Message align="start">
           <MessageContent aria-label="Assistant is typing">
-            <Spinner /> Thinking…
+            {streamText && streamText.length > 0 ? (
+              streamText
+            ) : (
+              <>
+                <Spinner /> Thinking…
+              </>
+            )}
           </MessageContent>
         </Message>
       ) : undefined}

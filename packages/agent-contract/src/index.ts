@@ -30,29 +30,69 @@ const NonBlankString = type('string').narrow(
 )
 
 /**
- * One caller-supplied conversation message. Assistant messages may carry
- * the attribution of the turn that produced them; attribution is
- * all-or-nothing — provider and model ride together.
+ * Epoch milliseconds on the wire (JSON number). Chat summaries and messages
+ * stamp createdAt this way so both sides share one clock unit.
+ */
+const EpochMs = type('number.integer >= 0')
+type EpochMs = typeof EpochMs.infer
+
+/** A chat's public id: UUID string on path params and request bodies. */
+const ChatId = type('string.uuid')
+type ChatId = typeof ChatId.infer
+
+/**
+ * One stored conversation message. Discriminated on role: user turns carry
+ * text + createdAt; assistant turns add the selection attribution that
+ * produced them (provider, account, model — all required together).
  */
 const ChatMessage = type({
-  role: "'user' | 'assistant'",
-  content: 'string',
-  'provider?': 'string',
-  'model?': 'string',
-}).narrow(
-  (message, ctx) =>
-    (message.provider === undefined) === (message.model === undefined) ||
-    ctx.reject({
-      expected: 'provider and model to be both present or both absent',
-      actual: 'only one of provider/model',
-      path: ['provider'],
-    }),
-)
+  role: "'user'",
+  text: 'string',
+  createdAt: EpochMs,
+}).or({
+  role: "'assistant'",
+  text: 'string',
+  createdAt: EpochMs,
+  provider: 'string > 0',
+  account: 'string > 0',
+  model: 'string > 0',
+})
 type ChatMessage = typeof ChatMessage.infer
 
-/** The POST /chat request: the caller-owned conversation so far. */
-const ChatRequest = type({ messages: ChatMessage.array().atLeastLength(1) })
+/**
+ * The POST /chat request: sidecar-owned history. The caller names the chat
+ * and the new user text; the sidecar loads prior turns from the learning
+ * store. Legacy caller-owned `messages` arrays are not accepted.
+ */
+const ChatRequest = type({
+  '+': 'reject',
+  chatId: ChatId,
+  text: NonBlankString,
+})
 type ChatRequest = typeof ChatRequest.infer
+
+/** Path/query params that name one chat by UUID. */
+const ChatIdParams = type({ chatId: ChatId })
+type ChatIdParams = typeof ChatIdParams.infer
+
+/** One row of the chat list: id, display title, and creation time. */
+const ChatSummary = type({
+  id: ChatId,
+  title: 'string',
+  createdAt: EpochMs,
+})
+type ChatSummary = typeof ChatSummary.infer
+
+/** GET /chats response. */
+const ChatListResponse = type({ chats: ChatSummary.array() })
+type ChatListResponse = typeof ChatListResponse.infer
+
+/** GET /chats/:chatId response: summary plus ordered messages. */
+const ChatDetail = type({
+  chat: ChatSummary,
+  messages: ChatMessage.array(),
+})
+type ChatDetail = typeof ChatDetail.infer
 
 /**
  * The POST /auth/login body. The body itself is optional — an absent (or
@@ -138,8 +178,12 @@ type ProviderDescriptor = typeof ProviderDescriptor.infer
 const ModelOption = type({ id: 'string', name: 'string' })
 type ModelOption = typeof ModelOption.infer
 
-/** One provider's entry in the picker catalog. */
-const ProviderModels = type({ provider: 'string', models: ModelOption.array() })
+/** One provider's entry in the picker catalog; optional account scopes OAuth catalogs. */
+const ProviderModels = type({
+  provider: 'string',
+  'account?': 'string',
+  models: ModelOption.array(),
+})
 type ProviderModels = typeof ProviderModels.infer
 
 /** The GET /auth/status response: the gui's bootstrap. */
@@ -246,12 +290,18 @@ export {
   AuthType,
   CancelBody,
   ChatDeltaPayload,
+  ChatDetail,
   ChatDonePayload,
   ChatErrorPayload,
   ChatEvent,
+  ChatId,
+  ChatIdParams,
+  ChatListResponse,
   ChatMessage,
   ChatRequest,
+  ChatSummary,
   DeleteAccountBody,
+  EpochMs,
   ErrorResponse,
   HealthResponse,
   LoginAuthUrlPayload,
@@ -266,6 +316,7 @@ export {
   LoginSelectPayload,
   LogoutBody,
   ModelOption,
+  NonBlankString,
   PasteBody,
   ProviderAccount,
   ProviderDescriptor,

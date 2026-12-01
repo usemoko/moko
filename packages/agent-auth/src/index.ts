@@ -46,11 +46,11 @@ export {
   mergeRefreshedCredential,
   OAuthRefresher,
   OAUTH_REFRESH_SKEW_MS,
-  type DefinitiveFailureListener,
   type OAuthRefreshFn,
   type RefreshOptions,
 } from './refresh.js'
-export { type AuthCredentialStore } from './store.js'
+export { type AuthCredentialStore, type ReLoginAccount } from './store.js'
+export { RELOGIN_DISABLED_CAUSE } from './credential/re-login.js'
 export {
   AUTH_SCHEMA_VERSION,
   createCredentialStore,

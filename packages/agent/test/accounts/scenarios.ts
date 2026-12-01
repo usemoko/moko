@@ -7,8 +7,9 @@ import { expect } from 'vite-plus/test'
 
 import { createAgentServer } from '../../src/index'
 import type { AgentApp } from '../../src/index'
+import { postChat, startChatStream } from '../chat/helpers'
 import { expectAccounts, postJson } from '../helpers'
-import { expectDelta, expectDoneText, readSse } from '../sse'
+import { expectDelta, expectDoneText } from '../sse'
 import {
   CHAT_MODEL,
   anthropicAccount,
@@ -112,11 +113,10 @@ async function expectChatOnAccount(
   calls: ApiCalls,
   check: { account: Record<string, unknown>; authorization: string },
 ): Promise<void> {
-  const chat = await postJson(app, '/chat', { messages: [{ role: 'user', content: 'Hi' }] })
-  expect(chat.status).toBe(200)
-  const events = readSse(chat.body as ReadableStream<Uint8Array>)
-  await expectDelta(events, 'hello from moko')
-  const payload = await expectDoneText(events, 'hello from moko')
+  const chat = await startChatStream(app, 'Hi')
+  expect(chat.response.status).toBe(200)
+  await expectDelta(chat.events, 'hello from moko')
+  const payload = await expectDoneText(chat.events, 'hello from moko')
   expect(payload).toMatchObject({
     provider: check.account.provider,
     account: check.account.key,
@@ -128,7 +128,7 @@ async function expectChatOnAccount(
 
 // Posts one chat turn, expecting the signed-out 401.
 async function expectChatSignedOut(app: AgentApp): Promise<void> {
-  const chat = await postJson(app, '/chat', { messages: [{ role: 'user', content: 'Hi' }] })
+  const chat = await postChat(app, 'Hi')
   expect(chat.status).toBe(401)
 }
 

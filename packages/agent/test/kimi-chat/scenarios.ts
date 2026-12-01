@@ -41,18 +41,22 @@ import { expectDelta, expectDoneText } from '../sse'
  * reply arrives as a delta then as the done text.
  *
  * @param {AgentApp} app - the in-process app.
- * @param {unknown} messages - the conversation messages.
+ * @param {string} text - the user message text.
  * @param {string} reply - the canned reply text.
- * @returns {Promise<Record<string, unknown>>} the done event payload.
+ * @param {string} [chatId] - existing chat id for a same-chat follow-up.
+ * @returns {Promise<Record<string, unknown> & { chatId: string }>} the done
+ *   event payload plus the resolved chat id.
  */
 async function expectChatTurn(
   app: AgentApp,
-  messages: unknown,
+  text: string,
   reply: string,
-): Promise<Record<string, unknown>> {
-  const { events } = await startChatStream(app, messages)
-  await expectDelta(events, reply)
-  return expectDoneText(events, reply)
+  chatId?: string,
+): Promise<Record<string, unknown> & { chatId: string }> {
+  const chat = await startChatStream(app, text, chatId)
+  await expectDelta(chat.events, reply)
+  const done = await expectDoneText(chat.events, reply)
+  return { ...done, chatId: chat.chatId }
 }
 
 /**
@@ -131,13 +135,12 @@ function expectRotatedCredential(
 
 /**
  * Asserts `/auth/status` reports no accounts, no selection, and one re-login
- * entry for Kimi whose cause mentions the provider's error description.
+ * entry for Kimi with the fixed public oauth-refresh cause.
  *
  * @param {AgentApp} app - the in-process app.
- * @param {string} cause - the expected re-login cause fragment.
  * @returns {Promise<void>}
  */
-async function expectReloginStatus(app: AgentApp, cause: string): Promise<void> {
+async function expectReloginStatus(app: AgentApp): Promise<void> {
   const status = await app.request('http://127.0.0.1/auth/status')
   const body = (await status.json()) as {
     accounts: unknown[]
@@ -149,7 +152,7 @@ async function expectReloginStatus(app: AgentApp, cause: string): Promise<void> 
   expect(body.reLogin).toHaveLength(1)
   const [entry] = body.reLogin
   expect(entry?.provider).toBe(KIMI)
-  expect(entry?.cause).toContain(cause)
+  expect(entry?.cause).toBe('oauth_refresh_failed')
 }
 
 /**
@@ -231,53 +234,40 @@ async function selectModel(
  * @param {AgentApp} app - the in-process app.
  * @param {AnthropicMock} anthropic - the mocked Anthropic endpoint.
  * @param {KimiCalls} calls - the live recorded Kimi requests.
- * @returns {Promise<void>}
+ * @returns {Promise<string>} the chat id for a same-chat follow-up turn.
  */
 async function expectClaudeTurn(
   app: AgentApp,
   anthropic: AnthropicMock,
   calls: KimiCalls,
-): Promise<void> {
+): Promise<string> {
   await selectModel(app, { provider: 'anthropic', account: 'oauth', model: 'claude-sonnet-5-5' })
   const done = await expectChatTurn(app, USER_HI, 'Claude here')
   expect(done).toMatchObject({ provider: 'anthropic', model: 'claude-sonnet-5-5' })
   expect(anthropic.messages).toHaveLength(1)
   expect(calls.chats).toHaveLength(0)
+  return done.chatId
 }
 
 /**
- * The second-turn conversation: turn one's attributed Claude reply, then a
- * follow-up asking to switch.
+ * Switches to Kimi on the same chat and checks attribution, fingerprint
+ * headers, and no new Anthropic request. The sidecar assembles history
+ * from the learning store (Claude turn already committed).
  *
- * @returns {unknown[]} the conversation messages.
- */
-function switchConversation(): unknown[] {
-  return [
-    ...USER_HI,
-    {
-      role: 'assistant',
-      content: 'Claude here',
-      provider: 'anthropic',
-      model: 'claude-sonnet-5-5',
-    },
-    { role: 'user', content: 'switch to kimi' },
-  ]
-}
-
-/**
- * Switches to Kimi and checks attribution, fingerprint headers, and no new Anthropic request.
  * @param {AgentApp} app - the in-process app.
  * @param {AnthropicMock} anthropic - the mocked Anthropic endpoint.
  * @param {KimiCalls} calls - the live recorded Kimi requests.
+ * @param {string} chatId - the chat id from the Claude turn.
  * @returns {Promise<void>}
  */
 async function expectKimiTurnAfterSwitch(
   app: AgentApp,
   anthropic: AnthropicMock,
   calls: KimiCalls,
+  chatId: string,
 ): Promise<void> {
   await selectModel(app, { provider: KIMI, account: 'oauth', model: 'k3' })
-  const done = await expectChatTurn(app, switchConversation(), 'Kimi here')
+  const done = await expectChatTurn(app, 'switch to kimi', 'Kimi here', chatId)
   expect(done).toMatchObject({ provider: KIMI, account: 'oauth', model: 'k3' })
   expect(anthropic.messages).toHaveLength(1)
   expectFingerprintedBearerChats(calls, 'kimi-access')

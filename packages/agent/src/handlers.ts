@@ -17,10 +17,10 @@ import type { AgentServices } from './services.js'
  * @returns the health, chat, and auth route handler tuples
  */
 function createHandlers(services: AgentServices) {
-  const { session, login } = services
+  const { session, login, learning } = services
   return {
     health: factory.createHandlers((c) => c.json(checked(HealthResponse, { ok: true }))),
-    chat: createChatHandlers(session),
+    chat: createChatHandlers(session, learning),
     auth: createAuthHandlers(session, login),
   }
 }

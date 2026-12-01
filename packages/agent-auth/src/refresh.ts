@@ -9,11 +9,15 @@
  * when expired → provider refresh → merge → store update → persist.
  */
 
+import { RELOGIN_DISABLED_CAUSE } from './credential/re-login.js'
 import type { AuthCredentialStore } from './store.js'
 import type { OAuthCredential, StoredAuthCredential } from './types.js'
 
-/** Refresh when `expires <= now + 60s`; early refresh shifts rotation cadence <4%. */
-const OAUTH_REFRESH_SKEW_MS = 60_000
+/** Match pi-ai `resolveStoredOAuth` `DEFAULT_OAUTH_MINIMUM_VALIDITY_MS`
+ * (5 min). A shorter skew left tokens our refresher treated as fresh while
+ * pi's ephemeral slot still refreshed — and could hit a definitive failure
+ * the durable path never saw. */
+const OAUTH_REFRESH_SKEW_MS = 5 * 60_000
 /** Provider refresh timeout, raced against the caller's AbortSignal. */
 const DEFAULT_OAUTH_REFRESH_TIMEOUT_MS = 10_000
 
@@ -24,17 +28,9 @@ const DEFAULT_OAUTH_REFRESH_TIMEOUT_MS = 10_000
  */
 type OAuthRefreshFn = (row: StoredAuthCredential, signal: AbortSignal) => Promise<OAuthCredential>
 
-/**
- * Called once per stored credential when a refresh definitively fails (e.g.
- * `invalid_grant`): the row is soft-disabled with the cause so the status
- * surface can report a re-login state.
- */
-type DefinitiveFailureListener = (row: StoredAuthCredential, cause: string) => void
-
 interface OAuthRefresherOptions {
   store: AuthCredentialStore
   refresh: OAuthRefreshFn
-  onDefinitiveFailure?: DefinitiveFailureListener
 }
 
 interface RefreshOptions {
@@ -111,13 +107,11 @@ function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
 class OAuthRefresher {
   readonly #store: AuthCredentialStore
   readonly #refresh: OAuthRefreshFn
-  readonly #onDefinitiveFailure: DefinitiveFailureListener | undefined
   readonly #inFlight = new Map<number, Promise<StoredAuthCredential>>()
 
   constructor(options: OAuthRefresherOptions) {
     this.#store = options.store
     this.#refresh = options.refresh
-    this.#onDefinitiveFailure = options.onDefinitiveFailure
   }
 
   /**
@@ -186,7 +180,7 @@ class OAuthRefresher {
       const merged = mergeRefreshedCredential(credential, refreshed)
       return this.#store.updateAuthCredential(id, merged)
     } catch (error) {
-      this.#disableDefinitively(id, row, error)
+      this.#disableDefinitively(id, error)
       throw error
     }
   }
@@ -206,22 +200,20 @@ class OAuthRefresher {
   }
 
   /**
-   * Soft-disables the row and notifies the listener on a definitive OAuth
-   * failure (the grant family is dead until a fresh interactive login).
+   * Soft-disables the row with a fixed secret-free re-login cause on a
+   * definitive OAuth failure. No-ops when the row is already disabled
+   * (logout or a prior disable wins over a stale in-flight refresh).
    *
    * @param {number} id - the credential row id.
-   * @param {StoredAuthCredential} row - the row being refreshed.
    * @param {unknown} error - the thrown refresh error.
    * @returns {void}
    */
-  #disableDefinitively(id: number, row: StoredAuthCredential, error: unknown): void {
+  #disableDefinitively(id: number, error: unknown): void {
     if (isDefinitiveOAuthFailure(error)) {
-      const cause = `oauth refresh failed: ${error instanceof Error ? error.message : String(error)}`
-      this.#store.deleteAuthCredential(id, cause)
-      this.#onDefinitiveFailure?.(row, cause)
+      this.#store.deleteAuthCredential(id, RELOGIN_DISABLED_CAUSE)
     }
   }
 }
 
 export { OAuthRefresher, OAUTH_REFRESH_SKEW_MS, mergeRefreshedCredential }
-export type { DefinitiveFailureListener, OAuthRefreshFn, RefreshOptions }
+export type { OAuthRefreshFn, RefreshOptions }

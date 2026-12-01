@@ -4,6 +4,7 @@ import {
   AnthropicMock,
   assistantReply,
   CHAT_CREDENTIAL,
+  postChat,
   sseResponse,
   startChatStream,
 } from './chat/helpers'
@@ -18,10 +19,8 @@ import {
   runTurnOn,
   storedCodexCredential,
   stubDualProviderFetch,
-  SWITCH_HISTORY,
   USER_HI,
 } from './codex/harness'
-import { postJson } from './helpers'
 import {
   codexAccessToken,
   codexReply,
@@ -99,7 +98,7 @@ describe('POST /chat (openai-codex)', () => {
     })
     const { app } = await appWithExpiredCodexAccount()
 
-    const chat = await postJson(app, '/chat', { messages: USER_HI })
+    const chat = await postChat(app, USER_HI)
     expect(chat.status).toBe(401)
     await expectCodexReloginState(app)
   })
@@ -126,8 +125,8 @@ describe('POST /chat (Claude ↔ Codex switching)', () => {
         account: 'email:ada@example.com',
         model: 'claude-fable-5',
       },
-      messages: USER_HI,
-      text: 'Claude here',
+      text: USER_HI,
+      reply: 'Claude here',
     })
     expect(firstDone).toMatchObject({
       provider: 'anthropic',
@@ -135,12 +134,13 @@ describe('POST /chat (Claude ↔ Codex switching)', () => {
       model: 'claude-fable-5',
     })
 
-    // Turn 2 on Codex: the active selection applies to the next turn only,
-    // and the gui resends the history with the first turn's attribution.
+    // Turn 2 on Codex in the same chat: the active selection applies to the
+    // next turn only; the sidecar assembles history from the learning store.
     const secondDone = await runTurnOn(app, {
       selection: { provider: 'openai-codex', account: CODEX_ACCOUNT.key, model: 'gpt-5.6-sol' },
-      messages: SWITCH_HISTORY,
-      text: 'Codex here',
+      text: 'Who are you?',
+      reply: 'Codex here',
+      chatId: firstDone.chatId,
     })
     expect(secondDone).toMatchObject({
       provider: 'openai-codex',

@@ -31,4 +31,11 @@ export default defineConfig(() => ({
       ignored: ['**/src-tauri/**'],
     },
   },
+
+  // Component tests (ticket #85): DOM environment + Testing Library against
+  // the Chat route with the sidecar stubbed at the fetch boundary.
+  test: {
+    environment: 'jsdom',
+    include: ['test/**/*.test.{ts,tsx}'],
+  },
 }))

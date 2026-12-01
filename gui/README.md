@@ -1,8 +1,10 @@
 # Moko desktop
 
 Run `pnpm dev` from the repository root to start the local agent and desktop app.
-The app opens directly into chat. Connect a provider account and select a model
-to send a message; no Moko account or hosted service is required.
+Use the Standalone chats sidebar to start, reopen, or delete a chat. The
+local sidecar saves chats across restarts, separately from provider
+credentials. Connect a provider account and select a model to send a
+message; no Moko account or hosted service is required.
 
 ## Development checks
 

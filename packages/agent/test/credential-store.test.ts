@@ -55,14 +55,15 @@ describe('soft delete', () => {
     const path = await tempDbPath()
     const store = createCredentialStore(path)
     store.upsertAuthCredential('anthropic', oauth({ email: 'me@example.com' }))
-    store.deleteAuthCredentials('anthropic', 'logout')
+    store.logoutProvider('anthropic')
     expect(store.listAuthCredentials()).toEqual([])
+    store.close()
 
     const reopened = createCredentialStore(path)
     try {
       expect(reopened.listAuthCredentials()).toEqual([])
       // Deleting again is a no-op, not an error.
-      reopened.deleteAuthCredentials('anthropic', 'logout')
+      reopened.logoutProvider('anthropic')
     } finally {
       reopened.close()
     }

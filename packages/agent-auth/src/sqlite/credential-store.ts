@@ -24,16 +24,22 @@ import type { DatabaseSync } from 'node:sqlite'
 
 import { prepareCredentialDatabase } from '../credential/database.js'
 import {
+  isReLoginDisabledCause,
+  toReLoginAccount,
+  type ReLoginAccount,
+} from '../credential/re-login.js'
+import {
   applyReplacement,
   isReplacementRow,
   replaceOne,
   softDeleteRemaining,
 } from '../credential/replacement.js'
 import {
+  hardDeleteCredential,
   findCredentialRow,
   listActiveCredentialRows,
+  listDisabledCredentialRows,
   softDeleteCredential,
-  softDeleteProviderCredentials,
   updateCredentialRow,
 } from '../credential/rows.js'
 import { serializeCredential, toStoredAuthCredential } from '../credential/serde.js'
@@ -107,6 +113,13 @@ class SqliteCredentialStore implements AuthCredentialStore {
     })
   }
 
+  listReLoginAccounts(): ReLoginAccount[] {
+    return listDisabledCredentialRows(this.#db).flatMap((row) => {
+      const entry = toReLoginAccount(row)
+      return entry === undefined ? [] : [entry]
+    })
+  }
+
   upsertAuthCredential(provider: string, credential: AuthCredential): StoredAuthCredential[] {
     const serialized = serializeCredential(provider, credential)
     return this.#transaction(() => {
@@ -114,6 +127,11 @@ class SqliteCredentialStore implements AuthCredentialStore {
         isReplacementRow(row, provider, credential),
       )
       applyReplacement(this.#db, { matches, provider, serialized })
+      // OAuth re-login resolves only the matching public identity; API-key
+      // upserts never clear OAuth re-login prompts.
+      if (credential.type === 'oauth') {
+        this.#clearReLoginIdentity(provider, serialized.identityKey)
+      }
       return this.listAuthCredentials(provider)
     })
   }
@@ -149,12 +167,8 @@ class SqliteCredentialStore implements AuthCredentialStore {
     return softDeleteCredential(this.#db, id, disabledCause.trim() || DEFAULT_DISABLED_CAUSE)
   }
 
-  deleteAuthCredentials(provider: string, disabledCause: string): void {
-    softDeleteProviderCredentials(
-      this.#db,
-      provider,
-      disabledCause.trim() || DEFAULT_DISABLED_CAUSE,
-    )
+  logoutProvider(provider: string): void {
+    this.#db.prepare('DELETE FROM auth_credentials WHERE provider = ?').run(provider)
   }
 
   getActiveSelection(): ActiveSelection | undefined {
@@ -171,6 +185,28 @@ class SqliteCredentialStore implements AuthCredentialStore {
 
   close(): void {
     this.#db.close()
+  }
+
+  /**
+   * Hard-deletes definitive re-login rows for one provider whose
+   * `identity_key` matches the successful OAuth upsert (both null = the
+   * identity-less slot). Runs inside the caller's transaction.
+   *
+   * @param {string} provider - the provider id.
+   * @param {string | undefined} identityKey - the upserted identity key.
+   * @returns {void}
+   */
+  #clearReLoginIdentity(provider: string, identityKey: string | undefined): void {
+    const targetKey = identityKey ?? null
+    for (const row of listDisabledCredentialRows(this.#db, provider)) {
+      if (!isReLoginDisabledCause(row.disabled_cause)) {
+        continue
+      }
+      if ((row.identity_key ?? null) !== targetKey) {
+        continue
+      }
+      hardDeleteCredential(this.#db, row.id)
+    }
   }
 
   /**

@@ -74,8 +74,8 @@ interface SelectionHarness {
   dispose: () => Promise<void>
 }
 
-/** A single-turn user message. */
-const USER_HI = [{ role: 'user', content: 'Hi' }]
+/** A single-turn user message text. */
+const USER_HI = 'Hi'
 
 /**
  * Reads /auth/status as a typed body.

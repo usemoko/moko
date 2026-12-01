@@ -5,8 +5,12 @@ import {
   AuthModelsResponse,
   AuthProvidersResponse,
   AuthStatusResponse,
+  ChatDetail,
+  ChatIdParams,
+  ChatListResponse,
   ChatMessage,
   ChatRequest,
+  ChatSummary,
   DeleteAccountBody,
   ErrorResponse,
   HealthResponse,
@@ -15,6 +19,7 @@ import {
   PasteBody,
   ProviderAccount,
   ProviderDescriptor,
+  ProviderModels,
   ReLoginAccount,
   SelectBody,
   SelectionBody,
@@ -24,18 +29,38 @@ import { expectRejected, expectRoundTrip } from './roundtrip'
 /**
  * Plain request/response seam: every body and JSON response the sidecar
  * accepts or emits is round-tripped against a literal known wire sample,
- * and the malformed variants called out by #31 are rejected.
+ * and the malformed variants called out by the contract are rejected.
  */
 
+const CHAT_ID = '550e8400-e29b-41d4-a716-446655440000'
+const CREATED_AT = 1_700_000_000_000
+
 describe('chat request', () => {
-  it('round-trips a bare user message', () => {
-    expectRoundTrip(ChatRequest, { messages: [{ role: 'user', content: 'Hi' }] })
+  it('round-trips a chatId plus non-blank text', () => {
+    expectRoundTrip(ChatRequest, { chatId: CHAT_ID, text: 'Hi' })
   })
 
-  it('round-trips a message with complete attribution', () => {
-    expectRoundTrip(ChatRequest, {
+  it('rejects blank text and non-uuid chat ids', () => {
+    expectRejected(ChatRequest, { chatId: CHAT_ID, text: '   ' })
+    expectRejected(ChatRequest, { chatId: CHAT_ID, text: '' })
+    expectRejected(ChatRequest, { chatId: 'not-a-uuid', text: 'Hi' })
+    expectRejected(ChatRequest, { chatId: CHAT_ID })
+    expectRejected(ChatRequest, { text: 'Hi' })
+  })
+
+  it('rejects legacy caller-owned message history', () => {
+    expectRejected(ChatRequest, {
+      messages: [{ role: 'user', content: 'Hi' }],
+    })
+    expectRejected(ChatRequest, {
+      chatId: CHAT_ID,
+      text: 'Hi',
+      messages: [{ role: 'user', text: 'Hi', createdAt: CREATED_AT }],
+    })
+    // Extra keys are allowed by arktype defaults; a body that is only the
+    // old envelope (no chatId/text) must still fail.
+    expectRejected(ChatRequest, {
       messages: [
-        { role: 'user', content: 'Hi' },
         {
           role: 'assistant',
           content: 'Hello!',
@@ -45,25 +70,82 @@ describe('chat request', () => {
       ],
     })
   })
+})
 
-  it('rejects an empty message list', () => {
-    expectRejected(ChatRequest, { messages: [] })
+describe('chat message and resource shapes', () => {
+  it('round-trips a user message', () => {
+    expectRoundTrip(ChatMessage, {
+      role: 'user',
+      text: 'Hi',
+      createdAt: CREATED_AT,
+    })
   })
 
-  it('rejects incomplete message attribution', () => {
-    expectRejected(ChatRequest, {
-      messages: [{ role: 'assistant', content: 'x', provider: 'anthropic' }],
+  it('round-trips an assistant message with full attribution', () => {
+    expectRoundTrip(ChatMessage, {
+      role: 'assistant',
+      text: 'Hello!',
+      createdAt: CREATED_AT,
+      provider: 'anthropic',
+      account: 'acct-1',
+      model: 'claude-sonnet-4-5',
     })
-    expectRejected(ChatRequest, {
-      messages: [{ role: 'assistant', content: 'x', model: 'claude-sonnet-4-5' }],
-    })
-    expectRejected(ChatMessage, { role: 'assistant', content: 'x', provider: 'anthropic' })
   })
 
-  it('rejects unknown roles and missing content', () => {
-    expectRejected(ChatRequest, { messages: [{ role: 'system', content: 'x' }] })
-    expectRejected(ChatRequest, { messages: [{ role: 'user' }] })
-    expectRejected(ChatRequest, {})
+  it('rejects assistant messages missing attribution fields', () => {
+    expectRejected(ChatMessage, {
+      role: 'assistant',
+      text: 'x',
+      createdAt: CREATED_AT,
+      provider: 'anthropic',
+      model: 'claude-sonnet-4-5',
+    })
+    expectRejected(ChatMessage, {
+      role: 'assistant',
+      text: 'x',
+      createdAt: CREATED_AT,
+    })
+    expectRejected(ChatMessage, {
+      role: 'user',
+      content: 'legacy content key',
+      createdAt: CREATED_AT,
+    })
+  })
+
+  it('round-trips chat id params, summary, list, and detail', () => {
+    expectRoundTrip(ChatIdParams, { chatId: CHAT_ID })
+    expectRejected(ChatIdParams, { chatId: 'abc' })
+
+    const summary = {
+      id: CHAT_ID,
+      title: 'New chat',
+      createdAt: CREATED_AT,
+    }
+    expectRoundTrip(ChatSummary, summary)
+    expectRoundTrip(ChatListResponse, { chats: [summary] })
+    expectRoundTrip(ChatDetail, {
+      chat: summary,
+      messages: [
+        { role: 'user', text: 'Hi', createdAt: CREATED_AT },
+        {
+          role: 'assistant',
+          text: 'Hello!',
+          createdAt: CREATED_AT + 1,
+          provider: 'anthropic',
+          account: 'acct-1',
+          model: 'claude-sonnet-4-5',
+        },
+      ],
+    })
+  })
+
+  it('rejects chat summaries with non-uuid ids or non-integer timestamps', () => {
+    expectRejected(ChatSummary, { id: 'x', title: 't', createdAt: CREATED_AT })
+    expectRejected(ChatSummary, {
+      id: CHAT_ID,
+      title: 't',
+      createdAt: 1.5,
+    })
   })
 })
 
@@ -180,6 +262,18 @@ describe('shared account and provider shapes', () => {
       model: 'claude-sonnet-4-5',
     })
   })
+
+  it('round-trips provider-wide and account-scoped picker envelopes', () => {
+    expectRoundTrip(ProviderModels, {
+      provider: 'anthropic',
+      models: [{ id: 'claude-sonnet-4-5', name: 'Sonnet 4.5' }],
+    })
+    expectRoundTrip(ProviderModels, {
+      provider: 'openai',
+      account: 'email:user@example.com',
+      models: [{ id: 'gpt-5', name: 'GPT-5' }],
+    })
+  })
 })
 
 describe('JSON responses', () => {
@@ -227,10 +321,15 @@ describe('JSON responses', () => {
     })
   })
 
-  it('round-trips a models response', () => {
+  it('round-trips a models response including account-scoped entries', () => {
     expectRoundTrip(AuthModelsResponse, {
       providers: [
         { provider: 'anthropic', models: [{ id: 'claude-sonnet-4-5', name: 'Sonnet 4.5' }] },
+        {
+          provider: 'openai',
+          account: 'email:user@example.com',
+          models: [{ id: 'gpt-5', name: 'GPT-5' }],
+        },
         { provider: 'kimi', models: [{ id: 'k2', name: 'K2' }] },
       ],
     })

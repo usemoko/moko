@@ -8,7 +8,7 @@ import { buildRefresher, login, logout } from './session/login.js'
 import { listProviderOptions, registerProviders } from './session/providers.js'
 import { getActiveSelection, setActiveSelection } from './session/selection.js'
 import { forceRefresh, prepareTurn } from './session/turn.js'
-import type { AgentSession, ReLoginAccount, SessionContext } from './session/types.js'
+import type { AgentSession, SessionContext } from './session/types.js'
 
 /**
  * Provider account session layer for the sidecar (spec #21, tickets #25/#26/#28/#29).
@@ -64,9 +64,8 @@ function createSession(options?: { credentialStore?: AuthCredentialStore }): Age
   // credential store per request so Kimi For Coding API-key turns skip the
   // spoofed identity and go out under the tool's real identity (ticket #78).
   installKimiFingerprintFetch({ credentialStore })
-  const reLogin: ReLoginAccount[] = []
-  const refresher = buildRefresher({ models, store: credentialStore, reLogin })
-  const ctx: SessionContext = { models, credentialStore, slot, refresher, reLogin }
+  const refresher = buildRefresher({ models, store: credentialStore })
+  const ctx: SessionContext = { models, credentialStore, slot, refresher }
 
   return {
     models,
@@ -81,7 +80,7 @@ function createSession(options?: { credentialStore?: AuthCredentialStore }): Age
     deleteAccount: (provider, account) => deleteAccount(ctx, provider, account),
     logout: (provider) => logout(ctx, provider),
     listProviders: () => Promise.resolve(listProviderOptions(models)),
-    reLoginAccounts: () => [...ctx.reLogin],
+    reLoginAccounts: () => credentialStore.listReLoginAccounts(),
   }
 }
 

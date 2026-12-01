@@ -10,8 +10,7 @@
 
 import { describe, expect, it } from 'vite-plus/test'
 
-import { sseResponse, startChatStream } from './chat/helpers'
-import { postJson } from './helpers'
+import { postChat, sseResponse, startChatStream } from './chat/helpers'
 import {
   expectChatTurn,
   expectFingerprintedBearerChats,
@@ -74,9 +73,9 @@ describe('kimi chat turns', () => {
     const app = appOver(
       storeWithKimiAccount(expiredKimiAccount('kimi-dead-access', 'kimi-dead-refresh')),
     )
-    const turn = await postJson(app, '/chat', { messages: USER_HI })
+    const turn = await postChat(app, USER_HI)
     expect(turn.status).toBe(401)
-    await expectReloginStatus(app, 'Refresh token expired')
+    await expectReloginStatus(app)
   })
 })
 

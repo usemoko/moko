@@ -1,10 +1,18 @@
+import { createCredentialStore } from '@moko/agent-auth'
+import { createLearningStore } from '@moko/learning'
 import { describe, expect, it } from 'vite-plus/test'
 
 import { createAgentServer } from '../src/index'
 
 describe('GET /health', () => {
-  it('answers ok', async () => {
-    const app = createAgentServer()
+  it('answers ok', async ({ onTestFinished }) => {
+    const credentialStore = createCredentialStore(':memory:')
+    const learningStore = createLearningStore(':memory:')
+    onTestFinished(() => {
+      credentialStore.close()
+      learningStore.close()
+    })
+    const app = createAgentServer({ credentialStore, learningStore })
 
     const response = await app.request('http://127.0.0.1/health')
 

@@ -2,6 +2,7 @@ import type { Credential } from '@earendil-works/pi-ai'
 import { credentialAccountKey } from '@moko/agent-auth'
 import type { AuthCredential, StoredAuthCredential } from '@moko/agent-auth'
 
+import { defaultModelId, modelsForAccount } from './catalog.js'
 import { swapIntoSlot } from './turn.js'
 import type { ProviderAccount, SessionContext } from './types.js'
 
@@ -69,12 +70,12 @@ function stillActive(ctx: SessionContext, row: StoredAuthCredential): boolean {
 
 // The fallback account when the selected one disappears: a remaining row of
 // the same provider when one exists, else the first remaining row — with
-// the provider's first catalog model.
-function fallbackSelection(
+// that account's catalog default (SIWC official catalog; else static first).
+async function fallbackSelection(
   ctx: SessionContext,
   excludedId: number,
   preferredProvider: string,
-): { provider: string; account: string; model: string } | undefined {
+): Promise<{ provider: string; account: string; model: string } | undefined> {
   const rows = ctx.credentialStore.listAuthCredentials()
   const row =
     rows.find(
@@ -83,11 +84,17 @@ function fallbackSelection(
   if (!row) {
     return undefined
   }
-  const [model] = ctx.models.getModels(row.provider)
+  let models: { id: string; name: string }[]
+  try {
+    models = await modelsForAccount(ctx, row)
+  } catch {
+    return undefined
+  }
+  const model = defaultModelId(row, models)
   if (!model) {
     return undefined
   }
-  return { provider: row.provider, account: accountKeyOf(row), model: model.id }
+  return { provider: row.provider, account: accountKeyOf(row), model }
 }
 
 // Active (not disabled) provider accounts, secret-free.
@@ -103,12 +110,16 @@ function listAccounts(ctx: SessionContext): Promise<ProviderAccount[]> {
 // single-account default does not resolve, so deleting one would otherwise
 // strand the chat on a null selection while accounts remain — and cleared
 // when no remaining account can take it.
-function rehomeSelection(ctx: SessionContext, deletedId: number, provider: string): void {
+async function rehomeSelection(
+  ctx: SessionContext,
+  deletedId: number,
+  provider: string,
+): Promise<void> {
   const persisted = ctx.credentialStore.getActiveSelection()
   if (persisted !== undefined && persisted.rowId !== deletedId) {
     return
   }
-  const fallback = fallbackSelection(ctx, deletedId, provider)
+  const fallback = await fallbackSelection(ctx, deletedId, provider)
   const fallbackRow =
     fallback === undefined ? undefined : findAccountRow(ctx, fallback.provider, fallback.account)
   if (fallback && fallbackRow) {
@@ -153,7 +164,7 @@ async function deleteAccount(
     return false
   }
   ctx.credentialStore.deleteAuthCredential(row.id, 'removed')
-  rehomeSelection(ctx, row.id, provider)
+  await rehomeSelection(ctx, row.id, provider)
   await syncSlotAfterRemoval(ctx, provider)
   return true
 }
