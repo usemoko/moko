@@ -9,6 +9,7 @@ import { ChatSidebar } from '../components/chat-sidebar'
 import { ConversationView } from '../components/conversation-view'
 import { PracticeFocus } from '../components/practice-focus'
 import { ProjectDialog } from '../components/project-dialog'
+import { ProjectSources } from '../components/project-sources'
 import { useAgentAuthSnapshot } from '../components/use-agent-auth/snapshot'
 import { refreshAgentAuth } from '../lib/agent-auth'
 import {
@@ -52,17 +53,14 @@ interface ChatErrorProps {
 
 function ChatError({ message, onRetry }: ChatErrorProps) {
   return (
-    <p role="alert">
-      {message}
+    <div role="alert" className="flex flex-wrap items-center gap-2">
+      <p>{message}</p>
       {onRetry ? (
-        <>
-          {' '}
-          <button type="button" onClick={onRetry}>
-            Retry
-          </button>
-        </>
+        <Button type="button" variant="secondary" onClick={onRetry}>
+          Retry
+        </Button>
       ) : undefined}
-    </p>
+    </div>
   )
 }
 
@@ -106,11 +104,11 @@ function needsFeedback(problem: PracticeProblem | null): boolean {
 }
 
 /**
- * Chat route (spec #19, tickets #85–#92): sidecar-owned chats, Projects in
- * the sidebar, and Standalone practice Focus. Selection is one server
- * ChatDetail plus transient stream/draft — never authoritative GUI history.
- * Navigation and delete stay serialized against in-flight detail IO and the
- * active stream. Practice is Standalone-only.
+ * Chat route (spec #19, tickets #85–#94): sidecar-owned chats, Projects in
+ * the sidebar, Standalone practice Focus, and Project Sources. Selection is
+ * one server ChatDetail plus transient stream/draft — never authoritative GUI
+ * history. Navigation and delete stay serialized against in-flight detail IO
+ * and the active stream. Practice is Standalone-only.
  *
  * @returns {React.JSX.Element} the chat page.
  */
@@ -132,6 +130,8 @@ function Chat() {
 
   // Project dialog: undefined = closed; null = create; Project = edit.
   const [projectDialog, setProjectDialog] = useState<Project | null | undefined>(undefined)
+  // Dedicated Sources workspace for one Project (#94).
+  const [sourcesProject, setSourcesProject] = useState<Project | undefined>(undefined)
 
   // Standalone practice Focus surface.
   const [focusOpen, setFocusOpen] = useState(false)
@@ -152,9 +152,18 @@ function Chat() {
   const requestRef = useRef<ChatStreamHandle | undefined>(undefined)
   // Practice id announced mid-stream; resolved via GET after done.
   const practiceEventIdRef = useRef<string | undefined>(undefined)
+  // Help SSE / unfinished practice: reload after done without forcing Focus.
+  const practiceHelpTouchRef = useRef(false)
+  const practiceRef = useRef<PracticeProblem | null>(null)
+  practiceRef.current = practice
 
   const busy = streaming || navBusy || practiceBusy
   const standaloneSelected = selected !== undefined && selected.chat.projectId == null
+  const showSources = sourcesProject !== undefined
+  const showFocus = focusOpen && standaloneSelected && !showSources
+  // Block sidebar nav while Focus holds an in-progress draft, or Sources is open
+  // only for stream/IO — Sources allows deliberate chat/project switches.
+  const sidebarNavLocked = busy || showFocus
 
   const bumpGeneration = useCallback(() => {
     generationRef.current += 1
@@ -163,6 +172,7 @@ function Chat() {
     setStreaming(false)
     setStreamText(undefined)
     practiceEventIdRef.current = undefined
+    practiceHelpTouchRef.current = false
     return generationRef.current
   }, [])
 
@@ -228,12 +238,17 @@ function Chat() {
       if (busy || focusOpen) {
         return
       }
+      // Same chat from Sources: only leave Sources; keep draft / Retry / practice.
       if (selected?.chat.id === chatId) {
+        if (showSources) {
+          setSourcesProject(undefined)
+        }
         return
       }
       const generation = bumpGeneration()
       setNavBusy(true)
       setCrudError(undefined)
+      setSourcesProject(undefined)
       try {
         const detail = await getChat(chatId)
         if (generation !== generationRef.current) {
@@ -264,7 +279,7 @@ function Chat() {
         }
       }
     },
-    [bumpGeneration, busy, focusOpen, loadPracticeForChat, selected],
+    [bumpGeneration, busy, focusOpen, loadPracticeForChat, selected?.chat.id, showSources],
   )
 
   const handleNewChat = useCallback(
@@ -275,6 +290,7 @@ function Chat() {
       const generation = bumpGeneration()
       setNavBusy(true)
       setCrudError(undefined)
+      setSourcesProject(undefined)
       try {
         const created = await createChat(projectId)
         if (generation !== generationRef.current) {
@@ -363,6 +379,9 @@ function Chat() {
         }
         setProjects((prev) => prev.filter((project) => project.id !== projectId))
         setChats((prev) => prev.filter((chat) => chat.projectId !== projectId))
+        if (sourcesProject?.id === projectId) {
+          setSourcesProject(undefined)
+        }
         if (wasSelected) {
           setSelected(undefined)
           setDraft('')
@@ -384,7 +403,7 @@ function Chat() {
         }
       }
     },
-    [bumpGeneration, busy, chats, focusOpen, refreshList, selected],
+    [bumpGeneration, busy, chats, focusOpen, refreshList, selected, sourcesProject?.id],
   )
 
   const handleSaveProject = useCallback(
@@ -401,12 +420,32 @@ function Chat() {
         setProjects((prev) =>
           prev.map((project) => (project.id === updated.id ? updated : project)),
         )
+        if (sourcesProject?.id === updated.id) {
+          setSourcesProject(updated)
+        }
       }
       setProjectDialog(undefined)
       void refreshList(generationRef.current)
     },
-    [projectDialog, refreshList],
+    [projectDialog, refreshList, sourcesProject?.id],
   )
+
+  const handleOpenSources = useCallback(
+    (project: Project) => {
+      // Focus draft must not be abandoned by opening Sources.
+      if (busy || focusOpen) {
+        return
+      }
+      setSourcesProject(project)
+      setFocusOpen(false)
+      setProjectDialog(undefined)
+    },
+    [busy, focusOpen],
+  )
+
+  const handleSourcesBack = useCallback(() => {
+    setSourcesProject(undefined)
+  }, [])
 
   const startTurn = useCallback(
     (body: ChatRequest, generation: number, options?: { optimisticText?: string }) => {
@@ -415,6 +454,16 @@ function Chat() {
       const isPracticeTurn = 'action' in body && body.action === 'practice'
       const isFeedbackTurn = 'action' in body && body.action === 'feedback'
       const feedbackProblemId = isFeedbackTurn && 'problemId' in body ? body.problemId : undefined
+      const isTextTurn = optimisticText !== undefined
+      // Text while unfinished practice is a help turn — refresh after done.
+      const currentPractice = practiceRef.current
+      const helpTurn =
+        isTextTurn &&
+        currentPractice !== null &&
+        (currentPractice.status === 'active' || currentPractice.status === 'left')
+      if (helpTurn) {
+        practiceHelpTouchRef.current = true
+      }
 
       setStreaming(true)
       setStreamText('')
@@ -456,6 +505,26 @@ function Chat() {
           }
           practiceEventIdRef.current = event.id
         },
+        onHintOffered: (offer) => {
+          if (generation !== generationRef.current) {
+            return
+          }
+          practiceHelpTouchRef.current = true
+          setPractice((prev) => {
+            if (prev === null || prev.id !== offer.problemId) {
+              return prev
+            }
+            return { ...prev, hintOffer: { id: offer.id } } as PracticeProblem
+          })
+        },
+        onSolutionSeen: (payload) => {
+          if (generation !== generationRef.current) {
+            return
+          }
+          practiceHelpTouchRef.current = true
+          void loadPracticeForChat(chatId, generation, false)
+          void payload.problemId
+        },
         onDone: (reply, attribution) => {
           if (generation !== generationRef.current) {
             return
@@ -495,7 +564,9 @@ function Chat() {
           setPendingTurn(undefined)
 
           const openFocusAfterPractice = practiceEventIdRef.current !== undefined || isPracticeTurn
+          const reloadHelp = practiceHelpTouchRef.current
           practiceEventIdRef.current = undefined
+          practiceHelpTouchRef.current = false
 
           void getChat(chatId)
             .then((detail) => {
@@ -517,6 +588,9 @@ function Chat() {
             void loadPracticeForChat(chatId, generation, true)
           } else if (isFeedbackTurn) {
             setFocusOpen(false)
+            void loadPracticeForChat(chatId, generation, false)
+          } else if (reloadHelp) {
+            // Clarifications / hints: refresh store state; do not move Focus.
             void loadPracticeForChat(chatId, generation, false)
           }
         },
@@ -545,6 +619,7 @@ function Chat() {
           setStreaming(false)
           setTurnError(message)
           practiceEventIdRef.current = undefined
+          practiceHelpTouchRef.current = false
           // Definitive provider refresh failures surface via reLogin on status.
           void refreshAgentAuth()
         },
@@ -556,7 +631,7 @@ function Chat() {
   const sendMessage = useCallback(
     (text: string) => {
       const chatId = selected?.chat.id
-      if (chatId === undefined || busy || !loggedIn) {
+      if (chatId === undefined || busy || !loggedIn || showSources) {
         return
       }
       const generation = bumpGeneration()
@@ -564,7 +639,7 @@ function Chat() {
       setCrudError(undefined)
       startTurn({ chatId, text }, generation, { optimisticText: text })
     },
-    [bumpGeneration, busy, loggedIn, selected?.chat.id, startTurn],
+    [bumpGeneration, busy, loggedIn, selected?.chat.id, showSources, startTurn],
   )
 
   const retryTurn = useCallback(() => {
@@ -575,7 +650,8 @@ function Chat() {
       busy ||
       !loggedIn ||
       auth.selection == null ||
-      pendingTurn === undefined
+      pendingTurn === undefined ||
+      showSources
     ) {
       return
     }
@@ -592,7 +668,16 @@ function Chat() {
     startTurn({ chatId, text: pendingTurn.text }, generation, {
       optimisticText: pendingTurn.text,
     })
-  }, [auth.selection, bumpGeneration, busy, loggedIn, pendingTurn, selected?.chat.id, startTurn])
+  }, [
+    auth.selection,
+    bumpGeneration,
+    busy,
+    loggedIn,
+    pendingTurn,
+    selected?.chat.id,
+    showSources,
+    startTurn,
+  ])
 
   const handleStartPractice = useCallback(() => {
     const chatId = selected?.chat.id
@@ -601,7 +686,8 @@ function Chat() {
       busy ||
       !loggedIn ||
       auth.selection == null ||
-      !standaloneSelected
+      !standaloneSelected ||
+      showSources
     ) {
       return
     }
@@ -614,6 +700,7 @@ function Chat() {
     busy,
     loggedIn,
     selected?.chat.id,
+    showSources,
     standaloneSelected,
     startTurn,
   ])
@@ -624,11 +711,12 @@ function Chat() {
       if (chatId === undefined || busy) {
         return
       }
-      // Leave / resume / reveal / submit all hit the store only; feedback is a
-      // separate model turn gated on a usable selection below.
+      // Leave / resume / reveal / submit / help / skip hit the store only;
+      // feedback is a separate model turn gated on a usable selection below.
       const generation = generationRef.current
       setPracticeBusy(true)
       setCrudError(undefined)
+
       try {
         const next = await applyPracticeAction(chatId, problemId, action)
         if (generation !== generationRef.current) {
@@ -636,12 +724,26 @@ function Chat() {
         }
         setPractice(next)
 
-        if (action.action === 'leave') {
+        if (action.action === 'leave' || action.action === 'save-draft') {
+          // Get help / leave: open existing chat surface without sending.
           setFocusOpen(false)
           return
         }
-        if (action.action === 'resume' || action.action === 'reveal') {
+        if (action.action === 'skip') {
+          // Skip ends active practice; no fresh-problem upsell (Focus handles UI).
           setFocusOpen(true)
+          return
+        }
+        if (
+          action.action === 'resume' ||
+          action.action === 'reveal' ||
+          action.action === 'solution-seen'
+        ) {
+          setFocusOpen(true)
+          return
+        }
+        if (action.action === 'accept-hint' || action.action === 'decline-hint') {
+          // Offer lives on chat; do not yank Focus open over the draft.
           return
         }
         if (action.action === 'submit') {
@@ -661,8 +763,8 @@ function Chat() {
         if (generation !== generationRef.current) {
           return
         }
-        // HTTP submit failure: keep draft/attempt in Focus; do not claim
-        // pending feedback until the attempt is actually submitted.
+        // Stay in Focus with local draft; never open chat on failed save-draft.
+        // Route crudError only — no rethrow (hint buttons are fire-and-forget).
         setCrudError(err instanceof Error ? err.message : String(err))
       } finally {
         if (generation === generationRef.current) {
@@ -674,11 +776,11 @@ function Chat() {
   )
 
   const handleOpenFocus = useCallback(() => {
-    if (!standaloneSelected) {
+    if (!standaloneSelected || showSources) {
       return
     }
     setFocusOpen(true)
-  }, [standaloneSelected])
+  }, [showSources, standaloneSelected])
 
   const handleFocusBack = useCallback(() => {
     setFocusOpen(false)
@@ -698,14 +800,15 @@ function Chat() {
     })
   }, [busy, loadPracticeForChat, selected?.chat.id, standaloneSelected])
 
-  const showFocus = focusOpen && standaloneSelected
   // Leave/resume/reveal/submit stay usable offline; model turns need selection.
   const practiceFocusBusy = practiceBusy || navBusy || streaming
   const canUseProvider = loggedIn && auth.selection != null
   // Only mount Retry when it can actually call the provider.
   const turnRetry =
-    turnError !== undefined && pendingTurn !== undefined && canUseProvider ? retryTurn : undefined
-  const showFeedbackRetry = needsFeedback(practice) && canUseProvider && !busy
+    turnError !== undefined && pendingTurn !== undefined && canUseProvider && !showSources
+      ? retryTurn
+      : undefined
+  const showFeedbackRetry = needsFeedback(practice) && canUseProvider && !busy && !showSources
 
   return (
     <main className="container flex min-h-0 flex-1 flex-col gap-4 p-4">
@@ -715,25 +818,35 @@ function Chat() {
           chats={chats}
           projects={projects}
           selectedId={selected?.chat.id}
-          disabled={busy || showFocus}
+          disabled={sidebarNavLocked}
           onNewChat={(projectId) => void handleNewChat(projectId)}
           onOpenChat={(chatId) => void openChat(chatId)}
           onDeleteChat={(chatId) => void handleDeleteChat(chatId)}
           onNewProject={() => {
-            if (!showFocus) {
+            if (!showFocus && !showSources) {
               setProjectDialog(null)
             }
           }}
           onEditProject={(project) => {
-            if (!showFocus) {
+            if (!showFocus && !showSources) {
               setProjectDialog(project)
             }
           }}
           onDeleteProject={(projectId) => void handleDeleteProject(projectId)}
+          onOpenSources={handleOpenSources}
         />
-        <section className="flex min-w-0 flex-1 flex-col gap-3" aria-label="Chat">
+        <section
+          className="flex min-w-0 flex-1 flex-col gap-3"
+          aria-label={showSources ? 'Project sources' : 'Chat'}
+        >
           {listError ? <p role="alert">{listError}</p> : undefined}
-          {showFocus ? (
+          {showSources && sourcesProject !== undefined ? (
+            <ProjectSources
+              key={sourcesProject.id}
+              project={sourcesProject}
+              onBack={handleSourcesBack}
+            />
+          ) : showFocus ? (
             <PracticeFocus
               problem={practice}
               busy={practiceFocusBusy}
@@ -752,36 +865,84 @@ function Chat() {
                 accounts={auth.accounts}
               />
               {standaloneSelected ? (
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={busy}
-                    onClick={handleOpenFocus}
-                  >
-                    {practice !== null && practice.status === 'left'
-                      ? 'Resume practice'
-                      : 'Practice'}
-                  </Button>
-                  {showFeedbackRetry ? (
+                <div className="flex flex-col gap-2">
+                  {practice !== null &&
+                  practice.status === 'active' &&
+                  practice.hintOffer !== undefined ? (
+                    <section className="flex flex-wrap items-center gap-2" aria-label="Hint offer">
+                      <p className="text-sm">
+                        A hint is available. Accept it only if you want help on the method.
+                      </p>
+                      <Button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          const offer = practice.hintOffer
+                          if (offer === undefined) {
+                            return
+                          }
+                          void handlePracticeAction(practice.id, {
+                            action: 'accept-hint',
+                            hintId: offer.id,
+                          })
+                        }}
+                      >
+                        Accept hint
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => {
+                          const offer = practice.hintOffer
+                          if (offer === undefined) {
+                            return
+                          }
+                          void handlePracticeAction(practice.id, {
+                            action: 'decline-hint',
+                            hintId: offer.id,
+                          })
+                        }}
+                      >
+                        Decline hint
+                      </Button>
+                    </section>
+                  ) : undefined}
+                  <div className="flex flex-wrap gap-2">
                     <Button
                       type="button"
                       variant="secondary"
-                      onClick={() => {
-                        if (practice === null || !canUseProvider) {
-                          return
-                        }
-                        const generation = bumpGeneration()
-                        setCrudError(undefined)
-                        startTurn(
-                          { chatId: selected.chat.id, action: 'feedback', problemId: practice.id },
-                          generation,
-                        )
-                      }}
+                      disabled={busy}
+                      onClick={handleOpenFocus}
                     >
-                      Retry feedback
+                      {practice !== null && practice.status === 'left'
+                        ? 'Resume practice'
+                        : 'Practice'}
                     </Button>
-                  ) : undefined}
+                    {showFeedbackRetry ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => {
+                          if (practice === null || !canUseProvider) {
+                            return
+                          }
+                          const generation = bumpGeneration()
+                          setCrudError(undefined)
+                          startTurn(
+                            {
+                              chatId: selected.chat.id,
+                              action: 'feedback',
+                              problemId: practice.id,
+                            },
+                            generation,
+                          )
+                        }}
+                      >
+                        Retry feedback
+                      </Button>
+                    ) : undefined}
+                  </div>
                 </div>
               ) : undefined}
             </>
@@ -791,7 +952,7 @@ function Chat() {
           ) : undefined}
           {crudError ? <ChatError message={crudError} /> : undefined}
           {turnError ? <ChatError message={turnError} onRetry={turnRetry} /> : undefined}
-          {!showFocus && loggedIn ? (
+          {!showFocus && !showSources && loggedIn ? (
             <>
               <AgentModelPicker />
               <Composer
@@ -802,7 +963,9 @@ function Chat() {
               />
             </>
           ) : undefined}
-          {!loggedIn || auth.reLogin.length > 0 ? <AgentAuthSection /> : undefined}
+          {!showSources && (!loggedIn || auth.reLogin.length > 0) ? (
+            <AgentAuthSection />
+          ) : undefined}
         </section>
       </div>
       {projectDialog !== undefined ? (

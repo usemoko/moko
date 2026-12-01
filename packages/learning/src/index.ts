@@ -1,8 +1,9 @@
 /**
- * Sidecar-owned learning store (#85–#87, #92): Projects, Standalone chats,
- * messages, practice, teaching checks on private `node:sqlite`, separate from
- * credentials. Path: `MOKO_LEARNING_STORE_PATH` or app-data `learning.db`.
- * Schema via `user_version` (v1 chats/messages → v2 projects/practice/teaching).
+ * Sidecar-owned learning store (#85–#88, #92, #94): Projects, Standalone chats,
+ * messages, practice (help/hints/skip), teaching checks, project sources on
+ * private `node:sqlite`, separate from credentials. Path:
+ * `MOKO_LEARNING_STORE_PATH` or app-data `learning.db`. Schema via
+ * `user_version` (v1 chats → v2 projects/practice → v3 help/skip → v4 sources).
  */
 
 import { randomUUID } from 'node:crypto'
@@ -17,13 +18,17 @@ import type {
   ChatMessage,
   ChatSummary,
   PracticeAction,
+  PracticeHelpEvent,
   PracticeProblem,
   Project,
   ProjectPlan,
 } from '@moko/agent-contract'
 
+import { createProjectSources, migrateProjectSources } from './project-sources.js'
+import type { ProjectSources } from './project-sources.js'
+
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
-const LEARNING_SCHEMA_VERSION = 2
+const LEARNING_SCHEMA_VERSION = 4
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -34,6 +39,9 @@ type LearningEffect =
   | { kind: 'answered-check' }
   | { kind: 'problem'; id: string; statement: string; solution: string }
   | { kind: 'feedback'; attemptId: string; text: string }
+  | { kind: 'hint-offered'; problemId: string; id: string; text: string }
+  | { kind: 'clarification'; problemId: string; text: string }
+  | { kind: 'solution-seen'; problemId: string }
 
 /** Teaching counters on ChatDetail.learning when meaningful (derived). */
 interface ChatLearningState {
@@ -150,6 +158,79 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
       );
     `)
   },
+  (db) => {
+    // Recreate practice tables so CHECK constraints gain skipped + assisted
+    // without dropping learner rows. SQLite cannot ALTER CHECK in place.
+    db.exec(`
+      CREATE TABLE practice_attempts_new (
+        id TEXT PRIMARY KEY NOT NULL,
+        problem_id TEXT NOT NULL UNIQUE,
+        response TEXT NOT NULL,
+        classification TEXT NOT NULL CHECK (classification IN ('independent', 'assisted')),
+        feedback_text TEXT,
+        feedback_provider TEXT,
+        feedback_account TEXT,
+        feedback_model TEXT
+      );
+      INSERT INTO practice_attempts_new
+        SELECT id, problem_id, response, classification,
+               feedback_text, feedback_provider, feedback_account, feedback_model
+        FROM practice_attempts;
+      DROP TABLE practice_attempts;
+
+      CREATE TABLE practice_problems_new (
+        id TEXT PRIMARY KEY NOT NULL,
+        chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+        statement TEXT NOT NULL,
+        draft TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL CHECK (status IN ('active', 'left', 'skipped', 'revealed', 'submitted')),
+        solution TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      INSERT INTO practice_problems_new
+        SELECT id, chat_id, statement, draft, status, solution, created_at
+        FROM practice_problems;
+      DROP TABLE practice_problems;
+      ALTER TABLE practice_problems_new RENAME TO practice_problems;
+      CREATE INDEX idx_practice_problems_chat ON practice_problems(chat_id, created_at);
+
+      CREATE TABLE practice_attempts (
+        id TEXT PRIMARY KEY NOT NULL,
+        problem_id TEXT NOT NULL UNIQUE REFERENCES practice_problems(id) ON DELETE CASCADE,
+        response TEXT NOT NULL,
+        classification TEXT NOT NULL CHECK (classification IN ('independent', 'assisted')),
+        feedback_text TEXT,
+        feedback_provider TEXT,
+        feedback_account TEXT,
+        feedback_model TEXT
+      );
+      INSERT INTO practice_attempts
+        SELECT id, problem_id, response, classification,
+               feedback_text, feedback_provider, feedback_account, feedback_model
+        FROM practice_attempts_new;
+      DROP TABLE practice_attempts_new;
+
+      CREATE TABLE practice_help (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        problem_id TEXT NOT NULL REFERENCES practice_problems(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('hint', 'clarification')),
+        text TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX idx_practice_help_problem ON practice_help(problem_id, id);
+
+      CREATE TABLE practice_hint_offers (
+        problem_id TEXT PRIMARY KEY NOT NULL REFERENCES practice_problems(id) ON DELETE CASCADE,
+        id TEXT NOT NULL UNIQUE,
+        text TEXT NOT NULL
+      );
+
+      ALTER TABLE chats ADD COLUMN practice_skipped INTEGER NOT NULL DEFAULT 0;
+    `)
+  },
+  (db) => {
+    migrateProjectSources(db)
+  },
 ]
 
 // Hold one write lock for the whole migration ladder: concurrent openers
@@ -257,6 +338,7 @@ interface PracticeJoinRow {
   solution: string
   attempt_id: string | null
   attempt_response: string | null
+  attempt_classification: 'independent' | 'assisted' | null
   feedback_text: string | null
   feedback_provider: string | null
   feedback_account: string | null
@@ -266,6 +348,7 @@ interface PracticeJoinRow {
 const PRACTICE_SELECT = `
   SELECT p.id, p.chat_id, p.statement, p.draft, p.status, p.solution,
          a.id AS attempt_id, a.response AS attempt_response,
+         a.classification AS attempt_classification,
          a.feedback_text, a.feedback_provider, a.feedback_account, a.feedback_model
   FROM practice_problems p
   LEFT JOIN practice_attempts a ON a.problem_id = p.id`
@@ -316,7 +399,11 @@ function toProject(row: ProjectRow, history: { goal: string; changed_at: number 
   }
 }
 
-function toPracticeProblem(row: PracticeJoinRow): PracticeProblem {
+function toPracticeProblem(
+  row: PracticeJoinRow,
+  help: PracticeHelpEvent[],
+  hintOfferId: string | null,
+): PracticeProblem {
   const problem: PracticeProblem = {
     id: row.id,
     chatId: row.chat_id,
@@ -324,14 +411,24 @@ function toPracticeProblem(row: PracticeJoinRow): PracticeProblem {
     draft: row.draft,
     status: row.status,
   }
-  if (row.status !== 'active' && row.status !== 'left') {
+  if (help.length > 0) {
+    problem.help = help
+  }
+  if (hintOfferId !== null && (row.status === 'active' || row.status === 'left')) {
+    problem.hintOffer = { id: hintOfferId }
+  }
+  if (row.status !== 'active' && row.status !== 'left' && row.status !== 'skipped') {
     problem.solution = row.solution
   }
-  if (row.attempt_id !== null && row.attempt_response !== null) {
+  if (
+    row.attempt_id !== null &&
+    row.attempt_response !== null &&
+    row.attempt_classification !== null
+  ) {
     problem.attempt = {
       id: row.attempt_id,
       response: row.attempt_response,
-      classification: 'independent',
+      classification: row.attempt_classification,
       ...(row.feedback_text !== null &&
       row.feedback_provider !== null &&
       row.feedback_account !== null &&
@@ -351,6 +448,7 @@ function toPracticeProblem(row: PracticeJoinRow): PracticeProblem {
 }
 
 interface LearningStore {
+  readonly sources: ProjectSources
   close(): void
   listChats(): ChatSummary[]
   createChat(projectId?: string): ChatSummary
@@ -376,14 +474,18 @@ interface LearningStore {
   readPractice(chatId: string): PracticeProblem | null
   readPracticeById(chatId: string, problemId: string): PracticeProblem | null
   practiceAction(chatId: string, problemId: string, action: PracticeAction): PracticeProblem | null
+  /** Whether unprompted practice is suppressed for this chat until an explicit new problem. */
+  practiceSkipped(chatId: string): boolean
   teachingState(chatId: string): ChatLearningState
 }
 
 class SqliteLearningStore implements LearningStore {
   readonly #db: DatabaseSync
+  readonly sources: ProjectSources
 
   private constructor(db: DatabaseSync) {
     this.#db = db
+    this.sources = createProjectSources(db)
   }
 
   static open(dbPath: string = learningStorePath()): SqliteLearningStore {
@@ -407,7 +509,9 @@ class SqliteLearningStore implements LearningStore {
     const id = randomUUID()
     const createdAt = Date.now()
     this.#db
-      .prepare('INSERT INTO chats (id, title, created_at, project_id) VALUES (?, ?, ?, ?)')
+      .prepare(
+        'INSERT INTO chats (id, title, created_at, project_id, practice_skipped) VALUES (?, ?, ?, ?, 0)',
+      )
       .run(id, '', createdAt, projectId ?? null)
     return toChatSummary({
       id,
@@ -461,7 +565,13 @@ class SqliteLearningStore implements LearningStore {
 
         const list = effects ?? []
         for (const effect of list) {
-          if (effect.kind === 'problem' || effect.kind === 'feedback') {
+          if (
+            effect.kind === 'problem' ||
+            effect.kind === 'feedback' ||
+            effect.kind === 'hint-offered' ||
+            effect.kind === 'clarification' ||
+            effect.kind === 'solution-seen'
+          ) {
             this.#applyStructured(chatId, chat.project_id, reply, effect)
           }
         }
@@ -564,14 +674,14 @@ class SqliteLearningStore implements LearningStore {
          ORDER BY p.rowid DESC LIMIT 1`,
       )
       .get(chatId) as PracticeJoinRow | undefined
-    return row === undefined ? null : toPracticeProblem(row)
+    return row === undefined ? null : this.#toPractice(row)
   }
 
   readPracticeById(chatId: string, problemId: string): PracticeProblem | null {
     const row = this.#db
       .prepare(`${PRACTICE_SELECT} WHERE p.chat_id = ? AND p.id = ?`)
       .get(chatId, problemId) as PracticeJoinRow | undefined
-    return row === undefined ? null : toPracticeProblem(row)
+    return row === undefined ? null : this.#toPractice(row)
   }
 
   practiceAction(
@@ -609,16 +719,63 @@ class SqliteLearningStore implements LearningStore {
           if (typeof action.response !== 'string' || action.response.trim().length === 0) {
             return null
           }
+          const assisted =
+            this.#db
+              .prepare(`SELECT 1 FROM practice_help WHERE problem_id = ? AND kind = 'hint' LIMIT 1`)
+              .get(problemId) !== undefined
+          const classification = assisted ? 'assisted' : 'independent'
           this.#db
             .prepare(
-              `INSERT INTO practice_attempts (id, problem_id, response, classification) VALUES (?, ?, ?, 'independent')`,
+              `INSERT INTO practice_attempts (id, problem_id, response, classification) VALUES (?, ?, ?, ?)`,
             )
-            .run(randomUUID(), problemId, action.response)
+            .run(randomUUID(), problemId, action.response, classification)
           this.#db
             .prepare(`UPDATE practice_problems SET status = 'submitted', draft = ? WHERE id = ?`)
             .run(action.response, problemId)
           break
         }
+        case 'save-draft':
+          if (row.status !== 'active' && row.status !== 'left') return null
+          this.#db
+            .prepare(`UPDATE practice_problems SET draft = ? WHERE id = ?`)
+            .run(action.draft, problemId)
+          break
+        case 'accept-hint': {
+          if (row.status !== 'active' && row.status !== 'left') return null
+          const offer = this.#db
+            .prepare(`SELECT id, text FROM practice_hint_offers WHERE problem_id = ?`)
+            .get(problemId) as { id: string; text: string } | undefined
+          if (offer === undefined || offer.id !== action.hintId) return null
+          this.#db
+            .prepare(
+              `INSERT INTO practice_help (problem_id, kind, text, created_at) VALUES (?, 'hint', ?, ?)`,
+            )
+            .run(problemId, offer.text, Date.now())
+          this.#db.prepare(`DELETE FROM practice_hint_offers WHERE problem_id = ?`).run(problemId)
+          break
+        }
+        case 'decline-hint': {
+          if (row.status !== 'active' && row.status !== 'left') return null
+          const offer = this.#db
+            .prepare(`SELECT id FROM practice_hint_offers WHERE problem_id = ?`)
+            .get(problemId) as { id: string } | undefined
+          if (offer === undefined || offer.id !== action.hintId) return null
+          this.#db.prepare(`DELETE FROM practice_hint_offers WHERE problem_id = ?`).run(problemId)
+          break
+        }
+        case 'solution-seen':
+          if (row.status !== 'active' && row.status !== 'left') return null
+          this.#db
+            .prepare(`UPDATE practice_problems SET status = 'revealed' WHERE id = ?`)
+            .run(problemId)
+          break
+        case 'skip':
+          if (row.status !== 'active' && row.status !== 'left') return null
+          this.#db
+            .prepare(`UPDATE practice_problems SET status = 'skipped' WHERE id = ?`)
+            .run(problemId)
+          this.#db.prepare(`UPDATE chats SET practice_skipped = 1 WHERE id = ?`).run(chatId)
+          break
         default:
           return null
       }
@@ -627,9 +784,33 @@ class SqliteLearningStore implements LearningStore {
     })
   }
 
+  practiceSkipped(chatId: string): boolean {
+    const row = this.#db.prepare(`SELECT practice_skipped FROM chats WHERE id = ?`).get(chatId) as
+      | { practice_skipped: number }
+      | undefined
+    return row !== undefined && row.practice_skipped !== 0
+  }
+
   teachingState(chatId: string): ChatLearningState {
     if (!this.hasChat(chatId)) return { pendingCheck: false, skippedChecks: 0 }
     return this.#teachingStateFor(chatId)
+  }
+
+  #toPractice(row: PracticeJoinRow): PracticeProblem {
+    const helpRows = this.#db
+      .prepare(
+        `SELECT kind, text, created_at FROM practice_help WHERE problem_id = ? ORDER BY id ASC`,
+      )
+      .all(row.id) as { kind: 'hint' | 'clarification'; text: string; created_at: number }[]
+    const help: PracticeHelpEvent[] = helpRows.map((h) => ({
+      kind: h.kind,
+      text: h.text,
+      createdAt: h.created_at,
+    }))
+    const offer = this.#db
+      .prepare(`SELECT id FROM practice_hint_offers WHERE problem_id = ?`)
+      .get(row.id) as { id: string } | undefined
+    return toPracticeProblem(row, help, offer?.id ?? null)
   }
 
   #teachingStateFor(chatId: string): ChatLearningState {
@@ -651,7 +832,14 @@ class SqliteLearningStore implements LearningStore {
     chatId: string,
     projectId: string | null,
     reply: ChatDonePayload,
-    effect: Extract<LearningEffect, { kind: 'problem' } | { kind: 'feedback' }>,
+    effect: Extract<
+      LearningEffect,
+      | { kind: 'problem' }
+      | { kind: 'feedback' }
+      | { kind: 'hint-offered' }
+      | { kind: 'clarification' }
+      | { kind: 'solution-seen' }
+    >,
   ): void {
     if (effect.kind === 'problem') {
       if (projectId !== null) throw new StructuredEffectRejected()
@@ -678,6 +866,66 @@ class SqliteLearningStore implements LearningStore {
            VALUES (?, ?, ?, '', 'active', ?, ?)`,
         )
         .run(effect.id, chatId, effect.statement, effect.solution, Date.now())
+      // Explicit new problem clears chat-scoped practice skip suppression.
+      this.#db.prepare(`UPDATE chats SET practice_skipped = 0 WHERE id = ?`).run(chatId)
+      return
+    }
+
+    if (effect.kind === 'hint-offered') {
+      if (typeof effect.text !== 'string' || effect.text.trim().length === 0) {
+        throw new StructuredEffectRejected()
+      }
+      if (effect.id.trim().length === 0 || effect.problemId.trim().length === 0) {
+        throw new StructuredEffectRejected()
+      }
+      const problem = this.#db
+        .prepare(`SELECT status FROM practice_problems WHERE chat_id = ? AND id = ?`)
+        .get(chatId, effect.problemId) as { status: PracticeProblem['status'] } | undefined
+      if (problem === undefined || (problem.status !== 'active' && problem.status !== 'left')) {
+        throw new StructuredEffectRejected()
+      }
+      // A new offer replaces any pending unaccepted offer (old text never revealed).
+      this.#db
+        .prepare(`DELETE FROM practice_hint_offers WHERE problem_id = ?`)
+        .run(effect.problemId)
+      const idTaken = this.#db
+        .prepare(`SELECT 1 FROM practice_hint_offers WHERE id = ?`)
+        .get(effect.id)
+      if (idTaken !== undefined) throw new StructuredEffectRejected()
+      this.#db
+        .prepare(`INSERT INTO practice_hint_offers (problem_id, id, text) VALUES (?, ?, ?)`)
+        .run(effect.problemId, effect.id, effect.text)
+      return
+    }
+
+    if (effect.kind === 'clarification') {
+      if (typeof effect.text !== 'string' || effect.text.trim().length === 0) {
+        throw new StructuredEffectRejected()
+      }
+      const problem = this.#db
+        .prepare(`SELECT status FROM practice_problems WHERE chat_id = ? AND id = ?`)
+        .get(chatId, effect.problemId) as { status: PracticeProblem['status'] } | undefined
+      if (problem === undefined || (problem.status !== 'active' && problem.status !== 'left')) {
+        throw new StructuredEffectRejected()
+      }
+      this.#db
+        .prepare(
+          `INSERT INTO practice_help (problem_id, kind, text, created_at) VALUES (?, 'clarification', ?, ?)`,
+        )
+        .run(effect.problemId, effect.text, Date.now())
+      return
+    }
+
+    if (effect.kind === 'solution-seen') {
+      const problem = this.#db
+        .prepare(`SELECT status FROM practice_problems WHERE chat_id = ? AND id = ?`)
+        .get(chatId, effect.problemId) as { status: PracticeProblem['status'] } | undefined
+      if (problem === undefined || (problem.status !== 'active' && problem.status !== 'left')) {
+        throw new StructuredEffectRejected()
+      }
+      this.#db
+        .prepare(`UPDATE practice_problems SET status = 'revealed' WHERE id = ?`)
+        .run(effect.problemId)
       return
     }
 

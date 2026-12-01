@@ -1,5 +1,5 @@
 /**
- * Moko teaching system prompt and turn-mode helpers (specs #86, #87).
+ * Moko teaching system prompt and turn-mode helpers (specs #86–#88).
  *
  * The prompt is product doctrine for every chat provider request. Turn mode
  * selects which learning tools the model may call; recognition of practice
@@ -9,7 +9,7 @@
 import type { PracticeProblem, Project } from '@moko/agent-contract'
 
 /** Modes the chat turn runner uses to restrict learning tools. */
-type TeachingTurnMode = 'normal' | 'problem' | 'feedback'
+type TeachingTurnMode = 'normal' | 'problem' | 'feedback' | 'help'
 
 /**
  * Core teaching doctrine. Wording is stable enough for presence tests but not
@@ -29,11 +29,12 @@ Practice
 - Propose a fresh practice problem only when this turn is explicitly a practice turn (the learner asked for a problem or chose practice). Use propose_practice_problem with a clear statement and a separate prepared solution the learner must not see yet.
 - Never put the prepared solution in the statement, in chat prose, or in any tool field other than solution.
 - Give attempt feedback only on a feedback turn, via give_attempt_feedback bound to the provided attempt id. Address what they actually wrote.
+- On a help turn for an unfinished problem: clarify assumptions with record_clarification, offer a method hint with offer_hint (learner sees it only after accepting in Focus — never write hint text in prose), or mark_solution_seen if the solution was given away. Do not freeform the answer or a new problem.
 
 Tools and boundaries
 - You have only the learning tools listed for this turn. No filesystem, shell, browser, or app-control tools exist.
-- Prefer tools over freeform text when recording a check question, proposing a problem, or giving attempt feedback.
-- Do not reveal hidden solutions, tool argument payloads, or internal ids the learner did not need.`
+- Prefer tools over freeform text when recording a check question, proposing a problem, giving attempt feedback, or helping on an unfinished practice problem.
+- Do not reveal hidden solutions, unaccepted hint text, tool argument payloads, or internal ids the learner did not need.`
 
 /** Explicit whole-turn skip phrases for a pending check (not wrong answers). */
 function isCheckSkipText(text: string): boolean {
@@ -119,8 +120,11 @@ function hasUnfinishedPractice(problem: PracticeProblem | null | undefined): boo
 }
 
 /**
- * Safe practice excerpt for the model: never includes a hidden solution.
+ * Safe practice excerpt for the model: never includes a hidden solution or
+ * unaccepted hint text. Accepted help (clarifications + accepted hints) is
+ * included so later turns and feedback stay grounded.
  */
+
 function safePracticeExcerpt(problem: PracticeProblem | null | undefined): string | undefined {
   if (problem === null || problem === undefined) {
     return undefined
@@ -135,6 +139,11 @@ function safePracticeExcerpt(problem: PracticeProblem | null | undefined): strin
     problem.draft.trim().length > 0
   ) {
     lines.push(`Learner draft (not submitted): ${problem.draft}`)
+  }
+  for (const entry of problem.help ?? []) {
+    if (entry.text.trim().length > 0) {
+      lines.push(`Accepted help (${entry.kind}): ${entry.text}`)
+    }
   }
   if (
     (problem.status === 'revealed' || problem.status === 'submitted') &&
@@ -163,6 +172,8 @@ function buildTeachingSystemPrompt(input: {
   pendingCheck?: boolean
   skippedChecks?: number
   skipThisTurn?: boolean
+  /** Scope-level practice skip: suppress unprompted practice offers. */
+  practiceSkipped?: boolean
   feedback?: {
     problemId: string
     attemptId: string
@@ -206,6 +217,11 @@ function buildTeachingSystemPrompt(input: {
       'This user turn is an explicit skip / "I don\'t know" for the pending check. Acknowledge briefly and continue; do not treat it as an incorrect answer.',
     )
   }
+  if (input.practiceSkipped && input.mode !== 'problem') {
+    sections.push(
+      'Practice was skipped in this scope. Do not offer, suggest, or upsell a fresh practice problem until the learner explicitly asks for one.',
+    )
+  }
 
   switch (input.mode) {
     case 'normal':
@@ -234,6 +250,15 @@ function buildTeachingSystemPrompt(input: {
           'Turn mode: attempt feedback. Call give_attempt_feedback once bound to the attempt id provided in context.',
         )
       }
+      break
+    case 'help':
+      sections.push(
+        [
+          'Turn mode: help on an unfinished practice problem.',
+          'Call exactly one tool: record_clarification (wording/assumptions only — this text is shown), offer_hint (solution method; never write the hint in prose — the learner accepts it in Focus), or mark_solution_seen (solution was given away).',
+          'Do not freeform answers, prepared solutions, or a new practice problem. Do not ask check questions on this turn.',
+        ].join(' '),
+      )
       break
   }
 

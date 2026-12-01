@@ -17,6 +17,9 @@ import {
   LoginBody,
   LogoutBody,
   PasteBody,
+  PracticeAction,
+  PracticeProblem,
+  PracticeResponse,
   ProviderAccount,
   ProviderDescriptor,
   ProviderModels,
@@ -24,6 +27,13 @@ import {
   SelectBody,
   SelectionBody,
 } from '../src/index'
+import {
+  ProjectSourceCreateBody,
+  ProjectSourceDetail,
+  ProjectSourceListResponse,
+  ProjectSourceMetadata,
+  ProjectSourcePatchBody,
+} from '../src/project-sources'
 import { expectRejected, expectRoundTrip } from './roundtrip'
 
 /**
@@ -156,6 +166,160 @@ describe('chat message and resource shapes', () => {
       id: CHAT_ID,
       title: 't',
       createdAt: 1.5,
+    })
+  })
+})
+
+const PROBLEM_ID = '550e8400-e29b-41d4-a716-446655440001'
+const HINT_ID = '550e8400-e29b-41d4-a716-446655440002'
+const SOURCE_ID = '550e8400-e29b-41d4-a716-446655440003'
+const PROJECT_ID = '550e8400-e29b-41d4-a716-446655440004'
+
+describe('practice help actions and problem shapes (#88)', () => {
+  it('round-trips new Focus actions for draft, hints, solution-seen, and skip', () => {
+    expectRoundTrip(PracticeAction, { action: 'save-draft', draft: 'partial work' })
+    expectRoundTrip(PracticeAction, { action: 'accept-hint', hintId: HINT_ID })
+    expectRoundTrip(PracticeAction, { action: 'decline-hint', hintId: HINT_ID })
+    expectRoundTrip(PracticeAction, { action: 'solution-seen' })
+    expectRoundTrip(PracticeAction, { action: 'skip' })
+    expectRoundTrip(PracticeAction, { action: 'leave', draft: 'left draft' })
+    expectRoundTrip(PracticeAction, { action: 'resume' })
+    expectRoundTrip(PracticeAction, { action: 'reveal' })
+    expectRoundTrip(PracticeAction, { action: 'submit', response: 'my answer' })
+  })
+
+  it('rejects malformed practice actions', () => {
+    expectRejected(PracticeAction, { action: 'save-draft' })
+    expectRejected(PracticeAction, { action: 'accept-hint' })
+    expectRejected(PracticeAction, { action: 'accept-hint', hintId: 'not-a-uuid' })
+    expectRejected(PracticeAction, { action: 'skip', draft: 'extra' })
+    expectRejected(PracticeAction, { action: 'submit', response: '   ' })
+  })
+
+  it('round-trips optional help and pending hintOffer without offer text', () => {
+    expectRoundTrip(PracticeProblem, {
+      id: PROBLEM_ID,
+      chatId: CHAT_ID,
+      statement: 'What is 2+2?',
+      draft: '',
+      status: 'active',
+      hintOffer: { id: HINT_ID },
+      help: [
+        { kind: 'clarification', text: 'Integers only.', createdAt: CREATED_AT },
+        { kind: 'hint', text: 'Try grouping.', createdAt: CREATED_AT + 1 },
+      ],
+    })
+    expectRejected(PracticeProblem, {
+      id: PROBLEM_ID,
+      chatId: CHAT_ID,
+      statement: 'What is 2+2?',
+      draft: '',
+      status: 'active',
+      hintOffer: { id: HINT_ID, text: 'must not leak' },
+    })
+  })
+
+  it('round-trips skipped without solution and assisted attempts', () => {
+    expectRoundTrip(PracticeProblem, {
+      id: PROBLEM_ID,
+      chatId: CHAT_ID,
+      statement: 'What is 2+2?',
+      draft: 'left alone',
+      status: 'skipped',
+    })
+    expectRejected(PracticeProblem, {
+      id: PROBLEM_ID,
+      chatId: CHAT_ID,
+      statement: 'What is 2+2?',
+      draft: '',
+      status: 'skipped',
+      solution: 'hidden',
+    })
+    expectRoundTrip(PracticeProblem, {
+      id: PROBLEM_ID,
+      chatId: CHAT_ID,
+      statement: 'What is 2+2?',
+      draft: '',
+      status: 'submitted',
+      solution: '4',
+      attempt: {
+        id: HINT_ID,
+        response: '4 with a hint',
+        classification: 'assisted',
+      },
+    })
+    expectRoundTrip(PracticeProblem, {
+      id: PROBLEM_ID,
+      chatId: CHAT_ID,
+      statement: 'What is 2+2?',
+      draft: '',
+      status: 'submitted',
+      solution: '4',
+      attempt: {
+        id: HINT_ID,
+        response: '4 alone',
+        classification: 'independent',
+      },
+    })
+    expectRoundTrip(PracticeResponse, { problem: null })
+  })
+})
+
+describe('project sources wire shapes (#94)', () => {
+  it('round-trips list, detail, create, and patch bodies', () => {
+    const summary = { id: SOURCE_ID, name: 'Notes', kind: 'text' } as const
+    expectRoundTrip(ProjectSourceMetadata, summary)
+    expectRoundTrip(ProjectSourceListResponse, { sources: [summary] })
+
+    const detail = {
+      source: {
+        id: SOURCE_ID,
+        name: 'Notes',
+        kind: 'text',
+        passages: [{ text: 'First.\n\n' }, { text: 'Second.' }],
+      },
+    } as const
+    expectRoundTrip(ProjectSourceDetail, detail)
+
+    expectRoundTrip(ProjectSourceCreateBody, {
+      kind: 'text',
+      name: 'Notes',
+      text: 'First.\n\nSecond.',
+    })
+    expectRoundTrip(ProjectSourceCreateBody, {
+      kind: 'file',
+      name: 'notes.md',
+      text: '# Title',
+    })
+
+    expectRoundTrip(ProjectSourcePatchBody, { name: 'Renamed' })
+    expectRoundTrip(ProjectSourcePatchBody, {
+      kind: 'file',
+      name: 'replacement.txt',
+      text: 'Replaced body',
+    })
+  })
+
+  it('rejects blank names, empty text, and extra detail keys', () => {
+    expectRejected(ProjectSourceCreateBody, { kind: 'text', name: '   ', text: 'x' })
+    expectRejected(ProjectSourceCreateBody, { kind: 'text', name: 'Notes', text: '   ' })
+    expectRejected(ProjectSourcePatchBody, { name: '   ' })
+    expectRejected(ProjectSourceDetail, {
+      source: {
+        id: SOURCE_ID,
+        name: 'Notes',
+        kind: 'text',
+        passages: [{ text: 'x' }],
+        path: '/etc/passwd',
+      },
+    })
+    expectRejected(ProjectSourceListResponse, {
+      sources: [{ id: SOURCE_ID, name: 'Notes', kind: 'pdf' }],
+    })
+    expectRejected(ProjectSourceCreateBody, {
+      kind: 'file',
+      name: `../${PROJECT_ID}.txt`,
+      text: 'x',
     })
   })
 })

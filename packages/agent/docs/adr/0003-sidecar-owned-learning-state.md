@@ -18,4 +18,5 @@ Standalone chats must survive app restart, appear in a sidebar, and delete clean
 - **Atomic completed turns**: a successful turn commits user + assistant together before `done`; failed turns leave no phantom user row or provider artifact in the store.
 - **Client model**: gui state is server projection + in-flight stream + draft input only.
 - **Learning tools**: The sidecar offers only the learning tools valid for the current turn. It validates their results before saving and never replays tool arguments into a later provider request. An unfinished problem's prepared solution is not part of the webview projection or the model context.
+- **Practice help**: Hint offers return only an identifier until accepted. Active-problem chat uses structured help instead of streaming prose. Accepted hints and clarifications become durable help events; classification is fixed when the response is submitted.
 - **Hard to reverse**: once clients drop local history, restoring caller-owned transcripts would break persistence and the sidebar contract.

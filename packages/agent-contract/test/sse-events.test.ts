@@ -6,7 +6,9 @@ import {
   ChatDonePayload,
   ChatErrorPayload,
   ChatEvent,
+  ChatHintOfferedPayload,
   ChatPracticePayload,
+  ChatSolutionSeenPayload,
   LoginAuthUrlPayload,
   LoginDeviceCodePayload,
   LoginDonePayload,
@@ -84,6 +86,56 @@ describe('chat SSE events', () => {
     })
   })
 
+  it('round-trips hint-offered without hint text', () => {
+    const sample = {
+      event: 'hint-offered',
+      data: {
+        problemId: '11111111-1111-4111-8111-111111111111',
+        id: '22222222-2222-4222-8222-222222222222',
+      },
+    } as const
+    expectRoundTrip(ChatEvent, sample)
+    expectRoundTrip(ChatHintOfferedPayload, sample.data)
+    expectRejected(ChatHintOfferedPayload, {
+      problemId: sample.data.problemId,
+      id: sample.data.id,
+      text: 'must not appear on the wire',
+    })
+    expectRejected(ChatEvent, {
+      event: 'hint-offered',
+      data: {
+        problemId: sample.data.problemId,
+        id: sample.data.id,
+        text: 'must not appear on the wire',
+      },
+    })
+    expectRejected(ChatEvent, {
+      event: 'hint-offered',
+      data: { id: sample.data.id },
+    })
+  })
+
+  it('round-trips solution-seen with only problemId', () => {
+    const sample = {
+      event: 'solution-seen',
+      data: { problemId: '11111111-1111-4111-8111-111111111111' },
+    } as const
+    expectRoundTrip(ChatEvent, sample)
+    expectRoundTrip(ChatSolutionSeenPayload, sample.data)
+    expectRejected(ChatSolutionSeenPayload, {
+      problemId: sample.data.problemId,
+      text: 'no solution text',
+    })
+    expectRejected(ChatEvent, {
+      event: 'solution-seen',
+      data: { problemId: sample.data.problemId, solution: 'leaked' },
+    })
+    expectRejected(ChatEvent, {
+      event: 'solution-seen',
+      data: {},
+    })
+  })
+
   it('rejects an unknown event name', () => {
     expectRejected(ChatEvent, { event: 'cancel', data: { text: 'x' } })
   })
@@ -119,6 +171,13 @@ describe('chat SSE payload schemas', () => {
     expectRoundTrip(ChatPracticePayload, {
       id: '11111111-1111-4111-8111-111111111111',
       statement: 'State the problem only',
+    })
+    expectRoundTrip(ChatHintOfferedPayload, {
+      problemId: '11111111-1111-4111-8111-111111111111',
+      id: '22222222-2222-4222-8222-222222222222',
+    })
+    expectRoundTrip(ChatSolutionSeenPayload, {
+      problemId: '11111111-1111-4111-8111-111111111111',
     })
   })
 })

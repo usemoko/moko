@@ -147,6 +147,74 @@ describe('PracticeFocus active controls', () => {
     })
   })
 
+  it('saves draft via Get help without submitting', async () => {
+    const onAction = vi.fn(async () => undefined)
+    render(
+      <PracticeFocus
+        problem={activeProblem()}
+        busy={false}
+        onStart={vi.fn()}
+        onAction={onAction}
+        onBack={vi.fn()}
+      />,
+    )
+
+    const box = screen.getByRole('textbox', { name: 'Your response and reasoning' })
+    fireEvent.change(box, { target: { value: 'need a clarifying question' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Get help' }))
+
+    await waitFor(() => {
+      expect(onAction).toHaveBeenCalledWith(PROBLEM_ID, {
+        action: 'save-draft',
+        draft: 'need a clarifying question',
+      } satisfies PracticeAction)
+    })
+  })
+
+  it('lists accepted help events and skips without solution', async () => {
+    const onAction = vi.fn(async () => undefined)
+    const { rerender } = render(
+      <PracticeFocus
+        problem={activeProblem({
+          help: [
+            {
+              kind: 'clarification',
+              text: 'Assume single-region quorum.',
+              createdAt: CREATED_AT,
+            },
+            { kind: 'hint', text: 'Think about lag windows.', createdAt: CREATED_AT + 1 },
+          ],
+        } as PracticeProblem)}
+        busy={false}
+        onStart={vi.fn()}
+        onAction={onAction}
+        onBack={vi.fn()}
+      />,
+    )
+
+    const help = screen.getByRole('region', { name: 'Help so far' })
+    expect(within(help).getByText('Assume single-region quorum.')).toBeTruthy()
+    expect(within(help).getByText('Think about lag windows.')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Skip practice' }))
+    await waitFor(() => {
+      expect(onAction).toHaveBeenCalledWith(PROBLEM_ID, { action: 'skip' })
+    })
+
+    rerender(
+      <PracticeFocus
+        problem={activeProblem({ status: 'skipped' } as PracticeProblem)}
+        busy={false}
+        onStart={vi.fn()}
+        onAction={vi.fn()}
+        onBack={vi.fn()}
+      />,
+    )
+    expect(screen.queryByLabelText('Solution')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try a fresh problem' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Start a problem' })).toBeTruthy()
+  })
+
   it('keeps draft text when leave fails', async () => {
     const onAction = vi.fn(async () => {
       throw new Error('sidecar unavailable')
@@ -257,6 +325,28 @@ describe('PracticeFocus left / revealed / submitted', () => {
     expect(onBack).toHaveBeenCalledTimes(1)
   })
 
+  it('shows Assisted attempt classification', () => {
+    render(
+      <PracticeFocus
+        problem={activeProblem({
+          status: 'submitted',
+          solution: 'Prepared solution text.',
+          attempt: {
+            id: 'att-2',
+            response: 'With the lag hint',
+            classification: 'assisted',
+          },
+        } as PracticeProblem)}
+        busy={false}
+        onStart={vi.fn()}
+        onAction={vi.fn()}
+        onBack={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByText('Assisted attempt')).toBeTruthy()
+  })
+
   it('busy disables primary controls', () => {
     render(
       <PracticeFocus
@@ -314,12 +404,12 @@ describe('Chat practice Focus reachability', () => {
   }
 
   beforeEach(() => {
-    setAgentAuthState({ status: 'loading' })
+    setAgentAuthState({ status: 'unknown', accounts: [], reLogin: [] })
   })
 
   afterEach(() => {
     vi.unstubAllGlobals()
-    setAgentAuthState({ status: 'loading' })
+    setAgentAuthState({ status: 'unknown', accounts: [], reLogin: [] })
   })
 
   it('keeps the Focus draft through Leave and Resume without allowing a chat switch', async () => {
@@ -443,5 +533,203 @@ describe('Chat practice Focus reachability', () => {
       name: 'Your response and reasoning',
     })
     expect(resumedBox.value).toBe('saved for later')
+  })
+
+  it('Get help saves draft then returns to chat without sending a turn', async () => {
+    let problem: PracticeProblem | null = activeProblem({
+      draft: '',
+      statement: 'Name two causes of stale reads across replicas.',
+    })
+    const practicePosts: unknown[] = []
+    let chatPosts = 0
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = pathOf(input)
+      const method = methodOf(input, init)
+      const parsed = bodyOf(input, init)
+
+      if (path === '/auth/status' && method === 'GET') {
+        return jsonResponse({ accounts: [ACCOUNT], reLogin: [], selection: SELECTION })
+      }
+      if (path === '/auth/providers' && method === 'GET') {
+        return jsonResponse({
+          providers: [{ id: 'anthropic', name: 'Claude', authTypes: ['oauth', 'api_key'] }],
+        })
+      }
+      if (path === '/auth/models' && method === 'GET') {
+        return jsonResponse({
+          providers: [
+            {
+              provider: 'anthropic',
+              models: [{ id: 'claude-sonnet-4-5', name: 'Claude Sonnet 4.5' }],
+            },
+          ],
+        })
+      }
+      if (path === '/projects' && method === 'GET') {
+        return jsonResponse({ projects: [] })
+      }
+      if (path === '/chats' && method === 'GET') {
+        return jsonResponse({
+          chats: [{ id: CHAT_ID, title: 'Replicas', createdAt: CREATED_AT }],
+        })
+      }
+      if (path === `/chats/${CHAT_ID}` && method === 'GET') {
+        return jsonResponse({
+          chat: { id: CHAT_ID, title: 'Replicas', createdAt: CREATED_AT },
+          messages: [{ role: 'user', text: 'hi', createdAt: CREATED_AT }],
+        })
+      }
+      if (path === `/chats/${CHAT_ID}/practice` && method === 'GET') {
+        return jsonResponse({ problem })
+      }
+      if (path === '/chat' && method === 'POST') {
+        chatPosts += 1
+        return jsonResponse({ error: 'unexpected chat turn' }, 500)
+      }
+      const actionMatch = /^\/chats\/([^/]+)\/practice\/([^/]+)$/.exec(path)
+      if (actionMatch && method === 'POST') {
+        practicePosts.push(parsed)
+        const action = parsed as PracticeAction
+        if (action.action === 'save-draft' && problem) {
+          problem = { ...problem, draft: action.draft, status: 'active' }
+          return jsonResponse(problem)
+        }
+        return jsonResponse(problem)
+      }
+
+      return jsonResponse({ error: `unhandled ${method} ${path}` }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    await refreshAgentAuth()
+
+    render(<Chat />)
+
+    const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Replicas' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Practice' })).toBeTruthy()
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Practice' }))
+
+    const focus = await screen.findByTestId('practice-focus')
+    const box = within(focus).getByRole('textbox', { name: 'Your response and reasoning' })
+    fireEvent.change(box, { target: { value: 'draft before help' } })
+    fireEvent.click(within(focus).getByRole('button', { name: 'Get help' }))
+
+    await waitFor(() => {
+      expect(practicePosts).toContainEqual({ action: 'save-draft', draft: 'draft before help' })
+    })
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('practice-focus')).toBeNull()
+    })
+    expect(chatPosts).toBe(0)
+    expect(screen.getByRole('button', { name: 'Practice' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Practice' }))
+    const returned = await screen.findByTestId('practice-focus')
+    const returnedBox = within(returned).getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Your response and reasoning',
+    })
+    expect(returnedBox.value).toBe('draft before help')
+  })
+
+  it('returning to the same chat from Sources keeps the composer draft', async () => {
+    const PROJECT_ID = '880e8400-e29b-41d4-a716-446655440088'
+    const projectChatId = '550e8400-e29b-41d4-a716-446655440002'
+    let chatGets = 0
+
+    const project = {
+      id: PROJECT_ID,
+      title: 'Trees',
+      goal: 'Learn trees',
+      path: ['Start'],
+      nextStep: 'Start',
+      createdAt: CREATED_AT,
+      goalHistory: [],
+    }
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = pathOf(input)
+      const method = methodOf(input, init)
+
+      if (path === '/auth/status' && method === 'GET') {
+        return jsonResponse({ accounts: [ACCOUNT], reLogin: [], selection: SELECTION })
+      }
+      if (path === '/auth/providers' && method === 'GET') {
+        return jsonResponse({
+          providers: [{ id: 'anthropic', name: 'Claude', authTypes: ['oauth', 'api_key'] }],
+        })
+      }
+      if (path === '/auth/models' && method === 'GET') {
+        return jsonResponse({
+          providers: [
+            {
+              provider: 'anthropic',
+              models: [{ id: 'claude-sonnet-4-5', name: 'Claude Sonnet 4.5' }],
+            },
+          ],
+        })
+      }
+      if (path === '/projects' && method === 'GET') {
+        return jsonResponse({ projects: [project] })
+      }
+      if (path === '/chats' && method === 'GET') {
+        return jsonResponse({
+          chats: [
+            {
+              id: projectChatId,
+              title: 'Project chat',
+              createdAt: CREATED_AT,
+              projectId: PROJECT_ID,
+            },
+          ],
+        })
+      }
+      if (path === `/chats/${projectChatId}` && method === 'GET') {
+        chatGets += 1
+        return jsonResponse({
+          chat: {
+            id: projectChatId,
+            title: 'Project chat',
+            createdAt: CREATED_AT,
+            projectId: PROJECT_ID,
+          },
+          messages: [],
+        })
+      }
+      if (path === `/projects/${PROJECT_ID}/sources` && method === 'GET') {
+        return jsonResponse({ sources: [] })
+      }
+
+      return jsonResponse({ error: `unhandled ${method} ${path}` }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    await refreshAgentAuth()
+
+    render(<Chat />)
+
+    const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Project chat' }))
+
+    const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message' })
+    fireEvent.change(box, { target: { value: 'keep this draft' } })
+    expect(chatGets).toBe(1)
+
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Actions for Trees' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Sources' }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('project-sources')).toBeTruthy()
+    })
+    expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull()
+
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Project chat' }))
+
+    const restored = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message' })
+    expect(restored.value).toBe('keep this draft')
+    expect(chatGets).toBe(1)
   })
 })

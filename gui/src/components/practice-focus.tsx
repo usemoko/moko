@@ -7,9 +7,9 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, RefObject } from 'react'
 
 /**
- * Focus practice surface (ticket #87): controlled problem view for leave /
- * resume / reveal / submit. Parent owns server state; this holds the
- * in-progress draft and empty-submit recovery. Feedback stays in chat.
+ * Focus practice surface (tickets #87–#88): controlled problem view for leave /
+ * resume / reveal / submit / help / skip. Parent owns server state; this holds
+ * the in-progress draft and empty-submit recovery. Feedback stays in chat.
  */
 
 interface PracticeFocusProps {
@@ -32,11 +32,22 @@ function statusLabel(status: PracticeProblem['status']): string {
       return 'Solution shown'
     case 'submitted':
       return 'Submitted'
+    case 'skipped':
+      return 'Skipped'
     default: {
       const exhaustive: never = status
       return exhaustive
     }
   }
+}
+
+function attemptLabel(problem: PracticeProblem): string | null {
+  if (problem.attempt) {
+    return problem.attempt.classification === 'assisted'
+      ? 'Assisted attempt'
+      : 'Independent attempt'
+  }
+  return null
 }
 
 function ResponseField({
@@ -89,6 +100,8 @@ function PracticeFocus({ problem, busy, onStart, onAction, onBack }: PracticeFoc
   const [error, setError] = useState('')
   const [actionError, setActionError] = useState('')
   const problemId = problem?.id
+  const helpEvents =
+    problem && 'help' in problem && Array.isArray(problem.help) ? problem.help : undefined
 
   useEffect(() => {
     setDraft(problem?.draft ?? '')
@@ -104,7 +117,7 @@ function PracticeFocus({ problem, busy, onStart, onAction, onBack }: PracticeFoc
     try {
       await onAction(problem.id, action)
     } catch (caught) {
-      // Keep local draft on failure so leave/submit does not wipe work.
+      // Keep local draft on failure so leave/submit/help does not wipe work.
       setActionError(caught instanceof Error ? caught.message : String(caught))
     }
   }
@@ -124,9 +137,24 @@ function PracticeFocus({ problem, busy, onStart, onAction, onBack }: PracticeFoc
   }
 
   const left = problem?.status === 'left'
-  const locked = problem?.status === 'revealed' || problem?.status === 'submitted'
-  const showSolution = locked && problem !== null && typeof problem.solution === 'string'
-  const title = problem === null ? 'Practice' : left ? 'Practice paused' : 'Practice problem'
+  const skipped = problem?.status === 'skipped'
+  const locked =
+    problem?.status === 'revealed' ||
+    problem?.status === 'submitted' ||
+    problem?.status === 'skipped'
+  const showSolution =
+    problem !== null &&
+    (problem.status === 'revealed' || problem.status === 'submitted') &&
+    typeof problem.solution === 'string'
+  const attempt = problem !== null ? attemptLabel(problem) : null
+  const title =
+    problem === null
+      ? 'Practice'
+      : left
+        ? 'Practice paused'
+        : skipped
+          ? 'Practice skipped'
+          : 'Practice problem'
   const description =
     problem === null
       ? 'Get a fresh problem when you are ready.'
@@ -136,7 +164,9 @@ function PracticeFocus({ problem, busy, onStart, onAction, onBack }: PracticeFoc
           ? 'Reasoning requested — solution stays hidden until you submit or reveal.'
           : problem.status === 'revealed'
             ? 'Solution revealed. This cannot count as an independent attempt.'
-            : 'Attempt recorded.'
+            : problem.status === 'skipped'
+              ? 'Skipped. Solution stays hidden. Start a fresh problem when you want one.'
+              : 'Attempt recorded.'
 
   return (
     <Card aria-labelledby={titleId} data-testid="practice-focus">
@@ -146,7 +176,7 @@ function PracticeFocus({ problem, busy, onStart, onAction, onBack }: PracticeFoc
             <Badge
               variant={problem.status === 'submitted' || problem.attempt ? 'secondary' : 'outline'}
             >
-              {problem.attempt ? 'Independent attempt' : statusLabel(problem.status)}
+              {attempt ?? statusLabel(problem.status)}
             </Badge>
           </div>
         ) : undefined}
@@ -187,9 +217,34 @@ function PracticeFocus({ problem, busy, onStart, onAction, onBack }: PracticeFoc
               Back to chat
             </Button>
           </div>
+        ) : skipped ? (
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" disabled={busy} onClick={onStart}>
+              Start a problem
+            </Button>
+            <Button type="button" variant="ghost" disabled={busy} onClick={onBack}>
+              Back to chat
+            </Button>
+          </div>
         ) : (
           <>
             <p className="practice-problem whitespace-pre-wrap">{problem.statement}</p>
+
+            {helpEvents !== undefined && helpEvents.length > 0 ? (
+              <section className="mt-4 space-y-2" aria-label="Help so far">
+                <h3>Help so far</h3>
+                <ul className="space-y-2">
+                  {helpEvents.map((event, index) => (
+                    <li key={`${event.kind}-${event.createdAt}-${index}`}>
+                      <Badge variant="outline">
+                        {event.kind === 'hint' ? 'Hint' : 'Clarification'}
+                      </Badge>
+                      <p className="mt-1 whitespace-pre-wrap">{event.text}</p>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : undefined}
 
             {showSolution ? (
               <section className="mt-4" aria-label="Solution">
@@ -216,6 +271,16 @@ function PracticeFocus({ problem, busy, onStart, onAction, onBack }: PracticeFoc
                   </Button>
                   <Button
                     type="button"
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      void runAction({ action: 'save-draft', draft })
+                    }}
+                  >
+                    Get help
+                  </Button>
+                  <Button
+                    type="button"
                     variant="outline"
                     disabled={busy}
                     onClick={() => {
@@ -223,6 +288,16 @@ function PracticeFocus({ problem, busy, onStart, onAction, onBack }: PracticeFoc
                     }}
                   >
                     Reveal solution
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => {
+                      void runAction({ action: 'solution-seen' })
+                    }}
+                  >
+                    Mark solution seen
                   </Button>
                   <Button
                     type="button"
@@ -234,11 +309,21 @@ function PracticeFocus({ problem, busy, onStart, onAction, onBack }: PracticeFoc
                   >
                     Leave problem
                   </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => {
+                      void runAction({ action: 'skip' })
+                    }}
+                  >
+                    Skip practice
+                  </Button>
                 </div>
               </form>
             ) : undefined}
 
-            {locked ? (
+            {locked && !skipped ? (
               <div className="mt-4 flex flex-wrap gap-2">
                 <Button type="button" disabled={busy} onClick={onStart}>
                   Try a fresh problem
