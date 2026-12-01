@@ -5,7 +5,6 @@
   "type": "module",
   "scripts": {
     "ready": "vp check && pnpm run lint:filenames && vp run -r check-types && vp run -r test && vp run -r build",
-    "dev": "pnpm run dev:agent & agent_pid=$!; trap 'kill $agent_pid 2>/dev/null' EXIT INT TERM; pnpm run dev:gui",
     "dev:gui": "vp run @moko/gui#tauri dev",
     "dev:agent": "pnpm --filter @moko/agent dev",
     "build:gui": "vp run @moko/gui#tauri build",

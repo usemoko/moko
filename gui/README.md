@@ -1,6 +1,6 @@
 # Moko desktop
 
-Run `pnpm dev` from the repository root to start the local agent and desktop app.
+Run `vpr dev` from the repository root to start the local agent and desktop app.
 Use the sidebar to start a Standalone chat or create a Project. Review the
 draft goal, path, and next step before creating a Project. Use its folder
 menu to edit the plan, open Sources, or delete the Project and its chats.
