@@ -5,7 +5,8 @@
  * credential-row contract and its transactional writes, trimmed of cache,
  * blocks, refresh leases, usage tables, and broker-mirror machinery. The
  * active-selection get/set pair is a moko addition (upstream has no
- * active-model concept in the store).
+ * active-model concept in the store). Grounding-block flags (#97) are
+ * account-owned durable settings, not soft-delete of the credential.
  */
 
 import type { ReLoginAccount } from './credential/re-login.js'
@@ -50,6 +51,24 @@ interface AuthCredentialStore {
   setActiveSelection: (selection: ActiveSelection) => void
   /** Remove the persisted active model selection (no usable account left). */
   clearActiveSelection: () => void
+  /**
+   * Mark one public account key unable to receive Project-source excerpts
+   * after terminal SIWC subscription-sharing rejection. Durable across
+   * reopen. Does not disable chat, login, or selection.
+   *
+   * @param {string} provider - provider id.
+   * @param {string} accountKey - public account key.
+   * @returns {void}
+   */
+  markGroundingIneligible: (provider: string, accountKey: string) => void
+  /**
+   * Whether the account is durably blocked from Project-source excerpts.
+   *
+   * @param {string} provider - provider id.
+   * @param {string} accountKey - public account key.
+   * @returns {boolean} true when blocked.
+   */
+  isGroundingIneligible: (provider: string, accountKey: string) => boolean
 }
 
 export type { AuthCredentialStore, ReLoginAccount }

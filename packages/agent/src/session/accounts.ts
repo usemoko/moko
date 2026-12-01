@@ -1,7 +1,8 @@
 import type { Credential } from '@earendil-works/pi-ai'
 import { credentialAccountKey } from '@moko/agent-auth'
-import type { AuthCredential, StoredAuthCredential } from '@moko/agent-auth'
+import type { AuthCredential, AuthCredentialStore, StoredAuthCredential } from '@moko/agent-auth'
 
+import { isGroundingEligible } from '../grounding/policy.js'
 import { defaultModelId, modelsForAccount } from './catalog.js'
 import { swapIntoSlot } from './turn.js'
 import type { ProviderAccount, SessionContext } from './types.js'
@@ -20,17 +21,49 @@ function accountKeyOf(row: StoredAuthCredential): string {
   return credentialAccountKey(row.provider, row.credential)
 }
 
-function toProviderAccount(row: StoredAuthCredential): ProviderAccount {
-  const { credential } = row
-  if (credential.type === 'api_key') {
-    return { provider: row.provider, type: 'api_key', key: accountKeyOf(row) }
+/**
+ * Marks one account unable to receive Project-source excerpts after a
+ * terminal SIWC subscription-sharing rejection. Chat and login stay up;
+ * selection is unchanged. Later `/auth/status` reports
+ * `groundingEligible: false` for this account, including after store reopen.
+ *
+ * @param {AuthCredentialStore} store - credential store
+ * @param {string} provider - provider id
+ * @param {string} account - public account key
+ * @returns {void}
+ */
+function markAccountGroundingIneligible(
+  store: AuthCredentialStore,
+  provider: string,
+  account: string,
+): void {
+  store.markGroundingIneligible(provider, account)
+}
+
+function toProviderAccount(
+  row: StoredAuthCredential,
+  store?: AuthCredentialStore,
+): ProviderAccount {
+  const key = accountKeyOf(row)
+  const baseEligible = isGroundingEligible(row.provider, row.credential.type)
+  const blocked = store !== undefined && store.isGroundingIneligible(row.provider, key)
+  const groundingEligible = baseEligible && !blocked
+
+  if (row.credential.type === 'api_key') {
+    return {
+      provider: row.provider,
+      type: 'api_key',
+      key,
+      groundingEligible,
+    }
   }
   return {
     provider: row.provider,
     type: 'oauth',
-    key: accountKeyOf(row),
-    ...(credential.email ? { email: credential.email } : {}),
-    ...(credential.orgName ? { orgName: credential.orgName } : {}),
+    key,
+    groundingEligible,
+    ...(row.credential.email ? { email: row.credential.email } : {}),
+    ...(row.credential.orgName ? { orgName: row.credential.orgName } : {}),
   }
 }
 
@@ -100,7 +133,9 @@ async function fallbackSelection(
 // Active (not disabled) provider accounts, secret-free.
 function listAccounts(ctx: SessionContext): Promise<ProviderAccount[]> {
   return Promise.resolve(
-    ctx.credentialStore.listAuthCredentials().map((row) => toProviderAccount(row)),
+    ctx.credentialStore
+      .listAuthCredentials()
+      .map((row) => toProviderAccount(row, ctx.credentialStore)),
   )
 }
 
@@ -175,6 +210,7 @@ export {
   findAccountRow,
   findStoredRow,
   listAccounts,
+  markAccountGroundingIneligible,
   stillActive,
   toProviderAccount,
 }

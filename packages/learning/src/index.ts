@@ -1,9 +1,10 @@
 /**
- * Sidecar-owned learning store (#85–#88, #92, #94): Projects, Standalone chats,
- * messages, practice (help/hints/skip), teaching checks, project sources on
- * private `node:sqlite`, separate from credentials. Path:
- * `MOKO_LEARNING_STORE_PATH` or app-data `learning.db`. Schema via
- * `user_version` (v1 chats → v2 projects/practice → v3 help/skip → v4 sources).
+ * Sidecar-owned learning store (#85–#88, #90, #92, #94, #97): Projects,
+ * Standalone chats, messages, practice, Focus, teaching checks, project
+ * sources, and grounding confirmations on private `node:sqlite`, separate
+ * from credentials. Path: `MOKO_LEARNING_STORE_PATH` or app-data `learning.db`.
+ * Schema via `user_version` (v1 chats → v4 sources → v5 source imports →
+ * v6 Focus → v7 grounding → v8 message grounding).
  */
 
 import { randomUUID } from 'node:crypto'
@@ -24,11 +25,19 @@ import type {
   ProjectPlan,
 } from '@moko/agent-contract'
 
-import { createProjectSources, migrateProjectSources } from './project-sources.js'
+import { createFocusStore, migrateFocus } from './focus.js'
+import type { FocusStore } from './focus.js'
+import { createGroundingStore, migrateGrounding } from './grounding.js'
+import type { GroundingStore } from './grounding.js'
+import {
+  createProjectSources,
+  migrateProjectSourceImports,
+  migrateProjectSources,
+} from './project-sources.js'
 import type { ProjectSources } from './project-sources.js'
 
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
-const LEARNING_SCHEMA_VERSION = 4
+const LEARNING_SCHEMA_VERSION = 8
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -231,6 +240,18 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   (db) => {
     migrateProjectSources(db)
   },
+  (db) => {
+    migrateProjectSourceImports(db)
+  },
+  (db) => {
+    migrateFocus(db)
+  },
+  (db) => {
+    migrateGrounding(db)
+  },
+  (db) => {
+    db.exec('ALTER TABLE messages ADD COLUMN grounding TEXT')
+  },
 ]
 
 // Hold one write lock for the whole migration ladder: concurrent openers
@@ -318,6 +339,7 @@ interface MessageRow {
   provider: string | null
   account: string | null
   model: string | null
+  grounding: string | null
 }
 
 interface ProjectRow {
@@ -362,6 +384,13 @@ function toChatSummary(row: ChatRow): ChatSummary {
   } as ChatSummary
 }
 
+function parseMessageGrounding(raw: string | null): ChatDonePayload['grounding'] | undefined {
+  if (raw === null || raw === '') {
+    return undefined
+  }
+  return JSON.parse(raw) as ChatDonePayload['grounding']
+}
+
 function toChatMessage(row: MessageRow): ChatMessage {
   if (row.role === 'user') {
     return { role: 'user', text: row.text, createdAt: row.created_at }
@@ -369,6 +398,7 @@ function toChatMessage(row: MessageRow): ChatMessage {
   if (row.provider === null || row.account === null || row.model === null) {
     throw new Error('assistant message missing provider/account/model attribution')
   }
+  const grounding = parseMessageGrounding(row.grounding)
   return {
     role: 'assistant',
     text: row.text,
@@ -376,6 +406,7 @@ function toChatMessage(row: MessageRow): ChatMessage {
     provider: row.provider,
     account: row.account,
     model: row.model,
+    ...(grounding !== undefined ? { grounding } : {}),
   }
 }
 
@@ -449,6 +480,8 @@ function toPracticeProblem(
 
 interface LearningStore {
   readonly sources: ProjectSources
+  readonly focus: FocusStore
+  readonly grounding: GroundingStore
   close(): void
   listChats(): ChatSummary[]
   createChat(projectId?: string): ChatSummary
@@ -482,10 +515,14 @@ interface LearningStore {
 class SqliteLearningStore implements LearningStore {
   readonly #db: DatabaseSync
   readonly sources: ProjectSources
+  readonly focus: FocusStore
+  readonly grounding: GroundingStore
 
   private constructor(db: DatabaseSync) {
     this.#db = db
     this.sources = createProjectSources(db)
+    this.focus = createFocusStore(db)
+    this.grounding = createGroundingStore(db)
   }
 
   static open(dbPath: string = learningStorePath()): SqliteLearningStore {
@@ -532,7 +569,7 @@ class SqliteLearningStore implements LearningStore {
     if (chat === undefined) return undefined
     const rows = this.#db
       .prepare(
-        'SELECT role, text, created_at, provider, account, model FROM messages WHERE chat_id = ? ORDER BY id ASC',
+        'SELECT role, text, created_at, provider, account, model, grounding FROM messages WHERE chat_id = ? ORDER BY id ASC',
       )
       .all(chatId) as unknown as MessageRow[]
     const learning = this.#teachingStateFor(chatId)
@@ -584,14 +621,24 @@ class SqliteLearningStore implements LearningStore {
         const now = Date.now()
         this.#db
           .prepare(
-            'INSERT INTO messages (chat_id, role, text, created_at, provider, account, model) VALUES (?, ?, ?, ?, NULL, NULL, NULL)',
+            'INSERT INTO messages (chat_id, role, text, created_at, provider, account, model, grounding) VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL)',
           )
           .run(chatId, 'user', text, now)
+        const groundingJson = reply.grounding === undefined ? null : JSON.stringify(reply.grounding)
         this.#db
           .prepare(
-            'INSERT INTO messages (chat_id, role, text, created_at, provider, account, model) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO messages (chat_id, role, text, created_at, provider, account, model, grounding) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
           )
-          .run(chatId, 'assistant', reply.text, now, reply.provider, reply.account, reply.model)
+          .run(
+            chatId,
+            'assistant',
+            reply.text,
+            now,
+            reply.provider,
+            reply.account,
+            reply.model,
+            groundingJson,
+          )
 
         for (const effect of list) {
           if (

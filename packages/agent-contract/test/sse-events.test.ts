@@ -243,6 +243,7 @@ describe('login SSE events', () => {
           key: 'acct-1',
           email: 'user@example.com',
           orgName: 'Acme',
+          groundingEligible: false,
         },
       },
     } as const

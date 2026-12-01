@@ -1,7 +1,7 @@
 import { Agent } from '@earendil-works/pi-agent-core'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { Api, Credential, Message, Model } from '@earendil-works/pi-ai'
-import type { ChatDonePayload, ChatMessage } from '@moko/agent-contract'
+import type { ChatDoneGrounding, ChatDonePayload, ChatMessage } from '@moko/agent-contract'
 import {
   ChatDeltaPayload,
   ChatDonePayload as ChatDoneSchema,
@@ -15,6 +15,7 @@ import type { TeachingTurnMode } from '@moko/learning/teaching'
 import type { SSEStreamingApi } from 'hono/streaming'
 
 import type { ActiveModelSelection, AgentSession } from '../../session.js'
+import { markAccountGroundingIneligible } from '../../session/accounts.js'
 import { checked } from '../shared.js'
 import { createLearningRunState, toolsForMode } from './learning-tools.js'
 import type { LearningRunState } from './learning-tools.js'
@@ -58,6 +59,8 @@ interface TurnContext {
   expectedAttemptId?: string
   /** Help turns bind tools to this unfinished problem id. */
   problemId?: string
+  /** Project grounding label for done when this turn was gated/grounded. */
+  grounding?: ChatDoneGrounding
 }
 
 type TurnResult =
@@ -150,7 +153,13 @@ async function writeDone(
   practice: { id: string; statement: string } | undefined,
 ): Promise<void> {
   const { provider, account, model } = ctx.selection
-  const payload = checked(ChatDoneSchema, { text, provider, account, model })
+  const payload = checked(ChatDoneSchema, {
+    text,
+    provider,
+    account,
+    model,
+    ...(ctx.grounding !== undefined ? { grounding: ctx.grounding } : {}),
+  })
   const persistError = ctx.persistCompletedTurn(payload, effects)
   if (persistError !== undefined) {
     await writeError(ctx.stream, persistError)
@@ -233,10 +242,9 @@ function turnOutcome(message: AgentMessage, siwc: boolean, run: LearningRunState
     if (isAuthFailure(detail)) {
       return { outcome: 'auth-expired', message: detail }
     }
-    return {
-      outcome: 'error',
-      message: safeErrorMessage(run.mode, detail),
-    }
+    // Keep the raw provider message: SIWC terminal detection runs before
+    // safeErrorMessage at the stream boundary for every turn kind.
+    return { outcome: 'error', message: detail }
   }
   // SIWC length stop is not a successful completion on the Responses route.
   if (siwc && message.stopReason === 'length') {
@@ -378,6 +386,24 @@ async function refreshAfterAuthFailure(ctx: TurnContext): Promise<boolean> {
   }
 }
 
+/**
+ * Terminal SIWC subscription-sharing rejection: keep the account for chat,
+ * but block Project-source excerpts on later turns.
+ */
+function markGroundingIfSiwcTerminal(ctx: TurnContext, message: string): void {
+  if (!message.includes('subscription_sharing_user_not_eligible')) return
+  markAccountGroundingIneligible(
+    ctx.session.credentialStore,
+    ctx.selection.provider,
+    ctx.selection.account,
+  )
+}
+
+async function emitTerminalError(ctx: TurnContext, rawMessage: string): Promise<void> {
+  markGroundingIfSiwcTerminal(ctx, rawMessage)
+  await writeError(ctx.stream, safeErrorMessage(ctx.mode, rawMessage))
+}
+
 async function retryOnce(ctx: TurnContext): Promise<void> {
   // runTurn builds a fresh LearningRunState; prior attempt effects are gone.
   const retry = await runTurn(ctx)
@@ -386,7 +412,7 @@ async function retryOnce(ctx: TurnContext): Promise<void> {
   } else if (retry.outcome === 'auth-expired') {
     await writeError(ctx.stream, 'provider credential is still rejected after refresh')
   } else {
-    await writeError(ctx.stream, safeErrorMessage(ctx.mode, retry.message))
+    await emitTerminalError(ctx, retry.message)
   }
 }
 
@@ -395,9 +421,9 @@ async function streamChat(ctx: TurnContext): Promise<void> {
   if (first.outcome === 'done') {
     await writeDone(ctx, first.text, first.effects, first.practice)
   } else if (first.outcome === 'error') {
-    await writeError(ctx.stream, safeErrorMessage(ctx.mode, first.message))
+    await emitTerminalError(ctx, first.message)
   } else if (ctx.credential.type !== 'oauth') {
-    await writeError(ctx.stream, safeErrorMessage(ctx.mode, first.message))
+    await emitTerminalError(ctx, first.message)
   } else if (await refreshAfterAuthFailure(ctx)) {
     await retryOnce(ctx)
   }

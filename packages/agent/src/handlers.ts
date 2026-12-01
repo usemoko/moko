@@ -2,6 +2,8 @@ import { HealthResponse } from '@moko/agent-contract'
 
 import { createAuthHandlers } from './routes/auth.js'
 import { createChatHandlers } from './routes/chat.js'
+import { createFocusHandlers } from './routes/focus.js'
+import { createGroundingHandlers } from './routes/grounding.js'
 import { createProjectSourceHandlers } from './routes/project-sources.js'
 import { createProjectHandlers } from './routes/projects.js'
 import { checked, factory } from './routes/shared.js'
@@ -16,16 +18,18 @@ import type { AgentServices } from './services.js'
  * preserves the app's full type for the gui's typed client.
  *
  * @param {AgentServices} services - the shared per-process services
- * @returns the health, chat (+ practice), auth, projects, and sources handlers
+ * @returns health, chat (+ practice), focus, auth, projects, sources, grounding
  */
 function createHandlers(services: AgentServices) {
   const { session, login, learning } = services
   return {
     health: factory.createHandlers((c) => c.json(checked(HealthResponse, { ok: true }))),
     chat: createChatHandlers(session, learning),
+    focus: createFocusHandlers(session, learning),
     auth: createAuthHandlers(session, login),
     projects: createProjectHandlers(session, learning),
     sources: createProjectSourceHandlers(learning),
+    grounding: createGroundingHandlers(learning),
   }
 }
 

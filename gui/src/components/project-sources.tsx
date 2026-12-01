@@ -1,9 +1,14 @@
+import type {
+  ProjectSource,
+  ProjectSourceCreateBody,
+  ProjectSourceMetadata,
+  ProjectSourcePartialPreview,
+  ProjectSourcePatchBody,
+} from '@moko/agent-contract/project-sources'
 import {
   ProjectSourceDetail,
-  type ProjectSource,
-  type ProjectSourceCreateBody,
-  type ProjectSourceMetadata,
-  type ProjectSourcePatchBody,
+  ProjectSourceListResponse,
+  ProjectSourcePartialPreview as ProjectSourcePartialPreviewSchema,
 } from '@moko/agent-contract/project-sources'
 import {
   AlertDialog,
@@ -23,14 +28,18 @@ import { Textarea } from '@moko/ui/components/textarea'
 import { useCallback, useEffect, useId, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 
+import { accountLabel, type ProviderAccount } from '../lib/agent-auth'
 import { agentClient, ensureOk, sidecarError } from '../lib/agent-client'
 import type { Project } from '../lib/chat'
+import { useAgentAuthSnapshot } from './use-agent-auth/snapshot'
 
 /**
- * Project Sources (ticket #94): list / add / open / rename / replace / remove.
- * Paste or one selected .txt/.md/.markdown file (read once; File not kept).
- * JSON routes use status checks so hono ClientResponse success payloads infer
- * (same pattern as getChat / nested createChat).
+ * Project Sources (#94/#95/#96/#97 UI): list / add / open / rename / replace /
+ * remove, URL fetch + on-demand refresh, PDF partial review, and the
+ * eligible-account notice from auth status. No automatic URL refresh.
+ *
+ * PDF replace: POST create with `replaceSourceId`; confirm may repeat it.
+ * PATCH is rename or text/file replace only.
  */
 
 interface ProjectSourcesProps {
@@ -38,17 +47,28 @@ interface ProjectSourcesProps {
   onBack: () => void
 }
 
-const SOURCE_FILE_ACCEPT = '.txt,.md,.markdown,text/plain,text/markdown'
-
-const routes = agentClient.projects[':projectId'].sources
-
 type FormMode =
   | { kind: 'create' }
   | { kind: 'rename'; source: ProjectSource }
   | { kind: 'replace'; source: ProjectSource }
 
+/** PDF create body (optional replaceSourceId for in-place replace). */
+type PdfSourceBody = Extract<ProjectSourceCreateBody, { kind: 'pdf' }>
+
+const SOURCE_FILE_ACCEPT = '.txt,.md,.markdown,.pdf,text/plain,text/markdown,application/pdf'
+
+const routes = agentClient.projects[':projectId'].sources
+
 function metaOf(source: ProjectSource): ProjectSourceMetadata {
-  return { id: source.id, name: source.name, kind: source.kind }
+  const { id, name, kind, originUrl, fetchedAt, unreadablePages } = source
+  return {
+    id,
+    name,
+    kind,
+    ...(originUrl === undefined ? {} : { originUrl }),
+    ...(fetchedAt === undefined ? {} : { fetchedAt }),
+    ...(unreadablePages === undefined ? {} : { unreadablePages }),
+  }
 }
 
 function upsertSource(
@@ -58,39 +78,92 @@ function upsertSource(
   const row = metaOf(source)
   const index = list.findIndex((item) => item.id === row.id)
   if (index < 0) {
-    // API lists ASC by createdAt; append so local order matches a reload.
     return [...list, row]
   }
   return list.map((item, i) => (i === index ? row : item))
 }
 
+function isPartialPreview(value: unknown): value is ProjectSourcePartialPreview {
+  return !!value && typeof value === 'object' && 'previewId' in value && !('source' in value)
+}
+
 async function listSources(projectId: string): Promise<ProjectSourceMetadata[]> {
   const response = await routes.$get({ param: { projectId } })
   if (response.status !== 200) throw await sidecarError(response)
-  return (await response.json()).sources
+  return ProjectSourceListResponse.assert(await response.json()).sources
 }
 
 async function getSource(projectId: string, sourceId: string): Promise<ProjectSource> {
   const response = await routes[':sourceId'].$get({ param: { projectId, sourceId } })
   if (response.status !== 200) throw await sidecarError(response)
-  return (await response.json()).source
+  return ProjectSourceDetail.assert(await response.json()).source
 }
 
-/** Create (201) or patch (200); returns the detail source. */
-async function saveSource(
-  projectId: string,
-  input:
-    | { mode: 'create'; body: ProjectSourceCreateBody }
-    | { mode: 'patch'; sourceId: string; body: ProjectSourcePatchBody },
-): Promise<ProjectSource> {
-  if (input.mode === 'create') {
-    const response = await routes.$post({ param: { projectId }, json: input.body })
-    if (response.status !== 201) throw await sidecarError(response)
-    return ProjectSourceDetail.assert(await response.json()).source
+/** 201 always detail; 200 may be detail (replace) or PDF preview. */
+function decodeSourceOrPreview(
+  status: number,
+  json: unknown,
+):
+  | { kind: 'source'; source: ProjectSource }
+  | { kind: 'preview'; preview: ProjectSourcePartialPreview } {
+  if (status === 201) {
+    return { kind: 'source', source: ProjectSourceDetail.assert(json).source }
   }
+  if (status === 200 && isPartialPreview(json)) {
+    return { kind: 'preview', preview: ProjectSourcePartialPreviewSchema.assert(json) }
+  }
+  if (status === 200) {
+    return { kind: 'source', source: ProjectSourceDetail.assert(json).source }
+  }
+  throw new Error(`unexpected source response: ${status}`)
+}
+
+async function createSource(
+  projectId: string,
+  body: ProjectSourceCreateBody,
+): Promise<
+  | { kind: 'source'; source: ProjectSource }
+  | { kind: 'preview'; preview: ProjectSourcePartialPreview }
+> {
+  const response = await routes.$post({ param: { projectId }, json: body })
+  if (response.status !== 200 && response.status !== 201) {
+    throw await sidecarError(response)
+  }
+  return decodeSourceOrPreview(response.status, await response.json())
+}
+
+async function patchSource(
+  projectId: string,
+  sourceId: string,
+  body: ProjectSourcePatchBody,
+): Promise<ProjectSource> {
   const response = await routes[':sourceId'].$patch({
-    param: { projectId, sourceId: input.sourceId },
-    json: input.body,
+    param: { projectId, sourceId },
+    json: body,
+  })
+  if (response.status !== 200) throw await sidecarError(response)
+  return ProjectSourceDetail.assert(await response.json()).source
+}
+
+async function confirmPreview(
+  projectId: string,
+  previewId: string,
+  replaceSourceId?: string,
+): Promise<ProjectSource> {
+  const response = await routes.preview.$post({
+    param: { projectId },
+    json: replaceSourceId === undefined ? { previewId } : { previewId, replaceSourceId },
+  })
+  // Create path → 201; replace path → 200 (201 also accepted).
+  if (response.status !== 200 && response.status !== 201) {
+    throw await sidecarError(response)
+  }
+  return ProjectSourceDetail.assert(await response.json()).source
+}
+
+async function refreshUrlSource(projectId: string, sourceId: string): Promise<ProjectSource> {
+  const response = await routes[':sourceId'].refresh.$post({
+    param: { projectId, sourceId },
   })
   if (response.status !== 200) throw await sidecarError(response)
   return ProjectSourceDetail.assert(await response.json()).source
@@ -100,19 +173,42 @@ async function removeSource(projectId: string, sourceId: string): Promise<void> 
   await ensureOk(routes[':sourceId'].$delete({ param: { projectId, sourceId } }))
 }
 
+async function fileToBase64(file: File): Promise<string> {
+  const buffer = await file.arrayBuffer()
+  const bytes = new Uint8Array(buffer)
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]!)
+  }
+  return btoa(binary)
+}
+
+function accountIsGroundingEligible(account: ProviderAccount): boolean {
+  return 'groundingEligible' in account && account.groundingEligible === true
+}
+
 function ProjectSources({ project, onBack }: ProjectSourcesProps) {
   const titleId = useId()
   const nameId = useId()
   const textId = useId()
   const fileId = useId()
+  const urlId = useId()
+  const auth = useAgentAuthSnapshot()
 
   const [sources, setSources] = useState<ProjectSourceMetadata[]>([])
   const [open, setOpen] = useState<ProjectSource | undefined>(undefined)
   const [form, setForm] = useState<FormMode | undefined>(undefined)
+  const [preview, setPreview] = useState<ProjectSourcePartialPreview | undefined>(undefined)
+  /** When preview came from PDF replace, confirm must pass this id. */
+  const [previewReplaceSourceId, setPreviewReplaceSourceId] = useState<string | undefined>(
+    undefined,
+  )
   const [name, setName] = useState('')
   const [text, setText] = useState('')
+  const [url, setUrl] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>(undefined)
+  const [urlRejected, setUrlRejected] = useState(false)
   const [pendingRemove, setPendingRemove] = useState<
     ProjectSourceMetadata | ProjectSource | undefined
   >(undefined)
@@ -142,18 +238,26 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
   function beginCreate(): void {
     setName('')
     setText('')
+    setUrl('')
+    setUrlRejected(false)
+    setPreview(undefined)
+    setPreviewReplaceSourceId(undefined)
     setForm({ kind: 'create' })
   }
 
   function beginRename(source: ProjectSource): void {
     setName(source.name)
     setText('')
+    setUrl('')
+    setUrlRejected(false)
     setForm({ kind: 'rename', source })
   }
 
   function beginReplace(source: ProjectSource): void {
     setName(source.name)
     setText(source.passages.map((p) => p.text).join(''))
+    setUrl('')
+    setUrlRejected(false)
     setForm({ kind: 'replace', source })
   }
 
@@ -161,30 +265,32 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
     setSources((prev) => upsertSource(prev, source))
     setOpen(source)
     setForm(undefined)
+    setPreview(undefined)
+    setPreviewReplaceSourceId(undefined)
+    setUrlRejected(false)
   }
 
-  /** Create or full replace (paste/file); rename stays on its own branch. */
-  async function saveContent(body: ProjectSourceCreateBody): Promise<void> {
-    if (!form || form.kind === 'rename') {
+  async function applyCreateResult(
+    result:
+      | { kind: 'source'; source: ProjectSource }
+      | { kind: 'preview'; preview: ProjectSourcePartialPreview },
+    replaceSourceId?: string,
+  ): Promise<void> {
+    if (result.kind === 'preview') {
+      setPreview(result.preview)
+      setPreviewReplaceSourceId(replaceSourceId)
+      setForm(undefined)
       return
     }
-    if (form.kind === 'create') {
-      finishMutation(await saveSource(project.id, { mode: 'create', body }))
-      return
-    }
-    finishMutation(
-      await saveSource(project.id, {
-        mode: 'patch',
-        sourceId: form.source.id,
-        body,
-      }),
-    )
+    finishMutation(result.source)
   }
 
   async function openSource(sourceId: string): Promise<void> {
     await run(async () => {
       setOpen(await getSource(project.id, sourceId))
       setForm(undefined)
+      setPreview(undefined)
+      setPreviewReplaceSourceId(undefined)
     })
   }
 
@@ -193,22 +299,38 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
     if (!form || busy) {
       return
     }
-    const trimmed = name.trim()
-    if (!trimmed) {
+    const trimmedName = name.trim()
+    const trimmedUrl = url.trim()
+    if (form.kind === 'create' && trimmedUrl) {
+      await run(async () => {
+        try {
+          setUrlRejected(false)
+          await applyCreateResult(await createSource(project.id, { kind: 'url', url: trimmedUrl }))
+        } catch (caught) {
+          setUrlRejected(true)
+          throw caught
+        }
+      })
+      return
+    }
+    if (!trimmedName) {
       return
     }
     await run(async () => {
       if (form.kind === 'rename') {
-        finishMutation(
-          await saveSource(project.id, {
-            mode: 'patch',
-            sourceId: form.source.id,
-            body: { name: trimmed },
-          }),
-        )
+        finishMutation(await patchSource(project.id, form.source.id, { name: trimmedName }))
         return
       }
-      await saveContent({ kind: 'text', name: trimmed, text })
+      const body = {
+        kind: 'text' as const,
+        name: trimmedName,
+        text,
+      } satisfies Extract<ProjectSourceCreateBody, { kind: 'text' }>
+      if (form.kind === 'create') {
+        await applyCreateResult(await createSource(project.id, body))
+        return
+      }
+      finishMutation(await patchSource(project.id, form.source.id, body))
     })
   }
 
@@ -219,14 +341,54 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
     if (!file || busy || !form || form.kind === 'rename') {
       return
     }
-    // Hold the File only through this handler; read inside run so failures surface.
     await run(async () => {
-      const body: ProjectSourceCreateBody = {
-        kind: 'file',
+      setUrlRejected(false)
+      if (file.type === 'application/pdf' || /\.pdf$/iu.test(file.name)) {
+        const replaceSourceId = form.kind === 'replace' ? form.source.id : undefined
+        const dataBase64 = await fileToBase64(file)
+        const body: PdfSourceBody =
+          replaceSourceId === undefined
+            ? { kind: 'pdf', name: file.name, dataBase64 }
+            : { kind: 'pdf', name: file.name, dataBase64, replaceSourceId }
+        // Create and replace both POST …/sources (replace sets replaceSourceId).
+        await applyCreateResult(await createSource(project.id, body), replaceSourceId)
+        return
+      }
+      const body = {
+        kind: 'file' as const,
         name: file.name,
         text: await file.text(),
+      } satisfies Extract<ProjectSourceCreateBody, { kind: 'file' }>
+      if (form.kind === 'create') {
+        await applyCreateResult(await createSource(project.id, body))
+        return
       }
-      await saveContent(body)
+      finishMutation(await patchSource(project.id, form.source.id, body))
+    })
+  }
+
+  async function confirmPartialPreview(): Promise<void> {
+    if (!preview || busy) {
+      return
+    }
+    const previewId = preview.previewId
+    const replaceSourceId = previewReplaceSourceId
+    await run(async () => {
+      finishMutation(await confirmPreview(project.id, previewId, replaceSourceId))
+    })
+  }
+
+  function cancelPartialPreview(): void {
+    setPreview(undefined)
+    setPreviewReplaceSourceId(undefined)
+  }
+
+  async function onRefreshUrl(): Promise<void> {
+    if (!open || open.kind !== 'url' || busy) {
+      return
+    }
+    await run(async () => {
+      finishMutation(await refreshUrlSource(project.id, open.id))
     })
   }
 
@@ -246,9 +408,20 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
     })
   }
 
-  const showList = form === undefined && open === undefined
+  const showList = form === undefined && open === undefined && preview === undefined
   const formTitle =
     form?.kind === 'create' ? 'Add source' : form?.kind === 'rename' ? 'Rename' : 'Replace'
+
+  const selectedAccount =
+    auth.selection == null
+      ? undefined
+      : auth.accounts.find(
+          (account) =>
+            account.provider === auth.selection?.provider && account.key === auth.selection.account,
+        )
+  const eligibleAccounts = auth.accounts.filter((account) => accountIsGroundingEligible(account))
+  const selectedIneligible =
+    selectedAccount !== undefined && !accountIsGroundingEligible(selectedAccount)
 
   return (
     <Card aria-labelledby={titleId} data-testid="project-sources">
@@ -257,19 +430,35 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
           <h2 id={titleId}>Sources</h2>
         </CardTitle>
         <CardDescription>
-          Text and markdown for {project.title}. Paste content or pick one .txt / .md file.
+          Text, markdown, PDF, or a public web page for {project.title}. Paste, pick a file, or
+          fetch a URL. Linked pages refresh only when you ask.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
+        {selectedIneligible ? (
+          <p data-testid="sources-eligibility-notice" className="text-sm">
+            {eligibleAccounts.length === 0
+              ? 'The selected account cannot receive source excerpts. Connect Sign in with ChatGPT or a Kimi For Coding key to use grounding.'
+              : `The selected account cannot receive source excerpts. Eligible accounts: ${eligibleAccounts
+                  .map((account) => `${accountLabel(account)} (${account.provider})`)
+                  .join(', ')}.`}
+          </p>
+        ) : undefined}
+
         {error ? (
           <p role="alert" className="text-destructive">
             {error}
           </p>
         ) : undefined}
-        {error ? (
+        {error && showList ? (
           <Button type="button" variant="secondary" disabled={busy} onClick={() => void loadList()}>
             Retry
           </Button>
+        ) : undefined}
+        {urlRejected ? (
+          <p data-testid="url-fallback-notice" className="text-sm text-muted-foreground">
+            That link could not be added. Paste the text or upload a copy instead.
+          </p>
         ) : undefined}
 
         {showList ? (
@@ -321,14 +510,34 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
         {form ? (
           <form className="flex flex-col gap-3" onSubmit={(event) => void submitForm(event)}>
             <h3 className="text-base font-medium">{formTitle}</h3>
+            {form.kind === 'create' ? (
+              <Field>
+                <FieldLabel htmlFor={urlId}>Web page URL</FieldLabel>
+                <Input
+                  id={urlId}
+                  type="url"
+                  value={url}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const next = event.target.value
+                    setUrl(next)
+                    if (next.trim().length > 0) {
+                      setUrlRejected(false)
+                    }
+                  }}
+                  placeholder="https://"
+                  autoComplete="off"
+                />
+              </Field>
+            ) : undefined}
             <Field>
               <FieldLabel htmlFor={nameId}>Name</FieldLabel>
               <Input
                 id={nameId}
                 value={name}
-                disabled={busy}
+                disabled={busy || (form.kind === 'create' && url.trim().length > 0)}
                 onChange={(event) => setName(event.target.value)}
-                required
+                required={form.kind !== 'create' || url.trim().length === 0}
                 autoComplete="off"
               />
             </Field>
@@ -336,7 +545,11 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
               <>
                 <Field>
                   <FieldLabel htmlFor={textId}>
-                    {form.kind === 'replace' ? 'Replacement text' : 'Pasted text'}
+                    {form.kind === 'replace'
+                      ? 'Replacement text'
+                      : urlRejected
+                        ? 'Paste the page text'
+                        : 'Pasted text'}
                   </FieldLabel>
                   <Textarea
                     id={textId}
@@ -348,7 +561,11 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
                 </Field>
                 <Field>
                   <FieldLabel htmlFor={fileId}>
-                    {form.kind === 'replace' ? 'Or replace from file' : 'Or choose a file'}
+                    {form.kind === 'replace'
+                      ? 'Or replace from file'
+                      : urlRejected
+                        ? 'Or upload a copy'
+                        : 'Or choose a file'}
                   </FieldLabel>
                   <Input
                     id={fileId}
@@ -363,9 +580,18 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
               </>
             ) : undefined}
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={busy || name.trim().length === 0}>
+              <Button
+                type="submit"
+                disabled={
+                  busy ||
+                  (form.kind === 'create' && url.trim().length === 0 && name.trim().length === 0) ||
+                  (form.kind !== 'create' && name.trim().length === 0)
+                }
+              >
                 {form.kind === 'create'
-                  ? 'Save pasted text'
+                  ? url.trim().length > 0
+                    ? 'Add from URL'
+                    : 'Save pasted text'
                   : form.kind === 'rename'
                     ? 'Save name'
                     : 'Save replacement'}
@@ -376,6 +602,7 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
                 disabled={busy}
                 onClick={() => {
                   setForm(undefined)
+                  setUrlRejected(false)
                   if (form.kind !== 'create') {
                     setOpen(form.source)
                   }
@@ -387,7 +614,34 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
           </form>
         ) : undefined}
 
-        {open && !form ? (
+        {preview ? (
+          <div className="flex flex-col gap-3" data-testid="pdf-partial-preview">
+            <h3 className="text-base font-medium">Review partial PDF</h3>
+            <p className="text-sm text-muted-foreground">
+              Some pages could not be read
+              {preview.unreadablePages.length > 0 ? `: ${preview.unreadablePages.join(', ')}` : ''}.
+              Confirm to add the recovered text, or cancel.
+            </p>
+            <pre
+              aria-label="Preview passages"
+              className="overflow-x-auto whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-sm"
+            >
+              {preview.passages
+                .map((p) => (p.page !== undefined ? `[p.${p.page}] ${p.text}` : p.text))
+                .join('\n\n')}
+            </pre>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" disabled={busy} onClick={() => void confirmPartialPreview()}>
+                Confirm partial source
+              </Button>
+              <Button type="button" variant="ghost" disabled={busy} onClick={cancelPartialPreview}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : undefined}
+
+        {open && !form && !preview ? (
           <>
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="text-base font-medium">
@@ -395,6 +649,16 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
                 <span className="text-sm font-normal text-muted-foreground">({open.kind})</span>
               </h3>
               <div className="flex flex-wrap gap-2">
+                {open.kind === 'url' ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => void onRefreshUrl()}
+                  >
+                    Refresh
+                  </Button>
+                ) : undefined}
                 <Button
                   type="button"
                   variant="secondary"
@@ -429,6 +693,19 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
                 </Button>
               </div>
             </div>
+            {open.originUrl ? (
+              <p className="text-sm text-muted-foreground break-all">
+                {open.originUrl}
+                {typeof open.fetchedAt === 'number'
+                  ? ` · fetched ${new Date(open.fetchedAt).toLocaleString()}`
+                  : ''}
+              </p>
+            ) : undefined}
+            {open.unreadablePages && open.unreadablePages.length > 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Unreadable pages: {open.unreadablePages.join(', ')}
+              </p>
+            ) : undefined}
             <pre
               aria-label="Passages"
               className="overflow-x-auto whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-sm"

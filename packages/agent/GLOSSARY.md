@@ -13,7 +13,7 @@ pi-agent-core's turn cycle: accepts the conversation so far, streams assistant d
 _Avoid_: chat loop, runner, session (implies a different persistence boundary)
 
 **Credential store**:
-The sidecar-owned SQLite store holding one row per provider account plus the active model selection. The gui never touches credentials; it reads account state through the sidecar's HTTP API.
+The sidecar-owned SQLite store holding one row per provider account, the active model selection, and an account's persisted inability to receive **Project source** excerpts after a terminal provider refusal. The gui never touches credentials; it reads account state through the sidecar's HTTP API.
 
 **Provider account**:
 One signed-in account with a provider (an OAuth subscription or an API key), identified by email/org where the provider exposes them and by a non-secret key fingerprint for API keys; several accounts per provider are allowed. Referenced publicly by its account key — never by credential-store row id. A secret crosses the sidecar's HTTP seam exactly once, inward at login; it is never returned in any status/catalog/account response and never read back into the gui — the credential store is its only persistence.

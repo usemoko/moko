@@ -40,6 +40,35 @@ type EpochMs = typeof EpochMs.infer
 const ChatId = type('string.uuid')
 type ChatId = typeof ChatId.infer
 
+/** One Project-source citation on a grounded chat `done` payload. */
+const ChatDoneGroundingSource = type({
+  sourceId: 'string',
+  name: 'string',
+  'page?': 'number.integer >= 1',
+})
+type ChatDoneGroundingSource = typeof ChatDoneGroundingSource.infer
+
+/**
+ * Optional grounding label on chat `done`: citations for a grounded turn,
+ * or an empty sources list when the learner chose labelled general help.
+ * Absent on turns that never considered Project sources.
+ */
+const ChatDoneGrounding = type({
+  kind: "'grounded'",
+  sources: ChatDoneGroundingSource.array(),
+}).or({
+  kind: "'general-help'",
+  sources: ChatDoneGroundingSource.array().narrow(
+    (sources, ctx) =>
+      sources.length === 0 ||
+      ctx.reject({
+        expected: 'an empty sources array',
+        actual: `${sources.length} sources`,
+      }),
+  ),
+})
+type ChatDoneGrounding = typeof ChatDoneGrounding.infer
+
 /**
  * One stored conversation message. Discriminated on role: user turns carry
  * text + createdAt; assistant turns add the selection attribution that
@@ -56,6 +85,8 @@ const ChatMessage = type({
   provider: 'string > 0',
   account: 'string > 0',
   model: 'string > 0',
+  /** Persisted done-frame grounding when this turn considered Project sources. */
+  'grounding?': ChatDoneGrounding,
 })
 type ChatMessage = typeof ChatMessage.infer
 
@@ -68,6 +99,8 @@ const ChatRequest = type({
   '+': 'reject',
   chatId: ChatId,
   text: NonBlankString,
+  /** Opt into labelled general help: no Project-source excerpts on this turn. */
+  'grounding?': "'general-help'",
 })
   .or({
     '+': 'reject',
@@ -161,6 +194,14 @@ const DeleteAccountBody = type({ provider: 'string > 0', account: 'string > 0' }
 type DeleteAccountBody = typeof DeleteAccountBody.infer
 
 /**
+ * POST /projects/:projectId/grounding-confirmations body: records source-excerpt
+ * confirmation for one provider account on that Project. No source add or
+ * account selection side effect counts as confirmation.
+ */
+const GroundingConfirmationBody = type({ provider: 'string > 0', account: 'string > 0' })
+type GroundingConfirmationBody = typeof GroundingConfirmationBody.infer
+
+/**
  * The active model selection: the (provider, account, model) triple applied
  * to the next turn of any conversation. `account` is the account's public
  * key — no credential-store row id crosses the seam. Also the POST
@@ -185,6 +226,12 @@ const ProviderAccount = type({
   key: 'string',
   'email?': 'string',
   'orgName?': 'string',
+  /**
+   * Whether this account may receive Project-source excerpts on grounded
+   * turns (Sign in with ChatGPT or a Kimi For Coding key, and not blocked
+   * after terminal SIWC `subscription_sharing_user_not_eligible`).
+   */
+  groundingEligible: 'boolean',
 })
 type ProviderAccount = typeof ProviderAccount.infer
 
@@ -253,6 +300,7 @@ const ChatDonePayload = type({
   provider: 'string',
   account: 'string',
   model: 'string',
+  'grounding?': ChatDoneGrounding,
 })
 type ChatDonePayload = typeof ChatDonePayload.infer
 
@@ -410,6 +458,33 @@ const ChatSolutionSeenPayload = type({
 })
 type ChatSolutionSeenPayload = typeof ChatSolutionSeenPayload.infer
 
+/**
+ * Chat `confirmation-required` payload: first grounded turn to this
+ * Project + account needs an explicit source-excerpt confirmation. No
+ * provider call is made until the learner confirms.
+ */
+const ChatConfirmationRequiredPayload = type({
+  projectId: ProjectId,
+  provider: 'string',
+  account: 'string',
+  dataKind: "'source-excerpts'",
+  recipient: 'string',
+  trainingNote: 'string',
+})
+type ChatConfirmationRequiredPayload = typeof ChatConfirmationRequiredPayload.infer
+
+/**
+ * Chat `grounding-unavailable` payload: the selected account cannot receive
+ * excerpts; names every currently eligible connected account.
+ */
+const ChatGroundingUnavailablePayload = type({
+  projectId: ProjectId,
+  provider: 'string',
+  account: 'string',
+  eligibleAccounts: ProviderAccount.array(),
+})
+type ChatGroundingUnavailablePayload = typeof ChatGroundingUnavailablePayload.infer
+
 /** The decoded POST /chat SSE frame: `{event, data}` after parsing `data:`. */
 const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'done'", data: ChatDonePayload })
@@ -417,6 +492,8 @@ const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'practice'", data: ChatPracticePayload })
   .or({ event: "'hint-offered'", data: ChatHintOfferedPayload })
   .or({ event: "'solution-seen'", data: ChatSolutionSeenPayload })
+  .or({ event: "'confirmation-required'", data: ChatConfirmationRequiredPayload })
+  .or({ event: "'grounding-unavailable'", data: ChatGroundingUnavailablePayload })
 type ChatEvent = typeof ChatEvent.infer
 
 // --- Projects (spec #92) ----------------------------------------------------
@@ -537,11 +614,15 @@ export {
   AuthStatusResponse,
   AuthType,
   CancelBody,
+  ChatConfirmationRequiredPayload,
   ChatDeltaPayload,
   ChatDetail,
+  ChatDoneGrounding,
+  ChatDoneGroundingSource,
   ChatDonePayload,
   ChatErrorPayload,
   ChatEvent,
+  ChatGroundingUnavailablePayload,
   ChatHintOfferedPayload,
   ChatId,
   ChatIdParams,
@@ -555,6 +636,7 @@ export {
   DeleteAccountBody,
   EpochMs,
   ErrorResponse,
+  GroundingConfirmationBody,
   HealthResponse,
   LoginAuthUrlPayload,
   LoginBody,

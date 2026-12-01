@@ -1,12 +1,15 @@
 /**
- * Project sources store (#94): passages in learning SQLite by project + order.
- * Import is client-side text only; no filesystem paths retained.
+ * Project sources store (#94, #95): passages in learning SQLite by project +
+ * order. Text/file import is client-side text; PDF/url imports use
+ * {@link ProjectSources.createImported} after sidecar extraction/fetch.
  *
  * Wire via {@link createProjectSources} on the shared db; call
- * {@link migrateProjectSources} from the learning schema ladder.
+ * {@link migrateProjectSources} (v4) then {@link migrateProjectSourceImports}
+ * (v5) from the learning schema ladder.
  *
  * Passages: blank-line paragraphs (CRLF / whitespace-only lines count);
  * separators stay on the preceding passage so join('') restores the original.
+ * PDF imports supply explicit per-page passages instead.
  */
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
@@ -14,7 +17,9 @@ import type { DatabaseSync } from 'node:sqlite'
 import type {
   ProjectSourceCreateBody,
   ProjectSourceDetail,
+  ProjectSourceKind,
   ProjectSourceMetadata,
+  ProjectSourcePassage,
   ProjectSourcePatchBody,
 } from '@moko/agent-contract/project-sources'
 
@@ -22,7 +27,43 @@ interface SourceRow {
   id: string
   project_id: string
   name: string
-  kind: 'text' | 'file'
+  kind: ProjectSourceKind
+  origin_url: string | null
+  fetched_at: number | null
+  unreadable_pages: string | null
+}
+
+interface PassageRow {
+  text: string
+  page: number | null
+}
+
+/** One grounded passage across a Project, ordered for retrieval. */
+type StoredSourcePassage = ProjectSourcePassage & {
+  sourceId: string
+  sourceName: string
+}
+
+/** Validated PDF/url import payload (extraction/fetch already done). */
+type ImportedSourceInput =
+  | {
+      kind: 'pdf'
+      name: string
+      passages: ProjectSourcePassage[]
+      unreadablePages?: number[]
+    }
+  | {
+      kind: 'url'
+      name: string
+      text: string
+      originUrl: string
+      fetchedAt: number
+    }
+
+/** URL refresh payload: replace stored text + fetch timestamp; keep row name. */
+type RefreshUrlInput = {
+  text: string
+  fetchedAt: number
 }
 
 /** Project-scoped sources API bound to one learning database. */
@@ -30,6 +71,23 @@ interface ProjectSources {
   list(projectId: string): ProjectSourceMetadata[] | undefined
   read(projectId: string, sourceId: string): ProjectSourceDetail | undefined
   create(projectId: string, body: ProjectSourceCreateBody): ProjectSourceDetail | undefined
+  createImported(projectId: string, input: ImportedSourceInput): ProjectSourceDetail | undefined
+  /**
+   * Replace an existing source's kind/name/passages/metadata in place (same id).
+   * Used for PDF replace via create+replaceSourceId and partial confirm.
+   */
+  replaceImported(
+    projectId: string,
+    sourceId: string,
+    input: ImportedSourceInput,
+  ): ProjectSourceDetail | undefined
+  refreshUrl(
+    projectId: string,
+    sourceId: string,
+    input: RefreshUrlInput,
+  ): ProjectSourceDetail | undefined
+  /** Deterministic source then passage order; physical delete cascades. */
+  passages(projectId: string): StoredSourcePassage[] | undefined
   update(
     projectId: string,
     sourceId: string,
@@ -39,8 +97,9 @@ interface ProjectSources {
 }
 
 /**
- * Creates project_sources + project_source_passages. Run once from the
- * learning user_version ladder (sibling store owner).
+ * Creates project_sources + project_source_passages with PDF/url/page/origin
+ * columns. Fresh installs get the full shape at v4; {@link migrateProjectSourceImports}
+ * upgrades older v4 rows that only had text/file.
  */
 function migrateProjectSources(db: DatabaseSync): void {
   db.exec(`
@@ -48,8 +107,11 @@ function migrateProjectSources(db: DatabaseSync): void {
       id TEXT PRIMARY KEY NOT NULL,
       project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
       name TEXT NOT NULL,
-      kind TEXT NOT NULL CHECK (kind IN ('text', 'file')),
-      created_at INTEGER NOT NULL
+      kind TEXT NOT NULL CHECK (kind IN ('text', 'file', 'pdf', 'url')),
+      created_at INTEGER NOT NULL,
+      origin_url TEXT,
+      fetched_at INTEGER,
+      unreadable_pages TEXT
     );
     CREATE INDEX idx_project_sources_project ON project_sources(project_id, created_at, id);
 
@@ -57,8 +119,54 @@ function migrateProjectSources(db: DatabaseSync): void {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       source_id TEXT NOT NULL REFERENCES project_sources(id) ON DELETE CASCADE,
       ord INTEGER NOT NULL,
-      text TEXT NOT NULL
+      text TEXT NOT NULL,
+      page INTEGER
     );
+    CREATE INDEX idx_project_source_passages_source
+      ON project_source_passages(source_id, ord, id);
+  `)
+}
+
+/**
+ * v5: PDF/url kinds, origin/fetch metadata, per-page passages, coverage.
+ * No-op when the full shape is already present (fresh v4+). Copies every
+ * legacy text/file row without dropping learner data.
+ */
+function migrateProjectSourceImports(db: DatabaseSync): void {
+  const columns = db.prepare('PRAGMA table_info(project_sources)').all() as { name: string }[]
+  if (columns.some((column) => column.name === 'origin_url')) {
+    return
+  }
+  db.exec(`
+    CREATE TABLE project_sources_v5 (
+      id TEXT PRIMARY KEY NOT NULL,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('text', 'file', 'pdf', 'url')),
+      created_at INTEGER NOT NULL,
+      origin_url TEXT,
+      fetched_at INTEGER,
+      unreadable_pages TEXT
+    );
+    INSERT INTO project_sources_v5 (id, project_id, name, kind, created_at, origin_url, fetched_at, unreadable_pages)
+      SELECT id, project_id, name, kind, created_at, NULL, NULL, NULL
+      FROM project_sources;
+    DROP TABLE project_sources;
+    ALTER TABLE project_sources_v5 RENAME TO project_sources;
+    CREATE INDEX idx_project_sources_project ON project_sources(project_id, created_at, id);
+
+    CREATE TABLE project_source_passages_v5 (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      source_id TEXT NOT NULL REFERENCES project_sources(id) ON DELETE CASCADE,
+      ord INTEGER NOT NULL,
+      text TEXT NOT NULL,
+      page INTEGER
+    );
+    INSERT INTO project_source_passages_v5 (id, source_id, ord, text, page)
+      SELECT id, source_id, ord, text, NULL
+      FROM project_source_passages;
+    DROP TABLE project_source_passages;
+    ALTER TABLE project_source_passages_v5 RENAME TO project_source_passages;
     CREATE INDEX idx_project_source_passages_source
       ON project_source_passages(source_id, ord, id);
   `)
@@ -117,45 +225,95 @@ function splitSourceText(text: string): string[] {
   return passages
 }
 
+function parseUnreadablePages(raw: string | null): number[] | undefined {
+  if (raw === null || raw.length === 0) return undefined
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return undefined
+    const pages = parsed.filter(
+      (n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 1,
+    )
+    return pages.length > 0 ? pages : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function encodeUnreadablePages(pages: number[] | undefined): string | null {
+  if (pages === undefined || pages.length === 0) return null
+  return JSON.stringify(pages)
+}
+
 function createProjectSources(db: DatabaseSync): ProjectSources {
   const projectExists = (projectId: string): boolean =>
     db.prepare('SELECT 1 FROM projects WHERE id = ?').get(projectId) !== undefined
 
-  const readPassages = (sourceId: string): { text: string }[] => {
+  const readPassageRows = (sourceId: string): PassageRow[] => {
     const rows = db
       .prepare(
-        `SELECT text FROM project_source_passages
+        `SELECT text, page FROM project_source_passages
          WHERE source_id = ?
          ORDER BY ord ASC, id ASC`,
       )
-      .all(sourceId) as unknown as { text: string }[]
-    return rows.map((row) => ({ text: row.text }))
+      .all(sourceId) as unknown as PassageRow[]
+    return rows
   }
+
+  const toWirePassages = (rows: PassageRow[]): { text: string; page?: number }[] =>
+    rows.map((row) =>
+      row.page === null || row.page === undefined
+        ? { text: row.text }
+        : { text: row.text, page: row.page },
+    )
 
   const readSourceRow = (projectId: string, sourceId: string): SourceRow | undefined =>
     db
       .prepare(
-        `SELECT id, project_id, name, kind FROM project_sources
+        `SELECT id, project_id, name, kind, origin_url, fetched_at, unreadable_pages
+         FROM project_sources
          WHERE id = ? AND project_id = ?`,
       )
       .get(sourceId, projectId) as SourceRow | undefined
 
-  const detailFromRow = (row: SourceRow): ProjectSourceDetail => ({
-    source: {
+  const metadataFromRow = (row: SourceRow): ProjectSourceMetadata => {
+    const meta: ProjectSourceMetadata = {
       id: row.id,
       name: row.name,
       kind: row.kind,
-      passages: readPassages(row.id),
+    }
+    if (row.origin_url !== null) meta.originUrl = row.origin_url
+    if (row.fetched_at !== null) meta.fetchedAt = row.fetched_at
+    const unreadable = parseUnreadablePages(row.unreadable_pages)
+    if (unreadable !== undefined) meta.unreadablePages = unreadable
+    return meta
+  }
+
+  const detailFromRow = (row: SourceRow): ProjectSourceDetail => ({
+    source: {
+      ...metadataFromRow(row),
+      passages: toWirePassages(readPassageRows(row.id)),
     },
   })
 
-  const insertPassages = (sourceId: string, text: string): void => {
+  const insertTextPassages = (sourceId: string, text: string): void => {
     const chunks = splitSourceText(text)
     const stmt = db.prepare(
-      'INSERT INTO project_source_passages (source_id, ord, text) VALUES (?, ?, ?)',
+      'INSERT INTO project_source_passages (source_id, ord, text, page) VALUES (?, ?, ?, NULL)',
     )
     for (const [ord, passage] of chunks.entries()) {
       stmt.run(sourceId, ord, passage)
+    }
+  }
+
+  const insertExplicitPassages = (
+    sourceId: string,
+    passages: { text: string; page?: number }[],
+  ): void => {
+    const stmt = db.prepare(
+      'INSERT INTO project_source_passages (source_id, ord, text, page) VALUES (?, ?, ?, ?)',
+    )
+    for (const [ord, passage] of passages.entries()) {
+      stmt.run(sourceId, ord, passage.text, passage.page ?? null)
     }
   }
 
@@ -175,12 +333,13 @@ function createProjectSources(db: DatabaseSync): ProjectSources {
       if (!projectExists(projectId)) return undefined
       const rows = db
         .prepare(
-          `SELECT id, name, kind FROM project_sources
+          `SELECT id, project_id, name, kind, origin_url, fetched_at, unreadable_pages
+           FROM project_sources
            WHERE project_id = ?
            ORDER BY created_at ASC, id ASC`,
         )
-        .all(projectId) as unknown as Pick<SourceRow, 'id' | 'name' | 'kind'>[]
-      return rows.map((row) => ({ id: row.id, name: row.name, kind: row.kind }))
+        .all(projectId) as unknown as SourceRow[]
+      return rows.map(metadataFromRow)
     },
 
     read(projectId, sourceId) {
@@ -191,20 +350,130 @@ function createProjectSources(db: DatabaseSync): ProjectSources {
 
     create(projectId, body) {
       if (!projectExists(projectId)) return undefined
+      if (body.kind === 'pdf' || body.kind === 'url') {
+        // PDF/url go through createImported after sidecar extraction/fetch.
+        return undefined
+      }
       const id = randomUUID()
       const createdAt = Date.now()
       runTransaction(() => {
         db.prepare(
-          `INSERT INTO project_sources (id, project_id, name, kind, created_at)
-           VALUES (?, ?, ?, ?, ?)`,
+          `INSERT INTO project_sources
+             (id, project_id, name, kind, created_at, origin_url, fetched_at, unreadable_pages)
+           VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL)`,
         ).run(id, projectId, body.name, body.kind, createdAt)
-        insertPassages(id, body.text)
+        insertTextPassages(id, body.text)
       })
       return detailFromRow({
         id,
         project_id: projectId,
         name: body.name,
         kind: body.kind,
+        origin_url: null,
+        fetched_at: null,
+        unreadable_pages: null,
+      })
+    },
+
+    createImported(projectId, input) {
+      if (!projectExists(projectId)) return undefined
+      if (input.kind === 'pdf' && input.passages.length === 0) return undefined
+      if (input.kind === 'url' && input.text.trim().length === 0) return undefined
+      const id = randomUUID()
+      const createdAt = Date.now()
+      const originUrl = input.kind === 'url' ? input.originUrl : null
+      const fetchedAt = input.kind === 'url' ? input.fetchedAt : null
+      const unreadable = input.kind === 'pdf' ? encodeUnreadablePages(input.unreadablePages) : null
+      runTransaction(() => {
+        db.prepare(
+          `INSERT INTO project_sources
+             (id, project_id, name, kind, created_at, origin_url, fetched_at, unreadable_pages)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(id, projectId, input.name, input.kind, createdAt, originUrl, fetchedAt, unreadable)
+        if (input.kind === 'pdf') {
+          insertExplicitPassages(id, input.passages)
+        } else {
+          insertTextPassages(id, input.text)
+        }
+      })
+      return detailFromRow({
+        id,
+        project_id: projectId,
+        name: input.name,
+        kind: input.kind,
+        origin_url: originUrl,
+        fetched_at: fetchedAt,
+        unreadable_pages: unreadable,
+      })
+    },
+
+    replaceImported(projectId, sourceId, input) {
+      const row = readSourceRow(projectId, sourceId)
+      if (row === undefined) return undefined
+      if (input.kind === 'pdf' && input.passages.length === 0) return undefined
+      if (input.kind === 'url' && input.text.trim().length === 0) return undefined
+      const originUrl = input.kind === 'url' ? input.originUrl : null
+      const fetchedAt = input.kind === 'url' ? input.fetchedAt : null
+      const unreadable = input.kind === 'pdf' ? encodeUnreadablePages(input.unreadablePages) : null
+      runTransaction(() => {
+        db.prepare(
+          `UPDATE project_sources
+           SET name = ?, kind = ?, origin_url = ?, fetched_at = ?, unreadable_pages = ?
+           WHERE id = ? AND project_id = ?`,
+        ).run(input.name, input.kind, originUrl, fetchedAt, unreadable, sourceId, projectId)
+        db.prepare('DELETE FROM project_source_passages WHERE source_id = ?').run(sourceId)
+        if (input.kind === 'pdf') {
+          insertExplicitPassages(sourceId, input.passages)
+        } else {
+          insertTextPassages(sourceId, input.text)
+        }
+      })
+      const updated = readSourceRow(projectId, sourceId)
+      if (updated === undefined) return undefined
+      return detailFromRow(updated)
+    },
+
+    refreshUrl(projectId, sourceId, input) {
+      const row = readSourceRow(projectId, sourceId)
+      if (row === undefined || row.kind !== 'url') return undefined
+      runTransaction(() => {
+        db.prepare(
+          `UPDATE project_sources
+           SET fetched_at = ?, unreadable_pages = NULL
+           WHERE id = ? AND project_id = ?`,
+        ).run(input.fetchedAt, sourceId, projectId)
+        db.prepare('DELETE FROM project_source_passages WHERE source_id = ?').run(sourceId)
+        insertTextPassages(sourceId, input.text)
+      })
+      const updated = readSourceRow(projectId, sourceId)
+      if (updated === undefined) return undefined
+      return detailFromRow(updated)
+    },
+
+    passages(projectId) {
+      if (!projectExists(projectId)) return undefined
+      const rows = db
+        .prepare(
+          `SELECT s.id AS source_id, s.name AS source_name, p.text AS text, p.page AS page
+           FROM project_sources s
+           INNER JOIN project_source_passages p ON p.source_id = s.id
+           WHERE s.project_id = ?
+           ORDER BY s.created_at ASC, s.id ASC, p.ord ASC, p.id ASC`,
+        )
+        .all(projectId) as unknown as {
+        source_id: string
+        source_name: string
+        text: string
+        page: number | null
+      }[]
+      return rows.map((row) => {
+        const passage: StoredSourcePassage = {
+          sourceId: row.source_id,
+          sourceName: row.source_name,
+          text: row.text,
+        }
+        if (row.page !== null && row.page !== undefined) passage.page = row.page
+        return passage
       })
     },
 
@@ -215,10 +484,12 @@ function createProjectSources(db: DatabaseSync): ProjectSources {
       runTransaction(() => {
         if ('text' in body) {
           db.prepare(
-            `UPDATE project_sources SET name = ?, kind = ? WHERE id = ? AND project_id = ?`,
+            `UPDATE project_sources
+             SET name = ?, kind = ?, origin_url = NULL, fetched_at = NULL, unreadable_pages = NULL
+             WHERE id = ? AND project_id = ?`,
           ).run(body.name, body.kind, sourceId, projectId)
           db.prepare('DELETE FROM project_source_passages WHERE source_id = ?').run(sourceId)
-          insertPassages(sourceId, body.text)
+          insertTextPassages(sourceId, body.text)
         } else {
           db.prepare(`UPDATE project_sources SET name = ? WHERE id = ? AND project_id = ?`).run(
             body.name,
@@ -243,5 +514,6 @@ function createProjectSources(db: DatabaseSync): ProjectSources {
     },
   }
 }
-export { createProjectSources, migrateProjectSources }
-export type { ProjectSources }
+
+export { createProjectSources, migrateProjectSourceImports, migrateProjectSources }
+export type { ImportedSourceInput, ProjectSources, RefreshUrlInput, StoredSourcePassage }

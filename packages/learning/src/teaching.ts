@@ -168,6 +168,8 @@ function safePracticeExcerpt(problem: PracticeProblem | null | undefined): strin
 function buildTeachingSystemPrompt(input: {
   mode: TeachingTurnMode
   project?: Project | null
+  /** Standalone chat topic (title) when set and no Project is attached. */
+  topic?: string
   practice?: PracticeProblem | null
   pendingCheck?: boolean
   skippedChecks?: number
@@ -180,8 +182,21 @@ function buildTeachingSystemPrompt(input: {
     response: string
     solution: string
   }
+  /**
+   * Confirmed Project source excerpts for this turn (post grounding gate).
+   * Model must name source and page when relying on them.
+   */
+  sourceExcerpts?: {
+    sourceName: string
+    text: string
+    page?: number
+  }[]
 }): string {
   const sections = [TEACHING_SYSTEM_PROMPT]
+
+  if (input.topic !== undefined && input.topic.trim() !== '' && !input.project) {
+    sections.push(`Standalone topic:\nTopic: ${input.topic.trim()}`)
+  }
 
   if (input.project) {
     const path =
@@ -195,6 +210,20 @@ function buildTeachingSystemPrompt(input: {
         `Goal: ${input.project.goal}`,
         `Suggested path:\n${path}`,
         `Next step: ${input.project.nextStep ?? '(none)'}`,
+      ].join('\n'),
+    )
+  }
+
+  if (input.sourceExcerpts !== undefined && input.sourceExcerpts.length > 0) {
+    const blocks = input.sourceExcerpts.map((excerpt) => {
+      const page = excerpt.page !== undefined ? ` (page ${excerpt.page})` : ''
+      return `### ${excerpt.sourceName}${page}\n${excerpt.text}`
+    })
+    sections.push(
+      [
+        'Project source excerpts (confirmed grounding for this turn):',
+        'When you rely on an excerpt, name the source and the PDF page when a page is given. Do not invent citations outside these excerpts.',
+        blocks.join('\n\n'),
       ].join('\n'),
     )
   }

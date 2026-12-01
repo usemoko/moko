@@ -46,6 +46,8 @@ import { serializeCredential, toStoredAuthCredential } from '../credential/serde
 import type { AuthRow } from '../credential/serde.js'
 import {
   clearActiveSelection as clearPersistedActiveSelection,
+  isGroundingBlocked,
+  markGroundingBlocked,
   readActiveSelection,
   writeActiveSelection,
 } from '../credential/settings.js'
@@ -181,6 +183,14 @@ class SqliteCredentialStore implements AuthCredentialStore {
 
   clearActiveSelection(): void {
     clearPersistedActiveSelection(this.#db)
+  }
+
+  markGroundingIneligible(provider: string, accountKey: string): void {
+    markGroundingBlocked(this.#db, provider, accountKey)
+  }
+
+  isGroundingIneligible(provider: string, accountKey: string): boolean {
+    return isGroundingBlocked(this.#db, provider, accountKey)
   }
 
   close(): void {

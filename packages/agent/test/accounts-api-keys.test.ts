@@ -33,6 +33,7 @@ describe('API-key providers', () => {
       provider: 'openai',
       type: 'api_key',
       key: keyFingerprint('sk-test-openai-key'),
+      groundingEligible: false,
     })
   })
 

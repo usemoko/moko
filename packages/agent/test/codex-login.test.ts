@@ -25,6 +25,9 @@ import { expectDoneAccount, expectError, expectEvent, expectSseOk, startLoginStr
 
 installCodexStoreCleanup()
 
+/** Public Codex OAuth account. Not grounding-eligible. */
+const CODEX_OAUTH_ACCOUNT = { ...CODEX_ACCOUNT, groundingEligible: false }
+
 // pi's browser flow binds loopback port 1455, shared with the openai
 // Sign in with ChatGPT tests in another worker.
 let releaseLoopback: (() => Promise<void>) | undefined
@@ -60,9 +63,9 @@ describe('POST /auth/login (openai-codex browser)', () => {
       grant_type: 'authorization_code',
       code: 'codex-authorization-code',
     })
-    // The done account and the stored account expose only the public
-    // provider/type/identity fields — no store row id, no tokens.
-    expect(account).toEqual(CODEX_ACCOUNT)
+    // Public account fields are provider/type/identity plus groundingEligible —
+    // no store row id, no tokens.
+    expect(account).toEqual(CODEX_OAUTH_ACCOUNT)
     await expectAccounts(app, [account], CODEX_DEFAULT_SELECTION)
   })
 
@@ -99,14 +102,14 @@ describe('POST /auth/login (openai-codex device code)', () => {
     await answerLoginSelect(app, stream.events, 'device_code')
     await expectCodexDeviceCode(stream.events)
 
-    const account = await expectDoneAccount(stream.events, CODEX_ACCOUNT)
+    const account = await expectDoneAccount(stream.events, CODEX_OAUTH_ACCOUNT)
     expectDeviceFlowRequests(calls, {
       grant_type: 'authorization_code',
       code: 'device-code-1',
       code_verifier: 'verifier-1',
       redirect_uri: DEVICE_REDIRECT_URI,
     })
-    expect(account).toEqual(CODEX_ACCOUNT)
+    expect(account).toEqual(CODEX_OAUTH_ACCOUNT)
     await expectAccounts(app, [account], CODEX_DEFAULT_SELECTION)
   })
 

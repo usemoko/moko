@@ -27,12 +27,13 @@ function createAgentServer(env: AgentEnv = {}) {
 
 /**
  * Assembles the HTTP app from the shared services: the CORS middleware and
- * every route (health, chat CRUD + SSE, practice, projects, and the full auth
- * surface) mounted on the factory-created handler tuples. The routes are
- * chained so the returned type keeps every route's input/output inference —
- * the gui's typed hono client (`hc<AgentApp>`) reads the API surface straight
- * off this type, and a contract rename breaks the gui's typecheck. No widened
- * `Hono` annotation is allowed here: it would erase the route types.
+ * every route (health, chat CRUD + SSE, practice, Focus, projects, sources,
+ * grounding confirmations, and the full auth surface) mounted on the
+ * factory-created handler tuples. The routes are chained so the returned type
+ * keeps every route's input/output inference — the gui's typed hono client
+ * (`hc<AgentApp>`) reads the API surface straight off this type, and a
+ * contract rename breaks the gui's typecheck. No widened `Hono` annotation is
+ * allowed here: it would erase the route types.
  *
  * @param {AgentServices} services - the shared per-process services
  * @returns the Hono app, ready to serve or exercise in-process
@@ -77,6 +78,8 @@ function createApp(services: AgentServices) {
     .delete('/chats/:chatId', ...handlers.chat.delete)
     .get('/chats/:chatId/practice', ...handlers.chat.practice)
     .post('/chats/:chatId/practice/:problemId', ...handlers.chat.practiceAction)
+    .get('/chats/:chatId/focus', ...handlers.focus.read)
+    .post('/chats/:chatId/focus/refresh', ...handlers.focus.refresh)
     .post('/chat', ...handlers.chat.chat)
     .get('/projects', ...handlers.projects.list)
     .post('/projects/draft', ...handlers.projects.draft)
@@ -86,9 +89,12 @@ function createApp(services: AgentServices) {
     .post('/projects/:projectId/chats', ...handlers.projects.createChat)
     .get('/projects/:projectId/sources', ...handlers.sources.list)
     .post('/projects/:projectId/sources', ...handlers.sources.create)
+    .post('/projects/:projectId/sources/preview', ...handlers.sources.preview)
     .get('/projects/:projectId/sources/:sourceId', ...handlers.sources.get)
     .patch('/projects/:projectId/sources/:sourceId', ...handlers.sources.patch)
     .delete('/projects/:projectId/sources/:sourceId', ...handlers.sources.delete)
+    .post('/projects/:projectId/sources/:sourceId/refresh', ...handlers.sources.refresh)
+    .post('/projects/:projectId/grounding-confirmations', ...handlers.grounding.confirm)
     .get('/auth/status', ...handlers.auth.status)
     .get('/auth/providers', ...handlers.auth.providers)
     .get('/auth/models', ...handlers.auth.models)

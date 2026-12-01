@@ -2,6 +2,8 @@ import { createCredentialStore } from '@moko/agent-auth'
 import type { AuthCredentialStore } from '@moko/agent-auth'
 import { createLearningStore } from '@moko/learning'
 import type { LearningStore } from '@moko/learning'
+import { createCanvas } from '@napi-rs/canvas'
+import { PDFDocument, StandardFonts } from 'pdf-lib'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { createAgentServer } from '../src/index'
@@ -12,9 +14,10 @@ import { createTempCredentialStore, postJson } from './helpers'
 import type { TempCredentialStore } from './helpers'
 
 /**
- * HTTP seam tests for Project Sources (#94): paste/file import, open, rename,
- * replace, remove, project scoping, and chat history independence. Fetch is
- * stubbed; never hits real providers or learner disk stores.
+ * HTTP seam tests for Project Sources (#94, #95, #96): paste/file/PDF import,
+ * open, rename, replace (incl. PDF via replaceSourceId), remove, partial OCR
+ * confirm, URL rename-then-refresh, project scoping, and chat history
+ * independence. Fetch is stubbed; PDF OCR uses local language data only.
  */
 
 let temp = undefined as TempCredentialStore | undefined
@@ -266,7 +269,7 @@ describe('Project sources (#94)', () => {
     const sourceA = await postJson(app, `/projects/${projectA.id}/sources`, {
       kind: 'text',
       name: 'A only',
-      text: 'Project A passage',
+      text: 'Project A passage about replica lag',
     })
     expect(sourceA.status).toBe(201)
     const sourceAId = ((await sourceA.json()) as { source: { id: string } }).source.id
@@ -286,9 +289,12 @@ describe('Project sources (#94)', () => {
     const turn = await postJson(app, '/chat', {
       chatId: chat.id,
       text: 'Why might a replica lag?',
+      grounding: 'general-help',
     })
     expect(turn.status).toBe(200)
-    expect(await turn.text()).toContain('event: done')
+    const turnBody = await turn.text()
+    expect(turnBody).toContain('event: done')
+    expect(turnBody).toContain('"kind":"general-help"')
 
     const before = await app.request(`http://127.0.0.1/chats/${chat.id}`)
     expect(before.status).toBe(200)
@@ -369,5 +375,403 @@ describe('Project sources (#94)', () => {
       { kind: 'text', name: 'Orphan', text: 'no project' },
     )
     expect(missingProject.status).toBe(404)
+  })
+})
+
+/** Build a small text-layer PDF and return its base64. */
+async function textLayerPdfBase64(pages: string[]): Promise<string> {
+  const doc = await PDFDocument.create()
+  const font = await doc.embedFont(StandardFonts.Helvetica)
+  for (const line of pages) {
+    const page = doc.addPage([420, 200])
+    page.drawText(line, { x: 40, y: 140, size: 14, font })
+  }
+  return Buffer.from(await doc.save()).toString('base64')
+}
+
+/** Build an image-only (scanned) PDF from canvas text. */
+async function scannedPdfBase64(line: string): Promise<string> {
+  const canvas = createCanvas(480, 140)
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = 'white'
+  ctx.fillRect(0, 0, 480, 140)
+  ctx.fillStyle = 'black'
+  ctx.font = '28px sans-serif'
+  ctx.fillText(line, 24, 80)
+  const png = canvas.toBuffer('image/png')
+  const doc = await PDFDocument.create()
+  const image = await doc.embedPng(png)
+  const page = doc.addPage([480, 140])
+  page.drawImage(image, { x: 0, y: 0, width: 480, height: 140 })
+  return Buffer.from(await doc.save()).toString('base64')
+}
+
+/** Blank white page PDF — no recoverable text. */
+async function emptyPdfBase64(): Promise<string> {
+  const canvas = createCanvas(200, 200)
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = 'white'
+  ctx.fillRect(0, 0, 200, 200)
+  const png = canvas.toBuffer('image/png')
+  const doc = await PDFDocument.create()
+  const image = await doc.embedPng(png)
+  const page = doc.addPage([200, 200])
+  page.drawImage(image, { x: 0, y: 0, width: 200, height: 200 })
+  return Buffer.from(await doc.save()).toString('base64')
+}
+
+/** Page 1 text-layer + page 2 blank scan → partial coverage. */
+async function partialPdfBase64(): Promise<string> {
+  const doc = await PDFDocument.create()
+  const font = await doc.embedFont(StandardFonts.Helvetica)
+  const readable = doc.addPage([420, 200])
+  readable.drawText('Readable partial page about quorum.', { x: 40, y: 140, size: 14, font })
+  const blank = createCanvas(200, 200)
+  const ctx = blank.getContext('2d')
+  ctx.fillStyle = 'white'
+  ctx.fillRect(0, 0, 200, 200)
+  const image = await doc.embedPng(blank.toBuffer('image/png'))
+  const unreadable = doc.addPage([200, 200])
+  unreadable.drawImage(image, { x: 0, y: 0, width: 200, height: 200 })
+  return Buffer.from(await doc.save()).toString('base64')
+}
+
+describe('Project sources PDF import (#95)', () => {
+  it('imports a text-layer PDF with per-page passages', async () => {
+    const app = await appWithAccount()
+    const project = await createProject(app)
+    const dataBase64 = await textLayerPdfBase64([
+      'Quorum stale reads on page one.',
+      'Consensus notes on page two.',
+    ])
+
+    const created = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'pdf',
+      name: 'quorum.pdf',
+      dataBase64,
+    })
+    expect(created.status).toBe(201)
+    const body = (await created.json()) as {
+      source: {
+        id: string
+        name: string
+        kind: string
+        passages: { text: string; page?: number }[]
+      }
+    }
+    expect(body.source.kind).toBe('pdf')
+    expect(body.source.name).toBe('quorum.pdf')
+    expect(body.source.passages).toHaveLength(2)
+    expect(body.source.passages[0]).toMatchObject({
+      page: 1,
+      text: expect.stringContaining('Quorum stale reads'),
+    })
+    expect(body.source.passages[1]).toMatchObject({
+      page: 2,
+      text: expect.stringContaining('Consensus notes'),
+    })
+
+    const listed = await listSources(app, project.id)
+    expect(listed.body).toEqual({
+      sources: [{ id: body.source.id, name: 'quorum.pdf', kind: 'pdf' }],
+    })
+  })
+
+  it('OCRs a scanned PDF locally with no network access', async () => {
+    const app = await appWithAccount()
+    const project = await createProject(app)
+    const dataBase64 = await scannedPdfBase64('SCANNED QUORUM TEXT')
+
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      throw new Error(`network blocked during OCR: ${String(input)}`)
+    }) as typeof fetch
+
+    try {
+      const created = await postJson(app, `/projects/${project.id}/sources`, {
+        kind: 'pdf',
+        name: 'scan.pdf',
+        dataBase64,
+      })
+      expect(created.status).toBe(201)
+      const body = (await created.json()) as {
+        source: { kind: string; passages: { text: string; page?: number }[] }
+      }
+      expect(body.source.kind).toBe('pdf')
+      expect(body.source.passages).toHaveLength(1)
+      expect(body.source.passages[0]?.page).toBe(1)
+      expect(body.source.passages[0]?.text.toUpperCase()).toContain('SCANNED')
+      expect(body.source.passages[0]?.text.toUpperCase()).toContain('QUORUM')
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  it('rejects a PDF with zero recoverable text', async () => {
+    const app = await appWithAccount()
+    const project = await createProject(app)
+    const dataBase64 = await emptyPdfBase64()
+
+    const rejected = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'pdf',
+      name: 'blank.pdf',
+      dataBase64,
+    })
+    expect(rejected.status).toBe(422)
+    const body = (await rejected.json()) as { error: string }
+    expect(body.error).toMatch(/no text/i)
+    expect((await listSources(app, project.id)).body).toEqual({ sources: [] })
+  })
+
+  it('returns a partial preview for review and confirms without re-OCR', async () => {
+    const app = await appWithAccount()
+    const project = await createProject(app)
+    const other = await createProject(app)
+    const dataBase64 = await partialPdfBase64()
+
+    const previewRes = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'pdf',
+      name: 'partial.pdf',
+      dataBase64,
+    })
+    expect(previewRes.status).toBe(200)
+    const preview = (await previewRes.json()) as {
+      previewId: string
+      name: string
+      passages: { text: string; page?: number }[]
+      unreadablePages: number[]
+    }
+    expect(preview.name).toBe('partial.pdf')
+    expect(preview.previewId).toBeTruthy()
+    expect(preview.passages.length).toBeGreaterThanOrEqual(1)
+    expect(preview.passages[0]?.page).toBe(1)
+    expect(preview.passages[0]?.text).toMatch(/Readable partial page/i)
+    expect(preview.unreadablePages).toEqual([2])
+    // Partial preview must not create a source yet.
+    expect((await listSources(app, project.id)).body).toEqual({ sources: [] })
+
+    const wrongProject = await postJson(app, `/projects/${other.id}/sources/preview`, {
+      previewId: preview.previewId,
+    })
+    expect(wrongProject.status).toBe(404)
+
+    const confirmed = await postJson(app, `/projects/${project.id}/sources/preview`, {
+      previewId: preview.previewId,
+    })
+    expect(confirmed.status).toBe(201)
+    const body = (await confirmed.json()) as {
+      source: {
+        id: string
+        kind: string
+        name: string
+        passages: { text: string; page?: number }[]
+        unreadablePages?: number[]
+      }
+    }
+    expect(body.source.kind).toBe('pdf')
+    expect(body.source.name).toBe('partial.pdf')
+    expect(body.source.passages[0]?.page).toBe(1)
+    expect(body.source.unreadablePages).toEqual([2])
+
+    expect((await listSources(app, project.id)).body).toEqual({
+      sources: [
+        {
+          id: body.source.id,
+          name: 'partial.pdf',
+          kind: 'pdf',
+          unreadablePages: [2],
+        },
+      ],
+    })
+
+    // Preview is consumed — second confirm is 404.
+    const reuse = await postJson(app, `/projects/${project.id}/sources/preview`, {
+      previewId: preview.previewId,
+    })
+    expect(reuse.status).toBe(404)
+  })
+
+  it('replaces an existing source with a full PDF in place', async () => {
+    const app = await appWithAccount()
+    const project = await createProject(app)
+    const original = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'text',
+      name: 'Old notes',
+      text: 'Prior body that must leave.',
+    })
+    expect(original.status).toBe(201)
+    const originalJson = await original.json()
+    expect(originalJson).toMatchObject({ source: { id: expect.any(String) } })
+    const originalId = (originalJson as { source: { id: string } }).source.id
+
+    const replaced = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'pdf',
+      name: 'replacement.pdf',
+      dataBase64: await textLayerPdfBase64(['Replacement page one body.']),
+      replaceSourceId: originalId,
+    })
+    expect(replaced.status).toBe(201)
+    const body = (await replaced.json()) as {
+      source: {
+        id: string
+        name: string
+        kind: string
+        passages: { text: string; page?: number }[]
+      }
+    }
+    expect(body.source.id).toBe(originalId)
+    expect(body.source.kind).toBe('pdf')
+    expect(body.source.name).toBe('replacement.pdf')
+    expect(body.source.passages).toHaveLength(1)
+    expect(body.source.passages[0]).toMatchObject({
+      page: 1,
+      text: expect.stringContaining('Replacement page one'),
+    })
+    expect((await listSources(app, project.id)).body).toEqual({
+      sources: [{ id: originalId, name: 'replacement.pdf', kind: 'pdf' }],
+    })
+  })
+
+  it('replaces via partial PDF preview confirm without creating a second row', async () => {
+    const app = await appWithAccount()
+    const project = await createProject(app)
+    const original = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'text',
+      name: 'To replace',
+      text: 'Seed body.',
+    })
+    expect(original.status).toBe(201)
+    const originalJson = await original.json()
+    const originalId = (originalJson as { source: { id: string } }).source.id
+
+    const previewRes = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'pdf',
+      name: 'partial-replace.pdf',
+      dataBase64: await partialPdfBase64(),
+      replaceSourceId: originalId,
+    })
+    expect(previewRes.status).toBe(200)
+    const preview = (await previewRes.json()) as {
+      previewId: string
+      unreadablePages: number[]
+    }
+    expect(preview.unreadablePages).toEqual([2])
+    expect((await listSources(app, project.id)).body).toEqual({
+      sources: [{ id: originalId, name: 'To replace', kind: 'text' }],
+    })
+
+    const confirmed = await postJson(app, `/projects/${project.id}/sources/preview`, {
+      previewId: preview.previewId,
+      replaceSourceId: originalId,
+    })
+    expect(confirmed.status).toBe(200)
+    const body = (await confirmed.json()) as {
+      source: { id: string; kind: string; name: string; unreadablePages?: number[] }
+    }
+    expect(body.source.id).toBe(originalId)
+    expect(body.source.kind).toBe('pdf')
+    expect(body.source.name).toBe('partial-replace.pdf')
+    expect(body.source.unreadablePages).toEqual([2])
+    expect((await listSources(app, project.id)).body).toEqual({
+      sources: [
+        {
+          id: originalId,
+          name: 'partial-replace.pdf',
+          kind: 'pdf',
+          unreadablePages: [2],
+        },
+      ],
+    })
+  })
+
+  it('keeps prior passages when PDF replace recovers zero text', async () => {
+    const app = await appWithAccount()
+    const project = await createProject(app)
+    const original = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'text',
+      name: 'Keep me',
+      text: 'Must remain after failed PDF replace.',
+    })
+    expect(original.status).toBe(201)
+    const originalId = ((await original.json()) as { source: { id: string } }).source.id
+
+    const rejected = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'pdf',
+      name: 'blank.pdf',
+      dataBase64: await emptyPdfBase64(),
+      replaceSourceId: originalId,
+    })
+    expect(rejected.status).toBe(422)
+    const detail = await getSource(app, project.id, originalId)
+    expect(detail.status).toBe(200)
+    expect(detail.body).toMatchObject({
+      source: {
+        id: originalId,
+        name: 'Keep me',
+        kind: 'text',
+        passages: [{ text: 'Must remain after failed PDF replace.' }],
+      },
+    })
+  })
+
+  it('preserves a learner rename across URL refresh', async () => {
+    let generation = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        generation += 1
+        const title = generation === 1 ? 'Fetched Title A' : 'Fetched Title B'
+        const copy =
+          generation === 1
+            ? '<main><p>first copy of the page</p></main>'
+            : '<main><p>second copy of the page</p></main>'
+        return new Response(
+          `<!doctype html><html><head><title>${title}</title></head><body>${copy}</body></html>`,
+          { status: 200, headers: { 'content-type': 'text/html' } },
+        )
+      }),
+    )
+
+    const app = await appWithAccount()
+    const project = await createProject(app)
+    const created = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'url',
+      url: 'https://example.com/rename-refresh',
+    })
+    expect(created.status).toBe(201)
+    const first = (
+      (await created.json()) as {
+        source: { id: string; name: string; fetchedAt?: number }
+      }
+    ).source
+    expect(first.name).toBe('Fetched Title A')
+
+    const renamed = await app.request(
+      `http://127.0.0.1/projects/${project.id}/sources/${first.id}`,
+      {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'My saved name' }),
+      },
+    )
+    expect(renamed.status).toBe(200)
+
+    const refreshed = await postJson(app, `/projects/${project.id}/sources/${first.id}/refresh`, {})
+    expect(refreshed.status).toBe(200)
+    const second = (
+      (await refreshed.json()) as {
+        source: {
+          id: string
+          name: string
+          passages: { text: string }[]
+          fetchedAt?: number
+        }
+      }
+    ).source
+    expect(second.id).toBe(first.id)
+    expect(second.name).toBe('My saved name')
+    expect(second.passages.map((p) => p.text).join('')).toContain('second copy')
+    expect(second.fetchedAt).toBeGreaterThanOrEqual(first.fetchedAt as number)
+    expect(generation).toBe(2)
   })
 })
