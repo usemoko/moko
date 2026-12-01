@@ -61,6 +61,8 @@ interface TurnContext {
   problemId?: string
   /** Project grounding label for done when this turn was gated/grounded. */
   grounding?: ChatDoneGrounding
+  /** Passage ids offered as source excerpts this turn (solution refs must subset). */
+  offeredPassageIds?: ReadonlySet<string>
 }
 
 type TurnResult =
@@ -307,7 +309,12 @@ function turnOutcome(message: AgentMessage, siwc: boolean, run: LearningRunState
 async function runTurn(ctx: TurnContext): Promise<TurnResult> {
   let text = ''
   let outcome = undefined as TurnResult | undefined
-  const run = createLearningRunState(ctx.mode, ctx.expectedAttemptId, ctx.problemId)
+  const run = createLearningRunState(
+    ctx.mode,
+    ctx.expectedAttemptId,
+    ctx.problemId,
+    ctx.offeredPassageIds,
+  )
   const siwc = ctx.selection.provider === 'openai' && ctx.credential.type === 'oauth'
 
   let providerCalls = 0

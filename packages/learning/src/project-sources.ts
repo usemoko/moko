@@ -1,5 +1,5 @@
 /**
- * Project sources store (#94, #95): passages in learning SQLite by project +
+ * Project sources store (#94, #95, #98): passages in learning SQLite by project +
  * order. Text/file import is client-side text; PDF/url imports use
  * {@link ProjectSources.createImported} after sidecar extraction/fetch.
  *
@@ -10,6 +10,11 @@
  * Passages: blank-line paragraphs (CRLF / whitespace-only lines count);
  * separators stay on the preceding passage so join('') restores the original.
  * PDF imports supply explicit per-page passages instead.
+ *
+ * Learner detail omits passages cited on unfinished (active/left) problems via
+ * practice_solution_passages and sets passagesWithheld. Internal passage ids
+ * stay off the wire. Replace/refresh reuses exact text(+page) row ids so a
+ * no-op rewrite cannot unmask a withheld answer.
  */
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
@@ -34,12 +39,15 @@ interface SourceRow {
 }
 
 interface PassageRow {
+  id: number
   text: string
   page: number | null
 }
 
 /** One grounded passage across a Project, ordered for retrieval. */
 type StoredSourcePassage = ProjectSourcePassage & {
+  /** Stable row id (stringified); internal grounding / solution refs only. */
+  id: string
   sourceId: string
   sourceName: string
 }
@@ -251,7 +259,7 @@ function createProjectSources(db: DatabaseSync): ProjectSources {
   const readPassageRows = (sourceId: string): PassageRow[] => {
     const rows = db
       .prepare(
-        `SELECT text, page FROM project_source_passages
+        `SELECT id, text, page FROM project_source_passages
          WHERE source_id = ?
          ORDER BY ord ASC, id ASC`,
       )
@@ -265,6 +273,40 @@ function createProjectSources(db: DatabaseSync): ProjectSources {
         ? { text: row.text }
         : { text: row.text, page: row.page },
     )
+
+  /**
+   * Replace passages for a source, reclaiming prior row ids when text(+page)
+   * still matches so withheld solution refs stay attached on no-op rewrites.
+   */
+  const rewritePassages = (sourceId: string, passages: { text: string; page?: number }[]): void => {
+    const previous = readPassageRows(sourceId)
+    const pool = new Map<string, number[]>()
+    for (const row of previous) {
+      const key =
+        row.page === null || row.page === undefined ? `\0${row.text}` : `${row.page}\0${row.text}`
+      const list = pool.get(key)
+      if (list === undefined) pool.set(key, [row.id])
+      else list.push(row.id)
+    }
+    db.prepare('DELETE FROM project_source_passages WHERE source_id = ?').run(sourceId)
+    const insertWithId = db.prepare(
+      'INSERT INTO project_source_passages (id, source_id, ord, text, page) VALUES (?, ?, ?, ?, ?)',
+    )
+    const insertNew = db.prepare(
+      'INSERT INTO project_source_passages (source_id, ord, text, page) VALUES (?, ?, ?, ?)',
+    )
+    for (const [ord, passage] of passages.entries()) {
+      const page = passage.page ?? null
+      const key = page === null ? `\0${passage.text}` : `${page}\0${passage.text}`
+      const ids = pool.get(key)
+      const reused = ids?.shift()
+      if (reused !== undefined) {
+        insertWithId.run(reused, sourceId, ord, passage.text, page)
+      } else {
+        insertNew.run(sourceId, ord, passage.text, page)
+      }
+    }
+  }
 
   const readSourceRow = (projectId: string, sourceId: string): SourceRow | undefined =>
     db
@@ -288,12 +330,33 @@ function createProjectSources(db: DatabaseSync): ProjectSources {
     return meta
   }
 
-  const detailFromRow = (row: SourceRow): ProjectSourceDetail => ({
-    source: {
+  /** Passage ids withheld while any Project problem is active or left. */
+  const withheldPassageIds = (projectId: string): Set<string> => {
+    const rows = db
+      .prepare(
+        `SELECT DISTINCT sp.passage_id AS passage_id
+         FROM practice_solution_passages sp
+         INNER JOIN practice_problems p ON p.id = sp.problem_id
+         INNER JOIN chats c ON c.id = p.chat_id
+         WHERE c.project_id = ? AND p.status IN ('active', 'left')`,
+      )
+      .all(projectId) as { passage_id: string }[]
+    return new Set(rows.map((row) => row.passage_id))
+  }
+
+  const detailFromRow = (row: SourceRow): ProjectSourceDetail => {
+    const withheld = withheldPassageIds(row.project_id)
+    const rows = readPassageRows(row.id)
+    const visible = rows.filter((passage) => !withheld.has(String(passage.id)))
+    const source: ProjectSourceDetail['source'] = {
       ...metadataFromRow(row),
-      passages: toWirePassages(readPassageRows(row.id)),
-    },
-  })
+      passages: toWirePassages(visible),
+    }
+    if (visible.length < rows.length) {
+      source.passagesWithheld = true
+    }
+    return { source }
+  }
 
   const insertTextPassages = (sourceId: string, text: string): void => {
     const chunks = splitSourceText(text)
@@ -421,11 +484,13 @@ function createProjectSources(db: DatabaseSync): ProjectSources {
            SET name = ?, kind = ?, origin_url = ?, fetched_at = ?, unreadable_pages = ?
            WHERE id = ? AND project_id = ?`,
         ).run(input.name, input.kind, originUrl, fetchedAt, unreadable, sourceId, projectId)
-        db.prepare('DELETE FROM project_source_passages WHERE source_id = ?').run(sourceId)
         if (input.kind === 'pdf') {
-          insertExplicitPassages(sourceId, input.passages)
+          rewritePassages(sourceId, input.passages)
         } else {
-          insertTextPassages(sourceId, input.text)
+          rewritePassages(
+            sourceId,
+            splitSourceText(input.text).map((text) => ({ text })),
+          )
         }
       })
       const updated = readSourceRow(projectId, sourceId)
@@ -442,8 +507,10 @@ function createProjectSources(db: DatabaseSync): ProjectSources {
            SET fetched_at = ?, unreadable_pages = NULL
            WHERE id = ? AND project_id = ?`,
         ).run(input.fetchedAt, sourceId, projectId)
-        db.prepare('DELETE FROM project_source_passages WHERE source_id = ?').run(sourceId)
-        insertTextPassages(sourceId, input.text)
+        rewritePassages(
+          sourceId,
+          splitSourceText(input.text).map((text) => ({ text })),
+        )
       })
       const updated = readSourceRow(projectId, sourceId)
       if (updated === undefined) return undefined
@@ -454,7 +521,8 @@ function createProjectSources(db: DatabaseSync): ProjectSources {
       if (!projectExists(projectId)) return undefined
       const rows = db
         .prepare(
-          `SELECT s.id AS source_id, s.name AS source_name, p.text AS text, p.page AS page
+          `SELECT s.id AS source_id, s.name AS source_name, p.id AS passage_id,
+                  p.text AS text, p.page AS page
            FROM project_sources s
            INNER JOIN project_source_passages p ON p.source_id = s.id
            WHERE s.project_id = ?
@@ -463,11 +531,13 @@ function createProjectSources(db: DatabaseSync): ProjectSources {
         .all(projectId) as unknown as {
         source_id: string
         source_name: string
+        passage_id: number
         text: string
         page: number | null
       }[]
       return rows.map((row) => {
         const passage: StoredSourcePassage = {
+          id: String(row.passage_id),
           sourceId: row.source_id,
           sourceName: row.source_name,
           text: row.text,
@@ -488,8 +558,10 @@ function createProjectSources(db: DatabaseSync): ProjectSources {
              SET name = ?, kind = ?, origin_url = NULL, fetched_at = NULL, unreadable_pages = NULL
              WHERE id = ? AND project_id = ?`,
           ).run(body.name, body.kind, sourceId, projectId)
-          db.prepare('DELETE FROM project_source_passages WHERE source_id = ?').run(sourceId)
-          insertTextPassages(sourceId, body.text)
+          rewritePassages(
+            sourceId,
+            splitSourceText(body.text).map((text) => ({ text })),
+          )
         } else {
           db.prepare(`UPDATE project_sources SET name = ? WHERE id = ? AND project_id = ?`).run(
             body.name,

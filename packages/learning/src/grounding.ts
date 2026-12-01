@@ -14,6 +14,8 @@ import type { DatabaseSync } from 'node:sqlite'
 
 /** One Project-source passage eligible for lexical excerpt selection. */
 interface StoredSourcePassage {
+  /** Stable store id; model-facing only — never learner source metadata. */
+  id: string
   sourceId: string
   sourceName: string
   text: string
@@ -110,9 +112,11 @@ function tokenize(text: string): string[] {
 }
 
 /**
- * Informative query tokens from the learner message only (no Project goal).
+ * Informative query tokens from the grounding query string.
+ * Callers choose the string (learner message, or goal/problem text for
+ * synthetic practice/feedback actions).
  *
- * @param {string} query - learner message text
+ * @param {string} query - grounding query text
  * @returns {string[]} non-stopword tokens length ≥ 2
  */
 function informativeTokens(query: string): string[] {
@@ -188,23 +192,36 @@ function packExcerpts(scored: readonly ScoredPassage[], maxChars: number): Store
 }
 
 /**
- * Lexical rank of Project-source passages against the learner message only
- * (not the Project goal). Stopwords and single-character tokens are dropped.
- * Requires at least one informative query token and a positive score before
- * any passage is selected. Deterministic tie order is the input order. Packs
- * whole passages under a fixed char budget and returns the original objects.
+ * Lexical rank of Project-source passages against a query string. Callers
+ * pass the learner message for normal turns, or Project goal / problem text
+ * for synthetic practice and feedback actions. Stopwords and single-character
+ * tokens are dropped. Requires at least one informative query token and a
+ * positive score before any passage is selected. Deterministic tie order is
+ * the input order. Packs whole passages under a fixed char budget and returns
+ * the original objects. Optional excludeIds drops solution-passage refs while
+ * a problem is active/left.
  *
  * @param {readonly StoredSourcePassage[]} passages - Project passages in store order
- * @param {string} query - learner message text
+ * @param {string} query - grounding query text
  * @param {number} [maxChars] - character budget for packed excerpts
+ * @param {{ excludeIds?: ReadonlySet<string> }} [options] - withhold set
  * @returns {StoredSourcePassage[]} selected original passage objects
  */
 function selectGroundingExcerpts(
   passages: readonly StoredSourcePassage[],
   query: string,
-  maxChars: number = DEFAULT_GROUNDING_BUDGET,
+  maxChars?: number,
+  options?: { excludeIds?: ReadonlySet<string> },
 ): StoredSourcePassage[] {
-  if (passages.length === 0 || maxChars <= 0) {
+  const budget =
+    typeof maxChars === 'number' && Number.isFinite(maxChars) ? maxChars : DEFAULT_GROUNDING_BUDGET
+  const exclude = options?.excludeIds
+  const eligible =
+    exclude === undefined || exclude.size === 0
+      ? passages
+      : passages.filter((passage) => !exclude.has(passage.id))
+
+  if (eligible.length === 0 || budget <= 0) {
     return []
   }
 
@@ -214,14 +231,14 @@ function selectGroundingExcerpts(
   }
 
   const querySet = new Set(queryTokens)
-  const scored = passages.map((passage, index) => scoreOne(passage, index, querySet))
+  const scored = eligible.map((passage, index) => scoreOne(passage, index, querySet))
   scored.sort((left, right) => {
     if (right.score !== left.score) {
       return right.score - left.score
     }
     return left.index - right.index
   })
-  return packExcerpts(scored, maxChars)
+  return packExcerpts(scored, budget)
 }
 
 /**

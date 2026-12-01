@@ -184,9 +184,11 @@ function buildTeachingSystemPrompt(input: {
   }
   /**
    * Confirmed Project source excerpts for this turn (post grounding gate).
-   * Model must name source and page when relying on them.
+   * Model must name source and page when relying on them. Passage id is for
+   * solutionPassageIds only — never surface ids to the learner.
    */
   sourceExcerpts?: {
+    id: string
     sourceName: string
     text: string
     page?: number
@@ -217,12 +219,13 @@ function buildTeachingSystemPrompt(input: {
   if (input.sourceExcerpts !== undefined && input.sourceExcerpts.length > 0) {
     const blocks = input.sourceExcerpts.map((excerpt) => {
       const page = excerpt.page !== undefined ? ` (page ${excerpt.page})` : ''
-      return `### ${excerpt.sourceName}${page}\n${excerpt.text}`
+      return `### ${excerpt.sourceName}${page} (passage ${excerpt.id})\n${excerpt.text}`
     })
     sections.push(
       [
         'Project source excerpts (confirmed grounding for this turn):',
         'When you rely on an excerpt, name the source and the PDF page when a page is given. Do not invent citations outside these excerpts.',
+        'Passage ids are for tool arguments only (solutionPassageIds). Never write passage ids in learner-facing prose.',
         blocks.join('\n\n'),
       ].join('\n'),
     )
@@ -260,7 +263,7 @@ function buildTeachingSystemPrompt(input: {
       break
     case 'problem':
       sections.push(
-        'Turn mode: practice problem. The learner explicitly requested a fresh problem. Call propose_practice_problem once with statement and solution. Do not write the solution in prose. Do not ask check questions on this turn.',
+        'Turn mode: practice problem. The learner explicitly requested a fresh problem. Call propose_practice_problem once with statement and solution. When Project source excerpts are present and the prepared solution relies on them, include those passage ids in solutionPassageIds so they stay withheld from later grounded turns until the learner submits or reveals. Do not write the solution in prose. Do not ask check questions on this turn.',
       )
       break
     case 'feedback':

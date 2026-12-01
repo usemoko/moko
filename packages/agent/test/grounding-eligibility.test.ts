@@ -23,22 +23,26 @@ describe('isGroundingEligible (#97)', () => {
 
 const PASSAGES: StoredSourcePassage[] = [
   {
+    id: 'p1',
     sourceId: 'src-a',
     sourceName: 'Notes',
     text: 'Quorum reads need a majority of replicas.',
   },
   {
+    id: 'p2',
     sourceId: 'src-b',
     sourceName: 'Paper',
     text: 'Stale reads happen when a follower lags.',
     page: 3,
   },
   {
+    id: 'p3',
     sourceId: 'src-a',
     sourceName: 'Notes',
     text: 'Unrelated gardening tips for tomatoes.',
   },
   {
+    id: 'p4',
     sourceId: 'src-c',
     sourceName: 'Short',
     text: 'stale',
@@ -58,9 +62,9 @@ describe('selectGroundingExcerpts rank (#97)', () => {
 
   it('breaks score ties by input order and skips zero-score when query has tokens', () => {
     const tied: StoredSourcePassage[] = [
-      { sourceId: '1', sourceName: 'A', text: 'alpha beta' },
-      { sourceId: '2', sourceName: 'B', text: 'beta gamma' },
-      { sourceId: '3', sourceName: 'C', text: 'zzz' },
+      { id: 't1', sourceId: '1', sourceName: 'A', text: 'alpha beta' },
+      { id: 't2', sourceId: '2', sourceName: 'B', text: 'beta gamma' },
+      { id: 't3', sourceId: '3', sourceName: 'C', text: 'zzz' },
     ]
     expect(selectGroundingExcerpts(tied, 'beta', 1000).map((passage) => passage.sourceId)).toEqual([
       '1',
@@ -76,6 +80,7 @@ describe('selectGroundingExcerpts rank (#97)', () => {
   it('does not match Project-goal vocabulary when it is absent from the message', () => {
     const goalHeavy: StoredSourcePassage[] = [
       {
+        id: 'g1',
         sourceId: 'g',
         sourceName: 'Goal notes',
         text: 'Distributed quorum voting nodes agree on commit.',
@@ -92,5 +97,14 @@ describe('selectGroundingExcerpts budget (#97)', () => {
     const selected = selectGroundingExcerpts(PASSAGES, 'stale reads follower quorum', 40)
     expect(selected).toHaveLength(1)
     expect(selected[0]?.text).toBe('Stale reads happen when a follower lags.')
+  })
+})
+
+describe('selectGroundingExcerpts withhold (#98)', () => {
+  it('drops excluded solution passage ids before ranking', () => {
+    const selected = selectGroundingExcerpts(PASSAGES, 'stale reads follower', 1000, {
+      excludeIds: new Set(['p2']),
+    })
+    expect(selected.map((passage) => passage.id)).toEqual(['p1', 'p4'])
   })
 })

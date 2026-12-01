@@ -1,10 +1,10 @@
 /**
- * Sidecar-owned learning store (#85–#88, #90, #92, #94, #97): Projects,
+ * Sidecar-owned learning store (#85–#88, #90, #92, #94, #97–#98): Projects,
  * Standalone chats, messages, practice, Focus, teaching checks, project
- * sources, and grounding confirmations on private `node:sqlite`, separate
- * from credentials. Path: `MOKO_LEARNING_STORE_PATH` or app-data `learning.db`.
- * Schema via `user_version` (v1 chats → v4 sources → v5 source imports →
- * v6 Focus → v7 grounding → v8 message grounding).
+ * sources, grounding confirmations, and solution-passage withhold refs on
+ * private `node:sqlite`, separate from credentials. Path:
+ * `MOKO_LEARNING_STORE_PATH` or app-data `learning.db`. Schema via
+ * `user_version` (v1 chats → v8 message grounding → v9 solution passages).
  */
 
 import { randomUUID } from 'node:crypto'
@@ -37,7 +37,7 @@ import {
 import type { ProjectSources } from './project-sources.js'
 
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
-const LEARNING_SCHEMA_VERSION = 8
+const LEARNING_SCHEMA_VERSION = 9
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -46,7 +46,13 @@ type LearningEffect =
   | { kind: 'check'; question: string }
   | { kind: 'skip' }
   | { kind: 'answered-check' }
-  | { kind: 'problem'; id: string; statement: string; solution: string }
+  | {
+      kind: 'problem'
+      id: string
+      statement: string
+      solution: string
+      solutionPassageIds?: string[]
+    }
   | { kind: 'feedback'; attemptId: string; text: string }
   | { kind: 'hint-offered'; problemId: string; id: string; text: string }
   | { kind: 'clarification'; problemId: string; text: string }
@@ -64,6 +70,21 @@ class StructuredEffectRejected extends Error {
     super('structured learning effect rejected')
     this.name = 'StructuredEffectRejected'
   }
+}
+
+/** Non-blank unique passage ids preserving first-seen order. */
+function dedupePassageIds(raw: string[] | undefined): string[] {
+  if (raw === undefined || raw.length === 0) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const value of raw) {
+    if (typeof value !== 'string') continue
+    const id = value.trim()
+    if (id.length === 0 || seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+  }
+  return out
 }
 
 function learningStorePath(): string {
@@ -251,6 +272,18 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   },
   (db) => {
     db.exec('ALTER TABLE messages ADD COLUMN grounding TEXT')
+  },
+  (db) => {
+    // #98: solution-passage refs withheld while the problem is active/left.
+    db.exec(`
+      CREATE TABLE practice_solution_passages (
+        problem_id TEXT NOT NULL REFERENCES practice_problems(id) ON DELETE CASCADE,
+        passage_id TEXT NOT NULL,
+        PRIMARY KEY (problem_id, passage_id)
+      );
+      CREATE INDEX idx_practice_solution_passages_passage
+        ON practice_solution_passages(passage_id);
+    `)
   },
 ]
 
@@ -510,6 +543,11 @@ interface LearningStore {
   /** Whether unprompted practice is suppressed for this chat until an explicit new problem. */
   practiceSkipped(chatId: string): boolean
   teachingState(chatId: string): ChatLearningState
+  /**
+   * Passage ids cited as solution sources on unfinished (active/left) problems
+   * in this Project. Used to withhold excerpts until submit or reveal.
+   */
+  withheldSolutionPassageIds(projectId: string): string[]
 }
 
 class SqliteLearningStore implements LearningStore {
@@ -843,6 +881,20 @@ class SqliteLearningStore implements LearningStore {
     return this.#teachingStateFor(chatId)
   }
 
+  withheldSolutionPassageIds(projectId: string): string[] {
+    const rows = this.#db
+      .prepare(
+        `SELECT DISTINCT sp.passage_id AS passage_id
+         FROM practice_solution_passages sp
+         INNER JOIN practice_problems p ON p.id = sp.problem_id
+         INNER JOIN chats c ON c.id = p.chat_id
+         WHERE c.project_id = ? AND p.status IN ('active', 'left')
+         ORDER BY sp.passage_id ASC`,
+      )
+      .all(projectId) as { passage_id: string }[]
+    return rows.map((row) => row.passage_id)
+  }
+
   #toPractice(row: PracticeJoinRow): PracticeProblem {
     const helpRows = this.#db
       .prepare(
@@ -889,12 +941,18 @@ class SqliteLearningStore implements LearningStore {
     >,
   ): void {
     if (effect.kind === 'problem') {
-      if (projectId !== null) throw new StructuredEffectRejected()
       if (
         effect.id.trim().length === 0 ||
         effect.statement.trim().length === 0 ||
         effect.solution.trim().length === 0
       ) {
+        throw new StructuredEffectRejected()
+      }
+      const passageIds = dedupePassageIds(effect.solutionPassageIds)
+      if (passageIds.length > 0 && projectId === null) {
+        throw new StructuredEffectRejected()
+      }
+      if (projectId !== null && !this.#passagesBelongToProject(projectId, passageIds)) {
         throw new StructuredEffectRejected()
       }
       const open = this.#db
@@ -913,6 +971,14 @@ class SqliteLearningStore implements LearningStore {
            VALUES (?, ?, ?, '', 'active', ?, ?)`,
         )
         .run(effect.id, chatId, effect.statement, effect.solution, Date.now())
+      if (passageIds.length > 0) {
+        const insert = this.#db.prepare(
+          `INSERT INTO practice_solution_passages (problem_id, passage_id) VALUES (?, ?)`,
+        )
+        for (const passageId of passageIds) {
+          insert.run(effect.id, passageId)
+        }
+      }
       // Explicit new problem clears chat-scoped practice skip suppression.
       this.#db.prepare(`UPDATE chats SET practice_skipped = 0 WHERE id = ?`).run(chatId)
       return
@@ -998,6 +1064,20 @@ class SqliteLearningStore implements LearningStore {
       )
       .run(effect.text, reply.provider, reply.account, reply.model, effect.attemptId)
     if (updated.changes === 0) throw new StructuredEffectRejected()
+  }
+
+  /** Every cited passage id must resolve under this Project's sources. */
+  #passagesBelongToProject(projectId: string, passageIds: readonly string[]): boolean {
+    if (passageIds.length === 0) return true
+    const row = this.#db
+      .prepare(
+        `SELECT COUNT(DISTINCT p.id) AS n
+         FROM project_source_passages p
+         INNER JOIN project_sources s ON s.id = p.source_id
+         WHERE s.project_id = ? AND CAST(p.id AS TEXT) IN (${passageIds.map(() => '?').join(', ')})`,
+      )
+      .get(projectId, ...passageIds) as { n: number | bigint } | undefined
+    return row !== undefined && Number(row.n) === passageIds.length
   }
 
   #applyTeaching(

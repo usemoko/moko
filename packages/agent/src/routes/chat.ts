@@ -38,7 +38,7 @@ import type { TurnContext } from './chat/turn.js'
 import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from './shared.js'
 
 /**
- * Chat HTTP surface for the gui (specs #85–#88).
+ * Chat HTTP surface for the gui (specs #85–#88, #98).
  *
  * CRUD:
  *   GET    /chats           list chat summaries
@@ -46,7 +46,7 @@ import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from '.
  *   GET    /chats/:chatId   chat detail + messages (404 when missing)
  *   DELETE /chats/:chatId   remove chat + messages (204 / 404)
  *
- * Practice (Standalone Focus):
+ * Practice (Standalone and Project chats):
  *   GET  /chats/:chatId/practice                 current/latest problem projection
  *   POST /chats/:chatId/practice/:problemId      Focus action → PracticeProblem
  *
@@ -92,10 +92,8 @@ interface PreparedChat {
   groundingGate?: GroundingGate
   /** Optional done.grounding label when the provider turn completes. */
   grounding?: ChatDoneGrounding
-}
-
-function isStandaloneChat(chat: { projectId?: string }): boolean {
-  return chat.projectId === undefined
+  /** Passage ids offered this turn (solutionPassageIds must be a subset). */
+  offeredPassageIds?: ReadonlySet<string>
 }
 
 /**
@@ -127,9 +125,6 @@ function resolveMode(
   const latest = learning.readPractice(chat.id)
 
   if ('action' in body && body.action === 'practice') {
-    if (!isStandaloneChat(chat)) {
-      return c.json({ error: 'practice is only available in Standalone chats' }, 409)
-    }
     if (hasUnfinishedPractice(latest)) {
       return c.json({ error: 'finish or leave the current practice problem first' }, 409)
     }
@@ -184,8 +179,8 @@ function resolveMode(
     effectsPrelude.push({ kind: 'answered-check' })
   }
 
-  // Active Standalone practice (Get help): help tools only — left stays normal teaching.
-  if (isStandaloneChat(chat) && latest !== null && latest.status === 'active') {
+  // Active practice (Get help): help tools only — left stays normal teaching.
+  if (latest !== null && latest.status === 'active') {
     return {
       mode: 'help',
       userText: text,
@@ -195,7 +190,7 @@ function resolveMode(
     }
   }
 
-  if (isStandaloneChat(chat) && !hasUnfinishedPractice(latest) && requestsPracticeProblem(text)) {
+  if (!hasUnfinishedPractice(latest) && requestsPracticeProblem(text)) {
     return {
       mode: 'problem',
       userText: text,
@@ -237,27 +232,34 @@ function groundingCitations(
 /**
  * Project grounding gate: relevant passages → general-help / ineligible /
  * unconfirmed / confirmed excerpts. Empty relevant set → no gate.
+ *
+ * Query text is the learner message for normal turns. Synthetic practice /
+ * feedback action text is not informative, so those modes ground from the
+ * Project goal (practice) or problem statement + attempt response (feedback).
+ * The Project goal is never mixed into ordinary learner messages, so unrelated
+ * turns stay ungrounded.
  */
 async function resolveGrounding(input: {
   learning: LearningStore
   session: AgentSession
   selection: ActiveModelSelection
   projectId: string | undefined
-  userText: string
+  query: string
   body: ChatRequestBody
 }): Promise<{
   gate?: GroundingGate
   excerpts?: StoredSourcePassage[]
   grounding?: ChatDoneGrounding
 }> {
-  const { learning, session, selection, projectId, userText, body } = input
+  const { learning, session, selection, projectId, query, body } = input
   if (projectId === undefined) return {}
 
   const passages = learning.sources.passages(projectId)
   if (passages === undefined || passages.length === 0) return {}
 
-  // Learner message only — Project goal must not force every turn through the gate.
-  const excerpts = selectGroundingExcerpts(passages, userText)
+  // Withhold solution passages for unfinished (active/left) Project problems.
+  const excludeIds = new Set(learning.withheldSolutionPassageIds(projectId))
+  const excerpts = selectGroundingExcerpts(passages, query, undefined, { excludeIds })
   if (excerpts.length === 0) return {}
 
   if ('grounding' in body && body.grounding === 'general-help') {
@@ -306,6 +308,58 @@ async function resolveGrounding(input: {
   }
 }
 
+/** True when prior source-grounded assistant text must not leave the machine. */
+async function omitGroundedHistory(input: {
+  learning: LearningStore
+  session: AgentSession
+  selection: ActiveModelSelection
+  projectId: string | undefined
+  body: ChatRequestBody
+}): Promise<boolean> {
+  const { learning, session, selection, projectId, body } = input
+  if (projectId === undefined) return false
+  if ('grounding' in body && body.grounding === 'general-help') return true
+  // Conservative: any unfinished solution-passage withhold strips prior grounded replies.
+  if (learning.withheldSolutionPassageIds(projectId).length > 0) return true
+  const accounts = await session.listAccounts()
+  const selected = accounts.find(
+    (account) => account.provider === selection.provider && account.key === selection.account,
+  )
+  if (selected?.groundingEligible !== true) return true
+  return !learning.grounding.isConfirmed(projectId, selection.provider, selection.account)
+}
+
+/** Provider-bound history only — never mutates store or GET /chats detail. */
+function projectProviderHistory(
+  messages: readonly ChatMessage[],
+  omitGrounded: boolean,
+): ChatMessage[] {
+  if (!omitGrounded) return [...messages]
+  return messages.filter(
+    (message) => message.role !== 'assistant' || message.grounding?.kind !== 'grounded',
+  )
+}
+
+/** Lexical query for grounding: synthetic actions need goal/problem text. */
+function groundingQuery(input: {
+  mode: TeachingTurnMode
+  userText: string
+  projectGoal: string | undefined
+  feedback?: { response: string; solution: string; problemId: string; attemptId: string }
+  practiceStatement: string | undefined
+}): string {
+  if (input.mode === 'problem' && input.userText === PRACTICE_ACTION_USER_TEXT) {
+    return input.projectGoal ?? ''
+  }
+  if (input.mode === 'feedback' && input.userText === FEEDBACK_ACTION_USER_TEXT) {
+    const parts = [input.practiceStatement, input.feedback?.response].filter(
+      (part): part is string => typeof part === 'string' && part.trim().length > 0,
+    )
+    return parts.join('\n')
+  }
+  return input.userText
+}
+
 async function resolveTurn(
   c: Context,
   session: AgentSession,
@@ -345,12 +399,27 @@ async function resolveTurn(
       : null
   const practiceSkipped = learning.practiceSkipped(chatId)
 
+  // Feedback may target a historical problem; prefer that statement for query.
+  const feedbackProblem =
+    modeResult.feedback !== undefined
+      ? learning.readPracticeById(chatId, modeResult.feedback.problemId)
+      : null
+  const query = groundingQuery({
+    mode: modeResult.mode,
+    userText: modeResult.userText,
+    projectGoal: project?.goal,
+    feedback: modeResult.feedback,
+    practiceStatement:
+      feedbackProblem?.statement ??
+      (modeResult.mode === 'feedback' ? practice?.statement : undefined),
+  })
+
   const grounding = await resolveGrounding({
     learning,
     session,
     selection: preparation.selection,
     projectId: detail.chat.projectId,
-    userText: modeResult.userText,
+    query,
     body,
   })
 
@@ -367,14 +436,22 @@ async function resolveTurn(
     practiceSkipped,
     feedback: modeResult.feedback,
     sourceExcerpts: grounding.excerpts?.map((excerpt) => ({
+      id: excerpt.id,
       sourceName: excerpt.sourceName,
       text: excerpt.text,
       ...(excerpt.page !== undefined ? { page: excerpt.page } : {}),
     })),
   })
 
+  const omitGrounded = await omitGroundedHistory({
+    learning,
+    session,
+    selection: preparation.selection,
+    projectId: detail.chat.projectId,
+    body,
+  })
   const history: ChatMessage[] = [
-    ...detail.messages,
+    ...projectProviderHistory(detail.messages, omitGrounded),
     { role: 'user', text: modeResult.userText, createdAt: Date.now() },
   ]
 
@@ -391,6 +468,9 @@ async function resolveTurn(
     problemId: modeResult.problemId,
     ...(grounding.gate !== undefined ? { groundingGate: grounding.gate } : {}),
     ...(grounding.grounding !== undefined ? { grounding: grounding.grounding } : {}),
+    ...(grounding.excerpts !== undefined && grounding.excerpts.length > 0
+      ? { offeredPassageIds: new Set(grounding.excerpts.map((excerpt) => excerpt.id)) }
+      : {}),
     persistCompletedTurn: (reply, effects) => {
       if (!learning.commitTurn(chatId, modeResult.userText, reply, [...prelude, ...effects])) {
         return learning.hasChat(chatId)
@@ -470,9 +550,6 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
         if (detail === undefined) {
           return c.json({ error: `unknown chat: ${chatId}` }, 404)
         }
-        if (!isStandaloneChat(detail.chat)) {
-          return c.json({ error: 'practice is only available in Standalone chats' }, 409)
-        }
         if (inflight.has(chatId)) {
           return c.json({ error: 'a turn is already in progress for this chat' }, 409)
         }
@@ -534,6 +611,9 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
                 expectedAttemptId: prepared.expectedAttemptId,
                 problemId: prepared.problemId,
                 ...(prepared.grounding !== undefined ? { grounding: prepared.grounding } : {}),
+                ...(prepared.offeredPassageIds !== undefined
+                  ? { offeredPassageIds: prepared.offeredPassageIds }
+                  : {}),
               }
               await streamChat(ctx)
             } catch (error) {

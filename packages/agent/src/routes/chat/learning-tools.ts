@@ -1,5 +1,5 @@
 /**
- * Moko-owned learning tools for chat turns (specs #86–#88).
+ * Moko-owned learning tools for chat turns (specs #86–#88, #98).
  *
  * Tools always terminate the agent loop after the batch so hidden arguments
  * (especially prepared solutions and unaccepted hints) never ride a second
@@ -35,6 +35,11 @@ interface LearningRunState {
   expectedAttemptId: string | undefined
   /** Help turn binds tools to this unfinished problem. */
   problemId: string | undefined
+  /**
+   * Passage ids offered as Project source excerpts this turn. Solution refs
+   * must be a subset; empty means no solution-passage citations allowed.
+   */
+  offeredPassageIds: ReadonlySet<string>
 }
 
 function textResult(
@@ -76,6 +81,31 @@ function solutionLeaksIntoStatement(statement: string, solution: string): boolea
   return sol.length >= 8 && s.includes(sol)
 }
 
+/** Parse solutionPassageIds; undefined means malformed (not merely empty). */
+function readPassageIds(value: unknown): string[] | undefined {
+  if (value === undefined || value === null) {
+    return []
+  }
+  if (!Array.isArray(value)) {
+    return undefined
+  }
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const entry of value) {
+    if (typeof entry !== 'string') {
+      return undefined
+    }
+    const id = entry.trim()
+    if (id.length === 0) {
+      return undefined
+    }
+    if (seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+  }
+  return out
+}
+
 /** Loose object schema so pi validation never stringifies secret args on failure. */
 const looseObject = {
   type: 'object',
@@ -113,12 +143,13 @@ function proposePracticeProblemTool(state: LearningRunState): AgentTool {
     name: 'propose_practice_problem',
     label: 'Propose practice problem',
     description:
-      'Propose one fresh practice problem with a hidden prepared solution. Only on an explicit practice turn.',
+      'Propose one fresh practice problem with a hidden prepared solution. Only on an explicit practice turn. When Project source excerpts are present and the solution relies on them, pass their passage ids as solutionPassageIds.',
     parameters: {
       ...looseObject,
       properties: {
         statement: { type: 'string' },
         solution: { type: 'string' },
+        solutionPassageIds: { type: 'array', items: { type: 'string' } },
       },
     },
     execute: async (_id, params) => {
@@ -134,8 +165,23 @@ function proposePracticeProblemTool(state: LearningRunState): AgentTool {
       if (solutionLeaksIntoStatement(statement, solution)) {
         return textResult(ERR_DUPLICATE_SOLUTION, { isError: true })
       }
+      const passageIds = readPassageIds(readParam(params, 'solutionPassageIds'))
+      if (passageIds === undefined) {
+        return textResult(ERR_MALFORMED, { isError: true })
+      }
+      for (const passageId of passageIds) {
+        if (!state.offeredPassageIds.has(passageId)) {
+          return textResult(ERR_MALFORMED, { isError: true })
+        }
+      }
       const id = randomUUID()
-      state.effects.push({ kind: 'problem', id, statement, solution })
+      state.effects.push({
+        kind: 'problem',
+        id,
+        statement,
+        solution,
+        ...(passageIds.length > 0 ? { solutionPassageIds: passageIds } : {}),
+      })
       state.practice = { id, statement }
       return textResult('Practice problem recorded.')
     },
@@ -279,6 +325,7 @@ function createLearningRunState(
   mode: TeachingTurnMode,
   expectedAttemptId?: string,
   problemId?: string,
+  offeredPassageIds?: ReadonlySet<string>,
 ): LearningRunState {
   return {
     mode,
@@ -288,6 +335,7 @@ function createLearningRunState(
     sawToolCall: false,
     expectedAttemptId,
     problemId,
+    offeredPassageIds: offeredPassageIds ?? new Set(),
   }
 }
 

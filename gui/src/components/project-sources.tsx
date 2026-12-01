@@ -34,12 +34,13 @@ import type { Project } from '../lib/chat'
 import { useAgentAuthSnapshot } from './use-agent-auth/snapshot'
 
 /**
- * Project Sources (#94/#95/#96/#97 UI): list / add / open / rename / replace /
+ * Project Sources (#94/#95/#96/#97/#98 UI): list / add / open / rename / replace /
  * remove, URL fetch + on-demand refresh, PDF partial review, and the
  * eligible-account notice from auth status. No automatic URL refresh.
  *
  * PDF replace: POST create with `replaceSourceId`; confirm may repeat it.
- * PATCH is rename or text/file replace only.
+ * PATCH is rename or text/file replace only. Open detail may omit solution
+ * passages while a problem is active/left (passagesWithheld).
  */
 
 interface ProjectSourcesProps {
@@ -255,7 +256,8 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
 
   function beginReplace(source: ProjectSource): void {
     setName(source.name)
-    setText(source.passages.map((p) => p.text).join(''))
+    // Do not prefill a truncated body when solution passages are withheld.
+    setText(source.passagesWithheld === true ? '' : source.passages.map((p) => p.text).join(''))
     setUrl('')
     setUrlRejected(false)
     setForm({ kind: 'replace', source })
@@ -704,6 +706,11 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
             {open.unreadablePages && open.unreadablePages.length > 0 ? (
               <p className="text-sm text-muted-foreground">
                 Unreadable pages: {open.unreadablePages.join(', ')}
+              </p>
+            ) : undefined}
+            {open.passagesWithheld === true ? (
+              <p className="text-sm text-muted-foreground" data-testid="passages-withheld">
+                Some passages are withheld until you submit or reveal the active practice problem.
               </p>
             ) : undefined}
             <pre
