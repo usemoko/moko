@@ -14,7 +14,9 @@
   },
   "dependencies": {
     "@base-ui/react": "catalog:",
-    "@fontsource-variable/geist": "catalog:",
+    "@fontsource/dm-mono": "catalog:",
+    "@fontsource/dm-sans": "catalog:",
+    "@fontsource/dm-serif-text": "catalog:",
     "@shadcn/react": "catalog:",
     "class-variance-authority": "catalog:",
     "cmdk": "catalog:",
