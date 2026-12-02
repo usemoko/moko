@@ -2,7 +2,14 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { ProjectFocusRecap } from '../src/components/project-focus-recap'
-import { ACTIVITY_AT, GENERATED_AT, jsonResponse, sseResponse } from './focus-recap-helpers'
+import {
+  ACTIVITY_AT,
+  expandClaim,
+  GENERATED_AT,
+  jsonResponse,
+  renderWithPanel,
+  sseResponse,
+} from './focus-recap-helpers'
 
 afterEach(() => {
   cleanup()
@@ -115,7 +122,9 @@ function installProjectFocusFetch(
 describe('ProjectFocusRecap reused evidence', () => {
   it('labels the reused citation and opens that exact attempt in place', async () => {
     const calls = installProjectFocusFetch()
-    render(<ProjectFocusRecap projectId={PROJECT_ID} />)
+    renderWithPanel(<ProjectFocusRecap projectId={PROJECT_ID} />)
+    await screen.findByText('Named replication lag as a cause of stale reads.')
+    expandClaim()
     const reuseButton = await screen.findByRole('button', {
       name: 'Inspect attempt 2 from Replica systems lab',
     })
@@ -130,12 +139,12 @@ describe('ProjectFocusRecap reused evidence', () => {
     expect(within(panel).getByText(/client-side caching/u)).toBeTruthy()
     expect(within(panel).getByText('From project: Replica systems lab')).toBeTruthy()
     expect(within(panel).getByText('Response · assisted')).toBeTruthy()
-    expect(reuseButton.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('complementary', { name: 'Attempt 2' })).toBeTruthy()
     expect(calls).toEqual([
       { method: 'GET', path: `/projects/${PROJECT_ID}/focus` },
       { method: 'GET', path: `/projects/${PROJECT_ID}/focus/attempts/${REUSED_ATTEMPT_ID}` },
     ])
-    fireEvent.click(reuseButton)
+    fireEvent.click(screen.getByRole('button', { name: 'Close panel' }))
     expect(screen.queryByTestId('focus-attempt-inspect')).toBeNull()
   })
 })
@@ -145,7 +154,8 @@ describe('ProjectFocusRecap discuss callback', () => {
     const calls = installProjectFocusFetch()
     const onDiscussClaim = vi.fn()
     render(<ProjectFocusRecap projectId={PROJECT_ID} onDiscussClaim={onDiscussClaim} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Discuss in chat' }))
+    await screen.findByText('Named replication lag as a cause of stale reads.')
+    fireEvent.click(screen.getByRole('button', { name: 'Discuss claim' }))
     expect(onDiscussClaim).toHaveBeenCalledTimes(1)
     expect(onDiscussClaim).toHaveBeenCalledWith({
       scope: 'project-focus',

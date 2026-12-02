@@ -217,7 +217,7 @@ async function openFocus(project: boolean): Promise<HTMLElement> {
 }
 
 async function discuss(recap: HTMLElement): Promise<void> {
-  fireEvent.click(within(recap).getByRole('button', { name: 'Discuss in chat' }))
+  fireEvent.click(within(recap).getByRole('button', { name: 'Discuss claim' }))
   await screen.findByText('Discussing claim')
 }
 
