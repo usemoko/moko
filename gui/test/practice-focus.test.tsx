@@ -1,8 +1,12 @@
 import type { PracticeAction, PracticeProblem } from '@moko/agent-contract'
+import { SidebarProvider } from '@moko/ui/components/sidebar'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { PracticeFocus } from '../src/components/practice-focus'
+import { PracticeFocus as BarePracticeFocus } from '../src/components/practice-focus'
+import type { PracticeFocusProps } from '../src/components/practice-focus'
+import { ShellSlotsProvider } from '../src/components/shell-slots'
 import { refreshAgentAuth } from '../src/lib/agent-auth'
 import { setAgentAuthState } from '../src/lib/agent-auth/state'
 import { chooseRowAction, findMessageBox, findSidebar, renderApp } from './render-app'
@@ -10,6 +14,46 @@ import { chooseRowAction, findMessageBox, findSidebar, renderApp } from './rende
 afterEach(() => {
   cleanup()
 })
+
+function stubMatchMedia(): void {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+      onchange: null,
+    }),
+  })
+}
+
+beforeEach(() => {
+  if (typeof window.matchMedia !== 'function') {
+    stubMatchMedia()
+  }
+})
+
+function PracticeFocus(props: PracticeFocusProps) {
+  const [header, setHeader] = useState<HTMLElement | undefined>(undefined)
+  return (
+    <SidebarProvider>
+      <ShellSlotsProvider elements={{ header }}>
+        <div ref={(node) => setHeader(node ?? undefined)} />
+        <BarePracticeFocus {...props} />
+      </ShellSlotsProvider>
+    </SidebarProvider>
+  )
+}
+
+async function chooseMenuItem(trigger: string, item: string): Promise<void> {
+  fireEvent.click(screen.getByRole('button', { name: trigger }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: new RegExp(item) }))
+}
 
 const PROBLEM_ID = '660e8400-e29b-41d4-a716-446655440010'
 const CHAT_ID = '550e8400-e29b-41d4-a716-446655440000'
@@ -56,7 +100,7 @@ describe('PracticeFocus empty start', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start a problem' }))
     expect(onStart).toHaveBeenCalledTimes(1)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Back to chat' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Exit' }))
     expect(onBack).toHaveBeenCalledTimes(1)
   })
 })
@@ -114,7 +158,7 @@ describe('PracticeFocus active controls', () => {
 
     onAction.mockClear()
     fireEvent.change(box, { target: { value: 'keep me' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Leave problem' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Exit' }))
 
     await waitFor(() => {
       expect(onAction).toHaveBeenCalledWith(PROBLEM_ID, {
@@ -136,7 +180,9 @@ describe('PracticeFocus active controls', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reveal solution' }))
+    await chooseMenuItem('More practice actions', 'Reveal solution')
+    expect(onAction).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: 'Reveal' }))
     await waitFor(() => {
       expect(onAction).toHaveBeenCalledWith(PROBLEM_ID, { action: 'reveal' })
     })
@@ -156,7 +202,7 @@ describe('PracticeFocus active controls', () => {
 
     const box = screen.getByRole('textbox', { name: 'Your response and reasoning' })
     fireEvent.change(box, { target: { value: 'need a clarifying question' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Get help' }))
+    await chooseMenuItem('Get help', 'Give me a hint')
 
     await waitFor(() => {
       expect(onAction).toHaveBeenCalledWith(PROBLEM_ID, {
@@ -191,7 +237,7 @@ describe('PracticeFocus active controls', () => {
     expect(within(help).getByText('Assume single-region quorum.')).toBeTruthy()
     expect(within(help).getByText('Think about lag windows.')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Skip practice' }))
+    await chooseMenuItem('More practice actions', 'Skip this problem')
     await waitFor(() => {
       expect(onAction).toHaveBeenCalledWith(PROBLEM_ID, { action: 'skip' })
     })
@@ -226,7 +272,7 @@ describe('PracticeFocus active controls', () => {
 
     const box = screen.getByRole('textbox', { name: 'Your response and reasoning' })
     fireEvent.change(box, { target: { value: 'must survive failure' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Leave problem' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Exit' }))
 
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toMatch(/sidecar unavailable/)
@@ -353,8 +399,10 @@ describe('PracticeFocus left / revealed / submitted', () => {
     )
 
     expect(screen.getByRole('button', { name: 'Submit response' })).toHaveProperty('disabled', true)
-    expect(screen.getByRole('button', { name: 'Reveal solution' })).toHaveProperty('disabled', true)
-    expect(screen.getByRole('button', { name: 'Leave problem' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: 'More practice actions' })).toHaveProperty(
+      'disabled',
+      true,
+    )
   })
 })
 
@@ -502,7 +550,7 @@ describe('Chat practice Focus reachability', () => {
     expect((box as HTMLTextAreaElement).value).toBe('edge notes')
 
     fireEvent.change(box, { target: { value: 'saved for later' } })
-    fireEvent.click(within(focus).getByRole('button', { name: 'Leave problem' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Exit' }))
 
     await waitFor(() => {
       expect(practicePosts).toContainEqual({ action: 'leave', draft: 'saved for later' })
@@ -605,6 +653,7 @@ describe('Chat practice Focus reachability', () => {
     const box = within(focus).getByRole('textbox', { name: 'Your response and reasoning' })
     fireEvent.change(box, { target: { value: 'draft before help' } })
     fireEvent.click(within(focus).getByRole('button', { name: 'Get help' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Give me a hint/ }))
 
     await waitFor(() => {
       expect(practicePosts).toContainEqual({ action: 'save-draft', draft: 'draft before help' })
