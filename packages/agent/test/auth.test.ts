@@ -1,7 +1,7 @@
 import { createCredentialStore } from '@moko/agent-auth'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { createAgentServer } from '../src/index'
+import { createAgentServer, createSession } from '../src/index'
 import {
   appWithMockedLogin,
   appWithUnsettledLogin,
@@ -9,6 +9,7 @@ import {
   DEFAULT_SELECTION,
   loginToDone,
   LOGGED_IN_ACCOUNT,
+  mockUnsettledTokenExchange,
   tempStore,
 } from './auth/harness'
 import {
@@ -28,6 +29,7 @@ import {
   expectProgress,
   expectSelect,
   expectSseOk,
+  readSse,
   startLoginStream,
 } from './sse'
 
@@ -79,6 +81,46 @@ async function rejectsSecondConcurrentLogin(): Promise<void> {
   expect(pasteResponse.status).toBe(204)
 }
 
+async function overlappingLoginsClaimTheRegistryOnce(): Promise<void> {
+  await tempStore()
+  mockUnsettledTokenExchange()
+  const session = createSession()
+  const listProviders = session.listProviders
+  const { promise: firstEntered, resolve: markFirstEntered } = Promise.withResolvers<void>()
+  const { promise: bothEntered, resolve: markBothEntered } = Promise.withResolvers<void>()
+  const { promise: secondMayProceed, resolve: releaseSecond } = Promise.withResolvers<void>()
+  let calls = 0
+  session.listProviders = async () => {
+    calls += 1
+    if (calls === 1) {
+      markFirstEntered()
+      await bothEntered
+      return listProviders()
+    }
+    markBothEntered()
+    await secondMayProceed
+    return listProviders()
+  }
+  const app = createAgentServer({ session })
+
+  const firstPromise = app.request('http://127.0.0.1/auth/login', { method: 'POST' })
+  await firstEntered
+  const secondPromise = app.request('http://127.0.0.1/auth/login', { method: 'POST' })
+
+  const winner = await firstPromise
+  expectSseOk(winner)
+  releaseSecond()
+  const loser = await secondPromise
+  expect(loser.status).toBe(409)
+
+  const events = readSse(winner.body as ReadableStream<Uint8Array>)
+  await answerLoginSelect(app, events, 'browser')
+  await expectPastePrompt(events)
+  const cancel = await app.request('http://127.0.0.1/auth/login/cancel', { method: 'POST' })
+  expect(cancel.status).toBe(204)
+  await expectError(events, 'cancelled')
+}
+
 async function cancelsMidFlow(): Promise<void> {
   const { app, stream } = await appWithUnsettledLogin()
   await answerLoginSelect(app, stream.events, 'browser')
@@ -98,6 +140,10 @@ describe('POST /auth/login', () => {
   it(
     'rejects a second concurrent login; paste feeds the pending prompt',
     rejectsSecondConcurrentLogin,
+  )
+  it(
+    'lets exactly one of two overlapping logins claim the registry; the winner stays reachable',
+    overlappingLoginsClaimTheRegistryOnce,
   )
   it('can be cancelled mid-flow', cancelsMidFlow)
   it('forwards the login-method select with the browser/copy-code options', async () => {

@@ -16,6 +16,7 @@ import type { SSEStreamingApi } from 'hono/streaming'
 
 import type { ActiveModelSelection, AgentSession } from '../../session.js'
 import { markAccountGroundingIneligible } from '../../session/accounts.js'
+import { modelsForCredential } from '../../session/turn.js'
 import { checked } from '../shared.js'
 import { createLearningRunState, toolsForMode } from './learning-tools.js'
 import type { LearningRunState } from './learning-tools.js'
@@ -297,7 +298,7 @@ function turnOutcome(message: AgentMessage, siwc: boolean, run: LearningRunState
  * first assistant response that involved tools (or structured modes), so
  * mixed/unknown batches cannot echo hidden arguments outbound.
  */
-async function runTurn(ctx: TurnContext): Promise<TurnResult> {
+async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResult> {
   let text = ''
   let outcome = undefined as TurnResult | undefined
   const run = createLearningRunState(
@@ -311,6 +312,7 @@ async function runTurn(ctx: TurnContext): Promise<TurnResult> {
 
   let providerCalls = 0
   let lockFurtherProviderCalls = isStructuredMode(ctx.mode)
+  const models = modelsForCredential(ctx.session.models, ctx.selection.provider, ctx.credential)
 
   const agent = new Agent({
     initialState: {
@@ -323,7 +325,7 @@ async function runTurn(ctx: TurnContext): Promise<TurnResult> {
         throw new Error('provider request blocked after structured tool turn')
       }
       providerCalls += 1
-      return ctx.session.models.streamSimple(model, context, { ...options, transport: 'sse' })
+      return models.streamSimple(model, context, { ...options, transport: 'sse' })
     },
     finishTurn: async (turn) => {
       // Unknown/unparseable tool paths may omit terminate; end whenever any
@@ -336,6 +338,8 @@ async function runTurn(ctx: TurnContext): Promise<TurnResult> {
     afterToolCall: async () => ({ terminate: true }),
     toolExecution: 'sequential',
   })
+  const abortAgent = () => agent.abort()
+  signal.addEventListener('abort', abortAgent, { once: true })
 
   const unsubscribe = agent.subscribe(async (event) => {
     if (event.type === 'tool_execution_start') {
@@ -356,10 +360,10 @@ async function runTurn(ctx: TurnContext): Promise<TurnResult> {
   })
 
   try {
+    signal.throwIfAborted()
     await agent.prompt(ctx.history.map((message) => toPiMessage(message, ctx)))
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    unsubscribe()
     if (message.includes('provider request blocked after structured tool turn')) {
       return (
         outcome ?? {
@@ -369,19 +373,22 @@ async function runTurn(ctx: TurnContext): Promise<TurnResult> {
       )
     }
     throw error
+  } finally {
+    signal.removeEventListener('abort', abortAgent)
+    unsubscribe()
   }
-  unsubscribe()
   return outcome ?? { outcome: 'error', message: 'stream ended without a terminal event' }
 }
 
-async function refreshAfterAuthFailure(ctx: TurnContext): Promise<boolean> {
+async function refreshAfterAuthFailure(ctx: TurnContext): Promise<Credential | undefined> {
   try {
-    await ctx.session.forceRefresh(ctx.accountRowId)
-    return true
+    return await ctx.session.forceRefresh(ctx.accountRowId)
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    await writeError(ctx.stream, `provider credential refresh failed: ${message}`)
-    return false
+    if (!ctx.stream.aborted) {
+      const message = error instanceof Error ? error.message : String(error)
+      await writeError(ctx.stream, `provider credential refresh failed: ${message}`)
+    }
+    return undefined
   }
 }
 
@@ -399,9 +406,9 @@ async function emitTerminalError(ctx: TurnContext, rawMessage: string): Promise<
   await writeError(ctx.stream, safeErrorMessage(ctx.mode, rawMessage))
 }
 
-async function retryOnce(ctx: TurnContext): Promise<void> {
-  // runTurn builds a fresh LearningRunState; prior attempt effects are gone.
-  const retry = await runTurn(ctx)
+async function retryOnce(ctx: TurnContext, signal: AbortSignal): Promise<void> {
+  const retry = await runTurn(ctx, signal)
+  if (signal.aborted || ctx.stream.aborted) return
   if (retry.outcome === 'done') {
     await writeDone(ctx, retry.text, retry.effects, retry.practice)
   } else if (retry.outcome === 'auth-expired') {
@@ -412,15 +419,25 @@ async function retryOnce(ctx: TurnContext): Promise<void> {
 }
 
 async function streamChat(ctx: TurnContext): Promise<void> {
-  const first = await runTurn(ctx)
-  if (first.outcome === 'done') {
-    await writeDone(ctx, first.text, first.effects, first.practice)
-  } else if (first.outcome === 'error') {
-    await emitTerminalError(ctx, first.message)
-  } else if (ctx.credential.type !== 'oauth') {
-    await emitTerminalError(ctx, first.message)
-  } else if (await refreshAfterAuthFailure(ctx)) {
-    await retryOnce(ctx)
+  const controller = new AbortController()
+  ctx.stream.onAbort(() => controller.abort())
+  if (ctx.stream.aborted) controller.abort()
+  try {
+    if (controller.signal.aborted) return
+    const first = await runTurn(ctx, controller.signal)
+    if (controller.signal.aborted || ctx.stream.aborted) return
+    if (first.outcome === 'done') {
+      await writeDone(ctx, first.text, first.effects, first.practice)
+    } else if (first.outcome === 'error' || ctx.credential.type !== 'oauth') {
+      await emitTerminalError(ctx, first.message)
+    } else {
+      const credential = await refreshAfterAuthFailure(ctx)
+      if (credential && !controller.signal.aborted && !ctx.stream.aborted) {
+        await retryOnce({ ...ctx, credential }, controller.signal)
+      }
+    }
+  } catch (error) {
+    if (!controller.signal.aborted && !ctx.stream.aborted) throw error
   }
 }
 

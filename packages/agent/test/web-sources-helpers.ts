@@ -6,6 +6,7 @@ import { expect, vi } from 'vite-plus/test'
 
 import { createAgentServer } from '../src/index'
 import type { AgentApp } from '../src/index'
+import { setWebSourceNetworkForTests } from '../src/routes/web-source'
 import { createSession } from '../src/session'
 import { CHAT_CREDENTIAL } from './chat/helpers'
 import { createTempCredentialStore, postJson } from './helpers'
@@ -33,6 +34,7 @@ function createWebSourcesFixture(): WebSourcesFixture {
 }
 
 async function cleanupWebSourcesFixture(fixture: WebSourcesFixture): Promise<void> {
+  setWebSourceNetworkForTests(undefined)
   for (const learning of fixture.learningStores.splice(0)) {
     learning.close()
   }
@@ -41,6 +43,7 @@ async function cleanupWebSourcesFixture(fixture: WebSourcesFixture): Promise<voi
 }
 
 async function appWithAccount(fixture: WebSourcesFixture): Promise<AgentApp> {
+  stubWebSourceFetch()
   fixture.temp = await createTempCredentialStore()
   const store = createCredentialStore(fixture.temp.path)
   fixture.stores.push(store)
@@ -66,6 +69,14 @@ async function createProject(app: AgentApp): Promise<{ id: string }> {
 
 function htmlPage(title: string, body: string): string {
   return `<!doctype html><html><head><title>${title}</title></head><body>${body}</body></html>`
+}
+
+function stubWebSourceFetch(): void {
+  setWebSourceNetworkForTests({
+    resolve: async () => [{ address: '93.184.216.34', family: 4 }],
+    transport: async (target, { signal }) =>
+      fetch(target.href, { credentials: 'omit', redirect: 'manual', signal }),
+  })
 }
 
 function stubPageFetch(page: string): void {
@@ -193,6 +204,7 @@ export {
   htmlPage,
   listSources,
   stubMutablePageFetch,
+  stubWebSourceFetch,
   stubPageFetch,
   type UrlSourceBody,
   type WebSourcesFixture,

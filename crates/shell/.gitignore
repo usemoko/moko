@@ -1,3 +1,7 @@
 /target/
 
 /gen/schemas
+
+# populated by the desktop packaging step; .gitkeep keeps the resource map valid
+/agent-bundle/*
+!/agent-bundle/.gitkeep

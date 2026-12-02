@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { request } from 'node:http'
 
+import { serve } from '@hono/node-server'
 import { createCredentialStore } from '@moko/agent-auth'
 import type { AuthCredentialStore } from '@moko/agent-auth'
 import { createLearningStore } from '@moko/learning'
@@ -10,16 +13,19 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { createAgentServer } from '../src/index'
 import type { AgentApp } from '../src/index'
+import { setWebSourceNetworkForTests } from '../src/routes/web-source'
 import { createSession } from '../src/session'
 import { assistantReply, CHAT_CREDENTIAL, mockAnthropicApi, sseResponse } from './chat/helpers'
 import { createTempCredentialStore, postJson } from './helpers'
 import type { TempCredentialStore } from './helpers'
+import { stubWebSourceFetch } from './web-sources-helpers'
 
 let temp = undefined as TempCredentialStore | undefined
 const stores: AuthCredentialStore[] = []
 const learningStores: LearningStore[] = []
 
 afterEach(async () => {
+  setWebSourceNetworkForTests(undefined)
   vi.unstubAllGlobals()
   for (const learning of learningStores.splice(0)) {
     learning.close()
@@ -710,6 +716,7 @@ describe('Project sources PDF import (#95)', () => {
   })
 
   it('preserves a learner rename across URL refresh', async () => {
+    stubWebSourceFetch()
     let generation = 0
     vi.stubGlobal(
       'fetch',
@@ -1031,5 +1038,274 @@ describe('Project sources solution passage withhold (#98)', () => {
     expect(passageBlob(body)).not.toContain(ANSWER_MARKER)
     expect(body.source.passagesWithheld).toBeUndefined()
     expect(learning.sources.passages(project.id)?.some((p) => p.id === answer.id)).toBe(false)
+  })
+})
+
+async function manyPagePdfBase64(count: number): Promise<string> {
+  const doc = await PDFDocument.create()
+  for (let index = 0; index < count; index++) {
+    doc.addPage([200, 200])
+  }
+  return Buffer.from(await doc.save()).toString('base64')
+}
+
+async function oversizedScanPagePdfBase64(): Promise<string> {
+  const doc = await PDFDocument.create()
+  const font = await doc.embedFont(StandardFonts.Helvetica)
+  const readable = doc.addPage([420, 200])
+  readable.drawText('Readable page beside an oversized scan.', { x: 40, y: 140, size: 14, font })
+  const canvas = createCanvas(480, 140)
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = 'white'
+  ctx.fillRect(0, 0, 480, 140)
+  ctx.fillStyle = 'black'
+  ctx.font = '28px sans-serif'
+  ctx.fillText('OVERSIZED SCAN TEXT', 24, 80)
+  const image = await doc.embedPng(canvas.toBuffer('image/png'))
+  const huge = doc.addPage([3000, 3000])
+  huge.drawImage(image, { x: 0, y: 0, width: 3000, height: 3000 })
+  return Buffer.from(await doc.save()).toString('base64')
+}
+
+describe('Project sources PDF limits and preview discard', () => {
+  it('rejects an upload body over the byte limit before parsing', async () => {
+    const app = await appWithAccount()
+    const project = await createProject(app)
+
+    const rejected = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'pdf',
+      name: 'huge.pdf',
+      dataBase64: 'A'.repeat(30 * 1024 * 1024),
+    })
+    expect(rejected.status).toBe(413)
+    const body = (await rejected.json()) as { error: string }
+    expect(body.error).toMatch(/too large/i)
+    expect((await listSources(app, project.id)).body).toEqual({ sources: [] })
+  })
+
+  it('limits chunked uploads through the Node adapter', async () => {
+    const app = await appWithAccount()
+    const project = await createProject(app)
+    const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 })
+    await once(server, 'listening')
+    try {
+      const address = server.address()
+      if (address === null || typeof address === 'string') {
+        throw new Error('Expected a TCP server address')
+      }
+      const { promise, resolve, reject } = Promise.withResolvers<number | undefined>()
+      const req = request(
+        {
+          hostname: '127.0.0.1',
+          port: address.port,
+          path: `/projects/${project.id}/sources`,
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'transfer-encoding': 'chunked' },
+        },
+        (response) => {
+          response.resume()
+          response.on('end', () => resolve(response.statusCode))
+        },
+      )
+      req.on('error', reject)
+      req.end('A'.repeat(30 * 1024 * 1024))
+      const status = await promise
+      expect(status).toBe(413)
+    } finally {
+      const closed = Promise.withResolvers<void>()
+      server.close((error) => (error ? closed.reject(error) : closed.resolve()))
+      await closed.promise
+    }
+  })
+
+  it('rejects a PDF whose decoded bytes exceed the limit', async () => {
+    const app = await appWithAccount()
+    const project = await createProject(app)
+
+    const rejected = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'pdf',
+      name: 'over-cap.pdf',
+      dataBase64: Buffer.alloc(20 * 1024 * 1024 + 1).toString('base64'),
+    })
+    expect(rejected.status).toBe(413)
+    const body = (await rejected.json()) as { error: string }
+    expect(body.error).toMatch(/too large/i)
+    expect((await listSources(app, project.id)).body).toEqual({ sources: [] })
+  })
+
+  it('rejects a PDF over the page limit', async () => {
+    const app = await appWithAccount()
+    const project = await createProject(app)
+
+    const rejected = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'pdf',
+      name: 'many-pages.pdf',
+      dataBase64: await manyPagePdfBase64(201),
+    })
+    expect(rejected.status).toBe(413)
+    const body = (await rejected.json()) as { error: string }
+    expect(body.error).toMatch(/too many pages/i)
+    expect((await listSources(app, project.id)).body).toEqual({ sources: [] })
+  })
+
+  it('rejects pages over the pixel limit before rendering', async () => {
+    const app = await appWithAccount()
+    const project = await createProject(app)
+
+    const previewRes = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'pdf',
+      name: 'oversized-scan.pdf',
+      dataBase64: await oversizedScanPagePdfBase64(),
+    })
+    expect(previewRes.status).toBe(413)
+    const body = (await previewRes.json()) as { error: string }
+    expect(body.error).toMatch(/page 2.*pixel render limit/i)
+  })
+
+  it('validates the project and replacement before extracting a PDF', async () => {
+    const app = await appWithAccount()
+    const project = await createProject(app)
+    const missing = randomUUID()
+    const body = { kind: 'pdf', name: 'invalid.pdf', dataBase64: 'bm90IGEgcGRm' }
+    expect((await postJson(app, `/projects/${missing}/sources`, body)).status).toBe(404)
+    expect(
+      (
+        await postJson(app, `/projects/${project.id}/sources`, {
+          ...body,
+          replaceSourceId: missing,
+        })
+      ).status,
+    ).toBe(404)
+  })
+
+  it('expires a pending preview', async () => {
+    const app = await appWithAccount()
+    const project = await createProject(app)
+    const response = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'pdf',
+      name: 'expiring.pdf',
+      dataBase64: await partialPdfBase64(),
+    })
+    expect(response.status).toBe(200)
+    const { previewId } = (await response.json()) as { previewId: string }
+    const now = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 16 * 60 * 1000)
+    try {
+      const expired = await postJson(app, `/projects/${project.id}/sources/preview`, { previewId })
+      expect(expired.status).toBe(404)
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('discards a pending preview and frees it for good', async () => {
+    const app = await appWithAccount()
+    const project = await createProject(app)
+    const other = await createProject(app)
+
+    const previewRes = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'pdf',
+      name: 'partial.pdf',
+      dataBase64: await partialPdfBase64(),
+    })
+    expect(previewRes.status).toBe(200)
+    const { previewId } = (await previewRes.json()) as { previewId: string }
+
+    const invalid = await app.request(
+      `http://127.0.0.1/projects/${project.id}/sources/preview/not-a-uuid`,
+      { method: 'DELETE' },
+    )
+    expect(invalid.status).toBe(400)
+
+    const crossProject = await app.request(
+      `http://127.0.0.1/projects/${other.id}/sources/preview/${previewId}`,
+      { method: 'DELETE' },
+    )
+    expect(crossProject.status).toBe(404)
+
+    const confirmed = await postJson(app, `/projects/${project.id}/sources/preview`, {
+      previewId,
+    })
+    expect(confirmed.status).toBe(201)
+
+    const secondRes = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'pdf',
+      name: 'partial-again.pdf',
+      dataBase64: await partialPdfBase64(),
+    })
+    expect(secondRes.status).toBe(200)
+    const second = (await secondRes.json()) as { previewId: string }
+
+    const discarded = await app.request(
+      `http://127.0.0.1/projects/${project.id}/sources/preview/${second.previewId}`,
+      { method: 'DELETE' },
+    )
+    expect(discarded.status).toBe(204)
+
+    const confirmDiscarded = await postJson(app, `/projects/${project.id}/sources/preview`, {
+      previewId: second.previewId,
+    })
+    expect(confirmDiscarded.status).toBe(404)
+
+    const again = await app.request(
+      `http://127.0.0.1/projects/${project.id}/sources/preview/${second.previewId}`,
+      { method: 'DELETE' },
+    )
+    expect(again.status).toBe(404)
+
+    expect((await listSources(app, project.id)).body).toEqual({
+      sources: [{ id: expect.any(String), name: 'partial.pdf', kind: 'pdf', unreadablePages: [2] }],
+    })
+  })
+
+  it('keeps a preview bound to the replacement source from its upload', async () => {
+    const app = await appWithAccount()
+    const project = await createProject(app)
+    const target = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'text',
+      name: 'Bound target',
+      text: 'Target body.',
+    })
+    expect(target.status).toBe(201)
+    const targetId = ((await target.json()) as { source: { id: string } }).source.id
+    const bystander = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'text',
+      name: 'Bystander',
+      text: 'Bystander body.',
+    })
+    expect(bystander.status).toBe(201)
+    const bystanderId = ((await bystander.json()) as { source: { id: string } }).source.id
+
+    const previewRes = await postJson(app, `/projects/${project.id}/sources`, {
+      kind: 'pdf',
+      name: 'bound.pdf',
+      dataBase64: await partialPdfBase64(),
+      replaceSourceId: targetId,
+    })
+    expect(previewRes.status).toBe(200)
+    const { previewId } = (await previewRes.json()) as { previewId: string }
+
+    const retargeted = await postJson(app, `/projects/${project.id}/sources/preview`, {
+      previewId,
+      replaceSourceId: bystanderId,
+    })
+    expect(retargeted.status).toBe(422)
+
+    const confirmed = await postJson(app, `/projects/${project.id}/sources/preview`, {
+      previewId,
+    })
+    expect(confirmed.status).toBe(200)
+    const body = (await confirmed.json()) as {
+      source: { id: string; kind: string; name: string }
+    }
+    expect(body.source.id).toBe(targetId)
+    expect(body.source.kind).toBe('pdf')
+    expect(body.source.name).toBe('bound.pdf')
+
+    const detail = await getSource(app, project.id, bystanderId)
+    expect(detail.status).toBe(200)
+    expect(detail.body).toMatchObject({
+      source: { id: bystanderId, name: 'Bystander', kind: 'text' },
+    })
   })
 })

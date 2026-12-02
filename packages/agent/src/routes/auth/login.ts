@@ -96,7 +96,9 @@ async function runLoginStream(context: LoginStreamContext): Promise<void> {
     const payload = checked(LoginErrorPayload, { message })
     await stream.writeSSE({ event: 'error', data: JSON.stringify(payload) })
   } finally {
-    login.current = undefined
+    if (login.current === state) {
+      login.current = undefined
+    }
     stream.close()
   }
 }
@@ -142,6 +144,9 @@ function createLoginHandlers(session: AgentSession, login: LoginRegistry) {
         const prepared = await prepareLogin(c, session, c.req.valid('json'))
         if (prepared instanceof Response) {
           return prepared
+        }
+        if (login.current) {
+          return c.json({ error: 'a login is already in progress' }, 409)
         }
         const state: LoginState = {
           controller: new AbortController(),

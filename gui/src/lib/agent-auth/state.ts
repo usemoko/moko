@@ -16,8 +16,61 @@ import type {
   ProviderModels,
   ReLoginAccount,
 } from '@moko/agent-contract'
+import { invoke } from '@tauri-apps/api/core'
 
-const agentUrl: string = import.meta.env.VITE_AGENT_URL ?? 'http://127.0.0.1:8788'
+interface AgentConnection {
+  url: string
+  token: string | null
+}
+
+const loopbackAgentUrl = 'http://127.0.0.1:8788'
+
+const loopbackConnection: AgentConnection = { url: loopbackAgentUrl, token: null }
+
+let connectionError: string | undefined
+
+function validatedConnection(discovered: AgentConnection): AgentConnection {
+  if (typeof discovered.token !== 'string' || discovered.token.trim() === '') {
+    throw new Error('desktop agent connection did not provide a bearer token')
+  }
+  const url = new URL(discovered.url)
+  const loopbackHosts = ['127.0.0.1', 'localhost', '[::1]']
+  if (
+    url.protocol !== 'http:' ||
+    !loopbackHosts.includes(url.hostname) ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.pathname !== '/' ||
+    url.search !== '' ||
+    url.hash !== ''
+  ) {
+    throw new Error('desktop agent connection has an invalid loopback origin')
+  }
+  return { url: url.origin, token: discovered.token }
+}
+
+async function resolveAgentConnection(): Promise<AgentConnection> {
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+    try {
+      const discovered = await invoke<AgentConnection>('agent_connection')
+      const connection = validatedConnection(discovered)
+      connectionError = undefined
+      return connection
+    } catch (cause) {
+      connectionError = cause instanceof Error ? cause.message : String(cause)
+      throw new Error(`could not discover the local agent connection: ${connectionError}`)
+    }
+  }
+  if (import.meta.env.MODE === 'test') {
+    return loopbackConnection
+  }
+  connectionError = 'agent connection discovery requires the desktop shell'
+  throw new Error(`could not discover the local agent connection: ${connectionError}`)
+}
+
+function getAgentConnectionError(): string | undefined {
+  return connectionError
+}
 
 interface AgentAuthState {
   status: 'unknown' | 'logged-out' | 'logging-in' | 'logged-in' | 'error'
@@ -85,9 +138,11 @@ function accountLabel(account: ProviderAccount): string {
 
 export {
   accountLabel,
-  agentUrl,
   getAgentAuthState,
+  getAgentConnectionError,
+  loopbackAgentUrl,
   PROVIDER_LABELS,
+  resolveAgentConnection,
   setAgentAuthState,
   subscribeAgentAuth,
   type ActiveModelSelection,

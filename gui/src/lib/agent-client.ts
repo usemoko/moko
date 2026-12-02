@@ -3,9 +3,19 @@ import { ErrorResponse } from '@moko/agent-contract'
 import { hc } from 'hono/client'
 import type { ClientResponse } from 'hono/client'
 
-import { agentUrl } from './agent-auth/state'
+import { loopbackAgentUrl, resolveAgentConnection } from './agent-auth/state'
 
-const agentClient = hc<AgentApp>(agentUrl)
+async function agentFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const { url, token } = await resolveAgentConnection()
+  const requested = new URL(String(input))
+  const headers = new Headers(init?.headers)
+  if (token !== null) {
+    headers.set('Authorization', `Bearer ${token}`)
+  }
+  return fetch(`${url}${requested.pathname}${requested.search}`, { ...init, headers })
+}
+
+const agentClient = hc<AgentApp>(loopbackAgentUrl, { fetch: agentFetch })
 
 /**
  * The slice of a route response the helpers below rely on. Every `hc` route

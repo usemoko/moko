@@ -17,6 +17,7 @@ const TOKEN_URL = 'https://platform.claude.com/v1/oauth/token'
 interface MessagesRequest {
   authorization: string | null
   body: Record<string, unknown>
+  signal: AbortSignal | null
 }
 
 interface AnthropicCalls {
@@ -72,6 +73,7 @@ class AnthropicMock implements AnthropicCalls {
     const request: MessagesRequest = {
       authorization: new Headers(init?.headers).get('authorization'),
       body,
+      signal: init?.signal ?? null,
     }
     this.messages.push(request)
     return this.options.messages(request, this.messages.length - 1)

@@ -1,4 +1,4 @@
-import type { Api, Model } from '@earendil-works/pi-ai'
+import type { Api, Credential, Model } from '@earendil-works/pi-ai'
 import { arktypeValidator } from '@hono/arktype-validator'
 import type { ProjectDraftResult as ProjectDraftResultShape } from '@moko/agent-contract'
 import {
@@ -15,6 +15,7 @@ import type { LearningStore } from '@moko/learning'
 import { type } from 'arktype'
 
 import type { AgentSession } from '../session.js'
+import { modelsForCredential } from '../session/turn.js'
 import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from './shared.js'
 
 /**
@@ -76,6 +77,7 @@ type DraftTurnResult = { ok: true; plan: ProjectDraftResultShape } | { ok: false
 async function runDraftTurn(
   session: AgentSession,
   model: Model<Api>,
+  credential: Credential,
   body: { goal: string; title?: string },
 ): Promise<DraftTurnResult> {
   const hint =
@@ -83,7 +85,11 @@ async function runDraftTurn(
       ? `Draft a learning project plan.\nGoal: ${body.goal}`
       : `Draft a learning project plan.\nTitle hint: ${body.title}\nGoal: ${body.goal}`
 
-  const reply = await session.models.completeSimple(
+  const reply = await modelsForCredential(
+    session.models,
+    model.provider,
+    credential,
+  ).completeSimple(
     model,
     {
       systemPrompt: DRAFT_SYSTEM_PROMPT,
@@ -147,7 +153,12 @@ function createProjectHandlers(session: AgentSession, learning: LearningStore) {
           return c.json({ error: 'model catalog temporarily unavailable' }, 502)
         }
         try {
-          const result = await runDraftTurn(session, preparation.model, body)
+          const result = await runDraftTurn(
+            session,
+            preparation.model,
+            preparation.credential,
+            body,
+          )
           if (!result.ok) {
             return c.json({ error: result.error }, 502)
           }

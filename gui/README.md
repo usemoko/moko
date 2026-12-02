@@ -1,6 +1,13 @@
 # Moko desktop
 
-Run `vpr dev` from the repository root to start the local agent and desktop app.
+Run `vpr dev` from the repository root to build the agent and start the desktop
+app. The shell starts and owns the agent process.
+
+Run `pnpm build:gui` on the target platform to stage the Node runtime and
+production agent dependencies and build the desktop bundle. Cross-target builds
+are not supported. The build downloads the official Node distribution and
+verifies it against the Node release checksum.
+
 Use the sidebar to start a Standalone chat or create a Project. Review the
 draft goal, path, and next step before creating a Project. Use its folder
 menu to edit the plan, open Sources, or delete the Project and its chats.

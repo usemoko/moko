@@ -32,6 +32,7 @@ function LoggedInPanel({
   accounts: ProviderAccount[]
   providers: ProviderDescriptor[] | undefined
 }) {
+  const [signOutError, setSignOutError] = useState<string>()
   return (
     <section aria-label="Provider accounts">
       <ul>
@@ -48,9 +49,18 @@ function LoggedInPanel({
         ))}
       </ul>
       {providers ? <AddAccountForm providers={providers} /> : undefined}
-      <button type="button" onClick={() => void signOutAgent()}>
+      <button
+        type="button"
+        onClick={() => {
+          setSignOutError(undefined)
+          signOutAgent().catch((error: unknown) => {
+            setSignOutError(error instanceof Error ? error.message : String(error))
+          })
+        }}
+      >
         Sign out all
       </button>
+      {signOutError ? <p role="alert">{signOutError}</p> : undefined}
     </section>
   )
 }

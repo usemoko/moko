@@ -107,22 +107,60 @@ function scoreOne(
   return { passage, index, score }
 }
 
-function canPack(entry: ScoredPassage, remaining: number): boolean {
-  if (entry.score === 0) {
-    return false
+function excerptWindow(text: string, queryTokens: readonly string[], maxLength: number): string {
+  if (text.length <= maxLength) {
+    return text
   }
-  return entry.passage.text.length <= remaining
+  const hits: number[] = []
+  const pattern = new RegExp(`(?<![a-z0-9])(?:${queryTokens.join('|')})(?![a-z0-9])`, 'giu')
+  for (const match of text.matchAll(pattern)) {
+    hits.push(match.index)
+  }
+  if (hits.length === 0) {
+    return text.slice(0, maxLength)
+  }
+  let bestStart = 0
+  let bestEnd = 0
+  for (let i = 0, j = 0; i < hits.length; i += 1) {
+    while (j < hits.length && hits[j]! - hits[i]! < maxLength) {
+      j += 1
+    }
+    if (j - i > bestEnd - bestStart) {
+      bestStart = i
+      bestEnd = j
+    }
+  }
+  const first = hits[bestStart]!
+  const last = hits[bestEnd - 1]!
+  const start = Math.min(
+    Math.max(0, Math.floor((first + last - maxLength) / 2)),
+    text.length - maxLength,
+  )
+  return text.slice(start, start + maxLength)
 }
 
-function packExcerpts(scored: readonly ScoredPassage[], maxChars: number): StoredSourcePassage[] {
+function packExcerpts(
+  scored: readonly ScoredPassage[],
+  maxChars: number,
+  queryTokens: readonly string[],
+): StoredSourcePassage[] {
   const selected: StoredSourcePassage[] = []
   let used = 0
   for (const entry of scored) {
-    if (!canPack(entry, maxChars - used)) {
+    if (entry.score === 0) {
       continue
     }
-    selected.push(entry.passage)
-    used += entry.passage.text.length
+    const remaining = maxChars - used
+    if (entry.passage.text.length <= remaining) {
+      selected.push(entry.passage)
+      used += entry.passage.text.length
+    } else if (entry.passage.text.length > maxChars) {
+      const text = excerptWindow(entry.passage.text, queryTokens, remaining)
+      selected.push({ ...entry.passage, text })
+      used += text.length
+    } else {
+      continue
+    }
     if (used >= maxChars) {
       break
     }
@@ -130,22 +168,6 @@ function packExcerpts(scored: readonly ScoredPassage[], maxChars: number): Store
   return selected
 }
 
-/**
- * Lexical rank of Project-source passages against a query string. Callers
- * pass the learner message for normal turns, or Project goal / problem text
- * for synthetic practice and feedback actions. Stopwords and single-character
- * tokens are dropped. Requires at least one informative query token and a
- * positive score before any passage is selected. Deterministic tie order is
- * the input order. Packs whole passages under a fixed char budget and returns
- * the original objects. Optional excludeIds drops solution-passage refs while
- * a problem is active/left.
- *
- * @param {readonly StoredSourcePassage[]} passages - Project passages in store order
- * @param {string} query - grounding query text
- * @param {number} [maxChars] - character budget for packed excerpts
- * @param {{ excludeIds?: ReadonlySet<string> }} [options] - withhold set
- * @returns {StoredSourcePassage[]} selected original passage objects
- */
 function selectGroundingExcerpts(
   passages: readonly StoredSourcePassage[],
   query: string,
@@ -177,7 +199,7 @@ function selectGroundingExcerpts(
     }
     return left.index - right.index
   })
-  return packExcerpts(scored, budget)
+  return packExcerpts(scored, budget, queryTokens)
 }
 
 function createGroundingStore(db: DatabaseSync): GroundingStore {

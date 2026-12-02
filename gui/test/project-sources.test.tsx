@@ -74,7 +74,10 @@ function bodyOf(input: RequestInfo | URL, init?: RequestInit): unknown {
   return JSON.parse(text) as unknown
 }
 
-function installSourcesFetch(initial: SourceRow[] = [], options?: { failUrl?: string }) {
+function installSourcesFetch(
+  initial: SourceRow[] = [],
+  options?: { failUrl?: string; failPreviewDelete?: boolean },
+) {
   const store = new Map<string, SourceRow>(initial.map((row) => [row.id, structuredClone(row)]))
   const previews = new Map<
     string,
@@ -85,6 +88,7 @@ function installSourcesFetch(initial: SourceRow[] = [], options?: { failUrl?: st
       replaceSourceId?: string
     }
   >()
+  let previewDeleteFailures = options?.failPreviewDelete === true ? 1 : 0
   const calls: Array<{ method: string; path: string; body: unknown }> = []
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -189,6 +193,18 @@ function installSourcesFetch(initial: SourceRow[] = [], options?: { failUrl?: st
       store.set(id, row)
       return jsonResponse({ source: row }, 201)
     }
+    const previewDeleteMatch = /^\/projects\/([^/]+)\/sources\/preview\/([^/]+)$/.exec(path)
+    if (previewDeleteMatch && method === 'DELETE') {
+      const previewId = previewDeleteMatch[2]!
+      if (previewDeleteFailures > 0) {
+        previewDeleteFailures -= 1
+        return jsonResponse({ error: 'preview release failed' }, 500)
+      }
+      if (!previews.delete(previewId)) {
+        return jsonResponse({ error: `unknown preview: ${previewId}` }, 404)
+      }
+      return emptyResponse(204)
+    }
     const refreshMatch = /^\/projects\/([^/]+)\/sources\/([^/]+)\/refresh$/.exec(path)
     if (refreshMatch && method === 'POST') {
       const sourceId = refreshMatch[2]!
@@ -234,7 +250,7 @@ function installSourcesFetch(initial: SourceRow[] = [], options?: { failUrl?: st
   })
 
   vi.stubGlobal('fetch', fetchMock)
-  return { calls, store }
+  return { calls, store, previews }
 }
 
 afterEach(() => {
@@ -457,7 +473,7 @@ describe('ProjectSources HTTP seams', () => {
   })
 
   it('reviews a partial PDF then confirms or cancels', async () => {
-    const { calls } = installSourcesFetch()
+    const { calls, previews } = installSourcesFetch()
     render(<ProjectSources project={PROJECT} onBack={() => {}} />)
     const root = await screen.findByTestId('project-sources')
     fireEvent.click(await within(root).findByRole('button', { name: 'Add source' }))
@@ -489,9 +505,23 @@ describe('ProjectSources HTTP seams', () => {
 
     fireEvent.click(within(root).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => {
+      expect(
+        calls.some(
+          (c) =>
+            c.method === 'DELETE' &&
+            c.path === `/projects/${PROJECT_ID}/sources/preview/${PREVIEW_ID}`,
+        ),
+      ).toBe(true)
+    })
+    await waitFor(() => {
       expect(within(root).queryByTestId('pdf-partial-preview')).toBeNull()
     })
-    expect(calls.some((c) => c.path === `/projects/${PROJECT_ID}/sources/preview`)).toBe(false)
+    expect(previews.has(PREVIEW_ID)).toBe(false)
+    expect(
+      calls.some(
+        (c) => c.method === 'POST' && c.path === `/projects/${PROJECT_ID}/sources/preview`,
+      ),
+    ).toBe(false)
 
     fireEvent.click(within(root).getByRole('button', { name: 'Add source' }))
     fireEvent.change(within(root).getByLabelText('Or choose a file'), {
@@ -510,6 +540,70 @@ describe('ProjectSources HTTP seams', () => {
     await waitFor(() => {
       expect(within(root).getByRole('heading', { level: 3, name: /scan\.pdf/ })).toBeTruthy()
     })
+  })
+
+  it('keeps the preview retryable when cancel fails to release it', async () => {
+    const { calls, previews } = installSourcesFetch([], { failPreviewDelete: true })
+    render(<ProjectSources project={PROJECT} onBack={() => {}} />)
+    const root = await screen.findByTestId('project-sources')
+    fireEvent.click(await within(root).findByRole('button', { name: 'Add source' }))
+
+    const fileInput = within(root).getByLabelText('Or choose a file') as HTMLInputElement
+    const pdf = new File([new Uint8Array([37, 80, 68, 70])], 'scan.pdf', {
+      type: 'application/pdf',
+    })
+    fireEvent.change(fileInput, { target: { files: [pdf] } })
+    await waitFor(() => {
+      expect(within(root).getByTestId('pdf-partial-preview')).toBeTruthy()
+    })
+
+    fireEvent.click(within(root).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => {
+      expect(within(root).getByRole('alert').textContent).toMatch(/preview release failed/)
+    })
+    expect(within(root).getByTestId('pdf-partial-preview')).toBeTruthy()
+    expect(previews.has(PREVIEW_ID)).toBe(true)
+
+    fireEvent.click(within(root).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => {
+      expect(within(root).queryByTestId('pdf-partial-preview')).toBeNull()
+    })
+    expect(
+      calls.filter(
+        (c) =>
+          c.method === 'DELETE' &&
+          c.path === `/projects/${PROJECT_ID}/sources/preview/${PREVIEW_ID}`,
+      ),
+    ).toHaveLength(2)
+    expect(previews.has(PREVIEW_ID)).toBe(false)
+  })
+
+  it('releases an open preview when the panel unmounts', async () => {
+    const { calls, previews } = installSourcesFetch()
+    const view = render(<ProjectSources project={PROJECT} onBack={() => {}} />)
+    const root = await screen.findByTestId('project-sources')
+    fireEvent.click(await within(root).findByRole('button', { name: 'Add source' }))
+
+    const fileInput = within(root).getByLabelText('Or choose a file') as HTMLInputElement
+    const pdf = new File([new Uint8Array([37, 80, 68, 70])], 'scan.pdf', {
+      type: 'application/pdf',
+    })
+    fireEvent.change(fileInput, { target: { files: [pdf] } })
+    await waitFor(() => {
+      expect(within(root).getByTestId('pdf-partial-preview')).toBeTruthy()
+    })
+
+    view.unmount()
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) =>
+            c.method === 'DELETE' &&
+            c.path === `/projects/${PROJECT_ID}/sources/preview/${PREVIEW_ID}`,
+        ),
+      ).toBe(true)
+    })
+    expect(previews.has(PREVIEW_ID)).toBe(false)
   })
 
   it('replaces a PDF via POST create replaceSourceId (full and partial confirm)', async () => {

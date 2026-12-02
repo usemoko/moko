@@ -1,7 +1,6 @@
 import { agentClient, ensureOk } from '../agent-client'
 import { abortPendingLogin } from './login'
 import { refreshAgentAuth } from './refresh'
-import { setAgentAuthState } from './state'
 
 /**
  * App-start wiring for provider auth (spec #21, tickets #25/#26; typed
@@ -33,13 +32,8 @@ async function signOutAgent(provider?: string): Promise<void> {
   // bodyless requests too).
   await ensureOk(
     agentClient.auth.logout.$post({ json: provider === undefined ? null : { provider } }),
-  ).catch(() => {})
-  setAgentAuthState({
-    status: 'logged-out',
-    accounts: [],
-    reLogin: [],
-    models: [],
-  })
+  )
+  await refreshAgentAuth({ strict: true })
 }
 
 /**

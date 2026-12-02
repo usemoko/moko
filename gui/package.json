@@ -15,6 +15,7 @@
     "@moko/agent-contract": "workspace:*",
     "@moko/ui": "workspace:*",
     "@tanstack/react-router": "catalog:",
+    "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-opener": "^2",
     "hono": "catalog:",
     "react": "^19.1.0",

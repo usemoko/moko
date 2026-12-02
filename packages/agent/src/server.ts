@@ -1,3 +1,5 @@
+import { createHash, timingSafeEqual } from 'node:crypto'
+
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { HTTPException } from 'hono/http-exception'
@@ -21,8 +23,8 @@ const GUI_WEBVIEW_ORIGINS = ['http://localhost:1420', 'tauri://localhost', 'http
  * @param {AgentEnv} [env] - the injected sidecar configuration
  * @returns the Hono app, ready to serve or exercise in-process
  */
-function createAgentServer(env: AgentEnv = {}) {
-  return createApp(createAgentServices(env))
+function createAgentServer(env: AgentEnv = {}, transportToken?: string) {
+  return createApp(createAgentServices(env), transportToken)
 }
 
 /**
@@ -38,7 +40,7 @@ function createAgentServer(env: AgentEnv = {}) {
  * @param {AgentServices} services - the shared per-process services
  * @returns the Hono app, ready to serve or exercise in-process
  */
-function createApp(services: AgentServices) {
+function createApp(services: AgentServices, transportToken?: string) {
   const handlers = createHandlers(services)
   const app = new Hono()
 
@@ -47,9 +49,23 @@ function createApp(services: AgentServices) {
     cors({
       origin: GUI_WEBVIEW_ORIGINS,
       allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Content-Type'],
+      allowHeaders: ['Content-Type', 'Authorization'],
     }),
   )
+
+  if (transportToken !== undefined) {
+    const expected = createHash('sha256').update(transportToken).digest()
+    app.use('/*', async (c, next) => {
+      const header = c.req.header('Authorization')
+      const presented = header?.startsWith('Bearer ')
+        ? createHash('sha256').update(header.slice('Bearer '.length)).digest()
+        : undefined
+      if (presented === undefined || !timingSafeEqual(presented, expected)) {
+        return c.json({ error: 'unauthorized' }, 401)
+      }
+      await next()
+    })
+  }
 
   // The arktype validator throws HTTPException 400 for malformed input; map
   // precisely that case onto the contract ErrorResponse envelope. Everything
@@ -93,6 +109,7 @@ function createApp(services: AgentServices) {
     .get('/projects/:projectId/sources', ...handlers.sources.list)
     .post('/projects/:projectId/sources', ...handlers.sources.create)
     .post('/projects/:projectId/sources/preview', ...handlers.sources.preview)
+    .delete('/projects/:projectId/sources/preview/:previewId', ...handlers.sources.discardPreview)
     .get('/projects/:projectId/sources/:sourceId', ...handlers.sources.get)
     .patch('/projects/:projectId/sources/:sourceId', ...handlers.sources.patch)
     .delete('/projects/:projectId/sources/:sourceId', ...handlers.sources.delete)

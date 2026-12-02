@@ -25,7 +25,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@moko
 import { Field, FieldLabel } from '@moko/ui/components/field'
 import { Input } from '@moko/ui/components/input'
 import { Textarea } from '@moko/ui/components/textarea'
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 
 import { accountLabel, type ProviderAccount } from '../lib/agent-auth'
@@ -152,6 +152,10 @@ async function confirmPreview(
   return ProjectSourceDetail.assert(await response.json()).source
 }
 
+async function discardPreview(projectId: string, previewId: string): Promise<void> {
+  await ensureOk(routes.preview[':previewId'].$delete({ param: { projectId, previewId } }))
+}
+
 async function refreshUrlSource(projectId: string, sourceId: string): Promise<ProjectSource> {
   const response = await routes[':sourceId'].refresh.$post({
     param: { projectId, sourceId },
@@ -203,6 +207,23 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
   const [pendingRemove, setPendingRemove] = useState<
     ProjectSourceMetadata | ProjectSource | undefined
   >(undefined)
+
+  const previewRef = useRef<ProjectSourcePartialPreview | undefined>(undefined)
+
+  useEffect(() => {
+    previewRef.current = preview
+  }, [preview])
+
+  useEffect(
+    () => () => {
+      const pending = previewRef.current
+      previewRef.current = undefined
+      if (pending !== undefined) {
+        void discardPreview(project.id, pending.previewId).catch(() => {})
+      }
+    },
+    [project.id],
+  )
 
   const run = useCallback(async (work: () => Promise<void>): Promise<void> => {
     setBusy(true)
@@ -370,9 +391,16 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
     })
   }
 
-  function cancelPartialPreview(): void {
-    setPreview(undefined)
-    setPreviewReplaceSourceId(undefined)
+  async function cancelPartialPreview(): Promise<void> {
+    if (!preview || busy) {
+      return
+    }
+    const previewId = preview.previewId
+    await run(async () => {
+      await discardPreview(project.id, previewId)
+      setPreview(undefined)
+      setPreviewReplaceSourceId(undefined)
+    })
   }
 
   async function onRefreshUrl(): Promise<void> {
@@ -626,7 +654,12 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
               <Button type="button" disabled={busy} onClick={() => void confirmPartialPreview()}>
                 Confirm partial source
               </Button>
-              <Button type="button" variant="ghost" disabled={busy} onClick={cancelPartialPreview}>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => void cancelPartialPreview()}
+              >
                 Cancel
               </Button>
             </div>

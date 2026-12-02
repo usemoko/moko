@@ -21,7 +21,6 @@
     "@moko/agent-auth": "workspace:*",
     "@moko/agent-contract": "workspace:*",
     "@moko/learning": "workspace:*",
-    "@napi-rs/canvas": "^1.2.1",
     "@tesseract.js-data/eng": "^1.0.0",
     "arktype": "catalog:",
     "hono": "catalog:",
@@ -32,6 +31,7 @@
   },
   "devDependencies": {
     "@moko/config": "workspace:*",
+    "@napi-rs/canvas": "^1.2.1",
     "pdf-lib": "^1.17.1",
     "typescript": "catalog:"
   }

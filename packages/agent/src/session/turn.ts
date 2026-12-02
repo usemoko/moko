@@ -1,24 +1,36 @@
-import type { Credential } from '@earendil-works/pi-ai'
+import { createModels } from '@earendil-works/pi-ai'
+import type { Credential, Models } from '@earendil-works/pi-ai'
 
 import { stillActive } from './accounts.js'
 import { resolveChatModel } from './catalog.js'
 import { resolveSelection } from './selection.js'
 import type { SessionContext, TurnPreparation } from './types.js'
 
+function modelsForCredential(models: Models, provider: string, credential: Credential): Models {
+  const scoped = createModels({
+    credentials: {
+      read: async (id) => (id === provider ? credential : undefined),
+      list: async () => [],
+      modify: async (id) => (id === provider ? credential : undefined),
+      delete: async () => {
+        throw new Error('Cannot delete a turn credential')
+      },
+    },
+  })
+  for (const registered of models.getProviders()) {
+    scoped.setProvider(registered)
+  }
+  return scoped
+}
+
 async function swapIntoSlot(
   ctx: SessionContext,
   provider: string,
   credential: Credential,
 ): Promise<void> {
-  // modify is pi's only write path; the slot is rewritten every turn so
-  // pi-ai always sees the selected account's current credential.
   await ctx.slot.modify(provider, () => Promise.resolve(credential))
 }
 
-// Per-turn credential injection: resolves the active model selection,
-// refreshes the selected account's OAuth credential when expired and swaps
-// it into pi-ai's single slot. Ready preparations include the resolved
-// chat Model only after positive catalog membership.
 async function prepareTurn(ctx: SessionContext): Promise<TurnPreparation> {
   const resolved = await resolveSelection(ctx)
   if (resolved.status === 'catalog-unavailable') {
@@ -45,7 +57,6 @@ async function prepareTurn(ctx: SessionContext): Promise<TurnPreparation> {
         : { status: 'no-selection' }
     }
     const refreshed = await ctx.refresher.refreshIfNeeded(row)
-    await swapIntoSlot(ctx, row.provider, refreshed.credential as Credential)
     const model = resolveChatModel(ctx, row, value.selection.model)
     if (!model) {
       return ctx.credentialStore.listAuthCredentials().length === 0
@@ -72,12 +83,9 @@ async function prepareTurn(ctx: SessionContext): Promise<TurnPreparation> {
   }
 }
 
-// Force a refresh-token rotation now, persist it through the credential
-// store, and swap it into pi-ai's slot (the mid-chat 401 recovery primitive).
 async function forceRefresh(ctx: SessionContext, accountRowId: number): Promise<Credential> {
   const refreshed = await ctx.refresher.refreshById(accountRowId)
-  await swapIntoSlot(ctx, refreshed.provider, refreshed.credential as Credential)
   return refreshed.credential as Credential
 }
 
-export { forceRefresh, prepareTurn, swapIntoSlot }
+export { forceRefresh, modelsForCredential, prepareTurn, swapIntoSlot }

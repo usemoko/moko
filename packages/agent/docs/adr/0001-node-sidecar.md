@@ -10,11 +10,13 @@ pi's Claude OAuth flow needs a loopback callback server built on `node:http` to 
 
 - **Webview-native loop with a custom stream function**: rejected. It only moves the streaming problem — the OAuth callback still needs `node:http` in the webview, which is exactly the piece that is missing. Revisit only if the webview ever gains a real HTTP server; `@moko/agent`'s interface is deliberately shaped so this remains a drop-in replacement.
 - **Drop pi for the raw Anthropic SDK**: rejected. It would mean hand-rolling subscription OAuth (authorize, PKCE, loopback callback, paste fallback, refresh-token rotation) before any learning can happen — the exact work the scaffold exists to avoid. pi-ai already implements the whole flow, and pi-agent-core supplies a tested agent loop on top.
-- **Localhost Node sidecar (chosen)**: pi's documented operating environment, no fork or shim required. Cost: a second dev process to start alongside the gui dev server, and an HTTP channel to design around.
+- **Localhost Node sidecar (chosen)**: pi's documented operating environment, no fork or shim required. Cost: a separate process and an HTTP channel to design around.
 
 ## Consequences
 
-The channel is bound to `127.0.0.1` and carries **no authentication in v1** — it is localhost-only scaffolding, not a security boundary; anything on the machine can reach it. The sidecar starts as a separate dev process via `vpr dev`. Tauri-spawned sidecar lifecycle, bundling a Node runtime, and production packaging are out of scope. The sidecar owns the SQLite store for provider credentials; see [ADR 0002](0002-vendored-multi-account-auth.md).
+The shell starts and owns the sidecar in both development and production. The managed sidecar binds an ephemeral loopback port and supplies a per-launch bearer token to the shell. The sidecar owns the SQLite store for provider credentials; see [ADR 0002](0002-vendored-multi-account-auth.md).
+
+Release builds stage the official Node runtime, compiled agent and production dependencies, including workspace packages and their assets, under `crates/shell/agent-bundle/`. Tauri bundles these as resources. Staging supports native builds only: the runtime and native dependencies must match the build host. Development builds the agent first and runs its workspace output; an installed application needs no Node installation or development tooling.
 
 The HTTP surface has one composition root: `createAgentServer(env)` constructs the credential session, login registry, and [learning store](0003-sidecar-owned-learning-state.md) once per process. `createApp(services)` mounts handlers for health, Projects, chats, practice, chat SSE, and provider authentication. Handlers close over their dependencies rather than using module-level singletons; `src/index.ts` re-exports the assembly.
 

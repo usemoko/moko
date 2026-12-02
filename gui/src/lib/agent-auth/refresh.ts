@@ -1,5 +1,9 @@
 import { agentClient, readJson } from '../agent-client'
-import { getAgentAuthState, setAgentAuthState } from './state'
+import { getAgentAuthState, getAgentConnectionError, setAgentAuthState } from './state'
+
+interface RefreshAgentAuthOptions {
+  strict?: boolean
+}
 
 /**
  * Fetches /auth/status, /auth/providers, and /auth/models and publishes
@@ -8,7 +12,7 @@ import { getAgentAuthState, setAgentAuthState } from './state'
  *
  * @returns {Promise<void>}
  */
-async function refreshAgentAuth(): Promise<void> {
+async function refreshAgentAuth(options: RefreshAgentAuthOptions = {}): Promise<void> {
   try {
     const status = await readJson(agentClient.auth.status.$get())
     setAgentAuthState({
@@ -19,7 +23,18 @@ async function refreshAgentAuth(): Promise<void> {
       models: getAgentAuthState().models,
       providers: getAgentAuthState().providers,
     })
-  } catch {
+  } catch (error) {
+    const discovery = getAgentConnectionError()
+    if (discovery !== undefined) {
+      setAgentAuthState({
+        ...getAgentAuthState(),
+        status: 'error',
+        error: `could not discover the local agent connection: ${discovery}`,
+      })
+    }
+    if (options.strict === true) {
+      throw error
+    }
     return
   }
   await refreshAgentProviders()

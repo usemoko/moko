@@ -19,7 +19,7 @@ import {
 } from './chat/helpers'
 import { createTempCredentialStore, postJson, tokenResponse } from './helpers'
 import type { TempCredentialStore } from './helpers'
-import { expectDelta, expectDoneText, expectError, expectSseOk } from './sse'
+import { expectDelta, expectDoneText, expectError, expectSseOk, readSse } from './sse'
 
 /**
  * Seam tests: chat runs end-to-end on the stored credential and the sidecar
@@ -270,6 +270,68 @@ describe('POST /chat 401 refresh and retry', () => {
   })
 })
 
+describe('POST /chat account isolation', () => {
+  it('uses the prepared account after another account prepares a turn', async () => {
+    const api = mockAnthropicApi({ messages: () => sseResponse(assistantReply('ok')) })
+    temp = await createTempCredentialStore()
+    const store = createCredentialStore(temp.path)
+    stores.push(store)
+    store.upsertAuthCredential('anthropic', {
+      ...CHAT_CREDENTIAL,
+      email: 'a@example.com',
+      access: 'sk-ant-oat01-account-a',
+    })
+    store.upsertAuthCredential('anthropic', {
+      ...CHAT_CREDENTIAL,
+      email: 'b@example.com',
+      access: 'sk-ant-oat01-account-b',
+    })
+    const session = createSession({ credentialStore: store })
+    const app = createAgentServer({ session })
+    const model = 'claude-haiku-4-5'
+    const accountA = 'email:a@example.com'
+    const accountB = 'email:b@example.com'
+    expect(
+      (await postJson(app, '/auth/selection', { provider: 'anthropic', account: accountA, model }))
+        .status,
+    ).toBe(204)
+    const chatA = await createChat(app)
+    const chatB = await createChat(app)
+    const prepare = session.prepareTurn.bind(session)
+    const intercepted = vi.spyOn(session, 'prepareTurn').mockImplementation(async () => {
+      const prepared = await prepare()
+      intercepted.mockRestore()
+      expect(
+        (
+          await postJson(app, '/auth/selection', {
+            provider: 'anthropic',
+            account: accountB,
+            model,
+          })
+        ).status,
+      ).toBe(204)
+      const other = await startChatStream(app, 'account B', chatB.id)
+      await expectDelta(other.events, 'ok')
+      const done = await expectDoneText(other.events, 'ok')
+      expect(done.account).toBe(accountB)
+      return prepared
+    })
+
+    try {
+      const first = await startChatStream(app, 'account A', chatA.id)
+      await expectDelta(first.events, 'ok')
+      const done = await expectDoneText(first.events, 'ok')
+      expect(done.account).toBe(accountA)
+      expect(api.messages.map((request) => request.authorization)).toEqual([
+        'Bearer sk-ant-oat01-account-b',
+        'Bearer sk-ant-oat01-account-a',
+      ])
+    } finally {
+      intercepted.mockRestore()
+    }
+  })
+})
+
 describe('POST /chat request validation', () => {
   it('returns a 401 JSON error when no provider account is stored', async () => {
     mockAnthropicApi({ messages: () => sseResponse(assistantReply('unreachable')) })
@@ -361,6 +423,45 @@ describe('POST /chat concurrency and delete-during-turn', () => {
     expectSseOk(first.response)
     await expectDelta(first.events, 'ok')
     await expectDoneText(first.events, 'ok')
+  })
+
+  it('cancels the provider on disconnect and releases the chat without saving the turn', async () => {
+    const api = mockAnthropicApi({
+      messages: (request, index) => {
+        if (index !== 0) return sseResponse(assistantReply('recovered'))
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              const abort = () => controller.error(new DOMException('Aborted', 'AbortError'))
+              if (request.signal?.aborted) abort()
+              else request.signal?.addEventListener('abort', abort, { once: true })
+            },
+          }),
+          { headers: { 'content-type': 'text/event-stream' } },
+        )
+      },
+    })
+    const { app } = await appWithAccount()
+    const { id } = await createChat(app)
+    const first = await startChatStream(app, 'cancelled', id)
+    expectSseOk(first.response)
+    await vi.waitFor(() => expect(api.messages).toHaveLength(1))
+    await first.response.body!.cancel()
+    await vi.waitFor(() => expect(api.messages[0]?.signal?.aborted).toBe(true))
+
+    const next = await vi.waitFor(async () => {
+      const response = await postChat(app, 'second', id)
+      expect(response.status).toBe(200)
+      return response
+    })
+    const events = readSse(next.body!)
+    await expectDelta(events, 'recovered')
+    await expectDoneText(events, 'recovered')
+    const detail = await readChat(app, id)
+    expect((detail.body as ChatDetailBody).messages).toEqual([
+      expect.objectContaining({ role: 'user', text: 'second' }),
+      expect.objectContaining({ role: 'assistant', text: 'recovered' }),
+    ])
   })
 
   it('emits a terminal error when the chat is deleted before commit', async () => {

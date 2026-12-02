@@ -69,29 +69,7 @@ interface AgentSession {
    */
   setActiveSelection: (selection: ActiveModelSelection) => Promise<void>
   listAvailableModels: () => Promise<ProviderModels[]>
-  /**
-   * Per-turn credential injection: resolves the active model selection,
-   * refreshes the selected account's OAuth credential when expired
-   * (persisting rotations into the credential store) and swaps it into
-   * pi-ai's single slot. On `ready`, includes the resolved chat
-   * {@link Model} for streaming (static catalog or SIWC-synthesized
-   * Responses descriptor) only after positive catalog membership.
-   * Resolves `no-account` when no account is stored or the selected
-   * account's refresh failed definitively with no other account left (the
-   * row is then soft-disabled and reported through
-   * {@link AgentSession.reLoginAccounts}); `no-selection` when accounts
-   * exist but no selection resolves; `catalog-unavailable` when a
-   * persisted SIWC selection cannot be verified against a temporary
-   * upstream catalog failure.
-   */
   prepareTurn: () => Promise<TurnPreparation>
-  /**
-   * Force a refresh-token rotation now, regardless of expiry, persist the
-   * rotated credential through the credential store, and swap it into pi-ai's
-   * slot. This is the mid-chat 401 recovery primitive: pi never retries 401s,
-   * so the caller catches the 401, calls this for the turn's account, and
-   * retries once.
-   */
   forceRefresh: (accountRowId: number) => Promise<Credential>
   /**
    * Run pi's login for a registered provider and auth type ('oauth' or

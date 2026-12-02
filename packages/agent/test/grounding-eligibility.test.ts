@@ -104,3 +104,54 @@ describe('selectGroundingExcerpts withhold (#98)', () => {
     expect(selected.map((passage) => passage.id)).toEqual(['p1', 'p4'])
   })
 })
+
+describe('selectGroundingExcerpts oversized passages (#9)', () => {
+  const filler = 'lorem ipsum dolor sit amet '.repeat(400)
+  const oversized: StoredSourcePassage = {
+    id: 'big1',
+    sourceId: 'src-pdf',
+    sourceName: 'Consensus paper',
+    page: 12,
+    text: `${filler}The quorum commitment protocol finalizes the ledger entry.`,
+  }
+
+  it('windows a match near the end of an oversized passage within the cap', () => {
+    const selected = selectGroundingExcerpts([oversized], 'quorum commitment ledger', 6000)
+    expect(selected).toHaveLength(1)
+    const excerpt = selected[0]!
+    expect(excerpt.text.length).toBeLessThanOrEqual(6000)
+    expect(excerpt.text).toContain('quorum commitment protocol')
+    expect(excerpt.id).toBe('big1')
+    expect(excerpt.sourceId).toBe('src-pdf')
+    expect(excerpt.sourceName).toBe('Consensus paper')
+    expect(excerpt.page).toBe(12)
+  })
+
+  it('windows oversized passages to the remaining budget without exceeding the cap', () => {
+    const ordinary: StoredSourcePassage = {
+      id: 'small1',
+      sourceId: 'src-notes',
+      sourceName: 'Notes',
+      text: 'Quorum basics in one line.',
+    }
+    const big: StoredSourcePassage = {
+      id: 'big2',
+      sourceId: 'src-pdf',
+      sourceName: 'Consensus paper',
+      text: `${'padding words here '.repeat(50)}quorum at the very end.`,
+    }
+    const selected = selectGroundingExcerpts([ordinary, big], 'quorum', 100)
+    expect(selected.map((passage) => passage.id)).toEqual(['small1', 'big2'])
+    expect(selected[0]).toBe(ordinary)
+    const total = selected.reduce((sum, passage) => sum + passage.text.length, 0)
+    expect(total).toBeLessThanOrEqual(100)
+    expect(selected[1]?.text).toContain('quorum')
+  })
+
+  it('still withholds excluded oversized solution passages', () => {
+    const selected = selectGroundingExcerpts([oversized], 'quorum commitment ledger', 6000, {
+      excludeIds: new Set(['big1']),
+    })
+    expect(selected).toEqual([])
+  })
+})

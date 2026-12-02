@@ -2,17 +2,20 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import {
   fetchWebSource,
+  setWebSourceNetworkForTests,
   WEB_SOURCE_FETCH_FAILED,
   WEB_SOURCE_NON_TEXT,
   WEB_SOURCE_SIGN_IN_REQUIRED,
 } from '../src/routes/web-source'
-import { htmlPage } from './web-sources-helpers'
+import { htmlPage, stubWebSourceFetch } from './web-sources-helpers'
 
 afterEach(() => {
+  setWebSourceNetworkForTests(undefined)
   vi.unstubAllGlobals()
 })
 
 function stubFetch(impl: (input: RequestInfo | URL, init?: RequestInit) => Response): void {
+  stubWebSourceFetch()
   vi.stubGlobal('fetch', vi.fn(impl))
 }
 
@@ -48,6 +51,7 @@ describe('fetchWebSource success (#96)', () => {
       return htmlOk('Quorum writes', '<article><p>First line.</p><p>Second line.</p></article>')
     })
     vi.stubGlobal('fetch', fetchMock)
+    stubWebSourceFetch()
     const before = Date.now()
     const result = await fetchWebSource('https://example.com/posts/quorum')
     expectSuccessfulFetch(result, before)
@@ -110,5 +114,109 @@ describe('fetchWebSource non-text (#96)', () => {
         }),
     )
     await expect(fetchWebSource('https://example.com/doc.pdf')).rejects.toThrow(WEB_SOURCE_NON_TEXT)
+  })
+})
+
+describe('public destination enforcement', () => {
+  it.each([
+    'http://127.0.0.1/',
+    'http://2130706433/',
+    'http://10.1.2.3/',
+    'http://169.254.169.254/',
+    'http://[::1]/',
+    'http://[fc00::1]/',
+    'http://[::ffff:127.0.0.1]/',
+    'https://user:password@example.com/',
+  ])('refuses %s before connecting', async (url) => {
+    const transport = vi.fn()
+    setWebSourceNetworkForTests({
+      resolve: async () => [{ address: '8.8.8.8', family: 4 }],
+      transport,
+    })
+    await expect(fetchWebSource(url)).rejects.toThrow(WEB_SOURCE_FETCH_FAILED)
+    expect(transport).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { addresses: [{ address: '192.168.0.1', family: 4 }] },
+    {
+      addresses: [
+        { address: '8.8.8.8', family: 4 },
+        { address: '::ffff:7f00:1', family: 6 },
+      ],
+    },
+    { addresses: [{ address: 'fe80::1', family: 6 }] },
+  ])('rejects private DNS results $addresses', async ({ addresses }) => {
+    const transport = vi.fn()
+    setWebSourceNetworkForTests({ resolve: async () => addresses, transport })
+    await expect(fetchWebSource('https://example.com/')).rejects.toThrow(WEB_SOURCE_FETCH_FAILED)
+    expect(transport).not.toHaveBeenCalled()
+  })
+
+  it('pins validated addresses and revalidates redirects', async () => {
+    const resolve = vi.fn(async (hostname: string) =>
+      hostname === 'example.com'
+        ? [{ address: '8.8.8.8', family: 4 }]
+        : [{ address: '10.0.0.1', family: 4 }],
+    )
+    const cancel = vi.fn()
+    const transport = vi.fn(
+      async (_target: URL, init: { pinned: { address: string; family: number }[] }) => {
+        expect(init.pinned).toEqual([{ address: '8.8.8.8', family: 4 }])
+        return new Response(new ReadableStream({ cancel }), {
+          status: 302,
+          headers: { location: 'http://internal.example/' },
+        })
+      },
+    )
+    setWebSourceNetworkForTests({ resolve, transport })
+    await expect(fetchWebSource('https://example.com/')).rejects.toThrow(WEB_SOURCE_FETCH_FAILED)
+    expect(transport).toHaveBeenCalledTimes(1)
+    expect(cancel).toHaveBeenCalled()
+    expect(resolve).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects credentials in redirect locations', async () => {
+    const transport = vi.fn(
+      async () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: 'https://user:password@example.com/' },
+        }),
+    )
+    setWebSourceNetworkForTests({
+      resolve: async () => [{ address: '8.8.8.8', family: 4 }],
+      transport,
+    })
+    await expect(fetchWebSource('https://example.com/')).rejects.toThrow(WEB_SOURCE_FETCH_FAILED)
+    expect(transport).toHaveBeenCalledTimes(1)
+  })
+
+  it('limits redirect chains', async () => {
+    const transport = vi.fn(
+      async () => new Response(null, { status: 302, headers: { location: '/' } }),
+    )
+    setWebSourceNetworkForTests({
+      resolve: async () => [{ address: '8.8.8.8', family: 4 }],
+      transport,
+    })
+    await expect(fetchWebSource('https://example.com/')).rejects.toThrow(WEB_SOURCE_FETCH_FAILED)
+    expect(transport).toHaveBeenCalledTimes(6)
+  })
+
+  it('cancels a body exceeding the streaming byte limit', async () => {
+    const cancel = vi.fn()
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(1024 * 1024))
+      },
+      cancel,
+    })
+    setWebSourceNetworkForTests({
+      resolve: async () => [{ address: '8.8.8.8', family: 4 }],
+      transport: async () => new Response(body, { headers: { 'content-type': 'text/plain' } }),
+    })
+    await expect(fetchWebSource('https://example.com/')).rejects.toThrow(WEB_SOURCE_FETCH_FAILED)
+    expect(cancel).toHaveBeenCalled()
   })
 })

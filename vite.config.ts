@@ -28,8 +28,7 @@ export default defineConfig({
     cache: true,
     tasks: {
       dev: {
-        command:
-          "pnpm run dev:agent & agent_pid=$!; trap 'kill $agent_pid 2>/dev/null' EXIT INT TERM; pnpm run dev:gui",
+        command: 'pnpm run dev:gui',
         cache: false,
       },
     },

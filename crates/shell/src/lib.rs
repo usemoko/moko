@@ -1,5 +1,16 @@
 #[cfg(desktop)]
+mod sidecar;
+
+#[cfg(desktop)]
 use tauri::Manager;
+
+#[cfg(desktop)]
+#[tauri::command]
+fn agent_connection(
+    state: tauri::State<'_, sidecar::AgentState>,
+) -> Result<sidecar::AgentConnection, String> {
+    state.connection()
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -17,8 +28,28 @@ pub fn run() {
         ));
     }
 
-    builder
-        .plugin(tauri_plugin_opener::init())
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+    builder = builder.plugin(tauri_plugin_opener::init());
+
+    #[cfg(desktop)]
+    {
+        builder = builder
+            .setup(|app| {
+                app.manage(sidecar::AgentState::spawn(app.handle()));
+                Ok(())
+            })
+            .invoke_handler(tauri::generate_handler![agent_connection]);
+    }
+
+    let app = builder
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(|_app_handle, _event| {
+        #[cfg(desktop)]
+        if let tauri::RunEvent::Exit = _event {
+            if let Some(state) = _app_handle.try_state::<sidecar::AgentState>() {
+                state.shutdown();
+            }
+        }
+    });
 }
