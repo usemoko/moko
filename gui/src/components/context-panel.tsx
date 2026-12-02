@@ -1,0 +1,77 @@
+import { Button } from '@moko/ui/components/button'
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@moko/ui/components/sheet'
+import { X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+
+export interface ContextPanelProps {
+  open: boolean
+  title: string
+  onClose: () => void
+  children: ReactNode
+}
+
+const NARROW_QUERY = '(max-width: 1100px)'
+
+function useNarrowViewport() {
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW_QUERY).matches)
+
+  useEffect(() => {
+    const query = window.matchMedia(NARROW_QUERY)
+    const update = () => setNarrow(query.matches)
+    update()
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
+
+  return narrow
+}
+
+export function ContextPanel({ open, title, onClose, children }: ContextPanelProps) {
+  const narrow = useNarrowViewport()
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
+  useEffect(() => {
+    if (!open) return
+    const returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onCloseRef.current()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      returnTo?.focus()
+    }
+  }, [open])
+
+  if (narrow) {
+    return (
+      <Sheet open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
+        <SheetContent side="right">
+          <SheetHeader>
+            <SheetTitle className="text-heading">{title}</SheetTitle>
+          </SheetHeader>
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
+        </SheetContent>
+      </Sheet>
+    )
+  }
+
+  if (!open) return null
+
+  return (
+    <aside
+      aria-label={title}
+      className="flex w-80 shrink-0 flex-col border-l border-border bg-card"
+    >
+      <div className="flex h-12 items-center justify-between gap-2 border-b border-border px-4">
+        <h2 className="text-heading">{title}</h2>
+        <Button variant="ghost" size="icon-sm" aria-label="Close panel" onClick={onClose}>
+          <X size={16} strokeWidth={1.5} aria-hidden="true" />
+        </Button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
+    </aside>
+  )
+}
