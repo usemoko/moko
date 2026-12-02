@@ -1,0 +1,151 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
+
+import {
+  createChat as createChatRequest,
+  createProject as createProjectRequest,
+  deleteChat as deleteChatRequest,
+  deleteProject as deleteProjectRequest,
+  listChats,
+  listProjects,
+  updateProject as updateProjectRequest,
+} from './chat'
+import type { ChatDiscussionReference, ChatSummary, Project, ProjectPlan } from './chat'
+
+export interface ProjectDialogState {
+  project: Project | null
+  includeChat?: { id: string; title: string }
+}
+
+export interface WorkspaceValue {
+  chats: ChatSummary[]
+  projects: Project[]
+  listError?: string
+  reload: () => Promise<void>
+  discussion?: ChatDiscussionReference
+  setDiscussion: (discussion?: ChatDiscussionReference) => void
+  streamingChatId?: string
+  setStreamingChatId: (chatId?: string) => void
+  createChat: (projectId?: string) => Promise<ChatSummary>
+  deleteChat: (chatId: string) => Promise<void>
+  createProject: (plan: ProjectPlan, options?: { includeChatId?: string }) => Promise<Project>
+  updateProject: (projectId: string, plan: ProjectPlan) => Promise<Project>
+  deleteProject: (projectId: string) => Promise<void>
+  projectDialog?: ProjectDialogState
+  openProjectDialog: (project: Project | null, includeChat?: { id: string; title: string }) => void
+  closeProjectDialog: () => void
+}
+
+const WorkspaceContext = createContext<WorkspaceValue | undefined>(undefined)
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+function useCatalog() {
+  const [chats, setChats] = useState<ChatSummary[]>([])
+  const [projects, setProjects] = useState<Project[]>([])
+  const [listError, setListError] = useState<string | undefined>(undefined)
+
+  const reload = useCallback(async (): Promise<void> => {
+    try {
+      const [nextChats, nextProjects] = await Promise.all([listChats(), listProjects()])
+      setChats(nextChats)
+      setProjects(nextProjects)
+      setListError(undefined)
+    } catch (err) {
+      setListError(errorMessage(err))
+    }
+  }, [])
+
+  useEffect(() => {
+    void reload()
+  }, [reload])
+
+  return { chats, projects, listError, reload }
+}
+
+function useCatalogActions(reload: () => Promise<void>) {
+  const createChat = useCallback(
+    async (projectId?: string) => {
+      const created = await createChatRequest(projectId)
+      await reload()
+      return created
+    },
+    [reload],
+  )
+  const deleteChat = useCallback(
+    async (chatId: string) => {
+      await deleteChatRequest(chatId)
+      await reload()
+    },
+    [reload],
+  )
+  const createProject = useCallback(
+    async (plan: ProjectPlan, options?: { includeChatId?: string }) => {
+      const created = await createProjectRequest(plan, options)
+      await reload()
+      return created
+    },
+    [reload],
+  )
+  const updateProject = useCallback(
+    async (projectId: string, plan: ProjectPlan) => {
+      const updated = await updateProjectRequest(projectId, plan)
+      await reload()
+      return updated
+    },
+    [reload],
+  )
+  const deleteProject = useCallback(
+    async (projectId: string) => {
+      await deleteProjectRequest(projectId)
+      await reload()
+    },
+    [reload],
+  )
+  return { createChat, deleteChat, createProject, updateProject, deleteProject }
+}
+
+function useProjectDialogState() {
+  const [projectDialog, setProjectDialog] = useState<ProjectDialogState | undefined>(undefined)
+  const openProjectDialog = useCallback(
+    (project: Project | null, includeChat?: { id: string; title: string }) => {
+      setProjectDialog({ project, ...(includeChat === undefined ? {} : { includeChat }) })
+    },
+    [],
+  )
+  const closeProjectDialog = useCallback(() => setProjectDialog(undefined), [])
+  return { projectDialog, openProjectDialog, closeProjectDialog }
+}
+
+export function WorkspaceProvider({ children }: { children: ReactNode }) {
+  const catalog = useCatalog()
+  const actions = useCatalogActions(catalog.reload)
+  const dialog = useProjectDialogState()
+  const [discussion, setDiscussion] = useState<ChatDiscussionReference | undefined>(undefined)
+  const [streamingChatId, setStreamingChatId] = useState<string | undefined>(undefined)
+
+  const value = useMemo<WorkspaceValue>(
+    () => ({
+      ...catalog,
+      ...actions,
+      ...dialog,
+      discussion,
+      setDiscussion,
+      streamingChatId,
+      setStreamingChatId,
+    }),
+    [catalog, actions, dialog, discussion, streamingChatId],
+  )
+
+  return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>
+}
+
+export function useWorkspace(): WorkspaceValue {
+  const value = useContext(WorkspaceContext)
+  if (value === undefined) {
+    throw new Error('useWorkspace must be used inside WorkspaceProvider')
+  }
+  return value
+}

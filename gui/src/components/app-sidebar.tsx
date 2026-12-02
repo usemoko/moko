@@ -33,7 +33,7 @@ import {
   SidebarMenuSubItem,
 } from '@moko/ui/components/sidebar'
 import { ChevronRight, Ellipsis, Folder, House, Plus, Search, SquarePen } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ComponentType, ReactNode } from 'react'
 
 export interface SidebarChat {
@@ -189,6 +189,11 @@ function ProjectRow({
   const containsActive = chats.some((chat) => chat.id === props.activeChatId)
   const isActive = props.activeProjectId === project.id
   const [open, setOpen] = useState(containsActive || isActive)
+  useEffect(() => {
+    if (containsActive || isActive) {
+      setOpen(true)
+    }
+  }, [containsActive, isActive])
   const title = project.title.trim() || 'Untitled project'
 
   return (

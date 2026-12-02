@@ -1,9 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { getAgentAuthState, refreshAgentAuth } from '../src/lib/agent-auth'
 import { setAgentAuthState } from '../src/lib/agent-auth/state'
-import { Chat } from '../src/routes/chat'
 import {
   ATTEMPT_ID,
   baseRecap,
@@ -13,6 +12,7 @@ import {
   sseResponse,
   WIRE_NULL,
 } from './focus-recap-helpers'
+import { findSidebar, renderApp } from './render-app'
 
 const ACCOUNT = {
   provider: 'anthropic',
@@ -202,15 +202,14 @@ function installSidecar({
 
 async function openFocus(project: boolean): Promise<HTMLElement> {
   await refreshAgentAuth()
-  render(<Chat />)
+  renderApp()
 
-  const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
+  const sidebar = await findSidebar()
   if (project) {
-    fireEvent.click(await within(sidebar).findByRole('button', { name: 'Actions for Calculus' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Focus' }))
+    fireEvent.click(await within(sidebar).findByRole('button', { name: 'Calculus' }))
   } else {
     fireEvent.click(await within(sidebar).findByRole('button', { name: 'Derivatives' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Practice' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Focus' }))
   }
   const recap = await screen.findByTestId(project ? 'project-focus-recap' : 'focus-recap')
   await within(recap).findByText(CLAIM)
@@ -219,7 +218,7 @@ async function openFocus(project: boolean): Promise<HTMLElement> {
 
 async function discuss(recap: HTMLElement): Promise<void> {
   fireEvent.click(within(recap).getByRole('button', { name: 'Discuss in chat' }))
-  await screen.findByTestId('discuss-attachment')
+  await screen.findByText('Discussing claim')
 }
 
 describe('Chat Focus discuss attach and send', () => {
@@ -270,8 +269,8 @@ describe('Chat Focus discuss attach and send', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     const reuse = await screen.findByRole('region', { name: 'Reuse confirmation' })
-    expect(within(reuse).getByText(/submitted attempts from Algebra.*Geometry/u)).toBeTruthy()
-    fireEvent.click(within(reuse).getByRole('button', { name: 'Confirm and send' }))
+    expect(within(reuse).getByText(/attempts from Algebra and Geometry/u)).toBeTruthy()
+    fireEvent.click(within(reuse).getByRole('button', { name: 'Use sources and send' }))
     await waitFor(() => expect(chatPosts).toHaveLength(2))
 
     expect(confirmationPosts).toEqual([
@@ -308,7 +307,7 @@ describe('Chat Focus discuss attach and send', () => {
     expect(chatPosts).toHaveLength(0)
   })
 
-  it.each(['Confirm and send', 'Continue with general help'])(
+  it.each(['Use sources and send', 'Answer without sources'])(
     'keeps the Project practice request when choosing %s',
     async (choice) => {
       const { chatPosts, confirmationPosts } = installSidecar({
@@ -323,14 +322,13 @@ describe('Chat Focus discuss attach and send', () => {
       expect(screen.queryByTestId('project-focus-recap')).toBeNull()
 
       fireEvent.click(within(reuse).getByRole('button', { name: choice }))
-      await screen.findByTestId('project-focus-recap')
       expect(await screen.findByText(PRACTICE.statement)).toBeTruthy()
       const request = { chatId: CHAT_A, action: 'practice' }
       expect(chatPosts).toEqual([
         request,
-        choice === 'Confirm and send' ? request : { ...request, grounding: 'general-help' },
+        choice === 'Use sources and send' ? request : { ...request, grounding: 'general-help' },
       ])
-      expect(confirmationPosts).toHaveLength(choice === 'Confirm and send' ? 1 : 0)
+      expect(confirmationPosts).toHaveLength(choice === 'Use sources and send' ? 1 : 0)
     },
   )
 
@@ -349,11 +347,11 @@ describe('Chat Focus discuss attach and send', () => {
       })
       fireEvent.click(screen.getByRole('button', { name: 'Send' }))
       const reuse = await screen.findByRole('region', { name: 'Reuse confirmation' })
-      fireEvent.click(within(reuse).getByRole('button', { name: 'Confirm and send' }))
+      fireEvent.click(within(reuse).getByRole('button', { name: 'Use sources and send' }))
       await waitFor(() => expect(confirmationPosts).toHaveLength(1))
 
       if (change === 'chat') {
-        const sidebar = screen.getByRole('complementary', { name: 'Chats' })
+        const sidebar = await findSidebar()
         fireEvent.click(within(sidebar).getByRole('button', { name: 'Notes' }))
         await screen.findByRole('button', { name: 'Practice' })
       } else {

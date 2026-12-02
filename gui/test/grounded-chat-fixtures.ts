@@ -110,6 +110,7 @@ function projectsListResponse(): Response {
     projects: [
       {
         id: PROJECT_ID,
+        title: 'Course project',
         goal: 'Learn linear algebra from the course PDF',
         path: ['Vectors'],
         nextStep: WIRE_NULL,

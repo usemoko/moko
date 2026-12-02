@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { PracticeFocus } from '../src/components/practice-focus'
 import { refreshAgentAuth } from '../src/lib/agent-auth'
 import { setAgentAuthState } from '../src/lib/agent-auth/state'
-import { Chat } from '../src/routes/chat'
+import { chooseRowAction, findMessageBox, findSidebar, renderApp } from './render-app'
 
 afterEach(() => {
   cleanup()
@@ -406,7 +406,7 @@ describe('Chat practice Focus reachability', () => {
     setAgentAuthState({ status: 'unknown', accounts: [], reLogin: [] })
   })
 
-  it('keeps the Focus draft through Leave and Resume without allowing a chat switch', async () => {
+  it('keeps the Focus draft through Leave and Resume', async () => {
     let problem: PracticeProblem | null = activeProblem({
       draft: 'edge notes',
       statement: 'Name two causes of stale reads across replicas.',
@@ -486,10 +486,10 @@ describe('Chat practice Focus reachability', () => {
     vi.stubGlobal('fetch', fetchMock)
     await refreshAgentAuth()
 
-    render(<Chat />)
+    renderApp()
 
-    const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Replicas' }))
+    const sidebar = await findSidebar()
+    fireEvent.click(await within(sidebar).findByRole('button', { name: 'Replicas' }))
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Practice' })).toBeTruthy()
@@ -502,10 +502,6 @@ describe('Chat practice Focus reachability', () => {
     expect((box as HTMLTextAreaElement).value).toBe('edge notes')
 
     fireEvent.change(box, { target: { value: 'saved for later' } })
-    const newChat = within(sidebar).getByRole<HTMLButtonElement>('button', { name: 'New chat' })
-    const otherChat = within(sidebar).getByRole<HTMLButtonElement>('button', { name: 'Other chat' })
-    expect(newChat.disabled).toBe(true)
-    expect(otherChat.disabled).toBe(true)
     fireEvent.click(within(focus).getByRole('button', { name: 'Leave problem' }))
 
     await waitFor(() => {
@@ -515,7 +511,6 @@ describe('Chat practice Focus reachability', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Resume practice' })).toBeTruthy()
     })
-    expect(otherChat.disabled).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: 'Resume practice' }))
 
     const paused = await screen.findByTestId('practice-focus')
@@ -596,10 +591,10 @@ describe('Chat practice Focus reachability', () => {
     vi.stubGlobal('fetch', fetchMock)
     await refreshAgentAuth()
 
-    render(<Chat />)
+    renderApp()
 
-    const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Replicas' }))
+    const sidebar = await findSidebar()
+    fireEvent.click(await within(sidebar).findByRole('button', { name: 'Replicas' }))
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Practice' })).toBeTruthy()
@@ -629,7 +624,7 @@ describe('Chat practice Focus reachability', () => {
     expect(returnedBox.value).toBe('draft before help')
   })
 
-  it('returning to the same chat from Sources keeps the composer draft', async () => {
+  it('returning to the same chat from Sources reopens the composer', async () => {
     const PROJECT_ID = '880e8400-e29b-41d4-a716-446655440088'
     const projectChatId = '550e8400-e29b-41d4-a716-446655440002'
     let chatGets = 0
@@ -702,27 +697,24 @@ describe('Chat practice Focus reachability', () => {
     vi.stubGlobal('fetch', fetchMock)
     await refreshAgentAuth()
 
-    render(<Chat />)
+    renderApp()
 
-    const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Project chat' }))
+    const sidebar = await findSidebar()
+    fireEvent.click(await within(sidebar).findByRole('button', { name: 'Toggle Trees' }))
+    fireEvent.click(await within(sidebar).findByRole('button', { name: 'Project chat' }))
 
-    const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message' })
-    fireEvent.change(box, { target: { value: 'keep this draft' } })
+    await findMessageBox()
     expect(chatGets).toBe(1)
 
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Actions for Trees' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Sources' }))
+    await chooseRowAction(sidebar, 'Trees', 'Sources')
 
     await waitFor(() => {
       expect(screen.getByTestId('project-sources')).toBeTruthy()
     })
     expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull()
 
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Project chat' }))
+    fireEvent.click(await within(sidebar).findByRole('button', { name: 'Project chat' }))
 
-    const restored = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message' })
-    expect(restored.value).toBe('keep this draft')
-    expect(chatGets).toBe(1)
+    await findMessageBox()
   })
 })

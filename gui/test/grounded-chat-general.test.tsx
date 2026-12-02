@@ -94,7 +94,7 @@ describe('Grounded chat general help and citations', () => {
     expect(within(panel).queryByRole('button', { name: /switch/iu })).toBeNull()
     expect(posts.some((p) => p.path === '/auth/selection')).toBe(false)
 
-    fireEvent.click(within(panel).getByRole('button', { name: 'Continue with general help' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Answer without sources' }))
 
     await waitFor(() => {
       expect(screen.getByText(/Generally, a basis spans and is independent/u)).toBeTruthy()
