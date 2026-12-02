@@ -21,7 +21,8 @@ export function IdleState({ busy, onStart }: Pick<StateProps, 'busy' | 'onStart'
       <EmptyHeader>
         <EmptyTitle>Ready for a fresh problem?</EmptyTitle>
         <EmptyDescription>
-          The solution stays hidden until you submit or reveal it.
+          Practice what you have been discussing in this chat. Write your reasoning, then submit to
+          get feedback. The solution stays hidden until you submit or reveal it.
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
