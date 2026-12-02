@@ -16,19 +16,20 @@ function ProjectSourcesScreen() {
     return
   }
 
-  const handleBack = (): void => void navigation.project(projectId)
   const handleProject = (): void => void navigation.project(projectId)
+  const handleSwitchAccount = (): void => void navigation.settings()
+
+  if (!project) {
+    return <ScreenHeader title="Sources" />
+  }
 
   return (
-    <>
-      <ScreenHeader
-        crumbs={project ? [{ label: project.title, onClick: handleProject }] : []}
-        title="Sources"
-      />
-      {project ? (
-        <ProjectSources key={project.id} project={project} onBack={handleBack} />
-      ) : undefined}
-    </>
+    <ProjectSources
+      key={project.id}
+      project={project}
+      onProject={handleProject}
+      onSwitchAccount={handleSwitchAccount}
+    />
   )
 }
 
