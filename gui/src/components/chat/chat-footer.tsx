@@ -1,0 +1,126 @@
+import { Button } from '@moko/ui/components/button'
+
+import type { ChatDiscussionReference } from '../../lib/chat'
+import { useWorkspace } from '../../lib/workspace'
+import { AgentAuthSection } from '../agent-auth-section'
+import { Composer } from '../composer'
+import { InlineError } from '../inline-error'
+import { ModelChip } from '../model-chip'
+import { needsFeedback } from './grounding'
+import { GroundingDecision } from './grounding-decision'
+import { HintOffer } from './hint-offer'
+import type { ChatSession } from './use-chat-session'
+
+function discussionAttachment(
+  discussion: ChatDiscussionReference | undefined,
+  onRemove: () => void,
+) {
+  if (discussion === undefined) {
+    return undefined
+  }
+  return { label: 'Discussing claim', text: discussion.claimText, onRemove }
+}
+
+function composerDisabledReason(session: ChatSession): string | undefined {
+  if (!session.loggedIn) {
+    return 'Connect an account to start chatting'
+  }
+  if (session.auth.reLogin.length > 0) {
+    return 'Reconnect your account to continue'
+  }
+  return session.canUseProvider ? undefined : 'Choose a model to continue'
+}
+
+function ChatErrors({ session }: { session: ChatSession }) {
+  const { state } = session
+  const canRetryTurn =
+    state.turnError !== undefined &&
+    state.pendingTurn !== undefined &&
+    state.groundingPrompt === undefined &&
+    session.canUseProvider
+  return (
+    <>
+      {state.practiceLoadError ? (
+        <InlineError message={state.practiceLoadError} onRetry={session.retryPracticeLoad} />
+      ) : undefined}
+      {state.crudError ? <InlineError message={state.crudError} /> : undefined}
+      {state.turnError ? (
+        <InlineError
+          message={state.turnError}
+          onRetry={canRetryTurn ? session.retryTurn : undefined}
+        />
+      ) : undefined}
+    </>
+  )
+}
+
+function PracticeNotices({ session }: { session: ChatSession }) {
+  const { state } = session
+  const { practice } = state
+  const hint = practice?.status === 'active' ? practice.hintOffer : undefined
+  const showFeedbackRetry =
+    needsFeedback(practice) &&
+    session.canUseProvider &&
+    !session.busy &&
+    state.groundingPrompt === undefined
+  return (
+    <>
+      {hint === undefined ? undefined : (
+        <HintOffer hintId={hint.id} busy={session.busy} onAction={session.hintAction} />
+      )}
+      {showFeedbackRetry ? (
+        <div>
+          <Button type="button" variant="secondary" size="sm" onClick={session.retryFeedback}>
+            Retry feedback
+          </Button>
+        </div>
+      ) : undefined}
+    </>
+  )
+}
+
+function ComposerArea({ session }: { session: ChatSession }) {
+  const { discussion, setDiscussion } = useWorkspace()
+  const { state } = session
+  const handleRemove = (): void => setDiscussion(undefined)
+  const disabledReason = composerDisabledReason(session)
+  return (
+    <Composer
+      value={state.draft}
+      onChange={state.setDraft}
+      onSubmit={session.sendMessage}
+      disabledReason={
+        disabledReason ?? (state.selected === undefined ? 'Loading chat…' : undefined)
+      }
+      streaming={state.streaming}
+      onStop={session.stop}
+      attachment={discussionAttachment(discussion, handleRemove)}
+      footerEnd={<ModelChip />}
+    />
+  )
+}
+
+export function ChatFooter({ session }: { session: ChatSession }) {
+  const { state } = session
+  const prompt = state.groundingPrompt
+  return (
+    <div className="flex flex-col gap-3">
+      <ChatErrors session={session} />
+      <PracticeNotices session={session} />
+      {session.auth.reLogin.length > 0 ? <AgentAuthSection /> : undefined}
+      {prompt === undefined ? (
+        <ComposerArea session={session} />
+      ) : (
+        <GroundingDecision
+          prompt={prompt}
+          auth={session.auth}
+          busy={session.busy}
+          confirming={session.confirming}
+          canUseProvider={session.canUseProvider}
+          onConfirm={session.confirmGrounding}
+          onGeneralHelp={session.generalHelp}
+        />
+      )}
+    </div>
+  )
+}

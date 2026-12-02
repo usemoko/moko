@@ -5,8 +5,15 @@ import { Spinner } from '@moko/ui/components/spinner'
 import type { ActiveModelSelection, ProviderAccount } from '../lib/agent-auth'
 import { accountLabel, PROVIDER_LABELS } from '../lib/agent-auth'
 import type { ChatMessage } from '../lib/chat'
+import { CitationChip } from './citation-chip'
 
-function AttributionBadge({
+export interface CitedSource {
+  sourceId: string
+  name: string
+  page?: number
+}
+
+function AttributionLine({
   attribution,
   accounts,
 }: {
@@ -18,20 +25,19 @@ function AttributionBadge({
   const label = (
     account ? [provider, accountLabel(account), attribution.model] : [provider, attribution.model]
   ).join(' · ')
-  return <span className="model-badge text-muted-foreground">{label}</span>
+  return <span className="model-badge text-meta">{label}</span>
 }
 
-function sourceCitationLabel(source: { name: string; page?: number }): string {
-  if (source.page !== undefined) {
-    return `${source.name} · p. ${source.page}`
-  }
-  return source.name
-}
-
-function GroundingFooter({ grounding }: { grounding: ChatDoneGrounding }) {
+function GroundingFooter({
+  grounding,
+  onOpenSource,
+}: {
+  grounding: ChatDoneGrounding
+  onOpenSource?: (source: CitedSource) => void
+}) {
   if (grounding.kind === 'general-help') {
     return (
-      <p className="text-muted-foreground text-xs" aria-label="General help">
+      <p className="text-meta" aria-label="General help">
         General help — Project sources were not used for this reply.
       </p>
     )
@@ -40,15 +46,15 @@ function GroundingFooter({ grounding }: { grounding: ChatDoneGrounding }) {
     return undefined
   }
   return (
-    <ul
-      className="text-muted-foreground flex flex-col gap-0.5 text-xs"
-      aria-label="Grounded sources"
-    >
-      {grounding.sources.map((source) => (
-        <li key={`${source.sourceId}:${source.page ?? ''}:${source.name}`}>
-          {sourceCitationLabel(source)}
-        </li>
-      ))}
+    <ul className="flex flex-wrap gap-1" aria-label="Grounded sources">
+      {grounding.sources.map((source) => {
+        const handleOpen = onOpenSource ? (): void => onOpenSource(source) : undefined
+        return (
+          <li key={`${source.sourceId}:${source.page ?? ''}:${source.name}`}>
+            <CitationChip name={source.name} page={source.page} onOpen={handleOpen} />
+          </li>
+        )
+      })}
     </ul>
   )
 }
@@ -58,34 +64,55 @@ interface ConversationViewProps {
   streamText: string | undefined
   streaming: boolean
   accounts: ProviderAccount[]
+  onOpenSource?: (source: CitedSource) => void
 }
 
-function ConversationView({ messages, streamText, streaming, accounts }: ConversationViewProps) {
+function AssistantMeta({
+  message,
+  accounts,
+  onOpenSource,
+}: {
+  message: Extract<ChatMessage, { role: 'assistant' }>
+  accounts: ProviderAccount[]
+  onOpenSource?: (source: CitedSource) => void
+}) {
+  return (
+    <>
+      {message.grounding ? (
+        <GroundingFooter grounding={message.grounding} onOpenSource={onOpenSource} />
+      ) : undefined}
+      <AttributionLine
+        attribution={{
+          provider: message.provider,
+          account: message.account,
+          model: message.model,
+        }}
+        accounts={accounts}
+      />
+    </>
+  )
+}
+
+function ConversationView({
+  messages,
+  streamText,
+  streaming,
+  accounts,
+  onOpenSource,
+}: ConversationViewProps) {
   return (
     <MessageGroup role="group" aria-label="Conversation">
-      {messages.map((message, index) => {
-        const attribution =
-          message.role === 'assistant'
-            ? {
-                provider: message.provider,
-                account: message.account,
-                model: message.model,
-              }
-            : undefined
-        const grounding = message.role === 'assistant' ? message.grounding : undefined
-        return (
-          <Message
-            key={`${message.role}-${message.createdAt}-${index}`}
-            align={message.role === 'user' ? 'end' : 'start'}
-          >
-            {attribution ? (
-              <AttributionBadge attribution={attribution} accounts={accounts} />
-            ) : undefined}
-            <MessageContent>{message.text}</MessageContent>
-            {grounding ? <GroundingFooter grounding={grounding} /> : undefined}
-          </Message>
-        )
-      })}
+      {messages.map((message, index) => (
+        <Message
+          key={`${message.role}-${message.createdAt}-${index}`}
+          align={message.role === 'user' ? 'end' : 'start'}
+        >
+          <MessageContent>{message.text}</MessageContent>
+          {message.role === 'assistant' ? (
+            <AssistantMeta message={message} accounts={accounts} onOpenSource={onOpenSource} />
+          ) : undefined}
+        </Message>
+      ))}
       {streaming ? (
         <Message align="start">
           <MessageContent aria-label="Assistant is typing">

@@ -1,0 +1,402 @@
+import { useNavigate } from '@tanstack/react-router'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+
+import { getAgentAuthState } from '../../lib/agent-auth'
+import { applyPracticeAction, getChat, getPractice } from '../../lib/chat'
+import type { ChatRequest, PracticeAction, PracticeProblem } from '../../lib/chat'
+import { useAppNavigation } from '../../lib/navigation'
+import type { ChatStart } from '../../lib/navigation'
+import { useWorkspace } from '../../lib/workspace'
+import { useAgentAuthSnapshot } from '../use-agent-auth/snapshot'
+import { isSelectedAccount, needsFeedback, runGroundingConfirm } from './grounding'
+import { runTurn } from './turn-stream'
+import type { TurnActions, TurnRefs } from './turn-stream'
+import { useChatState, useTurnRefs } from './use-chat-state'
+import type { ChatState } from './use-chat-state'
+
+function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+function useGenerations(refs: TurnRefs, state: ChatState) {
+  const { setStreaming, setStreamText } = state
+  return useCallback(() => {
+    refs.generation.current += 1
+    refs.request.current?.abort()
+    refs.request.current = undefined
+    setStreaming(false)
+    setStreamText(undefined)
+    refs.practiceEventId.current = undefined
+    refs.helpTouch.current = false
+    return refs.generation.current
+  }, [refs, setStreaming, setStreamText])
+}
+
+function usePracticeLoader(refs: TurnRefs, state: ChatState) {
+  const { setPractice, setPracticeLoadError, setPendingTurn } = state
+  return useCallback(
+    async (chatId: string, generation: number): Promise<PracticeProblem | null | undefined> => {
+      try {
+        const problem = await getPractice(chatId)
+        if (generation !== refs.generation.current) {
+          return undefined
+        }
+        setPractice(problem)
+        setPracticeLoadError(undefined)
+        if (needsFeedback(problem) && problem !== null) {
+          setPendingTurn({ chatId: problem.chatId, action: 'feedback', problemId: problem.id })
+        }
+        return problem
+      } catch (err) {
+        if (generation !== refs.generation.current) {
+          return undefined
+        }
+        setPractice(null)
+        setPracticeLoadError(messageOf(err))
+        return undefined
+      }
+    },
+    [refs, setPractice, setPracticeLoadError, setPendingTurn],
+  )
+}
+
+function useChatLoader(
+  chatId: string,
+  refs: TurnRefs,
+  state: ChatState,
+  loadPractice: ReturnType<typeof usePracticeLoader>,
+) {
+  const { setSelected, setLoading, setCrudError, setPractice, setPracticeLoadError } = state
+  const { setDraft, setTurnError, setPendingTurn, setGroundingPrompt } = state
+  const { setDiscussion } = useWorkspace()
+  const previousChatId = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (previousChatId.current !== undefined && previousChatId.current !== chatId) {
+      setDiscussion(undefined)
+    }
+    previousChatId.current = chatId
+    refs.generation.current += 1
+    const generation = refs.generation.current
+    setSelected(undefined)
+    setPractice(null)
+    setPracticeLoadError(undefined)
+    setDraft('')
+    setTurnError(undefined)
+    setPendingTurn(undefined)
+    setGroundingPrompt(undefined)
+    setCrudError(undefined)
+    setLoading(true)
+    void (async () => {
+      try {
+        const detail = await getChat(chatId)
+        if (generation !== refs.generation.current) {
+          return
+        }
+        setSelected(detail)
+        await loadPractice(chatId, generation)
+      } catch (err) {
+        if (generation === refs.generation.current) {
+          setCrudError(messageOf(err))
+        }
+      } finally {
+        if (generation === refs.generation.current) {
+          setLoading(false)
+        }
+      }
+    })()
+    return () => {
+      refs.generation.current += 1
+      refs.request.current?.abort()
+      refs.request.current = undefined
+    }
+  }, [chatId])
+}
+
+function useTurnActions(
+  state: ChatState,
+  loadPractice: ReturnType<typeof usePracticeLoader>,
+  openPractice: () => void,
+): TurnActions {
+  const workspace = useWorkspace()
+  const { setSelected, setStreaming, setStreamText, appendStreamText, setTurnError } = state
+  const { setGroundingPrompt, setPendingTurn, setDraft, setPractice } = state
+  const { setDiscussion, reload } = workspace
+  return useMemo(
+    () => ({
+      setSelected,
+      setStreaming,
+      setStreamText,
+      appendStreamText,
+      setTurnError,
+      setGroundingPrompt,
+      setPendingTurn,
+      setDraft,
+      setDiscussion,
+      setPractice,
+      loadPractice,
+      openPractice,
+      refreshList: reload,
+    }),
+    [
+      setSelected,
+      setStreaming,
+      setStreamText,
+      appendStreamText,
+      setTurnError,
+      setGroundingPrompt,
+      setPendingTurn,
+      setDraft,
+      setDiscussion,
+      setPractice,
+      loadPractice,
+      openPractice,
+      reload,
+    ],
+  )
+}
+
+interface SessionArgs {
+  chatId: string
+  projectId?: string
+  search: ChatStart & { message?: string }
+}
+
+export function useChatSession({ chatId, projectId, search }: SessionArgs) {
+  const auth = useAgentAuthSnapshot()
+  const workspace = useWorkspace()
+  const navigation = useAppNavigation()
+  const navigate = useNavigate()
+  const state = useChatState()
+  const refs = useTurnRefs(state.practice)
+  const bumpGeneration = useGenerations(refs, state)
+  const loadPractice = usePracticeLoader(refs, state)
+  const { selected, practice, streaming, loading, practiceBusy, groundingPrompt } = state
+  const loggedIn = auth.status === 'logged-in'
+  const canUseProvider = loggedIn && auth.selection != null
+  const busy = streaming || loading || practiceBusy
+  const confirming = groundingPrompt !== undefined && state.confirmingPrompt === groundingPrompt
+  const confirmingRef = useRef<typeof groundingPrompt>(undefined)
+  const ownerProjectId = selected?.chat.projectId ?? projectId
+
+  const openPractice = useCallback(
+    () => void navigation.practice(chatId, ownerProjectId ?? undefined),
+    [chatId, navigation, ownerProjectId],
+  )
+  const actions = useTurnActions(state, loadPractice, openPractice)
+  useChatLoader(chatId, refs, state, loadPractice)
+
+  const { setStreamingChatId } = workspace
+  useEffect(() => {
+    setStreamingChatId(streaming ? chatId : undefined)
+    return () => setStreamingChatId(undefined)
+  }, [chatId, setStreamingChatId, streaming])
+
+  const startTurn = useCallback(
+    (body: ChatRequest, generation: number) => runTurn(refs, actions, body, generation),
+    [refs, actions],
+  )
+
+  const [startedFromSearch, setStartedFromSearch] = useState(false)
+  useEffect(() => {
+    if (startedFromSearch || selected === undefined || loading || !canUseProvider) {
+      return
+    }
+    const body = bodyFromSearch(chatId, search, practice)
+    if (body === undefined) {
+      return
+    }
+    setStartedFromSearch(true)
+    void navigate({ search: {}, replace: true } as never)
+    startTurn(body, bumpGeneration())
+  }, [
+    bumpGeneration,
+    canUseProvider,
+    chatId,
+    loading,
+    navigate,
+    practice,
+    search,
+    selected,
+    startTurn,
+    startedFromSearch,
+  ])
+
+  const sendMessage = useCallback(
+    (text: string) => {
+      if (busy || confirming || !canUseProvider) {
+        return
+      }
+      state.setCrudError(undefined)
+      const discussion = workspace.discussion
+      startTurn(
+        { chatId, text, ...(discussion === undefined ? {} : { discussion }) },
+        bumpGeneration(),
+      )
+    },
+    [
+      bumpGeneration,
+      busy,
+      canUseProvider,
+      chatId,
+      confirming,
+      startTurn,
+      state,
+      workspace.discussion,
+    ],
+  )
+
+  const retryTurn = useCallback(() => {
+    const { pendingTurn } = state
+    if (pendingTurn === undefined || busy || confirming || !canUseProvider) {
+      return
+    }
+    state.setCrudError(undefined)
+    startTurn(pendingTurn, bumpGeneration())
+  }, [bumpGeneration, busy, canUseProvider, confirming, startTurn, state])
+
+  const confirmGrounding = useCallback(() => {
+    const prompt = groundingPrompt
+    if (
+      busy ||
+      prompt?.kind !== 'confirmation' ||
+      confirmingRef.current === prompt ||
+      selected?.chat.projectId !== prompt.payload.projectId ||
+      prompt.body.chatId !== selected.chat.id ||
+      !isSelectedAccount(getAgentAuthState(), prompt.payload)
+    ) {
+      return
+    }
+    const generation = refs.generation.current
+    confirmingRef.current = prompt
+    state.setConfirmingPrompt(prompt)
+    state.setCrudError(undefined)
+    state.setTurnError(undefined)
+    void runGroundingConfirm({
+      payload: prompt.payload,
+      isStale: () => generation !== refs.generation.current,
+      proceed: async () => startTurn(prompt.body, bumpGeneration()),
+      onError: state.setTurnError,
+    }).finally(() => {
+      if (confirmingRef.current === prompt) {
+        confirmingRef.current = undefined
+      }
+      state.setConfirmingPrompt(undefined)
+    })
+  }, [bumpGeneration, busy, groundingPrompt, refs, selected, startTurn, state])
+
+  const generalHelp = useCallback(() => {
+    if (busy || confirming || !canUseProvider || groundingPrompt === undefined) {
+      return
+    }
+    if (groundingPrompt.body.chatId !== selected?.chat.id) {
+      return
+    }
+    state.setCrudError(undefined)
+    startTurn(
+      { ...groundingPrompt.body, grounding: 'general-help' } as ChatRequest,
+      bumpGeneration(),
+    )
+  }, [
+    bumpGeneration,
+    busy,
+    canUseProvider,
+    confirming,
+    groundingPrompt,
+    selected,
+    startTurn,
+    state,
+  ])
+
+  const hintAction = useCallback(
+    async (action: PracticeAction) => {
+      if (practice === null || busy) {
+        return
+      }
+      const generation = refs.generation.current
+      state.setPracticeBusy(true)
+      state.setCrudError(undefined)
+      try {
+        const next = await applyPracticeAction(chatId, practice.id, action)
+        if (generation === refs.generation.current) {
+          state.setPractice(next)
+        }
+      } catch (err) {
+        if (generation === refs.generation.current) {
+          state.setCrudError(messageOf(err))
+        }
+      } finally {
+        if (generation === refs.generation.current) {
+          state.setPracticeBusy(false)
+        }
+      }
+    },
+    [busy, chatId, practice, refs, state],
+  )
+
+  const retryFeedback = useCallback(() => {
+    if (practice === null || !canUseProvider || busy) {
+      return
+    }
+    state.setCrudError(undefined)
+    startTurn({ chatId, action: 'feedback', problemId: practice.id }, bumpGeneration())
+  }, [bumpGeneration, busy, canUseProvider, chatId, practice, startTurn, state])
+
+  const retryPracticeLoad = useCallback(() => {
+    if (busy) {
+      return
+    }
+    const generation = refs.generation.current
+    state.setLoading(true)
+    void loadPractice(chatId, generation).finally(() => {
+      if (generation === refs.generation.current) {
+        state.setLoading(false)
+      }
+    })
+  }, [busy, chatId, loadPractice, refs, state])
+
+  const stop = useCallback(() => {
+    bumpGeneration()
+    state.setPendingTurn(undefined)
+    void getChat(chatId)
+      .then(state.setSelected)
+      .catch(() => {})
+  }, [bumpGeneration, chatId, state])
+
+  return {
+    auth,
+    state,
+    loggedIn,
+    canUseProvider,
+    busy,
+    confirming,
+    ownerProjectId,
+    sendMessage,
+    retryTurn,
+    confirmGrounding,
+    generalHelp,
+    hintAction,
+    retryFeedback,
+    retryPracticeLoad,
+    stop,
+  }
+}
+
+function bodyFromSearch(
+  chatId: string,
+  search: ChatStart & { message?: string },
+  practice: PracticeProblem | null,
+): ChatRequest | undefined {
+  if (search.message !== undefined) {
+    return { chatId, text: search.message }
+  }
+  if (search.start === 'practice') {
+    return { chatId, action: 'practice' }
+  }
+  if (search.start === 'feedback') {
+    const problemId = search.problemId ?? practice?.id
+    return problemId === undefined ? undefined : { chatId, action: 'feedback', problemId }
+  }
+  return undefined
+}
+
+export type ChatSession = ReturnType<typeof useChatSession>
