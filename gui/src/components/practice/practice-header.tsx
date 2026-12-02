@@ -15,15 +15,18 @@ interface PracticeHeaderProps {
 
 function StatusPill({ problem }: { problem: PracticeProblem }) {
   const kind = isAssisted(problem) ? 'assisted' : 'independent'
+  const classified = problem.attempt !== undefined || problem.status === 'active'
   return (
     <>
       {problem.attempt ? undefined : <Badge variant="outline">{statusLabel(problem.status)}</Badge>}
-      <span
-        key={kind}
-        className="motion-safe:animate-in motion-safe:fade-in duration-[var(--duration-base)]"
-      >
-        <ClassificationBadge kind={kind} />
-      </span>
+      {classified && (
+        <span
+          key={kind}
+          className="motion-safe:animate-in motion-safe:fade-in duration-[var(--duration-base)]"
+        >
+          <ClassificationBadge kind={kind} />
+        </span>
+      )}
     </>
   )
 }
