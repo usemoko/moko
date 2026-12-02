@@ -149,7 +149,7 @@ function ProjectDialog({ project, includeFromChat, onClose, onDraft, onSave }: P
             }}
           >
             <Field>
-              <FieldLabel htmlFor={`${id}-title`}>Project name</FieldLabel>
+              <FieldLabel htmlFor={`${id}-title`}>Project name (optional)</FieldLabel>
               <Input
                 id={`${id}-title`}
                 name="title"
@@ -160,7 +160,7 @@ function ProjectDialog({ project, includeFromChat, onClose, onDraft, onSave }: P
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor={`${id}-goal`}>Learning goal</FieldLabel>
+              <FieldLabel htmlFor={`${id}-goal`}>Learning goal (required)</FieldLabel>
               <Textarea
                 id={`${id}-goal`}
                 name="goal"
@@ -194,7 +194,7 @@ function ProjectDialog({ project, includeFromChat, onClose, onDraft, onSave }: P
             }}
           >
             <Field>
-              <FieldLabel htmlFor={`${id}-title`}>Project name</FieldLabel>
+              <FieldLabel htmlFor={`${id}-title`}>Project name (optional)</FieldLabel>
               <Input
                 id={`${id}-title`}
                 name="title"
@@ -205,7 +205,7 @@ function ProjectDialog({ project, includeFromChat, onClose, onDraft, onSave }: P
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor={`${id}-goal`}>Learning goal</FieldLabel>
+              <FieldLabel htmlFor={`${id}-goal`}>Learning goal (required)</FieldLabel>
               <Textarea
                 id={`${id}-goal`}
                 name="goal"
