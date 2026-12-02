@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { AgentAuthSection } from '../src/components/agent-auth-section'
+import { AccountList } from '../src/components/account-list'
 import { refreshAgentAuth, signOutAgent } from '../src/lib/agent-auth'
 import type { ProviderAccount } from '../src/lib/agent-auth'
 import { getAgentAuthState, setAgentAuthState } from '../src/lib/agent-auth/state'
@@ -127,10 +127,11 @@ describe('Agent sign-out', () => {
       logoutFails: true,
     })
     await refreshAgentAuth()
-    render(<AgentAuthSection />)
+    render(<AccountList />)
 
     expect(screen.getByText(/learner@example\.com/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out all' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out of all accounts' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
 
     expect((await screen.findByRole('alert')).textContent).toContain('credential store unavailable')
     expect(screen.getByText(/learner@example\.com/)).toBeTruthy()
@@ -156,9 +157,10 @@ describe('Agent sign-out', () => {
       statusFailsAfterLogout: true,
     })
     await refreshAgentAuth()
-    render(<AgentAuthSection />)
+    render(<AccountList />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out all' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out of all accounts' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
 
     expect((await screen.findByRole('alert')).textContent).toContain('sidecar restarting')
     expect(getAgentAuthState().status).toBe('logged-in')

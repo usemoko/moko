@@ -1,8 +1,9 @@
+import { Alert, AlertDescription } from '@moko/ui/components/alert'
 import { Button } from '@moko/ui/components/button'
+import { useNavigate } from '@tanstack/react-router'
 
 import type { ChatDiscussionReference } from '../../lib/chat'
 import { useWorkspace } from '../../lib/workspace'
-import { AgentAuthSection } from '../agent-auth-section'
 import { Composer } from '../composer'
 import { InlineError } from '../inline-error'
 import { ModelChip } from '../model-chip'
@@ -100,6 +101,21 @@ function ComposerArea({ session }: { session: ChatSession }) {
   )
 }
 
+function ReconnectAlert() {
+  const navigate = useNavigate()
+  const handleReconnect = () => {
+    void navigate({ to: '/settings' })
+  }
+  return (
+    <Alert variant="warning" className="flex items-center justify-between gap-3">
+      <AlertDescription>Your account needs to sign in again.</AlertDescription>
+      <Button type="button" size="sm" onClick={handleReconnect}>
+        Reconnect
+      </Button>
+    </Alert>
+  )
+}
+
 export function ChatFooter({ session }: { session: ChatSession }) {
   const { state } = session
   const prompt = state.groundingPrompt
@@ -107,7 +123,7 @@ export function ChatFooter({ session }: { session: ChatSession }) {
     <div className="flex flex-col gap-3">
       <ChatErrors session={session} />
       <PracticeNotices session={session} />
-      {session.auth.reLogin.length > 0 ? <AgentAuthSection /> : undefined}
+      {session.auth.reLogin.length > 0 ? <ReconnectAlert /> : undefined}
       {prompt === undefined ? (
         <ComposerArea session={session} />
       ) : (
