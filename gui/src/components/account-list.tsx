@@ -13,12 +13,6 @@ import {
 import { Badge } from '@moko/ui/components/badge'
 import { Button } from '@moko/ui/components/button'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@moko/ui/components/dropdown-menu'
-import {
   Item,
   ItemActions,
   ItemContent,
@@ -29,13 +23,8 @@ import {
 import { useState } from 'react'
 
 import type { ProviderAccount, ReLoginAccount } from '../lib/agent-auth'
-import {
-  accountLabel,
-  PROVIDER_LABELS,
-  removeAgentAccount,
-  signOutAgent,
-  startAgentLogin,
-} from '../lib/agent-auth'
+import { accountLabel, PROVIDER_LABELS, signOutAgent, startAgentLogin } from '../lib/agent-auth'
+import { AccountActions } from './account-actions'
 import { ProviderList } from './provider-list'
 import { useAgentAuthSnapshot } from './use-agent-auth/snapshot'
 
@@ -79,28 +68,7 @@ function AccountRow({ account, selected }: { account: ProviderAccount; selected:
       </ItemContent>
       {selected ? <Badge variant="secondary">Selected</Badge> : undefined}
       <ItemActions>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={`Actions for ${title}`}
-              />
-            }
-          >
-            <span aria-hidden="true">⋯</span>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem
-              variant="destructive"
-              onClick={() => void removeAgentAccount(account.provider, account.key)}
-            >
-              Remove
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <AccountActions account={account} title={title} />
       </ItemActions>
     </Item>
   )
