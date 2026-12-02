@@ -1,7 +1,7 @@
 import { createRoute, useNavigate } from '@tanstack/react-router'
 import { useEffect } from 'react'
 
-import { AgentAuthSection } from '../components/agent-auth-section'
+import { ProviderList } from '../components/provider-list'
 import { useAgentAuthSnapshot } from '../components/use-agent-auth/snapshot'
 import { Route as rootRoute } from './__root'
 
@@ -17,9 +17,15 @@ function WelcomeScreen() {
   }, [loggedIn, navigate])
 
   return (
-    <main className="mx-auto flex min-h-svh w-full max-w-measure flex-col justify-center gap-6 px-6 py-8">
-      <h1 className="text-heading">Welcome to Moko</h1>
-      <AgentAuthSection />
+    <main className="grid min-h-svh place-items-center px-4">
+      <div className="flex w-full max-w-md flex-col gap-6">
+        <p className="text-heading">Moko</p>
+        <h1 className="text-display">Learn by doing.</h1>
+        <p className="text-body text-muted-foreground">
+          Keep an honest record of what you know. Connect an account to start.
+        </p>
+        <ProviderList />
+      </div>
     </main>
   )
 }
