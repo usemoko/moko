@@ -25,7 +25,7 @@ function AttributionLine({
   const label = (
     account ? [provider, accountLabel(account), attribution.model] : [provider, attribution.model]
   ).join(' · ')
-  return <span className="model-badge text-meta">{label}</span>
+  return <span className="model-badge text-meta text-muted-foreground">{label}</span>
 }
 
 function GroundingFooter({
@@ -101,16 +101,28 @@ function ConversationView({
   onOpenSource,
 }: ConversationViewProps) {
   return (
-    <MessageGroup role="group" aria-label="Conversation">
+    <MessageGroup className="gap-5" role="group" aria-label="Conversation">
       {messages.map((message, index) => (
         <Message
           key={`${message.role}-${message.createdAt}-${index}`}
           align={message.role === 'user' ? 'end' : 'start'}
         >
-          <MessageContent>{message.text}</MessageContent>
-          {message.role === 'assistant' ? (
-            <AssistantMeta message={message} accounts={accounts} onOpenSource={onOpenSource} />
-          ) : undefined}
+          <MessageContent className="gap-2 text-body">
+            <p
+              className={
+                message.role === 'user'
+                  ? 'max-w-[85%] self-end rounded-2xl bg-muted px-4 py-3 whitespace-pre-wrap'
+                  : 'max-w-full self-start py-1 whitespace-pre-wrap'
+              }
+            >
+              {message.text}
+            </p>
+            {message.role === 'assistant' ? (
+              <div className="max-w-full pt-1">
+                <AssistantMeta message={message} accounts={accounts} onOpenSource={onOpenSource} />
+              </div>
+            ) : undefined}
+          </MessageContent>
         </Message>
       ))}
       {streaming ? (
