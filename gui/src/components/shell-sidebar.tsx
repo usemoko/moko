@@ -55,7 +55,7 @@ function useDeleteFlow() {
   return { target, setTarget, handleConfirm }
 }
 
-export function ShellSidebar() {
+export function ShellSidebar({ onSearch }: { onSearch: () => void }) {
   const workspace = useWorkspace()
   const navigation = useAppNavigation()
   const params = useParams({ strict: false })
@@ -105,7 +105,7 @@ export function ShellSidebar() {
         {...(params.chatId === undefined ? {} : { activeChatId: params.chatId })}
         {...(params.projectId === undefined ? {} : { activeProjectId: params.projectId })}
         onHome={handleHome}
-        onSearch={handleNoop}
+        onSearch={onSearch}
         onNewChat={handleNewChat}
         onNewProject={handleNewProject}
         onOpenChat={handleOpenChat}
