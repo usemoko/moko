@@ -1,8 +1,8 @@
 import type { ChatDoneGrounding } from '@moko/agent-contract'
 import { Button } from '@moko/ui/components/button'
 import { Message, MessageContent, MessageGroup } from '@moko/ui/components/message'
+import { Popover, PopoverContent, PopoverTrigger } from '@moko/ui/components/popover'
 import { Spinner } from '@moko/ui/components/spinner'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@moko/ui/components/tooltip'
 import { Info } from 'lucide-react'
 
 import type { ActiveModelSelection, ProviderAccount } from '../lib/agent-auth'
@@ -16,6 +16,20 @@ export interface CitedSource {
   page?: number
 }
 
+function censorEmail(email: string): string {
+  const separator = email.lastIndexOf('@')
+  if (separator < 0) {
+    return email
+  }
+  const localPart = email.slice(0, separator)
+  const domain = email.slice(separator)
+  const censoredLocalPart =
+    localPart.length > 3
+      ? `${localPart.slice(0, 2)}${'*'.repeat(localPart.length - 3)}${localPart.slice(-1)}`
+      : localPart
+  return `${censoredLocalPart}${domain}`
+}
+
 function AttributionLine({
   attribution,
   accounts,
@@ -25,16 +39,19 @@ function AttributionLine({
 }) {
   const account = accounts.find((candidate) => candidate.key === attribution.account)
   const provider = PROVIDER_LABELS[attribution.provider] ?? attribution.provider
-  const label = (
-    account ? [provider, accountLabel(account), attribution.model] : [provider, attribution.model]
-  ).join(' · ')
+  const accountName = account
+    ? account.email
+      ? censorEmail(account.email)
+      : accountLabel(account)
+    : undefined
+  const label = [attribution.model, provider, accountName].filter(Boolean).join(' · ')
   return (
-    <Tooltip>
-      <TooltipTrigger
+    <Popover>
+      <PopoverTrigger
         render={
           <Button
             aria-label={`Model details: ${label}`}
-            className="opacity-0 group-hover/message:opacity-100 focus-visible:opacity-100"
+            className="cursor-pointer opacity-0 group-hover/message:opacity-100 focus-visible:opacity-100"
             size="icon-xs"
             variant="ghost"
           >
@@ -42,8 +59,10 @@ function AttributionLine({
           </Button>
         }
       />
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
+      <PopoverContent className="w-fit max-w-xs" side="top">
+        <p className="text-ui">{label}</p>
+      </PopoverContent>
+    </Popover>
   )
 }
 
@@ -125,6 +144,7 @@ function ConversationView({
         <Message
           key={`${message.role}-${message.createdAt}-${index}`}
           align={message.role === 'user' ? 'end' : 'start'}
+          className={message.role === 'assistant' ? 'cursor-pointer' : undefined}
         >
           <MessageContent className="gap-2 text-body">
             <p
