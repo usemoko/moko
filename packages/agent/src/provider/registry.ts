@@ -13,7 +13,6 @@ import { SUBSCRIPTION_PROVIDER_FACTORIES } from './factories-subscription.js'
  * picker.
  */
 
-/** Provider factories registered on every session, in picker order. */
 const PROVIDER_FACTORIES = [...SUBSCRIPTION_PROVIDER_FACTORIES, ...API_KEY_PROVIDER_FACTORIES]
 
 export { PROVIDER_FACTORIES }

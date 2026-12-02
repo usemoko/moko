@@ -15,7 +15,6 @@ import type {
   StoredAuthCredential,
 } from '../types.js'
 
-/** One raw `auth_credentials` row as selected from the database. */
 interface AuthRow {
   id: number
   provider: string
@@ -25,12 +24,6 @@ interface AuthRow {
   identity_key: string | null
 }
 
-/**
- * Parses a JSON payload, returning `undefined` instead of throwing.
- *
- * @param {string} data - the raw JSON payload.
- * @returns {unknown} the parsed value, or undefined on malformed JSON.
- */
 function parseJson(data: string): unknown {
   try {
     return JSON.parse(data) as unknown
@@ -39,12 +32,6 @@ function parseJson(data: string): unknown {
   }
 }
 
-/**
- * Whether a parsed payload is a plain object (not null, not an array).
- *
- * @param {unknown} value - the parsed payload.
- * @returns {value is Record<string, unknown>} true for a plain object payload.
- */
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -93,12 +80,6 @@ function serializeCredential(
   }
 }
 
-/**
- * Deserializes an API-key row payload; `undefined` when the key is missing.
- *
- * @param {Record<string, unknown>} parsed - the parsed payload object.
- * @returns {AuthCredential | undefined} the API-key credential, if valid.
- */
 function parseApiKeyPayload(parsed: Record<string, unknown>): AuthCredential | undefined {
   if (typeof parsed.key !== 'string') {
     return undefined
@@ -109,13 +90,6 @@ function parseApiKeyPayload(parsed: Record<string, unknown>): AuthCredential | u
   return { type: 'api_key', key: parsed.key }
 }
 
-/**
- * Deserializes one row payload; `undefined` (never throws) on malformed
- * data.
- *
- * @param {AuthRow} row - the raw stored row.
- * @returns {AuthCredential | undefined} the credential, if parseable.
- */
 function deserializeCredential(row: AuthRow): AuthCredential | undefined {
   const parsed: unknown = parseJson(row.data)
   if (!isPlainRecord(parsed)) {
@@ -130,12 +104,6 @@ function deserializeCredential(row: AuthRow): AuthCredential | undefined {
   return undefined
 }
 
-/**
- * Wraps a raw row as a stored credential; `undefined` on malformed data.
- *
- * @param {AuthRow} row - the raw stored row.
- * @returns {StoredAuthCredential | undefined} the stored credential, if parseable.
- */
 function toStoredAuthCredential(row: AuthRow): StoredAuthCredential | undefined {
   const credential = deserializeCredential(row)
   if (credential === undefined) {

@@ -26,7 +26,6 @@ const MESSAGES_URL = 'https://api.anthropic.com/v1/messages'
 
 const RELOGIN_CAUSE = 'oauth_refresh_failed'
 
-// The identity the mocked claude.ai endpoints report; mutated per login.
 const identity = { email: 'ada@example.com' }
 
 let temp = undefined as TempCredentialStore | undefined
@@ -50,8 +49,6 @@ function requestUrl(input: RequestInfo | URL): string {
   return rawUrl(input).split('?')[0]
 }
 
-// Answers the token endpoint: refresh grants are dead (invalid_grant),
-// logins exchange codes for the live identity's tokens.
 function tokenResponseFor(body: unknown): Response {
   const parsed = JSON.parse(String(body)) as Record<string, unknown>
   if (parsed.grant_type === 'refresh_token') {
@@ -63,8 +60,6 @@ function tokenResponseFor(body: unknown): Response {
   return tokenResponse(`sk-ant-oat-${identity.email}`, `${identity.email}-refresh`)
 }
 
-// Mocks claude.ai: logins exchange codes for the live identity's tokens,
-// refresh grants are dead (invalid_grant), chat replies succeed.
 function mockClaudeApiWithDeadGrants(): void {
   vi.stubGlobal(
     'fetch',
@@ -84,7 +79,6 @@ function mockClaudeApiWithDeadGrants(): void {
   )
 }
 
-// Transient refresh failure (network/5xx): must not soft-disable or prompt.
 function mockClaudeApiWithTransientRefreshFailure(): void {
   vi.stubGlobal(
     'fetch',
@@ -108,7 +102,6 @@ function mockClaudeApiWithTransientRefreshFailure(): void {
   )
 }
 
-// Past-expiry OAuth account: durable refresh runs immediately.
 function expiredAccount(email: string) {
   return {
     type: 'oauth' as const,
@@ -135,7 +128,6 @@ function openApp(store: AuthCredentialStore): AgentApp {
   return createAgentServer({ session: createSession({ credentialStore: store }) })
 }
 
-// Seeds the two expired accounts and serves them through a fresh app.
 async function appWithTwoDeadAccounts(): Promise<{
   app: AgentApp
   store: AuthCredentialStore
@@ -161,7 +153,6 @@ async function appWithOneDeadAccount(): Promise<{
   return { app: openApp(store), store, path: temp.path }
 }
 
-// Reads /auth/status as a typed body.
 async function authStatus(app: AgentApp): Promise<{
   accounts: Record<string, unknown>[]
   reLogin: { provider: string; email?: string; orgName?: string; cause: string }[]
@@ -218,7 +209,6 @@ async function failBothAccounts(
   return { ada, grace }
 }
 
-// …clears only ada's entry: grace's disabled account is still reported.
 async function expectOnlyGraceReported(app: AgentApp, ada: Record<string, unknown>): Promise<void> {
   const status = await authStatus(app)
   expect(status.accounts).toEqual([ada])
@@ -236,7 +226,6 @@ describe('re-login reporting after a successful login', () => {
     const { app } = await appWithTwoDeadAccounts()
     const { ada } = await failBothAccounts(app)
 
-    // Re-authenticating ada through the real login flow…
     identity.email = 'ada@example.com'
     const again = await loginAnthropic(app, ada)
     expect(again).toEqual(ada)
@@ -347,7 +336,6 @@ describe('transient refresh failures', () => {
     })
     expect(select.status).toBe(204)
     const chat = await postChat(app, 'Hi')
-    // Transient failure surfaces as a turn error, not soft-disable.
     expect(chat.status).not.toBe(204)
     const status = await authStatus(app)
     expect(status.reLogin).toEqual([])

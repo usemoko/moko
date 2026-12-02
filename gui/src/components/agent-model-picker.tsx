@@ -13,11 +13,6 @@ import { usePickerCatalog } from './use-picker/catalog'
  * removal), so the picker always reflects the configured auth.
  */
 
-/**
- * Renders the provider → account → model selection cascade.
- *
- * @returns {React.JSX.Element} the picker.
- */
 export function AgentModelPicker() {
   const auth = useAgentAuthSnapshot()
   usePickerCatalog()

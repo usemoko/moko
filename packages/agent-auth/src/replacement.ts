@@ -15,39 +15,17 @@ import {
 import { claimsOrgScopedRow } from './replacement/org-scoped.js'
 import type { AuthCredential, OAuthCredential } from './types.js'
 
-/**
- * Inputs for {@link matchesReplacementCredential}: the stored row a login
- * would replace and the incoming credential.
- */
 interface CredentialReplacement {
-  /** Provider id. */
   provider: string
-  /** The active stored row being considered, when one exists. */
   existing?: AuthCredential
-  /** Normalized `identity_key` column value of `existing`. */
   existingIdentityKey?: string
-  /** The incoming credential. */
   incoming: AuthCredential
 }
 
-/**
- * Exact API-key replacement: same key string.
- *
- * @param {AuthCredential} existing - the stored credential.
- * @param {AuthCredential} incoming - the incoming credential.
- * @returns {boolean} true when both are the same API key.
- */
 function isSameApiKey(existing: AuthCredential, incoming: AuthCredential): boolean {
   return existing.type === 'api_key' && incoming.type === 'api_key' && existing.key === incoming.key
 }
 
-/**
- * The org qualifier id carried by an identity key: the id after the last
- * `|org:` marker, or after a leading `org:` when the key is org-only.
- *
- * @param {string} identityKey - the identity key to split.
- * @returns {string | undefined} the org qualifier id, if the key carries one.
- */
 function extractOrgQualifierId(identityKey: string): string | undefined {
   const marker = '|org:'
   const markerAt = identityKey.lastIndexOf(marker)
@@ -99,7 +77,6 @@ function hasConflictingBaseIdentifier(
   )
 }
 
-/** Shared state for the OAuth replacement match below. */
 interface OAuthReplacementContext {
   provider: string
   existing: AuthCredential
@@ -109,13 +86,6 @@ interface OAuthReplacementContext {
   incomingIdentityKey: string
 }
 
-/**
- * OAuth replacement match: equal identity keys (modulo the conflicting
- * repeated-base-identifier guard), then the one-way org-scoped upgrade.
- *
- * @param {OAuthReplacementContext} context - the OAuth match context.
- * @returns {boolean} true when the incoming credential claims the stored row.
- */
 function matchesOAuthReplacement(context: OAuthReplacementContext): boolean {
   if (context.incomingIdentityKey === context.existingIdentityKey) {
     const existingIdentifiers =

@@ -33,16 +33,6 @@ import { agentClient, ensureOk, sidecarError } from '../lib/agent-client'
 import type { Project } from '../lib/chat'
 import { useAgentAuthSnapshot } from './use-agent-auth/snapshot'
 
-/**
- * Project Sources (#94/#95/#96/#97/#98 UI): list / add / open / rename / replace /
- * remove, URL fetch + on-demand refresh, PDF partial review, and the
- * eligible-account notice from auth status. No automatic URL refresh.
- *
- * PDF replace: POST create with `replaceSourceId`; confirm may repeat it.
- * PATCH is rename or text/file replace only. Open detail may omit solution
- * passages while a problem is active/left (passagesWithheld).
- */
-
 interface ProjectSourcesProps {
   project: Project
   onBack: () => void

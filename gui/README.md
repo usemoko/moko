@@ -46,9 +46,13 @@ help history, and your response draft intact.
 
 ## Development checks
 
-From the repository root, run `pnpm ready` for formatting, linting, filename
-validation, workspace type checks, tests, and builds. Run
+From the repository root, run `pnpm ready` for formatting, linting, filename and
+comment validation, workspace type checks, tests, and builds. Run
 `pnpm vp run -r check-types` for type checks alone.
 
 The pre-commit hook checks staged formatting and linting, plus TypeScript
-filenames across the repository. Run `pnpm lint:filenames` to check filenames alone.
+filenames and the JS/TS comment baseline across the repository. Run
+`pnpm lint:comments` to check the baseline or `pnpm lint:comments --prune` after
+deleting comments. Pruning can only remove exact, per-file allowances; it cannot
+add entries for new or edited comments. Use `/delete-comment` to audit and remove
+existing prose without losing decisions or tool directives.

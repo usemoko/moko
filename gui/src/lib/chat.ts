@@ -30,36 +30,23 @@ import type { SseEvent } from './sse'
  * projects list/detail.
  */
 
-/** UI callbacks for one streamed turn. */
 interface ChatHandlers {
-  /** Called with each assistant text delta as it arrives. */
   onDelta: (text: string) => void
-  /** Non-terminal: a practice problem was proposed for this turn. */
   onPractice?: (problem: { id: string; statement: string }) => void
   /** Non-terminal: a pending hint offer (text gated until accept). */
   onHintOffered?: (offer: { problemId: string; id: string }) => void
-  /** Non-terminal: solution was marked seen for a problem. */
   onSolutionSeen?: (payload: { problemId: string }) => void
-  /**
-   * Terminal gate: Project source excerpts or reused attempts need
-   * confirmation before a provider call. No reply text was produced.
-   */
   onConfirmationRequired?: (payload: ChatConfirmationRequiredPayload) => void
   /**
    * Terminal gate: selected account cannot receive excerpts; lists eligible
    * connected accounts for the learner (no silent switch).
    */
   onGroundingUnavailable?: (payload: ChatGroundingUnavailablePayload) => void
-  /** Terminal: the turn completed with the full reply text, selection
-   *  attribution, and optional grounding label/citations. */
   onDone: (text: string, attribution: ActiveModelSelection, grounding?: ChatDoneGrounding) => void
-  /** Terminal: the turn failed (HTTP error, stream error, or abort). */
   onError: (message: string) => void
 }
 
-/** A handle on the in-flight turn. */
 interface ChatStreamHandle {
-  /** Aborts the turn; the pending handlers' onError runs with the abort message. */
   abort: () => void
 }
 
@@ -153,31 +140,17 @@ async function runChatSafely(
   }
 }
 
-/**
- * Starts one chat turn: POSTs a ChatRequest to the sidecar and streams
- * the reply through the handlers. Failures arrive via `onError`; the
- * returned handle only aborts.
- *
- * @param {ChatRequest} body - text turn, practice request, or feedback request.
- * @param {ChatHandlers} handlers - terminal and delta callbacks.
- * @returns {ChatStreamHandle} the abort handle.
- */
 function streamChat(body: ChatRequest, handlers: ChatHandlers): ChatStreamHandle {
   const controller = new AbortController()
   void runChatSafely(body, handlers, controller.signal)
   return { abort: () => controller.abort() }
 }
 
-/** Lists Standalone and project chats from the sidecar learning store. */
 async function listChats(): Promise<ChatSummary[]> {
   const body = await readJson(agentClient.chats.$get())
   return body.chats
 }
 
-/**
- * Creates an empty chat. Omit `projectId` for Standalone; pass a project
- * id to nest the chat under that project.
- */
 async function createChat(projectId?: string): Promise<ChatSummary> {
   if (projectId === undefined) {
     return readJson(agentClient.chats.$post())
@@ -187,7 +160,6 @@ async function createChat(projectId?: string): Promise<ChatSummary> {
   return response.json()
 }
 
-/** Loads one chat's summary and ordered messages, or throws on 404. */
 async function getChat(chatId: string): Promise<ChatDetail> {
   const response = await agentClient.chats[':chatId'].$get({ param: { chatId } })
   if (response.status !== 200) {
@@ -196,12 +168,10 @@ async function getChat(chatId: string): Promise<ChatDetail> {
   return response.json()
 }
 
-/** Deletes a chat and its messages; throws on 404. */
 async function deleteChat(chatId: string): Promise<void> {
   await ensureOk(agentClient.chats[':chatId'].$delete({ param: { chatId } }))
 }
 
-/** Lists Projects from the learning store. */
 async function listProjects(): Promise<Project[]> {
   const body = await readJson(agentClient.projects.$get())
   return body.projects
@@ -241,10 +211,6 @@ async function deleteProject(projectId: string): Promise<void> {
   await ensureOk(agentClient.projects[':projectId'].$delete({ param: { projectId } }))
 }
 
-/**
- * Records confirmation for one Project and provider account.
- * Omit `dataKind` for source excerpts, the default.
- */
 async function confirmProjectGrounding(
   projectId: string,
   provider: string,
@@ -266,7 +232,6 @@ async function getPractice(chatId: string): Promise<PracticeProblem | null> {
   return (await response.json()).problem
 }
 
-/** Applies a Focus action (leave/resume/reveal/submit/help/skip) to one problem. */
 async function applyPracticeAction(
   chatId: string,
   problemId: string,

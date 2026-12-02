@@ -1,8 +1,3 @@
-/**
- * Sidecar-owned learning record. Kept in a private SQLite database separate
- * from credentials, at `MOKO_LEARNING_STORE_PATH` or app-data `learning.db`.
- */
-
 import { randomUUID } from 'node:crypto'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -45,7 +40,6 @@ const LEARNING_SCHEMA_VERSION = 12
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
-/** Turn-side learning tool outcomes. */
 type LearningEffect =
   | { kind: 'check'; question: string }
   | { kind: 'skip' }
@@ -64,13 +58,11 @@ type LearningEffect =
   | { kind: 'clarification'; problemId: string; text: string }
   | { kind: 'solution-seen'; problemId: string }
 
-/** Teaching counters on ChatDetail.learning when meaningful (derived). */
 interface ChatLearningState {
   pendingCheck: boolean
   skippedChecks: number
 }
 
-/** Structured problem/feedback effect rejected — roll back the whole turn. */
 class StructuredEffectRejected extends Error {
   constructor() {
     super('structured learning effect rejected')
@@ -78,7 +70,6 @@ class StructuredEffectRejected extends Error {
   }
 }
 
-/** Non-blank unique passage ids preserving first-seen order. */
 function dedupePassageIds(raw: string[] | undefined): string[] {
   if (raw === undefined || raw.length === 0) return []
   const seen = new Set<string>()
@@ -195,8 +186,6 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
     `)
   },
   (db) => {
-    // Recreate practice tables so CHECK constraints gain skipped + assisted
-    // without dropping learner rows. SQLite cannot ALTER CHECK in place.
     db.exec(`
       CREATE TABLE practice_attempts_new (
         id TEXT PRIMARY KEY NOT NULL,
@@ -280,7 +269,6 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
     db.exec('ALTER TABLE messages ADD COLUMN grounding TEXT')
   },
   (db) => {
-    // #98: solution-passage refs withheld while the problem is active/left.
     db.exec(`
       CREATE TABLE practice_solution_passages (
         problem_id TEXT NOT NULL REFERENCES practice_problems(id) ON DELETE CASCADE,
@@ -291,19 +279,15 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
         ON practice_solution_passages(passage_id);
     `)
   },
-  // #93 Project Focus — user_version 10 immediately after #98 v9.
   (db) => {
     migrateProjectFocus(db)
   },
-  // #91 feedback corrections — user_version 11 after #93 v10.
   (db) => {
     migrateFeedbackCorrections(db)
   },
   migrateReuse,
 ]
 
-// Hold one write lock for the whole migration ladder: concurrent openers
-// cannot both read the same user_version and try to apply a migration.
 function migrateSchema(db: DatabaseSync): void {
   db.exec('BEGIN IMMEDIATE')
   try {
@@ -558,18 +542,12 @@ interface LearningStore {
   createProject(plan: ProjectPlan, includeChatId?: string): Project
   updateProject(id: string, plan: ProjectPlan): Project | undefined
   deleteProject(id: string): boolean
-  /** Latest problem for the chat (any status), by rowid. */
   readPractice(chatId: string): PracticeProblem | null
   readPracticeById(chatId: string, problemId: string): PracticeProblem | null
   practiceAction(chatId: string, problemId: string, action: PracticeAction): PracticeProblem | null
-  /** Whether unprompted practice is suppressed for this chat until an explicit new problem. */
   practiceSkipped(chatId: string): boolean
   teachingState(chatId: string): ChatLearningState
   isSourceBackedPractice(chatId: string, problemId: string): boolean
-  /**
-   * Passage ids cited as solution sources on unfinished (active/left) problems
-   * in this Project. Used to withhold excerpts until submit or reveal.
-   */
   withheldSolutionPassageIds(projectId: string): string[]
 }
 
@@ -782,7 +760,6 @@ class SqliteLearningStore implements LearningStore {
         if (chat.project_id !== null) {
           throw new Error(`chat already belongs to a project: ${includeChatId}`)
         }
-        // Move Standalone chat with history; do not promote chat material to sources.
         this.#db.prepare('UPDATE chats SET project_id = ? WHERE id = ?').run(id, includeChatId)
       }
     })
@@ -804,7 +781,6 @@ class SqliteLearningStore implements LearningStore {
             'INSERT INTO project_goal_history (project_id, goal, changed_at) VALUES (?, ?, ?)',
           )
           .run(id, plan.goal, Date.now())
-        // Force reassessment against the new goal on next Focus read/refresh.
         this.focus.clearProject(id)
       }
       return this.readProject(id)
@@ -1064,7 +1040,6 @@ class SqliteLearningStore implements LearningStore {
           insert.run(effect.id, passageId)
         }
       }
-      // Explicit new problem clears chat-scoped practice skip suppression.
       this.#db.prepare(`UPDATE chats SET practice_skipped = 0 WHERE id = ?`).run(chatId)
       return
     }
@@ -1082,7 +1057,6 @@ class SqliteLearningStore implements LearningStore {
       if (problem === undefined || (problem.status !== 'active' && problem.status !== 'left')) {
         throw new StructuredEffectRejected()
       }
-      // A new offer replaces any pending unaccepted offer (old text never revealed).
       this.#db
         .prepare(`DELETE FROM practice_hint_offers WHERE problem_id = ?`)
         .run(effect.problemId)

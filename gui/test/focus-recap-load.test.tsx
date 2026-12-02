@@ -14,10 +14,6 @@ import {
 } from './focus-recap-helpers'
 import type { FocusPayload } from './focus-recap-helpers'
 
-/**
- * FocusRecap load + chatId change (#90).
- */
-
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
@@ -59,11 +55,6 @@ function unfinishedChatA(): FocusPayload {
   })
 }
 
-/**
- * @param {RenderResult} view - render result
- * @param {{ method: string; path: string }[]} calls - fetch log
- * @returns {Promise<void>}
- */
 async function switchToEmptyChatB(
   view: RenderResult,
   calls: { method: string; path: string }[],

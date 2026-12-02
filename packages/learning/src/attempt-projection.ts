@@ -1,15 +1,8 @@
-/**
- * Shared attempt projection for Focus inspect/discuss (#91), Project Focus
- * (#93), and cross-Project reuse (#99). Includes problem statement, response,
- * help, original feedback and append-only corrections — never source excerpts,
- * prepared solution, draft, or surrounding messages.
- */
 /* oxlint-disable import/no-nodejs-modules -- learning store is Node/SQLite only */
 import type { DatabaseSync } from 'node:sqlite'
 
 import type { FocusAttemptInspect, FocusFeedbackCorrection } from '@moko/agent-contract/focus'
 
-/** Wire-ready attempt projection (same shape as FocusAttemptInspect). */
 type AttemptProjection = FocusAttemptInspect
 
 interface AttemptOwnerRow {
@@ -40,13 +33,6 @@ interface CorrectionRow {
   created_at: number
 }
 
-/**
- * Creates feedback_corrections (append-only). Schema step v11 on integration
- * after #93 Project Focus (v10) and #98 solution passages (v9).
- *
- * @param {DatabaseSync} db - learning database
- * @returns {void}
- */
 function migrateFeedbackCorrections(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS feedback_corrections (
@@ -63,11 +49,6 @@ function migrateFeedbackCorrections(db: DatabaseSync): void {
   `)
 }
 
-/**
- * @param {DatabaseSync} db - learning db
- * @param {string} attemptId - attempt id
- * @returns {AttemptOwnerRow | undefined} attempt + problem ownership row
- */
 function loadAttemptOwner(db: DatabaseSync, attemptId: string): AttemptOwnerRow | undefined {
   return db
     .prepare(
@@ -85,11 +66,6 @@ function loadAttemptOwner(db: DatabaseSync, attemptId: string): AttemptOwnerRow 
     .get(attemptId) as AttemptOwnerRow | undefined
 }
 
-/**
- * @param {DatabaseSync} db - learning db
- * @param {string} problemId - problem id
- * @returns {HelpRow[]} accepted help only
- */
 function loadAcceptedHelp(db: DatabaseSync, problemId: string): HelpRow[] {
   return db
     .prepare(
@@ -99,11 +75,6 @@ function loadAcceptedHelp(db: DatabaseSync, problemId: string): HelpRow[] {
     .all(problemId) as unknown as HelpRow[]
 }
 
-/**
- * @param {DatabaseSync} db - learning db
- * @param {string} attemptId - attempt id
- * @returns {FocusFeedbackCorrection[]} corrections in append order
- */
 function loadCorrections(db: DatabaseSync, attemptId: string): FocusFeedbackCorrection[] {
   const rows = db
     .prepare(
@@ -123,14 +94,6 @@ function loadCorrections(db: DatabaseSync, attemptId: string): FocusFeedbackCorr
   }))
 }
 
-/**
- * Project one attempt for inspect, discuss, turn excerpts, and reuse.
- * Omits solution, draft, sources, and chat messages by construction.
- *
- * @param {DatabaseSync} db - learning db
- * @param {string} attemptId - attempt id
- * @returns {AttemptProjection | undefined} projection when the attempt exists
- */
 function projectAttempt(db: DatabaseSync, attemptId: string): AttemptProjection | undefined {
   const row = loadAttemptOwner(db, attemptId)
   if (row === undefined) {
@@ -164,21 +127,10 @@ function projectAttempt(db: DatabaseSync, attemptId: string): AttemptProjection 
   }
 }
 
-/**
- * @param {DatabaseSync} db - learning db
- * @param {string} attemptId - attempt id
- * @returns {string | undefined} owning chat id
- */
 function attemptChatId(db: DatabaseSync, attemptId: string): string | undefined {
   return loadAttemptOwner(db, attemptId)?.chat_id
 }
 
-/**
- * Append a correction. Original feedback columns are never updated.
- *
- * @param {object} input - correction args
- * @returns {boolean} false when attempt missing or has no original feedback
- */
 function appendFeedbackCorrection(input: {
   db: DatabaseSync
   attemptId: string

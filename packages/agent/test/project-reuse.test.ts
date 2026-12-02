@@ -208,7 +208,6 @@ describe('Project attempt reuse (#99)', () => {
       return expectConfirmation(stream.events)
     }
 
-    // A legacy source confirmation does not authorize reused attempts.
     await confirm(app, projectId, { provider: KIMI, account: first.key })
     const reuseGate = {
       projectId,

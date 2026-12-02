@@ -22,32 +22,21 @@ const KIMI_CLIENT_ID = '17e5f671-d194-4dfb-9706-5516cb48c098'
 /** The persisted device id is 32 lowercase hex chars (UUID, dashes stripped). */
 const KIMI_DEVICE_ID_PATTERN = /^[0-9a-f]{32}$/u
 
-/** One recorded outbound Kimi request. */
 interface KimiRequestRecord {
-  /** The parsed URL-encoded form body. */
   body: Record<string, unknown>
-  /** The fingerprint-relevant request headers, lowercased. */
   headers: Record<string, string>
 }
 
-/** Everything the mocked Kimi endpoints observed, live. */
 interface KimiCalls {
-  /** Recorded device-authorization requests. */
   readonly deviceAuthorizations: KimiRequestRecord[]
-  /** Recorded token endpoint requests (device-code polls and refreshes). */
   readonly tokens: KimiRequestRecord[]
-  /** Recorded chat-completions requests. */
   readonly chats: KimiRequestRecord[]
 }
 
 interface KimiEndpointOptions {
-  /** Produces the device-authorization response for each request. */
   deviceAuthorization?: (record: KimiRequestRecord) => Response | Promise<Response>
-  /** Produces the token endpoint response for each request. */
   token?: (record: KimiRequestRecord, index: number) => Response | Promise<Response>
-  /** Produces the chat-completions response for each request. */
   chat?: (record: KimiRequestRecord, index: number) => Response | Promise<Response>
-  /** Handles any other URL (e.g. a composed Anthropic mock); default fails the test. */
   other?: (input: RequestInfo | URL, init?: RequestInit) => Response | Promise<Response>
 }
 
@@ -58,7 +47,6 @@ function requestUrl(input: RequestInfo | URL): string {
   return input instanceof URL ? input.href : input.url
 }
 
-// Records the parsed form body and the fingerprint-relevant headers.
 function recordRequest(init: RequestInit | undefined): KimiRequestRecord {
   const headers = new Headers(init?.headers)
   const snapshot: Record<string, string> = {}
@@ -79,15 +67,6 @@ function unexpectedUrl(url: unknown): never {
   throw new Error(`unexpected fetch: ${String(url)}`)
 }
 
-/**
- * Builds the mocked Kimi fetch handler: records each request and dispatches
- * to the matching `options` handler, failing on unhandled URLs.
- *
- * @param {KimiEndpointOptions} options - per-endpoint response handlers.
- * @param {KimiCalls} calls - the live request logs to record into.
- * @returns {(input: RequestInfo | URL, init?: RequestInit) => Response | Promise<Response>}
- *   the fetch implementation.
- */
 function kimiFetchHandler(
   options: KimiEndpointOptions,
   calls: KimiCalls,
@@ -114,27 +93,12 @@ function kimiFetchHandler(
   }
 }
 
-/**
- * Mocks globalThis.fetch so Kimi auth and API requests are handled locally;
- * every unhandled URL fails the test (or delegates to `options.other`).
- *
- * @param {KimiEndpointOptions} [options] - per-endpoint response handlers
- *   (defaults fail the test).
- * @returns {KimiCalls} the observed requests, live.
- */
 function mockKimiEndpoints(options: KimiEndpointOptions = {}): KimiCalls {
   const calls: KimiCalls = { deviceAuthorizations: [], tokens: [], chats: [] }
   vi.stubGlobal('fetch', vi.fn(kimiFetchHandler(options, calls)))
   return calls
 }
 
-/**
- * A successful device-authorization response (RFC 8628): the user code, the
- * verification URIs, and a 1s poll interval so tests stay fast.
- *
- * @param {Record<string, unknown>} [overrides] - field overrides.
- * @returns {Response} the JSON device-authorization response.
- */
 function deviceAuthorizationResponse(overrides: Record<string, unknown> = {}): Response {
   return Response.json({
     device_code: 'kimi-device-code-1',
@@ -147,23 +111,10 @@ function deviceAuthorizationResponse(overrides: Record<string, unknown> = {}): R
   })
 }
 
-/**
- * A device-code token poll response: still waiting for the user.
- *
- * @returns {Response} the authorization_pending response.
- */
 function pendingTokenResponse(): Response {
   return Response.json({ error: 'authorization_pending' }, { status: 400 })
 }
 
-/**
- * A successful token endpoint response (device poll or refresh).
- *
- * @param {string} accessToken - the access token to return.
- * @param {string} refreshToken - the refresh token to return.
- * @param {number} [expiresIn] - the access-token lifetime in seconds.
- * @returns {Response} the JSON token response.
- */
 function kimiTokenResponse(accessToken: string, refreshToken: string, expiresIn = 3600): Response {
   return Response.json(
     { access_token: accessToken, refresh_token: refreshToken, expires_in: expiresIn },
@@ -171,12 +122,6 @@ function kimiTokenResponse(accessToken: string, refreshToken: string, expiresIn 
   )
 }
 
-/**
- * Base64url-encodes a JSON value as a JWT segment.
- *
- * @param {Record<string, unknown>} value - the JSON value to encode.
- * @returns {string} the base64url-encoded segment.
- */
 function jwtSegment(value: Record<string, unknown>): string {
   return Buffer.from(JSON.stringify(value), 'utf8').toString('base64url')
 }
@@ -193,13 +138,6 @@ function kimiJwt(payload: Record<string, unknown>): string {
   return `${jwtSegment({ alg: 'none', typ: 'JWT' })}.${jwtSegment(payload)}.test-signature`
 }
 
-/**
- * One OpenAI-compatible chat-completion SSE chunk with fixed test metadata.
- *
- * @param {Record<string, unknown>} delta - the choice delta to carry.
- * @param {Record<string, unknown>} [extra] - top-level field overrides.
- * @returns {string} the serialized SSE frame.
- */
 function chatChunk(delta: Record<string, unknown>, extra: Record<string, unknown> = {}): string {
   return `data: ${JSON.stringify({
     id: 'chatcmpl-test',
@@ -211,14 +149,6 @@ function chatChunk(delta: Record<string, unknown>, extra: Record<string, unknown
   })}\n\n`
 }
 
-/**
- * A canned streaming reply from the Kimi coding chat-completions endpoint:
- * OpenAI-compatible SSE chunks whose deltas carry the given text, then a
- * stop finish.
- *
- * @param {...string} deltas - successive text deltas of the reply.
- * @returns {string} the full SSE body.
- */
 function kimiChatReply(...deltas: string[]): string {
   const frames = [
     // oxlint-disable-next-line unicorn/no-null -- the OpenAI stream fixture requires a JSON null
@@ -234,14 +164,6 @@ function kimiChatReply(...deltas: string[]): string {
   return frames.join('')
 }
 
-/**
- * Asserts a recorded Kimi request carries the vendored KimiCLI-compatible
- * fingerprint headers: the persisted 32-hex device id, the kimi_cli
- * platform, and the moko client version.
- *
- * @param {KimiRequestRecord} record - the recorded request.
- * @returns {string} the observed device id.
- */
 function expectKimiFingerprintHeaders(record: KimiRequestRecord): string {
   expect(record.headers['user-agent']).toBe(`KimiCLI/${KIMI_CLI_VERSION}`)
   expect(record.headers['x-msh-platform']).toBe('kimi_cli')
@@ -270,15 +192,6 @@ function expectKimiKeyRequestHeaders(record: KimiRequestRecord): void {
   }
 }
 
-/**
- * Asserts every recorded Kimi chat request carried the bearer key with no
- * spoofed fingerprint identity (the API-key counterpart of the OAuth
- * fingerprint assertions).
- *
- * @param {KimiCalls} calls - the live recorded requests.
- * @param {string} key - the expected bearer API key.
- * @returns {void}
- */
 function expectKeyBearerChats(calls: KimiCalls, key: string): void {
   expect(calls.chats).toHaveLength(1)
   for (const record of calls.chats) {

@@ -29,7 +29,6 @@ afterEach(async () => {
   temp = undefined
 })
 
-// Pins the credential store to a fresh temp file for the tests that need one.
 async function tempStore(): Promise<string> {
   temp = await createTempCredentialStore()
   return temp.path
@@ -80,8 +79,6 @@ const DEFAULT_SELECTION = {
   model: 'claude-fable-5',
 }
 
-// A fresh temp store plus an app whose token exchange and bootstrap identity
-// calls are mocked to succeed.
 async function appWithMockedLogin(
   access = 'live-access',
   refresh = 'live-refresh',
@@ -94,14 +91,11 @@ async function appWithMockedLogin(
   return { app: createAgentServer(), calls }
 }
 
-// The opened login SSE stream: raw response plus its parsed event stream
-// (mirrors startLoginStream's return shape in ./sse).
 interface LoginStream {
   response: Response
   events: AsyncGenerator<SseEvent>
 }
 
-// Drives a full successful paste login through to the done account event.
 async function loginToDone(app: AgentApp): Promise<{
   stream: LoginStream
   account: Record<string, unknown>

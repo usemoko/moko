@@ -10,13 +10,6 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { oauth } from './identity/helpers'
 
-/**
- * Identity-hook unit tests against recorded provider payloads (the
- * substantive vendored logic): the Anthropic bootstrap capture and the
- * `email|org` identity-key resolution/matching rules.
- */
-
-// Recorded shape of https://api.anthropic.com/api/claude_cli/bootstrap.
 const RECORDED_BOOTSTRAP_PAYLOAD = {
   oauth_account: {
     account_uuid: 'b3d4...uuid',
@@ -26,12 +19,6 @@ const RECORDED_BOOTSTRAP_PAYLOAD = {
   },
 }
 
-/**
- * A stub fetch returning the recorded bootstrap payload, recording the call.
- *
- * @param {{ url: string; init?: RequestInit }[]} recording - observed-call sink.
- * @returns {FetchLike} the stub fetch.
- */
 function stubFetch(recording: { url: string; init?: RequestInit }[]): FetchLike {
   return (url, init) => {
     recording.push({ url, init })
@@ -39,11 +26,9 @@ function stubFetch(recording: { url: string; init?: RequestInit }[]): FetchLike 
   }
 }
 
-// A stub fetch answering with a non-ok (401) response.
 const unauthorizedFetch: FetchLike = () =>
   Promise.resolve(new Response('nope', { status: 401, headers: { 'content-type': 'text/plain' } }))
 
-// A stub fetch rejecting with a network error.
 const networkDownFetch: FetchLike = () => Promise.reject(new Error('network down'))
 
 describe('fetchAnthropicBootstrapIdentity', () => {
@@ -108,9 +93,7 @@ async function neverCapturesOrgDuringRefresh(): Promise<void> {
   const stored = oauth({ email: 'me@example.com', orgId: 'stored-org', orgName: 'Stored Org' })
   const refreshed = await applyAnthropicIdentity(stored, 'refresh', stubFetch(calls))
 
-  // The stored org carries forward; the bootstrap org is NOT applied.
   expect(refreshed).toMatchObject({ orgId: 'stored-org', orgName: 'Stored Org' })
-  // email already present → no bootstrap call needed
   expect(calls).toHaveLength(0)
 }
 
@@ -217,7 +200,6 @@ function matchesOauthOnEqualIdentityKeysOnly(): void {
       incoming: oauth({ email: 'me@example.com', orgId: 'org-2' }),
     }),
   ).toBe(false)
-  // A base identifier that merely repeats the org id claims nothing.
   expect(
     matchesReplacementCredential({
       provider: 'anthropic',

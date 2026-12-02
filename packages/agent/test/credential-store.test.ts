@@ -62,7 +62,6 @@ describe('soft delete', () => {
     const reopened = createCredentialStore(path)
     try {
       expect(reopened.listAuthCredentials()).toEqual([])
-      // Deleting again is a no-op, not an error.
       reopened.logoutProvider('anthropic')
     } finally {
       reopened.close()

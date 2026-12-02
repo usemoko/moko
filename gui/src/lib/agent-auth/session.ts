@@ -14,13 +14,6 @@ import { setAgentAuthState } from './state'
 
 let restored = false
 
-/**
- * Fetches the auth status (accounts, re-login state, active selection) and
- * the picker catalog from the sidecar and publishes them as auth state.
- * Call once from bootstrap.
- *
- * @returns {Promise<void>}
- */
 async function restoreAgentSession(): Promise<void> {
   if (restored) {
     return
@@ -31,13 +24,6 @@ async function restoreAgentSession(): Promise<void> {
   await refreshAgentAuth()
 }
 
-/**
- * Signs out of one provider, or every provider when no id is supplied.
- * Drops the sidecar's credential rows and clears local auth state.
- *
- * @param {string} [provider] - the provider id to sign out of.
- * @returns {Promise<void>}
- */
 async function signOutAgent(provider?: string): Promise<void> {
   abortPendingLogin()
   // The validated route input makes `json` required, so the no-argument

@@ -44,15 +44,12 @@ interface PassageRow {
   page: number | null
 }
 
-/** One grounded passage across a Project, ordered for retrieval. */
 type StoredSourcePassage = ProjectSourcePassage & {
-  /** Stable row id (stringified); internal grounding / solution refs only. */
   id: string
   sourceId: string
   sourceName: string
 }
 
-/** Validated PDF/url import payload (extraction/fetch already done). */
 type ImportedSourceInput =
   | {
       kind: 'pdf'
@@ -68,22 +65,16 @@ type ImportedSourceInput =
       fetchedAt: number
     }
 
-/** URL refresh payload: replace stored text + fetch timestamp; keep row name. */
 type RefreshUrlInput = {
   text: string
   fetchedAt: number
 }
 
-/** Project-scoped sources API bound to one learning database. */
 interface ProjectSources {
   list(projectId: string): ProjectSourceMetadata[] | undefined
   read(projectId: string, sourceId: string): ProjectSourceDetail | undefined
   create(projectId: string, body: ProjectSourceCreateBody): ProjectSourceDetail | undefined
   createImported(projectId: string, input: ImportedSourceInput): ProjectSourceDetail | undefined
-  /**
-   * Replace an existing source's kind/name/passages/metadata in place (same id).
-   * Used for PDF replace via create+replaceSourceId and partial confirm.
-   */
   replaceImported(
     projectId: string,
     sourceId: string,
@@ -180,12 +171,6 @@ function migrateProjectSourceImports(db: DatabaseSync): void {
   `)
 }
 
-/**
- * Split source text on paragraph breaks: one or more blank lines (empty or
- * whitespace-only, `\n` / `\r\n` / `\r`). Break bytes stay on the preceding
- * passage so `passages.join('') === text`. No line-level fallback — adjacent
- * non-blank lines stay one passage (Markdown body).
- */
 function splitSourceText(text: string): string[] {
   if (text.length === 0) return [text]
 
@@ -217,7 +202,6 @@ function splitSourceText(text: string): string[] {
       continue
     }
     if (buf.length === 0) {
-      // Leading blank lines attach to the first content passage.
       buf += line
       idx++
       continue
@@ -274,10 +258,6 @@ function createProjectSources(db: DatabaseSync): ProjectSources {
         : { text: row.text, page: row.page },
     )
 
-  /**
-   * Replace passages for a source, reclaiming prior row ids when text(+page)
-   * still matches so withheld solution refs stay attached on no-op rewrites.
-   */
   const rewritePassages = (sourceId: string, passages: { text: string; page?: number }[]): void => {
     const previous = readPassageRows(sourceId)
     const pool = new Map<string, number[]>()
@@ -330,7 +310,6 @@ function createProjectSources(db: DatabaseSync): ProjectSources {
     return meta
   }
 
-  /** Passage ids withheld while any Project problem is active or left. */
   const withheldPassageIds = (projectId: string): Set<string> => {
     const rows = db
       .prepare(
@@ -414,7 +393,6 @@ function createProjectSources(db: DatabaseSync): ProjectSources {
     create(projectId, body) {
       if (!projectExists(projectId)) return undefined
       if (body.kind === 'pdf' || body.kind === 'url') {
-        // PDF/url go through createImported after sidecar extraction/fetch.
         return undefined
       }
       const id = randomUUID()

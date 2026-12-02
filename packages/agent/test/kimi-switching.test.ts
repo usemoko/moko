@@ -1,10 +1,3 @@
-/**
- * Switching between the Claude and Kimi providers (spec #21, ticket #28):
- * consecutive same-chat turns attribute to the active selection, server-owned
- * history carries turn one's attribution into the Kimi request, and the Kimi
- * turn carries the fingerprint + bearer headers.
- */
-
 import { describe, it } from 'vite-plus/test'
 
 import {
@@ -23,10 +16,8 @@ describe('switching between kimi and other providers', () => {
     const { anthropic, calls } = mockSwitchingEndpoints()
     const app = appOver(switchingStore())
 
-    // Turn one on the Claude selection; keep chatId for the same-chat follow-up.
     const chatId = await expectClaudeTurn(app, anthropic, calls)
 
-    // Turn two on Kimi in the same chat: history carries turn one's attribution.
     await expectKimiTurnAfterSwitch(app, anthropic, calls, chatId)
   })
 })

@@ -10,10 +10,6 @@ import {
 } from './focus-helpers'
 import { runOfflineKeepAfterFailure, runStickingThenExplicit } from './focus-scenarios'
 
-/**
- * Focus refresh self-report, priority order, and offline keep after provider failure.
- */
-
 describe('Focus refresh self-report', () => {
   it('labels self-reported understanding and offers a fresh problem', async () => {
     const { app, server, learning } = await focusHarness()

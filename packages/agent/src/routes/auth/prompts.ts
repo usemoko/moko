@@ -18,10 +18,8 @@ import { checked } from '../shared.js'
  */
 interface LoginState {
   controller: AbortController
-  /** Resolves pi's pending `manual_code`/`secret`/`text` prompt with the pasted input. */
   resolvePaste: ((input: string) => void) | undefined
   rejectPaste: ((error: Error) => void) | undefined
-  /** Resolves pi's pending `select` prompt with the chosen option id. */
   resolveSelect: ((option: string) => void) | undefined
   rejectSelect: ((error: Error) => void) | undefined
 }

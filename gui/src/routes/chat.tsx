@@ -107,7 +107,6 @@ function Composer({ disabled, draft, onDraftChange, onSubmit }: ComposerProps) {
   )
 }
 
-/** Submitted attempt still waiting on model feedback. */
 function needsFeedback(problem: PracticeProblem | null): boolean {
   return (
     problem !== null &&
@@ -140,15 +139,6 @@ function isSelectedAccount(
   )
 }
 
-/**
- * Chat route (spec #19, tickets #85–#94): sidecar-owned chats, Projects in
- * the sidebar, Standalone practice Focus, and Project Sources. Selection is
- * one server ChatDetail plus transient stream/draft — never authoritative GUI
- * history. Navigation and delete stay serialized against in-flight detail IO
- * and the active stream. Practice is Standalone-only.
- *
- * @returns {React.JSX.Element} the chat page.
- */
 function Chat() {
   const auth = useAgentAuthSnapshot()
   const loggedIn = auth.status === 'logged-in'
@@ -173,10 +163,8 @@ function Chat() {
   const [createIncludeChat, setCreateIncludeChat] = useState<
     { id: string; title: string } | undefined
   >(undefined)
-  // Dedicated Sources workspace for one Project (#94).
   const [sourcesProject, setSourcesProject] = useState<Project | undefined>(undefined)
 
-  // Standalone practice Focus surface.
   const [focusOpen, setFocusOpen] = useState(false)
   /** Project Focus surface (#93); practice routes through practiceChatId. */
   const [projectFocus, setProjectFocus] = useState<Project | undefined>(undefined)
@@ -564,8 +552,6 @@ function Chat() {
       if (optimisticText !== undefined) {
         setDraft('')
         setDiscussion(undefined)
-        // Optimistic user line only — server commits user+assistant atomically
-        // on success; failures must not leave a phantom committed turn.
         const optimisticUser: ChatMessage = {
           role: 'user',
           text: optimisticText,
@@ -709,9 +695,7 @@ function Chat() {
                 return [detail.chat, ...others]
               })
             })
-            .catch(() => {
-              // Local projection from done already stands.
-            })
+            .catch(() => {})
           void refreshList(generation)
 
           if (openFocusAfterPractice) {
@@ -730,7 +714,6 @@ function Chat() {
           }
         },
         onError: (message) => {
-          // Aborted / superseded streams are dropped by generation check first.
           if (generation !== generationRef.current) {
             return
           }
@@ -897,7 +880,6 @@ function Chat() {
     ) {
       return
     }
-    // The sidecar omits only discussion evidence that needs reuse consent.
     setCrudError(undefined)
     startTurn({ ...continuation.body, grounding: 'general-help' }, bumpGeneration())
   }, [
@@ -1139,7 +1121,6 @@ function Chat() {
   // Leave/resume/reveal/submit stay usable offline; model turns need selection.
   const practiceFocusBusy = practiceBusy || navBusy || streaming
   const canUseProvider = loggedIn && auth.selection != null
-  // Only mount Retry when it can actually call the provider.
   const turnRetry =
     turnError !== undefined &&
     pendingTurn !== undefined &&

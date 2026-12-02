@@ -19,13 +19,6 @@ import { DatabaseSync } from 'node:sqlite'
 
 import { migrateSchema } from './migrations.js'
 
-/**
- * Opens (creating if needed) the credential store database file and runs
- * the migration ladder to the supported schema version.
- *
- * @param {string} dbPath - the database file path.
- * @returns {DatabaseSync} the open, migrated database handle.
- */
 function prepareCredentialDatabase(dbPath: string): DatabaseSync {
   mkdirSync(dirname(dbPath), { recursive: true })
   const db = new DatabaseSync(dbPath)

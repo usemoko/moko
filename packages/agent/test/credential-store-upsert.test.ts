@@ -3,12 +3,6 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { identityOf, oauth, tempDbPath } from './credential-store/helpers.ts'
 
-/**
- * Upsert identity semantics at the store seam: how a login claims, replaces,
- * or coexists with existing rows for the same provider — including mixed
- * OAuth / API-key accounts (spec #29) and org-scope upgrades.
- */
-
 async function insertsDistinctIdentities(): Promise<void> {
   const store = createCredentialStore(await tempDbPath())
   try {
@@ -21,7 +15,6 @@ async function insertsDistinctIdentities(): Promise<void> {
     })
     store.upsertAuthCredential('anthropic', personal)
     const rows = store.upsertAuthCredential('anthropic', work)
-    // Same email, different orgs: two subscriptions side by side.
     expect(rows).toHaveLength(2)
     expect(new Set(rows.map((row) => identityOf(row)))).toEqual(
       new Set(['me@example.com|org-personal', 'me@example.com|org-work']),
@@ -75,8 +68,6 @@ async function keepsApiKeyRowsWhenOAuthLoginLands(): Promise<void> {
   try {
     const [apiKey] = store.upsertAuthCredential('anthropic', { type: 'api_key', key: 'sk-key' })
     const rows = store.upsertAuthCredential('anthropic', oauth({ email: 'me@example.com' }))
-    // Mixed accounts (spec #29): the OAuth login claims only its own
-    // identity — the unrelated API-key account survives untouched.
     expect(rows).toHaveLength(2)
     expect(rows.map((row) => row.id)).toContain(apiKey?.id)
     expect(rows.find((row) => row.credential.type === 'api_key')?.credential).toMatchObject({
@@ -97,8 +88,6 @@ async function keepsApiKeyRowAcrossSameIdentityOAuthRelogin(): Promise<void> {
       'anthropic',
       oauth({ email: 'me@example.com', refresh: 'rotated', access: 'new' }),
     )
-    // Same-identity OAuth re-login replaces its own row in place; the
-    // API-key sibling still stands.
     expect(rows).toHaveLength(2)
     expect(rows.find((row) => row.credential.type === 'oauth')?.credential).toMatchObject({
       refresh: 'rotated',

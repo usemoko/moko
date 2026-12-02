@@ -21,13 +21,6 @@ import {
 import { useProjectFocusRecap } from './use-project-focus-recap'
 import type { ProjectFocusReuseConfirmation } from './use-project-focus-recap'
 
-/**
- * Project Focus recap (#93, #99): GET /projects/:projectId/focus; Refresh
- * POSTs /focus/refresh (SSE may emit confirmation-required for reused-attempts).
- * Claims show work/role; reuseOrigins label original Projects and link inspect.
- * Discuss/practice/resume are opt-in; Discuss never sends.
- */
-
 /** Discuss-in-chat payload: attaches context only; must not send a turn. */
 interface ProjectFocusDiscussPayload {
   scope: 'project-focus'
@@ -39,9 +32,7 @@ interface ProjectFocusRecapProps {
   projectId: string
   /** Attach claim + attempts to the project chat composer; must not send. */
   onDiscussClaim?: (payload: ProjectFocusDiscussPayload) => void
-  /** Next-step fresh-problem action (parent starts practice). */
   onPractice?: () => void
-  /** Next-step resume action (parent resumes unfinished practice). */
   onResume?: (chatId: string) => void
   /** Show confirmation in chat; refreshing alone does not give consent. */
   onReuseConfirmation?: (payload: ProjectFocusReuseConfirmation) => void
@@ -294,12 +285,6 @@ function FocusBody({
   return false
 }
 
-/**
- * Self-fetching Project Focus card.
- *
- * @param {ProjectFocusRecapProps} props - project id and optional callbacks
- * @returns {JSX.Element} Focus card UI
- */
 function ProjectFocusRecap({
   projectId,
   onDiscussClaim,

@@ -8,18 +8,6 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { oauth } from './identity/helpers'
 
-/**
- * Codex identity-hook unit tests: the unsigned-JWT decode/extract of the
- * auth.openai.com access token and the apply-hook semantics (workspace-as-org
- * at login, pi-extracted/stored identity wins, refresh never rewrites scope).
- */
-
-/**
- * Base64url-encodes one unsigned JWT segment (the decode never verifies).
- *
- * @param {Record<string, unknown>} value - the segment claims.
- * @returns {string} the base64url segment.
- */
 function jwtSegment(value: Record<string, unknown>): string {
   return Buffer.from(JSON.stringify(value)).toString('base64url')
 }
@@ -35,8 +23,6 @@ function unsignedJwt(payload: Record<string, unknown>): string {
   return `${jwtSegment({ alg: 'none', typ: 'JWT' })}.${jwtSegment(payload)}.`
 }
 
-// A Codex access-token JWT as auth.openai.com issues it: the ChatGPT
-// workspace/plan claims plus the profile email (padded, mixed case).
 const CODEX_JWT = unsignedJwt({
   exp: 1_800_000_000,
   'https://api.openai.com/auth': {
@@ -99,7 +85,6 @@ describe('applyCodexIdentity at login', () => {
     })
     const withIdentity = applyCodexIdentity(credential, 'login')
 
-    // pi-ai's extraction wins over the decode; stored identity wins too.
     expect(withIdentity.accountId).toBe('pi-extracted-acc')
     expect(withIdentity.email).toBe('stored@example.com')
     expect(withIdentity.orgId).toBe('pi-extracted-acc')
@@ -127,7 +112,6 @@ describe('applyCodexIdentity at refresh', () => {
       orgId: 'chatgpt-acc-1',
       orgName: 'plus',
     })
-    // The refreshed access token reports a different plan/workspace…
     const refreshedAccess = unsignedJwt({
       'https://api.openai.com/auth': {
         chatgpt_account_id: 'other-acc',
@@ -137,7 +121,6 @@ describe('applyCodexIdentity at refresh', () => {
     })
     const refreshed = applyCodexIdentity({ ...stored, access: refreshedAccess }, 'refresh')
 
-    // …and the refresh keeps the stored identity entirely.
     expect(refreshed).toMatchObject({
       accountId: 'other-acc',
       email: 'other@example.com',

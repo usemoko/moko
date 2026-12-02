@@ -1,8 +1,3 @@
-/**
- * Scenario-level drivers for the Codex multi-account login suite, on top of
- * codex-login-harness.ts's browser-flow drivers.
- */
-
 import { expect } from 'vite-plus/test'
 
 import type { AgentApp } from '../../src/index'
@@ -33,8 +28,6 @@ const CODEX_MEMBERS: Record<string, { account: Record<string, unknown>; email: s
   },
 }
 
-// Token mock answering each authorization code with that member's
-// access-token JWT: the same workspace id, the member's email claim.
 function codexMembersToken(body: Record<string, unknown>): Response {
   const member = CODEX_MEMBERS[String(body.code ?? '')]
   if (!member) {
@@ -62,7 +55,6 @@ async function loginCodexMember(app: AgentApp, code: string): Promise<Record<str
   return expectDoneAccount(stream.events, member.account)
 }
 
-// Logs in `code` and asserts the resulting accounts listing + selection.
 async function loginCodexMemberExpectingAccounts(
   app: AgentApp,
   code: string,

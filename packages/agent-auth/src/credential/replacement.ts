@@ -26,14 +26,6 @@ import { insertCredentialRow, softDeleteCredentialRow, updateCredentialRow } fro
 import { deserializeCredential, serializeCredential } from './serde.js'
 import type { AuthRow } from './serde.js'
 
-/**
- * Whether one active row is claimed by the incoming credential.
- *
- * @param {AuthRow} row - the active stored row.
- * @param {string} provider - the provider id.
- * @param {AuthCredential} credential - the incoming credential.
- * @returns {boolean} true when the incoming credential replaces the row.
- */
 function isReplacementRow(row: AuthRow, provider: string, credential: AuthCredential): boolean {
   return matchesReplacementCredential({
     provider,
@@ -43,17 +35,6 @@ function isReplacementRow(row: AuthRow, provider: string, credential: AuthCreden
   })
 }
 
-/**
- * Updates the claimed row in place and soft-deletes extra matches, or
- * inserts a new row when nothing matched.
- *
- * @param {DatabaseSync} db - the open database handle.
- * @param {object} replacement - the claimed rows and payload.
- * @param {AuthRow[]} replacement.matches - the active rows claimed by the incoming credential.
- * @param {string} replacement.provider - the provider id.
- * @param {SerializedCredentialRecord} replacement.serialized - the incoming row payload.
- * @returns {void}
- */
 function applyReplacement(
   db: DatabaseSync,
   replacement: {
@@ -74,17 +55,6 @@ function applyReplacement(
   }
 }
 
-/**
- * Matches one incoming credential against the remaining rows: updates the
- * claimed row, or inserts when nothing matched.
- *
- * @param {DatabaseSync} db - the open database handle.
- * @param {object} replacement - the match inputs.
- * @param {Map<number, AuthRow>} replacement.remaining - the not-yet-matched active rows.
- * @param {string} replacement.provider - the provider id.
- * @param {AuthCredential} replacement.credential - one incoming credential.
- * @returns {void}
- */
 function replaceOne(
   db: DatabaseSync,
   replacement: {
@@ -104,13 +74,6 @@ function replaceOne(
   remaining.delete(match.id)
 }
 
-/**
- * Soft-deletes every row a replace-all left unmatched.
- *
- * @param {DatabaseSync} db - the open database handle.
- * @param {Map<number, AuthRow>} remaining - the unmatched active rows.
- * @returns {void}
- */
 function softDeleteRemaining(db: DatabaseSync, remaining: Map<number, AuthRow>): void {
   for (const row of remaining.values()) {
     softDeleteCredentialRow(db, row.id, 'replaced by newer credential')

@@ -14,12 +14,6 @@ import {
 import type { DrainResult, FocusGetResult } from './focus-helpers'
 import { expectSseOk } from './sse'
 
-/**
- * Valid refresh then invalid keep scenario.
- *
- * @param {object} input - scenario args
- * @returns {Promise<object>} results for assertions
- */
 async function runValidThenInvalidRefresh(input: {
   app: Hono
   chatId: string
@@ -51,12 +45,6 @@ async function runValidThenInvalidRefresh(input: {
   }
 }
 
-/**
- * Skip then forced fresh-problem scenario.
- *
- * @param {object} input - scenario args
- * @returns {Promise<object>} results for assertions
- */
 async function runSkipThenForcedFresh(input: {
   app: Hono
   learning: LearningStore
@@ -77,12 +65,6 @@ async function runSkipThenForcedFresh(input: {
   return { forced, afterForced: await getFocus(app, chatId) }
 }
 
-/**
- * Sticking-point then explicit-request priority scenario.
- *
- * @param {object} input - scenario args
- * @returns {Promise<object>} results for assertions
- */
 async function runStickingThenExplicit(input: {
   app: Hono
   learning: LearningStore
@@ -112,12 +94,6 @@ async function runStickingThenExplicit(input: {
   return { stuck, asked: await getFocus(app, chatId) }
 }
 
-/**
- * Offline keep after provider failure scenario.
- *
- * @param {object} input - scenario args
- * @returns {Promise<FocusGetResult>} focus after failure
- */
 async function runOfflineKeepAfterFailure(input: {
   app: Hono
   chatId: string

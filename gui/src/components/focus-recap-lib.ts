@@ -17,13 +17,6 @@ import type {
 import { agentClient, sidecarError } from '../lib/agent-client'
 import { readSse } from '../lib/sse'
 
-/**
- * Focus recap fetch + label helpers (#90, #91).
- */
-
-/**
- * @returns typed Focus route client
- */
 function focusRoutes() {
   return agentClient.chats[':chatId'].focus
 }
@@ -83,10 +76,6 @@ function formatWhen(epochMs: number): string {
   return new Date(epochMs).toLocaleString()
 }
 
-/**
- * @param {string} chatId - Standalone chat id
- * @returns {Promise<FocusRecapData>} validated Focus recap payload
- */
 async function loadFocus(chatId: string): Promise<FocusRecapData> {
   const response = await focusRoutes().$get({ param: { chatId } })
   if (response.status !== 200) {
@@ -95,13 +84,6 @@ async function loadFocus(chatId: string): Promise<FocusRecapData> {
   return FocusResponse.assert(await response.json()).focus
 }
 
-/**
- * Shared attempt projection for inspect-in-place (#91).
- *
- * @param {string} chatId - Standalone chat id
- * @param {string} attemptId - attempt id
- * @returns {Promise<FocusAttemptInspect>} inspect payload
- */
 async function loadFocusAttempt(chatId: string, attemptId: string): Promise<FocusAttemptInspect> {
   const response = await focusRoutes().attempts[':attemptId'].$get({
     param: { chatId, attemptId },
@@ -125,9 +107,7 @@ function errorMessageFromSsePayload(data: string, fallback: string): string {
       const { message } = payload
       return message
     }
-  } catch {
-    // keep safe default
-  }
+  } catch {}
   return fallback
 }
 
@@ -176,10 +156,6 @@ function projectFocusRoutes() {
   return agentClient.projects[':projectId'].focus
 }
 
-/**
- * @param {string} projectId - project id
- * @returns {Promise<ProjectFocusRecapData>} validated Project Focus recap
- */
 async function loadProjectFocus(projectId: string): Promise<ProjectFocusRecapData> {
   const response = await projectFocusRoutes().$get({ param: { projectId } })
   if (!response.ok) throw await sidecarError(response)

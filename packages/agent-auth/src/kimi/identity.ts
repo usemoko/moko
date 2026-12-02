@@ -17,7 +17,6 @@
 
 import type { OAuthCredential } from '../types.js'
 
-/** Kimi identity claims read off the access token. */
 interface KimiTokenClaims {
   user_id?: string
   sub?: string

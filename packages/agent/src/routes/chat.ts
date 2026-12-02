@@ -77,7 +77,6 @@ type GroundingGate =
   | { kind: 'confirmation-required'; payload: ChatConfirmationRequiredPayload }
   | { kind: 'grounding-unavailable'; payload: ChatGroundingUnavailablePayload }
 
-/** A validated chat request: the turn inputs the SSE stream closes over. */
 interface PreparedChat {
   history: ChatMessage[]
   model: Model<Api>
@@ -93,16 +92,11 @@ interface PreparedChat {
   allowFocusRevise?: boolean
   /** When set, stream emits this frame and closes without calling the provider. */
   groundingGate?: GroundingGate
-  /** Optional done.grounding label when the provider turn completes. */
   grounding?: ChatDoneGrounding
   /** Passage ids offered this turn (solutionPassageIds must be a subset). */
   offeredPassageIds?: ReadonlySet<string>
 }
 
-/**
- * Resolves turn mode from the request body + store eligibility.
- * Returns a Response when the action is not allowed.
- */
 function resolveMode(
   c: Context,
   learning: LearningStore,
@@ -169,7 +163,6 @@ function resolveMode(
     }
   }
 
-  // Text turn (ChatRequest text variant).
   if (!('text' in body)) {
     return c.json({ error: 'invalid chat request' }, 400)
   }
@@ -213,7 +206,6 @@ function resolveMode(
 // Check the chat before preparing auth, then load history only if both are
 // still usable. A deletion during auth refresh must not reach the provider.
 
-/** Unique source citations for done.grounding.kind grounded. */
 function groundingCitations(
   excerpts: StoredSourcePassage[],
 ): { sourceId: string; name: string; page?: number }[] {
@@ -574,18 +566,7 @@ async function resolveTurn(
     },
   }
 }
-/**
- * Builds the chat route handlers with their dependencies injected.
- *
- * @returns chat CRUD + practice + POST /chat handler tuples. Keys
- *   `practice` (GET) and `practiceAction` (POST) are mounted by the
- *   composition root at `/chats/:chatId/practice` and
- *   `/chats/:chatId/practice/:problemId`.
- */
 function createChatHandlers(session: AgentSession, learning: LearningStore) {
-  // One streaming turn per chat: a second concurrent POST /chat for the same
-  // id would assemble stale history or interleave commits. Practice actions
-  // share the same guard so Focus cannot race an in-flight turn.
   const inflight = new Set<string>()
 
   return {
@@ -647,9 +628,6 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
           return c.json({ error: 'a turn is already in progress for this chat' }, 409)
         }
 
-        // Lifecycle: save-draft / accept|decline-hint / solution-seen / skip and
-        // the classic leave/resume/reveal/submit transitions are enforced in the
-        // store. Unknown problem → 404; wrong status or stale hint id → 409.
         const updated = learning.practiceAction(chatId, problemId, action)
         if (updated === null) {
           if (learning.readPracticeById(chatId, problemId) === null) {

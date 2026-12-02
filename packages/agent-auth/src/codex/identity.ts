@@ -25,22 +25,16 @@
 
 import type { OAuthCredential } from '../types.js'
 
-/** JWT claim path carrying the ChatGPT workspace/plan claims. */
 const CODEX_JWT_CLAIM_PATH = 'https://api.openai.com/auth'
-/** JWT claim path carrying the profile email. */
 const CODEX_JWT_PROFILE_CLAIM = 'https://api.openai.com/profile'
 
-/** Identity slice decoded from the access-token JWT claims. */
 interface CodexIdentity {
   /** The ChatGPT workspace id (the subscription pool). */
   accountId?: string
-  /** Lower-cased account email. */
   email?: string
-  /** Lower-cased plan type (`plus`, `pro`, …), when the JWT carries it. */
   planType?: string
 }
 
-/** JSON shape of the decoded Codex access-token JWT payload (all optional). */
 interface CodexJwtPayload {
   [CODEX_JWT_CLAIM_PATH]?: {
     chatgpt_account_id?: string
@@ -51,15 +45,6 @@ interface CodexJwtPayload {
   }
 }
 
-/**
- * Decodes a JWT payload segment without verifying the signature: the
- * identity claims are advisory metadata, never authorization material, and
- * the provider call itself authenticates the token. Returns null on any
- * malformed input.
- *
- * @param {string} token - the JWT (header.payload.signature).
- * @returns {CodexJwtPayload | undefined} the decoded payload, or undefined when undecodable.
- */
 function decodeCodexJwt(token: string): CodexJwtPayload | undefined {
   try {
     const parts = token.split('.')
@@ -67,8 +52,6 @@ function decodeCodexJwt(token: string): CodexJwtPayload | undefined {
       return undefined
     }
     const payload = parts[1] ?? ''
-    // JWT segments are base64url; Buffer's base64 decoder wants the padded
-    // standard alphabet.
     const normalized = payload.replaceAll('-', '+').replaceAll('_', '/')
     const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), '=')
     return JSON.parse(Buffer.from(padded, 'base64').toString('utf8')) as CodexJwtPayload
@@ -77,24 +60,10 @@ function decodeCodexJwt(token: string): CodexJwtPayload | undefined {
   }
 }
 
-/**
- * Empty/whitespace-only strings carry no identity; everything else does.
- *
- * @param {string | undefined} value - the raw value.
- * @returns {string | undefined} the value when non-empty, else undefined.
- */
 function nonEmpty(value: string | undefined): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
-/**
- * The identity slice from a Codex access-token JWT: the ChatGPT workspace
- * id, the lower-cased profile email, and the lower-cased plan type. Returns
- * an empty slice when the token is undecodable or carries no claims.
- *
- * @param {string} accessToken - the OAuth access token (a JWT).
- * @returns {CodexIdentity} the decoded identity slice.
- */
 function extractCodexIdentity(accessToken: string): CodexIdentity {
   const payload = decodeCodexJwt(accessToken)
   const auth = payload?.[CODEX_JWT_CLAIM_PATH]
@@ -137,8 +106,6 @@ function applyCodexIdentity(
       ...(email === undefined ? {} : { email }),
     }
   }
-  // At login the pi-ai-extracted identity wins over the JWT decode; the
-  // decode fills only the claims the exchange left unset.
   const accountId = credential.accountId ?? decoded.accountId
   const email = credential.email ?? decoded.email
   return {

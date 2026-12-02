@@ -1,20 +1,8 @@
-/**
- * Project-source grounding (#97): confirmation store and deterministic
- * excerpt selection for grounded turns. Eligibility / recipient policy lives
- * on the agent side; this module owns SQLite confirmations + lexical rank.
- *
- * Wire via {@link createGroundingStore} on the shared learning db; call
- * {@link migrateGrounding} from the learning schema ladder (v7). Chat
- * integration consumes these APIs; this module has no HTTP surface.
- */
-
 /* oxlint-disable import/no-nodejs-modules -- learning store is Node/SQLite only */
 import type { DatabaseSync } from 'node:sqlite'
 /* oxlint-enable import/no-nodejs-modules */
 
-/** One Project-source passage eligible for lexical excerpt selection. */
 interface StoredSourcePassage {
-  /** Stable store id; model-facing only — never learner source metadata. */
   id: string
   sourceId: string
   sourceName: string
@@ -22,23 +10,11 @@ interface StoredSourcePassage {
   page?: number
 }
 
-/** Project-scoped grounding confirmation API bound to one learning database. */
 interface GroundingStore {
   isConfirmed: (projectId: string, provider: string, account: string) => boolean
-  /**
-   * Records source-excerpt confirmation for the account on this Project.
-   * Returns false when the Project is unknown (no row written).
-   */
   confirm: (projectId: string, provider: string, account: string) => boolean
 }
 
-/**
- * Creates the grounding_confirmations table. Run once from the learning
- * user_version ladder (sibling store owner).
- *
- * @param {DatabaseSync} db - shared learning database handle
- * @returns {void}
- */
 function migrateGrounding(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE grounding_confirmations (
@@ -56,7 +32,6 @@ function migrateGrounding(db: DatabaseSync): void {
 const DEFAULT_GROUNDING_BUDGET = 6000
 const WORD_TOKEN = /[A-Za-z0-9]+/gu
 
-/** Low-information tokens dropped from the learner-message query. */
 const STOPWORDS: Record<string, true> = {
   a: true,
   an: true,
@@ -97,12 +72,6 @@ const STOPWORDS: Record<string, true> = {
   your: true,
 }
 
-/**
- * Lowercase alphanumeric tokens; empty input yields no tokens.
- *
- * @param {string} text - free text to tokenize
- * @returns {string[]} ordered lowercase word tokens
- */
 function tokenize(text: string): string[] {
   const matches = text.match(WORD_TOKEN)
   if (matches === null) {
@@ -111,14 +80,6 @@ function tokenize(text: string): string[] {
   return matches.map((token) => token.toLowerCase())
 }
 
-/**
- * Informative query tokens from the grounding query string.
- * Callers choose the string (learner message, or goal/problem text for
- * synthetic practice/feedback actions).
- *
- * @param {string} query - grounding query text
- * @returns {string[]} non-stopword tokens length ≥ 2
- */
 function informativeTokens(query: string): string[] {
   return tokenize(query).filter((token) => token.length >= 2 && STOPWORDS[token] !== true)
 }
@@ -129,14 +90,6 @@ interface ScoredPassage {
   score: number
 }
 
-/**
- * Scores one passage by shared query-token hits.
- *
- * @param {StoredSourcePassage} passage - candidate Project passage
- * @param {number} index - input order index (tie-break)
- * @param {ReadonlySet<string>} querySet - unique query tokens
- * @returns {ScoredPassage} scored row
- */
 function scoreOne(
   passage: StoredSourcePassage,
   index: number,
@@ -154,13 +107,6 @@ function scoreOne(
   return { passage, index, score }
 }
 
-/**
- * Whether a scored passage may enter the packed excerpt set.
- *
- * @param {ScoredPassage} entry - scored passage
- * @param {number} remaining - remaining character budget
- * @returns {boolean} true when the whole passage fits and has score
- */
 function canPack(entry: ScoredPassage, remaining: number): boolean {
   if (entry.score === 0) {
     return false
@@ -168,13 +114,6 @@ function canPack(entry: ScoredPassage, remaining: number): boolean {
   return entry.passage.text.length <= remaining
 }
 
-/**
- * Packs whole scored passages under a char budget in rank order.
- *
- * @param {readonly ScoredPassage[]} scored - passages sorted by score then index
- * @param {number} maxChars - character budget
- * @returns {StoredSourcePassage[]} selected original passage objects
- */
 function packExcerpts(scored: readonly ScoredPassage[], maxChars: number): StoredSourcePassage[] {
   const selected: StoredSourcePassage[] = []
   let used = 0
@@ -241,12 +180,6 @@ function selectGroundingExcerpts(
   return packExcerpts(scored, budget)
 }
 
-/**
- * Binds confirmation reads/writes to one learning database.
- *
- * @param {DatabaseSync} db - shared learning database handle
- * @returns {GroundingStore} grounding confirmation API
- */
 function createGroundingStore(db: DatabaseSync): GroundingStore {
   const projectExists = (projectId: string): boolean =>
     db.prepare('SELECT 1 FROM projects WHERE id = ?').get(projectId) !== undefined

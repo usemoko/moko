@@ -93,8 +93,6 @@ describe('active selection persistence', () => {
       model: 'claude-haiku-4-5',
     })
 
-    // Simulate a sidecar restart: a brand-new session over the same
-    // credential store file reports the persisted selection.
     const restarted = selection.reopen()
 
     const status = await authStatus(restarted)

@@ -5,12 +5,6 @@ import { refreshAgentAuth } from '../src/lib/agent-auth'
 import { setAgentAuthState } from '../src/lib/agent-auth/state'
 import { Chat } from '../src/routes/chat'
 
-/**
- * Projects GUI seam (ticket #92): stub the typed `hc` client at global
- * `fetch` and exercise folder sidebar, create preview → create, Goal & path,
- * project new-chat, and confirmed project delete against the Chat route.
- */
-
 const PROJECT_A = '660e8400-e29b-41d4-a716-446655440010'
 const PROJECT_B = '660e8400-e29b-41d4-a716-446655440011'
 const CHAT_STANDALONE = '550e8400-e29b-41d4-a716-446655440000'

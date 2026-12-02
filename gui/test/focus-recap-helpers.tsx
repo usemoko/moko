@@ -1,16 +1,11 @@
 import { vi } from 'vite-plus/test'
 
-/**
- * Shared FocusRecap fetch stubs and wire fixtures (#90).
- */
-
 const CHAT_A = '550e8400-e29b-41d4-a716-446655440000'
 const CHAT_B = '550e8400-e29b-41d4-a716-446655440001'
 const ATTEMPT_ID = '660e8400-e29b-41d4-a716-446655440010'
 const GENERATED_AT = 1_700_000_100_000
 const ACTIVITY_AT = 1_700_000_000_000
 
-/** Wire JSON null without a source `null` literal (unicorn/no-null). */
 const WIRE_NULL = JSON.parse('null') as null
 
 interface FocusPayload {
@@ -95,12 +90,6 @@ function defaultRefreshResponse(): Response {
   ])
 }
 
-/**
- * @param {string} path - request path
- * @param {string} method - HTTP method
- * @param {(chatId: string) => Response | undefined} refresh - optional refresh handler
- * @returns {Response | undefined} refresh response when matched
- */
 function resolveRefresh(
   path: string,
   method: string,
@@ -113,12 +102,6 @@ function resolveRefresh(
   return refresh ? refresh(match.groups.chatId) : defaultRefreshResponse()
 }
 
-/**
- * @param {string} path - request path
- * @param {string} method - HTTP method
- * @param {Map<string, FocusPayload>} byChat - recaps by chat
- * @returns {Response | undefined} GET response when matched
- */
 function resolveGet(
   path: string,
   method: string,
@@ -135,10 +118,6 @@ function resolveGet(
   return jsonResponse({ focus })
 }
 
-/**
- * @param {object} input - path, method, store, optional refresh
- * @returns {Response} stub response
- */
 function resolveFocusResponse(input: {
   path: string
   method: string

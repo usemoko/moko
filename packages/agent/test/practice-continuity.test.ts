@@ -1,10 +1,3 @@
-/**
- * Sidecar HTTP tests for unfinished-practice continuity (#89). Real learning
- * store, stubbed provider fetch, `app.request`. Every post-open outbound body
- * carries the gated excerpt (statement, draft, accepted help) and not the
- * prepared solution. A failure does not switch accounts.
- */
-
 import { describe, it } from 'vite-plus/test'
 
 import { keepsStateThroughFailureThenContinues } from './practice-continuity/failure'

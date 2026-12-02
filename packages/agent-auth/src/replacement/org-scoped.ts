@@ -23,7 +23,6 @@ import {
 } from '../identity.js'
 import type { AuthCredential } from '../types.js'
 
-/** Shared state for the org-scoped upgrade match below. */
 interface OrgScopedUpgradeContext {
   provider: string
   existing: AuthCredential
@@ -32,14 +31,6 @@ interface OrgScopedUpgradeContext {
   incomingIdentityKey: string
 }
 
-/**
- * Whether the incoming org-qualified key claims an org-only stored row: the
- * key is the org itself or is qualified by it.
- *
- * @param {string} incomingIdentityKey - the incoming credential's identity key.
- * @param {string} orgIdentifier - the incoming `org:` identifier.
- * @returns {boolean} true when the key is org-qualified.
- */
 function claimsOrgKey(incomingIdentityKey: string, orgIdentifier: string): boolean {
   return incomingIdentityKey === orgIdentifier || incomingIdentityKey.endsWith(`|${orgIdentifier}`)
 }

@@ -9,15 +9,8 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-/** Environment variable overriding the credential store database path. */
 const CREDENTIAL_STORE_PATH_ENV = 'MOKO_CREDENTIAL_STORE_PATH'
 
-/**
- * The credential store database path: env override, else the platform
- * default.
- *
- * @returns {string} the resolved database file path.
- */
 function credentialStorePath(): string {
   const override = process.env[CREDENTIAL_STORE_PATH_ENV]
   if (override !== undefined && override.trim().length > 0) {
@@ -26,12 +19,6 @@ function credentialStorePath(): string {
   return defaultCredentialStorePath()
 }
 
-/**
- * The platform app-data default: `~/Library/Application Support` on macOS,
- * `%LOCALAPPDATA%` on Windows, `$XDG_DATA_HOME` elsewhere.
- *
- * @returns {string} the default database file path.
- */
 function defaultCredentialStorePath(): string {
   switch (process.platform) {
     case 'darwin': {

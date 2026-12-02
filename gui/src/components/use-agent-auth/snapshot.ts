@@ -10,11 +10,6 @@ import type { AgentAuthState } from '../../lib/agent-auth'
  * subscription supplies the re-render.
  */
 
-/**
- * Subscribes to the agent auth store and returns its current snapshot.
- *
- * @returns {AgentAuthState} the current auth state.
- */
 function useAgentAuthSnapshot(): AgentAuthState {
   const [, bump] = useReducer((count: number) => count + 1, 0)
   useEffect(() => subscribeAgentAuth(bump), [])

@@ -3,10 +3,6 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { loadFocus, runFocusRefresh } from './focus-recap-lib'
 
-/**
- * Load + refresh state for Focus recap UI.
- */
-
 interface FocusSnapshot {
   forChatId: string
   recap: FocusRecapData | undefined
@@ -42,10 +38,6 @@ async function loadSnapshot(chatId: string): Promise<FocusSnapshot> {
   }
 }
 
-/**
- * @param {string} chatId - Standalone chat id
- * @returns {FocusRecapState} busy/error/recap plus refresh handler
- */
 function useFocusRecap(chatId: string): FocusRecapState {
   const [snapshot, setSnapshot] = useState<FocusSnapshot>(() => ({
     forChatId: chatId,

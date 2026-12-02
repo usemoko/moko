@@ -5,37 +5,17 @@
  * decode never verifies signatures.
  */
 
-/** The JWT claim path carrying the ChatGPT workspace/plan claims. */
 const CODEX_AUTH_CLAIM = 'https://api.openai.com/auth'
-/** The JWT claim path carrying the profile email. */
 const CODEX_PROFILE_CLAIM = 'https://api.openai.com/profile'
 
-// One unsigned JWT segment: base64url-encoded JSON.
 function jwtSegment(value: Record<string, unknown>): string {
   return Buffer.from(JSON.stringify(value)).toString('base64url')
 }
 
-/**
- * Builds an unsigned JWT fixture: base64url header.payload.signature
- * segments, no signature material.
- *
- * @param {Record<string, unknown>} payload - the JWT payload claims.
- * @returns {string} the JWT string.
- */
 function unsignedJwt(payload: Record<string, unknown>): string {
   return `${jwtSegment({ alg: 'none', typ: 'JWT' })}.${jwtSegment(payload)}.`
 }
 
-/**
- * A Codex access-token JWT fixture carrying the ChatGPT workspace/plan
- * claims and the profile email, as auth.openai.com issues them.
- *
- * @param {object} [identity] - claim overrides.
- * @param {string} [identity.accountId] - the chatgpt_account_id claim.
- * @param {string} [identity.email] - the profile email claim.
- * @param {string} [identity.planType] - the chatgpt_plan_type claim.
- * @returns {string} the access-token JWT.
- */
 function codexAccessToken(
   identity: { accountId?: string; email?: string; planType?: string } = {},
 ): string {

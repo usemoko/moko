@@ -32,21 +32,12 @@ import { expectDelta, expectDoneText } from './sse'
 
 installCodexStoreCleanup()
 
-/**
- * Catalog, token-refresh, and provider-switching seams for the OpenAI Codex
- * provider (ticket #27): the real Hono app in-process over a temp-file
- * credential store with auth.openai.com / chatgpt.com mocked at
- * globalThis.fetch. See codex-harness.ts for the shared fixtures and
- * codex-login.test.ts for the OAuth login flows.
- */
-
 describe('GET /auth/models (openai-codex catalog)', () => {
   it('lists Codex models only while a Codex account is connected', async () => {
     const { app, store } = await appWithStoredAccounts([])
     const empty = await app.request('http://127.0.0.1/auth/models')
     expect(await empty.json()).toEqual({ providers: [] })
 
-    // Connecting a Codex account unlocks its catalog (and only its catalog).
     store.upsertAuthCredential('openai-codex', storedCodexCredential())
     const catalog = await app.request('http://127.0.0.1/auth/models')
     const { providers } = (await catalog.json()) as {
@@ -79,7 +70,6 @@ describe('POST /chat (openai-codex)', () => {
     await expectDelta(chat.events, 'fresh')
     const done = await expectDoneText(chat.events, 'fresh')
 
-    // The turn ran on the Codex selection with exact attribution.
     expect(done).toMatchObject({
       provider: 'openai-codex',
       account: CODEX_ACCOUNT.key,
@@ -118,7 +108,6 @@ describe('POST /chat (Claude ↔ Codex switching)', () => {
       { provider: 'anthropic', credential: { ...CHAT_CREDENTIAL, email: 'ada@example.com' } },
     ])
 
-    // Turn 1 on Claude.
     const firstDone = await runTurnOn(app, {
       selection: {
         provider: 'anthropic',

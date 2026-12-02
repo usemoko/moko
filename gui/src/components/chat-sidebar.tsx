@@ -32,7 +32,6 @@ interface ChatSidebarProps {
   chats: ChatSummary[]
   projects: Project[]
   selectedId: string | undefined
-  /** When true, create / open / delete controls are inert (in-flight IO or stream). */
   disabled?: boolean
   onNewChat: (projectId?: string) => void
   onOpenChat: (chatId: string) => void
@@ -40,9 +39,7 @@ interface ChatSidebarProps {
   onNewProject: () => void
   onEditProject: (project: Project) => void
   onDeleteProject: (projectId: string) => void
-  /** Open the dedicated Sources view for one Project (ticket #94). */
   onOpenSources: (project: Project) => void
-  /** Open Project Focus recap + practice (#93). */
   onOpenProjectFocus: (project: Project) => void
 }
 
@@ -50,7 +47,6 @@ function displayTitle(title: string): string {
   return title.trim().length > 0 ? title : 'Untitled chat'
 }
 
-/** Decorative folder mark from the desktop-folders prototype (aria-hidden). */
 function FolderIcon({ open = false }: { open?: boolean }) {
   const d = open
     ? 'M3 15V6a2 2 0 0 1 2-2h3l2 2h5a2 2 0 0 1 2 2v1 M3 15a1 1 0 0 0 1 1h11a1 1 0 0 0 1-.6l2.5-5A1 1 0 0 0 17.6 9H6a1 1 0 0 0-.9.6z'

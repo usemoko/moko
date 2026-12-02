@@ -87,12 +87,6 @@ function ResponseField({
   )
 }
 
-/**
- * Focus practice UI for one optional problem.
- *
- * @param {PracticeFocusProps} props - controlled problem and action callbacks.
- * @returns {React.JSX.Element} the Focus practice card.
- */
 function PracticeFocus({ problem, busy, onStart, onAction, onBack }: PracticeFocusProps) {
   const titleId = useId()
   const responseRef = useRef<HTMLTextAreaElement>(null)
@@ -202,7 +196,6 @@ function PracticeFocus({ problem, busy, onStart, onAction, onBack }: PracticeFoc
             </Button>
           </div>
         ) : left ? (
-          // No statement/solution while left — resume restores protected content.
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"

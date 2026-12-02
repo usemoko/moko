@@ -43,8 +43,6 @@ const USER_HI = 'Hi'
 let temp = undefined as TempCredentialStore | undefined
 const stores: AuthCredentialStore[] = []
 
-// Registers the afterEach that unstubs fetch and removes the temp store
-// file. Every Codex suite calls this once at module top.
 function installCodexStoreCleanup(): void {
   afterEach(async () => {
     vi.unstubAllGlobals()
@@ -53,8 +51,6 @@ function installCodexStoreCleanup(): void {
   })
 }
 
-// Pins the credential store to a fresh temp file and mocks the Codex
-// endpoints (token exchange/refresh + device + responses API).
 async function appWithMockedCodex(
   options: Parameters<typeof mockOpenAiCodexApi>[0] = {},
 ): Promise<{ app: AgentApp; calls: OpenAiCodexCalls }> {
@@ -63,7 +59,6 @@ async function appWithMockedCodex(
   return { app: createAgentServer(), calls }
 }
 
-// Seeds accounts and serves them through a fresh session/app.
 async function appWithStoredAccounts(
   credentials: { provider: string; credential: OAuthCredential }[],
 ): Promise<{ app: AgentApp; store: AuthCredentialStore }> {
@@ -76,8 +71,6 @@ async function appWithStoredAccounts(
   return { app: createAgentServer({ session: createSession({ credentialStore: store }) }), store }
 }
 
-// A stored Codex OAuth account (identity enriched at login, as the
-// credential store persists it).
 function storedCodexCredential(overrides: Partial<OAuthCredential> = {}): OAuthCredential {
   return {
     type: 'oauth',
@@ -92,8 +85,6 @@ function storedCodexCredential(overrides: Partial<OAuthCredential> = {}): OAuthC
   }
 }
 
-// Serves a single stored Codex account whose access token already expired,
-// so the next provider call must refresh it first.
 async function appWithExpiredCodexAccount(): Promise<{ app: AgentApp }> {
   const { app } = await appWithStoredAccounts([
     {
@@ -104,9 +95,6 @@ async function appWithExpiredCodexAccount(): Promise<{ app: AgentApp }> {
   return { app }
 }
 
-// Asserts the transparent-refresh turn: the refresh hit the token endpoint
-// with the stored refresh token, and the provider call carried the rotated
-// access token and the active model.
 function expectCodexRefreshRotation(calls: OpenAiCodexCalls, rotatedToken: string): void {
   expect(calls.tokens[0]).toMatchObject({
     grant_type: 'refresh_token',
@@ -116,8 +104,6 @@ function expectCodexRefreshRotation(calls: OpenAiCodexCalls, rotatedToken: strin
   expect(calls.responses[0]?.body.model).toBe('gpt-5.6-luna')
 }
 
-// Asserts a failed refresh left the account cleared and a re-login entry
-// naming the provider, the identity email, and the fixed public cause.
 async function expectCodexReloginState(app: AgentApp): Promise<void> {
   const status = await app.request('http://127.0.0.1/auth/status')
   const body = (await status.json()) as {
@@ -153,8 +139,6 @@ function providerRequestUrl(input: RequestInfo | URL): string {
   return input instanceof URL ? input.href : input.url
 }
 
-// One chat turn under an active selection: the selection to POST, the
-// user text, and the reply text the providers are mocked with.
 interface ChatTurn {
   selection: { provider: string; account: string; model: string }
   text: string
@@ -162,9 +146,6 @@ interface ChatTurn {
   chatId?: string
 }
 
-// Selects the turn's provider/account/model, runs one chat turn, and
-// asserts the delta and done text; returns the done payload plus chatId
-// for same-chat follow-ups.
 async function runTurnOn(
   app: AgentApp,
   turn: ChatTurn,
@@ -177,8 +158,6 @@ async function runTurnOn(
   return { ...done, chatId: chat.chatId }
 }
 
-// Asserts the cross-provider turn pairing: each provider call carried its
-// own model, and the Codex call saw the Claude turn's text in history.
 function expectSwitchedProviderCalls(anthropic: AnthropicMock, codex: OpenAiCodexMock): void {
   expect(anthropic.messages[0]?.body.model).toBe('claude-fable-5')
   expect(codex.responses[0]?.body.model).toBe('gpt-5.6-sol')

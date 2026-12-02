@@ -10,10 +10,6 @@ import {
 } from './focus-helpers'
 import { runValidThenInvalidRefresh } from './focus-scenarios'
 
-/**
- * Focus refresh claim filtering and invalid output keep.
- */
-
 describe('Focus refresh valid then invalid keep', () => {
   it('keeps prior store when refresh output is invalid', async () => {
     const { app, server, learning } = await focusHarness()

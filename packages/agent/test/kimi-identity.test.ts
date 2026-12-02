@@ -4,21 +4,6 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { kimiJwt } from './kimi/helpers'
 
-/**
- * Kimi identity-hook unit tests against recorded token shapes (spec #21,
- * ticket #28): the vendored JWT claim decode behind
- * `account-id claim="user_id|sub"` and its graceful identity-less fallback
- * for opaque access tokens.
- */
-
-/**
- * Builds an OAuth credential fixture with a sane default refresh token and
- * expiry, plus field overrides.
- *
- * @param {string} access - the access token to carry.
- * @param {Partial<OAuthCredential>} [overrides] - credential field overrides.
- * @returns {OAuthCredential} the credential fixture.
- */
 function oauth(access: string, overrides: Partial<OAuthCredential> = {}): OAuthCredential {
   return {
     type: 'oauth',

@@ -41,10 +41,6 @@ function sourceCitationLabel(source: { name: string; page?: number }): string {
   return source.name
 }
 
-/**
- * Grounding footer under one assistant reply: general-help label or
- * source/PDF-page citations from that message's `grounding`.
- */
 function GroundingFooter({ grounding }: { grounding: ChatDoneGrounding }) {
   if (grounding.kind === 'general-help') {
     return (
@@ -72,7 +68,6 @@ function GroundingFooter({ grounding }: { grounding: ChatDoneGrounding }) {
 
 interface ConversationViewProps {
   messages: ChatMessage[]
-  /** Accumulated assistant text for the in-flight turn (not yet on the server). */
   streamText: string | undefined
   streaming: boolean
   accounts: ProviderAccount[]

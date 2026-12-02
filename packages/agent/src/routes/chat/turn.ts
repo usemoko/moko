@@ -30,12 +30,10 @@ type PersistCompletedTurn = (
   effects: LearningEffect[],
 ) => string | undefined
 
-/** Everything one streaming turn needs, threaded through the helpers. */
 interface TurnContext {
   stream: SSEStreamingApi
   session: AgentSession
   model: Model<Api>
-  /** The selection this turn runs on (done-event attribution). */
   selection: ActiveModelSelection
   /** The selected account's store row: the 401-refresh target (OAuth only). */
   accountRowId: number
@@ -51,9 +49,7 @@ interface TurnContext {
   committed: number
   /** Host persistence boundary; a message means do not emit successful `done`. */
   persistCompletedTurn: PersistCompletedTurn
-  /** Teaching / practice turn mode for tool restriction. */
   mode: TeachingTurnMode
-  /** Full system prompt including contextual sections. */
   systemPrompt: string
   /** Feedback turns bind only this attempt id. */
   expectedAttemptId?: string
@@ -61,7 +57,6 @@ interface TurnContext {
   problemId?: string
   /** Validated Focus discussion unlocks revise_focus on this turn. */
   allowFocusRevise?: boolean
-  /** Project grounding label for done when this turn was gated/grounded. */
   grounding?: ChatDoneGrounding
   /** Passage ids offered as source excerpts this turn (solution refs must subset). */
   offeredPassageIds?: ReadonlySet<string>
@@ -145,11 +140,6 @@ async function writeError(stream: SSEStreamingApi, message: string): Promise<voi
   await stream.writeSSE({ event: 'error', data: JSON.stringify(payload) })
 }
 
-/**
- * Persists via the host callback then emits optional structured frames and
- * terminal `done`. Commit runs first so a client that stops at `done` always
- * sees durable history. Persist error → terminal error (no practice, no done).
- */
 async function writeDone(
   ctx: TurnContext,
   text: string,
@@ -197,7 +187,6 @@ async function writeDone(
       })
     }
   }
-  // SSE transport: structured frames (if any) then terminal done with durable text.
   await ctx.stream.writeSSE({
     event: 'done',
     data: JSON.stringify(payload),
@@ -396,10 +385,6 @@ async function refreshAfterAuthFailure(ctx: TurnContext): Promise<boolean> {
   }
 }
 
-/**
- * Terminal SIWC subscription-sharing rejection: keep the account for chat,
- * but block Project-source excerpts on later turns.
- */
 function markGroundingIfSiwcTerminal(ctx: TurnContext, message: string): void {
   if (!message.includes('subscription_sharing_user_not_eligible')) return
   markAccountGroundingIneligible(

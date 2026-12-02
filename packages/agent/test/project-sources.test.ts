@@ -15,14 +15,6 @@ import { assistantReply, CHAT_CREDENTIAL, mockAnthropicApi, sseResponse } from '
 import { createTempCredentialStore, postJson } from './helpers'
 import type { TempCredentialStore } from './helpers'
 
-/**
- * HTTP seam tests for Project Sources (#94, #95, #96, #98): paste/file/PDF import,
- * open, rename, replace (incl. PDF via replaceSourceId), remove, partial OCR
- * confirm, URL rename-then-refresh, project scoping, chat history independence,
- * and learner-facing withhold of solution passages. Fetch is stubbed; PDF OCR
- * uses local language data only.
- */
-
 let temp = undefined as TempCredentialStore | undefined
 const stores: AuthCredentialStore[] = []
 const learningStores: LearningStore[] = []
@@ -387,7 +379,6 @@ describe('Project sources (#94)', () => {
   })
 })
 
-/** Build a small text-layer PDF and return its base64. */
 async function textLayerPdfBase64(pages: string[]): Promise<string> {
   const doc = await PDFDocument.create()
   const font = await doc.embedFont(StandardFonts.Helvetica)
@@ -398,7 +389,6 @@ async function textLayerPdfBase64(pages: string[]): Promise<string> {
   return Buffer.from(await doc.save()).toString('base64')
 }
 
-/** Build an image-only (scanned) PDF from canvas text. */
 async function scannedPdfBase64(line: string): Promise<string> {
   const canvas = createCanvas(480, 140)
   const ctx = canvas.getContext('2d')
@@ -415,7 +405,6 @@ async function scannedPdfBase64(line: string): Promise<string> {
   return Buffer.from(await doc.save()).toString('base64')
 }
 
-/** Blank white page PDF — no recoverable text. */
 async function emptyPdfBase64(): Promise<string> {
   const canvas = createCanvas(200, 200)
   const ctx = canvas.getContext('2d')
@@ -429,7 +418,6 @@ async function emptyPdfBase64(): Promise<string> {
   return Buffer.from(await doc.save()).toString('base64')
 }
 
-/** Page 1 text-layer + page 2 blank scan → partial coverage. */
 async function partialPdfBase64(): Promise<string> {
   const doc = await PDFDocument.create()
   const font = await doc.embedFont(StandardFonts.Helvetica)
@@ -556,7 +544,6 @@ describe('Project sources PDF import (#95)', () => {
     expect(preview.passages[0]?.page).toBe(1)
     expect(preview.passages[0]?.text).toMatch(/Readable partial page/i)
     expect(preview.unreadablePages).toEqual([2])
-    // Partial preview must not create a source yet.
     expect((await listSources(app, project.id)).body).toEqual({ sources: [] })
 
     const wrongProject = await postJson(app, `/projects/${other.id}/sources/preview`, {
@@ -593,7 +580,6 @@ describe('Project sources PDF import (#95)', () => {
       ],
     })
 
-    // Preview is consumed — second confirm is 404.
     const reuse = await postJson(app, `/projects/${project.id}/sources/preview`, {
       previewId: preview.previewId,
     })
@@ -817,7 +803,6 @@ describe('Project sources solution passage withhold (#98)', () => {
     const sourceId = createdBody.source.id
     expect(passageBlob(createdBody)).toContain(ANSWER_MARKER)
     expect(createdBody.source.passagesWithheld).toBeUndefined()
-    // Internal passage ids never appear on the learner wire.
     expect(JSON.stringify(createdBody)).not.toMatch(/"id"\s*:\s*"\d+"/)
 
     const passages = learning.sources.passages(project.id) ?? []
@@ -860,7 +845,6 @@ describe('Project sources solution passage withhold (#98)', () => {
     expect(passageBlob(activeBody)).toContain(OPEN_MARKER)
     expect(passageBlob(activeBody)).not.toContain(ANSWER_MARKER)
     expect(JSON.stringify(activeBody)).not.toContain(ANSWER_MARKER)
-    // Passage ids are internal; public detail must not list withheld answer text.
     expect(activeBody.source.passages.every((p) => !p.text.includes(ANSWER_MARKER))).toBe(true)
     expect(activeBody.source.passagesWithheld).toBe(true)
 
@@ -924,7 +908,6 @@ describe('Project sources solution passage withhold (#98)', () => {
     expect(passageBlob(submitBody)).toContain(ANSWER_MARKER)
     expect(submitBody.source.passagesWithheld).toBeUndefined()
 
-    // Fresh problem + reveal path.
     const created2 = await postJson(app, `/projects/${project.id}/sources`, {
       kind: 'text',
       name: 'Second notes',
@@ -970,7 +953,6 @@ describe('Project sources solution passage withhold (#98)', () => {
       ANSWER_MARKER,
     )
 
-    // Remove of a different source stays operational while withhold is active.
     const removed = await app.request(
       `http://127.0.0.1/projects/${project.id}/sources/${sourceId}`,
       { method: 'DELETE' },
@@ -1047,7 +1029,6 @@ describe('Project sources solution passage withhold (#98)', () => {
     const body = (await replaced.json()) as SourceDetailBody
     expect(passageBlob(body)).toContain('BRAND_NEW_DIFFERENT_PASSAGE')
     expect(passageBlob(body)).not.toContain(ANSWER_MARKER)
-    // Old answer id is gone; new different passage is visible (not the old exact passage).
     expect(body.source.passagesWithheld).toBeUndefined()
     expect(learning.sources.passages(project.id)?.some((p) => p.id === answer.id)).toBe(false)
   })

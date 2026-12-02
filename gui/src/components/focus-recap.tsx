@@ -256,12 +256,6 @@ function FocusCard({
   )
 }
 
-/**
- * Self-fetching Focus recap for one Standalone chat id.
- *
- * @param {FocusRecapProps} props - chat id and optional discuss handler
- * @returns {JSX.Element} Focus card UI
- */
 function FocusRecap({ chatId, onDiscussClaim }: FocusRecapProps) {
   const titleId = useId()
   const { busy, error, visibleRecap, generatedAt, onRefresh } = useFocusRecap(chatId)

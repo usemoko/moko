@@ -21,13 +21,6 @@ import type { TempCredentialStore } from './helpers'
 import { expectDelta, expectDoneText, expectSseOk, readSse } from './sse'
 import type { SseEvent } from './sse'
 
-/**
- * Seam tests for teaching (#86), standalone practice (#87), and help during
- * practice (#88): in-process sidecar + stubbed provider fetch. Asserts tools,
- * practice gate, hint text gate, classification, skip, and feedback binding —
- * not prompt golden strings.
- */
-
 let temp = undefined as TempCredentialStore | undefined
 const stores: AuthCredentialStore[] = []
 const learningStores: LearningStore[] = []
@@ -58,7 +51,6 @@ function frame(name: string, data: Record<string, unknown>): string {
   return `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`
 }
 
-/** Anthropic SSE with tool_use blocks (optional leading text). */
 function toolUseReply(
   tools: { name: string; input: Record<string, unknown>; id?: string }[],
   preText?: string,
@@ -451,7 +443,6 @@ describe('standalone practice (#87)', () => {
     expectSseOk(whileActive.response)
     await drainStream(whileActive.events)
     const activeOutbound = api.messages.at(-1)!
-    // Active practice → help mode tools (not normal teaching-only check).
     expect(learningTools(activeOutbound).sort()).toEqual(
       ['mark_solution_seen', 'offer_hint', 'record_clarification'].sort(),
     )
@@ -466,7 +457,6 @@ describe('standalone practice (#87)', () => {
     expectSseOk(afterLeave.response)
     await drainStream(afterLeave.events)
     const leaveOutbound = api.messages.at(-1)!
-    // Left problem restores normal teaching tools (#87).
     expect(learningTools(leaveOutbound)).toEqual(['ask_check_question', 'correct_feedback'])
     expect(bodyHas(leaveOutbound, STATEMENT)).toBe(true)
     expect(bodyHas(leaveOutbound, 'my partial reasoning')).toBe(true)
@@ -695,7 +685,6 @@ describe('help during practice (#88)', () => {
     expect(drained.hintOffered).not.toHaveProperty('text')
     expect(JSON.stringify(drained.hintOffered)).not.toContain(HINT_TEXT)
     expect(drained.names).toContain('hint-offered')
-    // No freeform model prose on the help turn, and no hint text on any frame.
     expect(drained.deltas.join('')).not.toContain(HINT_TEXT)
     expect(JSON.stringify(drained.done ?? {})).not.toContain(HINT_TEXT)
     expect(JSON.stringify(drained)).not.toContain(HINT_TEXT)
@@ -765,7 +754,6 @@ describe('help during practice (#88)', () => {
     })
     expect(accepted.body).not.toHaveProperty('hintOffer')
 
-    // Accepted text reaches later outbound help context.
     const afterAccept = await postChat(app, {
       chatId: chat.id,
       text: 'Using that, what is the next step?',
@@ -793,7 +781,6 @@ describe('help during practice (#88)', () => {
         : ''
     expect(assistedAttemptId).toBeTruthy()
 
-    // Fresh problem: clarification alone stays independent.
     vi.unstubAllGlobals()
     const clarifyApi = mockAnthropicApi({
       messages: (request) => {
@@ -833,7 +820,6 @@ describe('help during practice (#88)', () => {
       attempt: { classification: 'independent' },
     })
 
-    // Decline path: independent, and declined text never surfaces.
     vi.unstubAllGlobals()
     const declineApi = mockAnthropicApi({
       messages: (request) => {
@@ -909,7 +895,6 @@ describe('help during practice (#88)', () => {
       solution: SOLUTION,
     })
 
-    // Learner-flagged solution-seen on a fresh active problem.
     vi.unstubAllGlobals()
     const learnerApi = mockAnthropicApi({
       messages: () =>
@@ -931,7 +916,6 @@ describe('help during practice (#88)', () => {
       solution: 'ten-again-hidden',
     })
 
-    // Skip: solution stays hidden; unprompted practice stays suppressed.
     vi.unstubAllGlobals()
     const skipApi = mockAnthropicApi({
       messages: (request) => {
@@ -943,7 +927,6 @@ describe('help during practice (#88)', () => {
             }),
           )
         }
-        // Unsolicited teaching turn must not open practice after skip.
         return sseResponse(
           oneTool('propose_practice_problem', {
             statement: 'should not open',
@@ -1075,14 +1058,12 @@ describe('help during practice (#88)', () => {
     expect(practice.hintOffer).toMatchObject({ id: secondId })
     expect(practice.help ?? []).toEqual([])
 
-    // First offer is unreachable; accepting it fails.
     const stale = await postPractice(app, chat.id, problemId, {
       action: 'accept-hint',
       hintId: firstId,
     })
     expect(stale.status).toBeGreaterThanOrEqual(400)
 
-    // Neither unaccepted hint text leaked into frames, history, or outbound bodies.
     expect(JSON.stringify(firstDrain)).not.toContain(FIRST)
     expect(JSON.stringify(firstDrain)).not.toContain(SECOND)
     expect(JSON.stringify(secondDrain)).not.toContain(FIRST)

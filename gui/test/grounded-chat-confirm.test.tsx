@@ -12,10 +12,6 @@ import {
   sseFrame,
 } from './grounded-chat-helpers'
 
-/**
- * Grounded Project chat: confirmation-required then retry (#97).
- */
-
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()

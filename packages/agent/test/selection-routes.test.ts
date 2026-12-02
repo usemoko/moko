@@ -13,13 +13,6 @@ import { postJson } from './helpers'
 import { createSelectionHarness, USER_HI } from './selection/harness'
 import { expectDelta, expectDoneText, expectSseOk } from './sse'
 
-/**
- * Selection route tests (spec #21, ticket #26): POST /auth/selection
- * validation and persistence, the /auth/models picker catalog, and chat
- * turns running on (and attributed to) the active selection. Status
- * exposure and restart persistence live in selection.test.ts.
- */
-
 const selection = createSelectionHarness()
 
 afterEach(async () => {
@@ -95,7 +88,6 @@ describe('GET /auth/models picker catalog', () => {
     const [entry] = providers
     expect(entry?.provider).toBe('anthropic')
     expect(entry?.models.length).toBeGreaterThan(0)
-    // Catalog entries carry id + display name for the picker.
     expect(entry?.models[0]).toEqual({ id: expect.any(String), name: expect.any(String) })
   })
 
@@ -111,19 +103,6 @@ describe('GET /auth/models picker catalog', () => {
   })
 })
 
-/**
- * Runs one chat turn and asserts the reply is streamed and attributed to
- * the given active selection. Omitting `chatId` opens a fresh chat; pass the
- * prior turn's id for a same-chat follow-up (server-owned history).
- *
- * @param {object} options - the turn inputs.
- * @param {AgentApp} options.app - the in-process app.
- * @param {string} options.text - the new user text for this turn.
- * @param {string} [options.chatId] - existing chat id for a follow-up turn.
- * @param {string} options.account - the expected account public key.
- * @param {string} options.model - the expected active model.
- * @returns {Promise<{ model: string; chatId: string }>} attribution plus chat id.
- */
 async function runTurnOnModel({
   app,
   text,
@@ -145,26 +124,10 @@ async function runTurnOnModel({
   return { model: String(done.model), chatId: stream.chatId }
 }
 
-/**
- * Asserts the recorded turn on the Anthropic mock used the given model.
- *
- * @param {AnthropicCalls} api - the recorded endpoint calls.
- * @param {number} index - the zero-based turn index.
- * @param {string} model - the expected request model.
- * @returns {void}
- */
 function expectTurnModel(api: AnthropicCalls, index: number, model: string): void {
   expect(api.messages[index]?.body.model).toBe(model)
 }
 
-/**
- * Posts a selection switch and expects it to persist (204).
- *
- * @param {AgentApp} app - the in-process app.
- * @param {string} account - the account public key to select.
- * @param {string} model - the catalog model to select.
- * @returns {Promise<void>}
- */
 async function switchSelection(app: AgentApp, account: string, model: string): Promise<void> {
   const response = await postJson(app, '/auth/selection', {
     provider: 'anthropic',
@@ -182,7 +145,6 @@ describe('chat on the active selection', () => {
     const { app } = await appWithAccounts([accountCredential('ada@example.com')])
     const account = await onlyAccountKey(app)
 
-    // First turn runs on the default selection (first catalog model).
     const first = await runTurnOnModel({ app, text: USER_HI, account, model: 'claude-fable-5' })
 
     // Switch the selection mid-conversation: only the next turn changes.
@@ -198,10 +160,8 @@ describe('chat on the active selection', () => {
     })
     expectTurnModel(api, 0, 'claude-fable-5')
     expectTurnModel(api, 1, 'claude-haiku-4-5')
-    // The first turn's recorded attribution is unaffected by the switch.
     expect(first.model).toBe('claude-fable-5')
 
-    // Outbound provider history carries turn one's user + assistant before the follow-up.
     const followUp = api.messages[1]
     const sent = (followUp?.body.messages ?? []) as { role: string; content: unknown }[]
     expect(sent.slice(0, 3)).toMatchObject([

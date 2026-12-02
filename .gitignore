@@ -4,7 +4,6 @@
 result
 result-*
 
-# Logs
 logs
 *.log
 npm-debug.log*
@@ -17,17 +16,13 @@ node_modules
 dist
 dist-ssr
 *.local
-# Impeccable machine-local consent/config (skill expects this untracked)
 **/.impeccable/config.local.json
-# Cargo workspace build output
 /target/
 
-# dotenv environment variable files
 .env
 .env.*
 !.env.example
 
-# Editor directories and files
 .vscode/*
 !.vscode/settings.json
 !.vscode/extensions.json
@@ -39,19 +34,13 @@ dist-ssr
 *.sln
 *.sw?
 
-# AI agent worktrees
 .claude/worktrees/
-# Pulumi local file state backend (never commit stack state)
 packages/infra/state/
-# Pulumi stack config contains secret ciphertext tied to the stack's
-# passphrase; it is generated locally (stack init + config set), not committed
 packages/infra/Pulumi.*.yaml
 !.vscode/
 !.vscode/settings.json
 !.vscode/extensions.json
 
-# Pinned omp binary (scripts/fetch-omp.mjs)
 /crates/shell/binaries/
 
-# TypeScript incremental build info
 *.tsbuildinfo

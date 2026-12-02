@@ -9,9 +9,7 @@ import {
 import type { SessionContext } from './types.js'
 
 const ANTHROPIC = 'anthropic'
-/** pi-ai's Kimi Coding provider id (RFC 8628 device-code subscription flow). */
 const KIMI = 'kimi-coding'
-/** pi-ai's OpenAI Codex provider id (ChatGPT Plus/Pro subscription). */
 const OPENAI_CODEX = 'openai-codex'
 
 /**

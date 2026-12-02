@@ -22,23 +22,10 @@ import { createWorker, type Worker } from 'tesseract.js'
 import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from './shared.js'
 import { fetchWebSource } from './web-source.js'
 
-/**
- * Project sources HTTP surface (#94, #95, #96, #98): list/create/detail/rename-
- * replace/remove, PDF import with local OCR, URL import/refresh, and partial
- * PDF confirm. Passages live in the learning store; detail omits solution
- * passages while a Project problem is active/left (passagesWithheld).
- *
- * PDF replace: POST create with optional `replaceSourceId` (full → 201 same id;
- * partial → 200 preview). Confirm may pass `replaceSourceId` again.
- * Reassemble visible detail text with `source.passages.map((p) => p.text).join('')`.
- */
-
 const require = createRequire(import.meta.url)
 
-/** Minimum non-whitespace chars before a page counts as readable. */
 const MIN_PAGE_TEXT_CHARS = 1
 
-/** Render scale for OCR bitmaps (device pixels per PDF point). */
 const OCR_RENDER_SCALE = 2
 
 interface ExtractedPdfPage {
@@ -76,7 +63,6 @@ function normalizeExtractedText(value: string): string {
     .trim()
 }
 
-/** Convert a MuPDF RGB pixmap into a PNG buffer for tesseract. */
 function pixmapToPng(pixmap: mupdf.Pixmap): Buffer {
   const width = pixmap.getWidth()
   const height = pixmap.getHeight()
@@ -96,11 +82,6 @@ function pixmapToPng(pixmap: mupdf.Pixmap): Buffer {
   return canvas.toBuffer('image/png')
 }
 
-/**
- * Local text-layer + OCR extraction via MuPDF + tesseract.js.
- * Language data comes from `@tesseract.js-data/eng` on disk — no runtime
- * network. Page bitmaps stay in-process and never go to a provider.
- */
 async function extractPdfPassages(pdfBytes: Uint8Array): Promise<PdfExtraction> {
   const document = mupdf.Document.openDocument(pdfBytes, 'application/pdf')
   const pageCount = document.countPages()
@@ -150,12 +131,6 @@ async function extractPdfPassages(pdfBytes: Uint8Array): Promise<PdfExtraction> 
   return { passages, unreadablePages }
 }
 
-/**
- * Builds Project sources route handlers over `learning.sources`.
- * Pending PDF partials live in this closure (previewId → payload) and are
- * consumed on confirm without re-OCR. Client sends `replaceSourceId` on
- * create and/or confirm.
- */
 function createProjectSourceHandlers(learning: LearningStore) {
   const { sources } = learning
   const pendingPartials = new Map<string, PendingPartialPreview>()
@@ -207,7 +182,6 @@ function createProjectSourceHandlers(learning: LearningStore) {
           return c.json(checked(ProjectSourceDetail, detail), 201)
         }
 
-        // kind === 'pdf' — optional replaceSourceId updates an existing row.
         const replaceSourceId = body.replaceSourceId
         if (replaceSourceId !== undefined) {
           const existing = sources.read(projectId, replaceSourceId)
@@ -266,7 +240,6 @@ function createProjectSourceHandlers(learning: LearningStore) {
       },
     ),
 
-    /** POST …/sources/preview — confirm a pending partial PDF (create or replace). */
     preview: factory.createHandlers(
       arktypeValidator('param', ProjectIdParams, failOnInvalid),
       normalizeJsonBody,
@@ -338,10 +311,6 @@ function createProjectSourceHandlers(learning: LearningStore) {
       },
     ),
 
-    /**
-     * Re-fetch a stored URL source now. Replaces text + fetchedAt only;
-     * preserves learner rename. Never automatic.
-     */
     refresh: factory.createHandlers(
       arktypeValidator('param', ProjectSourceParams, failOnInvalid),
       async (c) => {

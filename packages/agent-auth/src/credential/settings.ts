@@ -1,14 +1,8 @@
-/**
- * Active model selection and grounding-block persistence for the SQLite
- * credential store (spec #21 / #97). Values live in `settings` rows as JSON.
- */
-
 import type { DatabaseSync } from 'node:sqlite'
 
 import type { ActiveSelection } from '../types.js'
 import { isPlainRecord, parseJson } from './serde.js'
 
-/** The settings row key holding the persisted active model selection. */
 const ACTIVE_SELECTION_SETTINGS_KEY = 'active_selection'
 
 /** Settings row key: JSON string[] of `provider\\0accountKey` grounding blocks. */
@@ -36,12 +30,6 @@ function parseActiveSelection(value: string): ActiveSelection | undefined {
   return undefined
 }
 
-/**
- * Reads the persisted active model selection, if one has been set.
- *
- * @param {DatabaseSync} db - the credential store database.
- * @returns {ActiveSelection | undefined} the persisted selection, if set and valid.
- */
 function readActiveSelection(db: DatabaseSync): ActiveSelection | undefined {
   const row = db
     .prepare('SELECT value FROM settings WHERE key = ?')
@@ -52,13 +40,6 @@ function readActiveSelection(db: DatabaseSync): ActiveSelection | undefined {
   return parseActiveSelection(row.value)
 }
 
-/**
- * Persists the active model selection.
- *
- * @param {DatabaseSync} db - the credential store database.
- * @param {ActiveSelection} selection - the selection to persist.
- * @returns {void}
- */
 function writeActiveSelection(db: DatabaseSync, selection: ActiveSelection): void {
   db.prepare(
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
@@ -76,23 +57,10 @@ function clearActiveSelection(db: DatabaseSync): void {
   db.prepare('DELETE FROM settings WHERE key = ?').run(ACTIVE_SELECTION_SETTINGS_KEY)
 }
 
-/**
- * Stable settings key for one provider + public account key pair.
- *
- * @param {string} provider - provider id.
- * @param {string} accountKey - public account key.
- * @returns {string} composite key.
- */
 function groundingBlockKey(provider: string, accountKey: string): string {
   return `${provider}\0${accountKey}`
 }
 
-/**
- * Reads the durable set of grounding-blocked account keys.
- *
- * @param {DatabaseSync} db - the credential store database.
- * @returns {Set<string>} composite provider\\0account keys.
- */
 function readGroundingBlocked(db: DatabaseSync): Set<string> {
   const row = db
     .prepare('SELECT value FROM settings WHERE key = ?')
@@ -113,13 +81,6 @@ function readGroundingBlocked(db: DatabaseSync): Set<string> {
   return keys
 }
 
-/**
- * Writes the durable grounding-blocked account set.
- *
- * @param {DatabaseSync} db - the credential store database.
- * @param {ReadonlySet<string>} keys - composite keys.
- * @returns {void}
- */
 function writeGroundingBlocked(db: DatabaseSync, keys: ReadonlySet<string>): void {
   db.prepare(
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
@@ -141,14 +102,6 @@ function markGroundingBlocked(db: DatabaseSync, provider: string, accountKey: st
   writeGroundingBlocked(db, keys)
 }
 
-/**
- * Whether one account is durably blocked from Project-source excerpts.
- *
- * @param {DatabaseSync} db - the credential store database.
- * @param {string} provider - provider id.
- * @param {string} accountKey - public account key.
- * @returns {boolean} true when blocked.
- */
 function isGroundingBlocked(db: DatabaseSync, provider: string, accountKey: string): boolean {
   return readGroundingBlocked(db).has(groundingBlockKey(provider, accountKey))
 }

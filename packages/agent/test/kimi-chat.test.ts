@@ -1,13 +1,3 @@
-/**
- * Kimi chat turns at the sidecar HTTP seam (spec #21, ticket #28): the
- * vendored fingerprint + bearer headers with per-turn attribution, refresh
- * of expired tokens with persisted rotation, and a definitive refresh
- * failure soft-disabling the account into a re-login report. Kimi For
- * Coding API-key turns (ticket #78) run under the narrowed boundary: the
- * console key as bearer, no spoofed fingerprint identity, and a surfaced
- * error when the key is rejected.
- */
-
 import { describe, expect, it } from 'vite-plus/test'
 
 import { postChat, sseResponse, startChatStream } from './chat/helpers'
@@ -37,7 +27,6 @@ import { expectKeyBearerChats, kimiChatReply, mockKimiEndpoints } from './kimi/h
 import { USER_HI } from './selection/harness'
 import { expectEvent } from './sse'
 
-/** A synthetic Kimi For Coding console key fixture (never a real key). */
 const KIMI_CONSOLE_KEY = 'kimi-console-key-0123456789abcdef'
 
 describe('kimi chat turns', () => {
@@ -133,8 +122,6 @@ describe('kimi api key chat turns', () => {
     expect(message).toContain('The API Key appears to be invalid or may have expired')
     expect(message).not.toContain('refresh')
     expect(message).not.toMatch(/credential row \d+/u)
-    // The single rejected request is all Kimi saw, and it went out under
-    // the truthful API-key identity.
     expectKeyBearerChats(calls, KIMI_CONSOLE_KEY)
   })
 })

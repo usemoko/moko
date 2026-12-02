@@ -46,7 +46,6 @@ function createApp(services: AgentServices) {
     '/*',
     cors({
       origin: GUI_WEBVIEW_ORIGINS,
-      // DELETE for chat/Project removal; PATCH for Project plan edits.
       allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
       allowHeaders: ['Content-Type'],
     }),
@@ -111,12 +110,6 @@ function createApp(services: AgentServices) {
     .post('/auth/login/cancel', ...handlers.auth.loginCancel)
 }
 
-/**
- * The composed app type: derived from the actual chained route
- * registration above. The gui imports this type-only (from `@moko/agent`)
- * to parameterize `hc`; nothing Node-specific is referenced by the type, so
- * the webview bundle stays browser-safe.
- */
 type AgentApp = ReturnType<typeof createApp>
 
 export { createAgentServer, createApp, GUI_WEBVIEW_ORIGINS }

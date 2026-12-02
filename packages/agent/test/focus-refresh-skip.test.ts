@@ -3,10 +3,6 @@ import { describe, expect, it } from 'vite-plus/test'
 import { createChat, focusHarness, getFocus, JSON_NULL, refreshJson } from './focus-helpers'
 import { runSkipThenForcedFresh } from './focus-scenarios'
 
-/**
- * Focus refresh skip / empty-scope next-step rules.
- */
-
 describe('Focus refresh practice skip', () => {
   it('respects practice skip and rejects unprompted fresh-problem', async () => {
     const { app, server, learning } = await focusHarness()

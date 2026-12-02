@@ -29,14 +29,11 @@ interface PickerSelectsProps {
   onError: (message: string) => void
 }
 
-/** Unconfirmed provider/account while the model default cannot resolve. */
 interface PickerDraft {
   provider: string
   account: string
 }
 
-// The provider select: the catalog's providers, or a placeholder option
-// while none are configured.
 function ProviderSelect({
   providers,
   provider,
@@ -66,7 +63,6 @@ function ProviderSelect({
   )
 }
 
-// The account select: the chosen provider's signed-in accounts.
 function AccountSelect({
   accounts,
   account,
@@ -96,7 +92,6 @@ function AccountSelect({
   )
 }
 
-// The model select: the chosen account's catalog models.
 function ModelSelect({
   models,
   model,
@@ -126,21 +121,10 @@ function ModelSelect({
   )
 }
 
-/**
- * Renders the provider → account → model selects for the current auth
- * state snapshot.
- *
- * @param {object} props - the selects' props.
- * @param {AgentAuthState} props.auth - the current auth state snapshot.
- * @param {(message: string) => void} props.onError - receives '' when an
- *   apply succeeds, the sidecar's rejection message otherwise.
- * @returns {React.JSX.Element} the three selects.
- */
 function PickerSelects({ auth, onError }: PickerSelectsProps) {
   const selection = auth.selection ?? undefined
   const [draft, setDraft] = useState<PickerDraft | null>(null)
 
-  // Drop the draft once the sidecar confirms the same provider/account.
   useEffect(() => {
     if (draft && selection?.provider === draft.provider && selection.account === draft.account) {
       setDraft(null)

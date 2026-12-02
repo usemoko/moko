@@ -10,13 +10,6 @@ import { DEVICE_VERIFICATION_URI } from '../openai-codex/helpers'
 import { expectDoneAccount, expectEvent, expectSelect } from '../sse'
 import type { SseEvent } from '../sse'
 
-/**
- * Scenario drivers for pi's real Codex OAuth login flows (browser + device
- * code) against the mocked auth.openai.com: consuming the select/auth_url/
- * paste/device_code events, completing the loopback redirect, and asserting
- * the recorded endpoint requests.
- */
-
 // The login-method select pi's Codex flow opens with, forwarded to the gui
 // instead of being hardcoded.
 const LOGIN_METHOD_OPTIONS = [
@@ -24,22 +17,16 @@ const LOGIN_METHOD_OPTIONS = [
   { id: 'device_code', label: 'Device code login (headless)' },
 ]
 
-// Answers the pending login-method select with the given option id (the
-// select event itself was already consumed by the caller's assertion).
 async function pickLoginMethod(app: AgentApp, option: string): Promise<void> {
   const response = await postJson(app, '/auth/login/select', { option })
   expect(response.status).toBe(204)
 }
 
-// Consumes the login-method select (asserting the forwarded options) and
-// answers it with the browser option.
 async function chooseBrowserLogin(app: AgentApp, events: AsyncGenerator<SseEvent>): Promise<void> {
   await expectSelect(events, LOGIN_METHOD_OPTIONS)
   await pickLoginMethod(app, 'browser')
 }
 
-// Consumes the single `auth_url` event, asserting it points at the Codex
-// authorize endpoint with pi's loopback redirect_uri, and returns the URL.
 async function expectBrowserAuthUrl(events: AsyncGenerator<SseEvent>): Promise<string> {
   const authUrl = await expectEvent(events, 'auth_url')
   const { url } = JSON.parse(authUrl.data) as { url: string }
@@ -86,8 +73,6 @@ async function completeCodexLoopbackRedirect(url: string, code: string): Promise
   await getLoopback(redirect)
 }
 
-// Consumes the device flow's `device_code` event, asserting the announced
-// user code, verification page, and poll timing.
 async function expectCodexDeviceCode(events: AsyncGenerator<SseEvent>): Promise<void> {
   const deviceCode = await expectEvent(events, 'device_code')
   expect(JSON.parse(deviceCode.data)).toEqual({

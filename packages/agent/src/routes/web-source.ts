@@ -1,16 +1,8 @@
 import { parse } from 'node-html-parser'
 import type { HTMLElement } from 'node-html-parser'
 
-/**
- * Public web-page fetch for Project sources (#96). No cookies/credentials.
- * Readable text only; stable errors for failure, sign-in walls, non-text.
- */
-
-/** Stable error when the remote page cannot be retrieved. */
 const WEB_SOURCE_FETCH_FAILED = 'Could not fetch that web page'
-/** Stable error when the page requires authentication. */
 const WEB_SOURCE_SIGN_IN_REQUIRED = 'That web page needs a sign-in'
-/** Stable error when the response is not usable text. */
 const WEB_SOURCE_NON_TEXT = 'That web page is not readable text'
 
 interface FetchedWebSource {
@@ -20,10 +12,6 @@ interface FetchedWebSource {
   fetchedAt: number
 }
 
-/**
- * @param {string} url - absolute page URL
- * @returns {string} hostname or last path segment for display
- */
 function nameFromUrl(url: string): string {
   try {
     const parsed = new URL(url)

@@ -6,13 +6,6 @@ import { ProjectSources } from '../src/components/project-sources'
 import { setAgentAuthState } from '../src/lib/agent-auth/state'
 import type { Project } from '../src/lib/chat'
 
-/**
- * Project Sources GUI (#94/#95/#96/#97): stub `fetch` for list/add/open/rename/
- * replace/remove, URL add + rejected-link fallback, on-demand refresh, PDF
- * partial review confirm/cancel, selected-file path, eligibility notice, and
- * Sources menu reachability.
- */
-
 const PROJECT_ID = '660e8400-e29b-41d4-a716-446655440010'
 const SOURCE_A = '770e8400-e29b-41d4-a716-446655440020'
 const SOURCE_B = '770e8400-e29b-41d4-a716-446655440021'
@@ -129,7 +122,6 @@ function installSourcesFetch(initial: SourceRow[] = [], options?: { failUrl?: st
         const replaceSourceId =
           typeof body.replaceSourceId === 'string' ? body.replaceSourceId : undefined
         const name = String(body.name ?? 'doc.pdf')
-        // Full replace keeps the same id (201). Partial always returns a preview (200).
         if (replaceSourceId !== undefined && store.has(replaceSourceId) && name === 'full.pdf') {
           const row: SourceRow = {
             id: replaceSourceId,
@@ -589,7 +581,6 @@ describe('ProjectSources HTTP seams', () => {
       ),
     ).toBe(false)
 
-    // Partial replace: same POST shape → preview; confirm repeats replaceSourceId → 200.
     fireEvent.click(within(root).getByRole('button', { name: 'Replace' }))
     const partialPdf = new File([new Uint8Array([37, 80, 68, 70, 2])], 'scan-replace.pdf', {
       type: 'application/pdf',

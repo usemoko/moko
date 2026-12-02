@@ -1,16 +1,5 @@
 import type { OAuthCredential } from '@moko/agent-auth'
 
-/**
- * Shared fixtures for the identity-hook unit tests (anthropic + codex
- * suites): a fully-formed OAuth credential with per-test overrides.
- */
-
-/**
- * A fully-formed OAuth credential fixture with per-test overrides.
- *
- * @param {Partial<OAuthCredential>} [overrides] - claim overrides.
- * @returns {OAuthCredential} the credential.
- */
 function oauth(overrides: Partial<OAuthCredential> = {}): OAuthCredential {
   return {
     type: 'oauth',

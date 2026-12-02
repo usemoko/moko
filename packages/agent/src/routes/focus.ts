@@ -17,18 +17,6 @@ import { streamChat, writeError } from './chat/turn.js'
 import type { TurnContext } from './chat/turn.js'
 import { checked, factory, failOnInvalid } from './shared.js'
 
-/**
- * Focus HTTP surface:
- *   Standalone (#90, #91)
- *     GET  /chats/:chatId/focus
- *     POST /chats/:chatId/focus/refresh
- *     GET  /chats/:chatId/focus/attempts/:attemptId inspect projection
- *   Project (#93) — additive; chat routes stay Standalone-only
- *     GET  /projects/:projectId/focus
- *     GET  /projects/:projectId/focus/attempts/:attemptId inspect projection
- *     POST /projects/:projectId/focus/refresh
- */
-
 const FOCUS_SYSTEM_PROMPT = [
   'You are Moko producing a Standalone Focus recap as JSON only.',
   'Use the evidence JSON in the user message.',
@@ -58,20 +46,10 @@ const PROJECT_FOCUS_SYSTEM_PROMPT = [
 const FOCUS_USER_TEXT = 'Return the Focus recap JSON for the evidence below.'
 const ProjectAttemptParams = ProjectIdParams.merge(FocusAttemptParams.pick('attemptId'))
 
-/**
- * @param {{ projectId?: string }} chat - chat summary
- * @returns {boolean} whether the chat is Standalone
- */
 function isStandaloneChat(chat: { projectId?: string }): boolean {
   return chat.projectId === undefined
 }
 
-/**
- * @param {Context} c - hono context
- * @param {LearningStore} learning - store
- * @param {string} chatId - chat id
- * @returns {Response | undefined} error response when chat is unusable
- */
 function focusChatGuard(c: Context, learning: LearningStore, chatId: string): Response | undefined {
   if (!learning.hasChat(chatId)) {
     return c.json({ error: `unknown chat: ${chatId}` }, 404)
@@ -85,12 +63,6 @@ function focusChatGuard(c: Context, learning: LearningStore, chatId: string): Re
   }
 }
 
-/**
- * @param {Context} c - hono
- * @param {LearningStore} learning - store
- * @param {string} projectId - project id
- * @returns {Response | undefined} error when project missing
- */
 function focusProjectGuard(
   c: Context,
   learning: LearningStore,
@@ -101,14 +73,6 @@ function focusProjectGuard(
   }
 }
 
-/**
- * Offline Focus read for one chat.
- *
- * @param {Context} c - hono context
- * @param {LearningStore} learning - learning store
- * @param {string} chatId - chat id
- * @returns {Response} JSON FocusResponse or error
- */
 function readFocusRecap(c: Context, learning: LearningStore, chatId: string): Response {
   const blocked = focusChatGuard(c, learning, chatId)
   if (blocked !== undefined) {
@@ -121,14 +85,6 @@ function readFocusRecap(c: Context, learning: LearningStore, chatId: string): Re
   return c.json(checked(FocusResponse, payload), 200)
 }
 
-/**
- * Offline Project Focus read.
- *
- * @param {Context} c - hono
- * @param {LearningStore} learning - store
- * @param {string} projectId - project id
- * @returns {Response} JSON ProjectFocusResponse or error
- */
 function readProjectFocusRecap(c: Context, learning: LearningStore, projectId: string): Response {
   const blocked = focusProjectGuard(c, learning, projectId)
   if (blocked !== undefined) {
@@ -141,9 +97,6 @@ function readProjectFocusRecap(c: Context, learning: LearningStore, projectId: s
   return c.json(checked(ProjectFocusResponse, payload), 200)
 }
 
-/**
- * Inspect one cited attempt in place (shared projection).
- */
 function inspectFocusAttempt(
   c: Context,
   learning: LearningStore,
@@ -168,13 +121,6 @@ interface PreparedRefresh {
   credential: TurnContext['credential']
 }
 
-/**
- * Resolve provider selection for a Focus refresh turn.
- *
- * @param {Context} c - hono context
- * @param {AgentSession} session - auth session
- * @returns {Promise<PreparedRefresh | Response>} prep or error response
- */
 async function prepareFocusRefresh(
   c: Context,
   session: AgentSession,
@@ -197,10 +143,6 @@ async function prepareFocusRefresh(
   }
 }
 
-/**
- * @param {object} input - guard args
- * @returns {{ evidence: string } | Response} evidence or error
- */
 function guardFocusRefresh(input: {
   c: Context
   learning: LearningStore
@@ -222,10 +164,6 @@ function guardFocusRefresh(input: {
   return { evidence }
 }
 
-/**
- * @param {object} input - project refresh guard
- * @returns {Project | Response} live project or error
- */
 function guardProjectFocusRefresh(input: {
   c: Context
   learning: LearningStore
@@ -243,10 +181,6 @@ function guardProjectFocusRefresh(input: {
   return project
 }
 
-/**
- * @param {object} args - turn context pieces
- * @returns {TurnContext} streamChat context
- */
 function buildFocusTurnContext(args: {
   stream: TurnContext['stream']
   session: AgentSession
@@ -288,12 +222,6 @@ function buildFocusTurnContext(args: {
   }
 }
 
-/**
- * Stream one Focus refresh turn without appending chat messages.
- *
- * @param {object} args - refresh stream args
- * @returns {Response} SSE response
- */
 function streamFocusRefresh(args: {
   c: Context
   inflightKey: string
@@ -338,13 +266,6 @@ function streamFocusRefresh(args: {
   }
 }
 
-/**
- * Builds Focus route handlers over session + learning.focus.
- *
- * @param {AgentSession} session - auth session
- * @param {LearningStore} learning - learning store
- * @returns {object} Focus read + refresh handler tuples (chat + project)
- */
 function createFocusHandlers(session: AgentSession, learning: LearningStore) {
   const inflight = new Set<string>()
   return {

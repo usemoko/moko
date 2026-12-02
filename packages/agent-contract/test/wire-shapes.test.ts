@@ -30,12 +30,6 @@ import {
 } from '../src/index'
 import { expectRejected, expectRoundTrip } from './roundtrip'
 
-/**
- * Plain request/response seam: every body and JSON response the sidecar
- * accepts or emits is round-tripped against a literal known wire sample,
- * and the malformed variants called out by the contract are rejected.
- */
-
 const CHAT_ID = '550e8400-e29b-41d4-a716-446655440000'
 const CREATED_AT = 1_700_000_000_000
 

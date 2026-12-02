@@ -35,10 +35,6 @@ const SWITCHED_MODEL = 'claude-opus-5-5'
 const CLAIM_TEXT = 'Added two and two independently.'
 const CORRECTION_TEXT = 'Correction: the derivative of x^2 is 2x; earlier feedback was wrong.'
 
-/**
- * @param {object} input - seed feedback on an attempt via commitTurn (setup only)
- * @returns {void}
- */
 function seedFeedback(input: {
   learning: LearningStore
   chatId: string
@@ -65,7 +61,6 @@ function frame(name: string, data: Record<string, unknown>): string {
   return `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`
 }
 
-/** Anthropic SSE with one tool_use block (optional leading text). */
 function toolUseReply(name: string, input: Record<string, unknown>, preText?: string): string {
   const parts = [
     frame('message_start', {
@@ -344,7 +339,6 @@ describe('Focus corrections append-only across model switch', () => {
             }),
           )
         }
-        // Follow-up turn after switch: outbound projection must still carry the correction.
         expect(bodyHas(request, CORRECTION_TEXT)).toBe(true)
         expect(learningTools(request)).toEqual(
           expect.arrayContaining(['ask_check_question', 'correct_feedback']),
@@ -390,12 +384,10 @@ describe('Focus corrections append-only across model switch', () => {
       model: SWITCHED_MODEL,
     })
 
-    // Practice projection still carries original feedback + corrections after switch.
     const practice = learning.readPractice(chat.id)
     expect(practice?.attempt?.feedback?.text).toBe('Wrong — the derivative is x.')
     expect(practice?.attempt?.corrections?.[0]?.text).toBe(CORRECTION_TEXT)
 
-    // Later turn outbound (system + history) still surfaces the correction after switch.
     const followUp = await postChatBody(server, {
       chatId: chat.id,
       text: 'Recap what we corrected.',
@@ -407,7 +399,6 @@ describe('Focus corrections append-only across model switch', () => {
     expect(api.messages).toHaveLength(2)
     expect(bodyHas(api.messages[1]!, CORRECTION_TEXT)).toBe(true)
 
-    // Focus evidence payload for refresh also includes corrections.
     const evidence = learning.focus.modelInput(chat.id)
     expect(evidence).toBeTypeOf('string')
     expect(evidence).toMatch(/earlier feedback was wrong/u)
@@ -498,7 +489,6 @@ describe('Focus discussion reference scope', () => {
 
     expect(api.messages).toHaveLength(0)
 
-    // In-scope discussion still reaches the provider with revise_focus unlocked.
     vi.unstubAllGlobals()
     const okApi = mockAnthropicApi({
       messages: () => sseResponse(assistantReply('Holding the claim for discussion only.')),

@@ -1,7 +1,3 @@
-/**
- * Grounding wire schemas (#97): ChatRequest flag, done labels, SSE frames.
- */
-
 import {
   ChatConfirmationRequiredPayload,
   ChatDonePayload,

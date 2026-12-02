@@ -1,7 +1,3 @@
-/**
- * Account groundingEligible status seam (#97).
- */
-
 import { createCredentialStore } from '@moko/agent-auth'
 import type { AuthCredentialStore } from '@moko/agent-auth'
 import type { ProviderAccount } from '@moko/agent-contract'

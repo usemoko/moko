@@ -14,10 +14,6 @@ import {
 } from './focus-recap-helpers'
 import type { FocusPayload } from './focus-recap-helpers'
 
-/**
- * FocusRecap inspect-in-place and Discuss in chat (#91).
- */
-
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()

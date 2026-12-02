@@ -34,7 +34,6 @@ import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from '.
  * (empty path / null nextStep allowed).
  */
 
-/** System prompt for the draft-only call: plan fields, no desktop access. */
 const DRAFT_SYSTEM_PROMPT = [
   'You draft a learning Project plan for an adult learner.',
   'Call draft_project exactly once with a concise non-blank title, a clear goal,',
@@ -64,7 +63,6 @@ const DRAFT_PROJECT_PARAMETERS = {
   additionalProperties: false,
 } as const
 
-/** One completeSimple outcome for draft. */
 type DraftTurnResult = { ok: true; plan: ProjectDraftResultShape } | { ok: false; error: string }
 
 /**
@@ -126,13 +124,6 @@ async function runDraftTurn(
   return { ok: true, plan }
 }
 
-/**
- * Builds the Projects route handlers with session + learning store injected.
- *
- * @param session - provider session for draft turns.
- * @param learning - sidecar learning store.
- * @returns handler tuples for list/draft/create/update/delete/createChat.
- */
 function createProjectHandlers(session: AgentSession, learning: LearningStore) {
   return {
     list: factory.createHandlers((c) => {

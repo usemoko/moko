@@ -1,20 +1,8 @@
-/**
- * Incremental Server-Sent Events parser shared by the chat and login stream
- * consumers.
- */
-
-/** One parsed SSE frame. */
 interface SseEvent {
   event: string
   data: string
 }
 
-/**
- * Incremental SSE parser over a fetch-style Response body.
- *
- * @param {ReadableStream<Uint8Array>} body - the response body to parse.
- * @yields {SseEvent} each parsed SSE event, in arrival order.
- */
 async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator<SseEvent> {
   const reader = body.getReader()
   try {

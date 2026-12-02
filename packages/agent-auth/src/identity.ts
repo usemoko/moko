@@ -13,15 +13,6 @@ import { createHash } from 'node:crypto'
 
 import type { AuthCredential, OAuthCredential } from './types.js'
 
-/**
- * Providers whose identity is scoped by organization/workspace: one account
- * email can hold several subscriptions (e.g. a Team seat plus a personal
- * Max plan), so the org qualifier rides on the base identity. For Codex the
- * ChatGPT workspace (`chatgpt_account_id`) is the shared subscription pool
- * every member draws limits from — the account id alone cannot distinguish
- * workspace members — so the per-user identity is the email qualified by
- * the workspace.
- */
 const ORG_SCOPED_PROVIDERS: Record<string, true> = { anthropic: true, 'openai-codex': true }
 
 // The normalizers below are the lockstep contract between identity
@@ -40,34 +31,15 @@ function normalizeStoredEmail(email: string | null | undefined): string | undefi
   return normalized !== undefined && normalized.length > 0 ? normalized : undefined
 }
 
-/**
- * Trims and validates a stored identity key column value.
- *
- * @param {string | null | undefined} identityKey - the raw column value.
- * @returns {string | undefined} the trimmed key, or undefined when empty.
- */
 function normalizeIdentityKey(identityKey: string | null | undefined): string | undefined {
   const normalized = identityKey?.trim()
   return normalized !== undefined && normalized.length > 0 ? normalized : undefined
 }
 
-/**
- * First identifier carrying the given tag prefix, if any.
- *
- * @param {string[]} identifiers - tagged identifiers to search.
- * @param {string} tag - the prefix to match, e.g. `'email:'`.
- * @returns {string | undefined} the first matching identifier, if any.
- */
 function findIdentifier(identifiers: string[], tag: string): string | undefined {
   return identifiers.find((identifier) => identifier.startsWith(tag))
 }
 
-/**
- * Base-identity identifiers (email/account/project), excluding org tags.
- *
- * @param {string[]} identifiers - tagged identifiers to filter.
- * @returns {string[]} the base-identity subset, in input order.
- */
 function baseIdentifiers(identifiers: string[]): string[] {
   return identifiers.filter(
     (identifier) =>
@@ -77,13 +49,6 @@ function baseIdentifiers(identifiers: string[]): string[] {
   )
 }
 
-/**
- * Tagged identity identifiers extracted from an OAuth credential:
- * `email:` (lower-cased), `account:`, `project:`, `org:`.
- *
- * @param {OAuthCredential} credential - the credential to tag.
- * @returns {string[]} the deduplicated tagged identifiers.
- */
 function extractOAuthCredentialIdentifiers(credential: OAuthCredential): string[] {
   const candidates: [string, string | null | undefined][] = [
     ['account:', credential.accountId],
@@ -102,13 +67,6 @@ function extractOAuthCredentialIdentifiers(credential: OAuthCredential): string[
   return [...identifiers]
 }
 
-/**
- * Base identity (email ?? account ?? project) for an org-scoped provider.
- *
- * @param {string[]} identifiers - tagged identifiers of the credential.
- * @param {string | undefined} emailIdentifier - the precomputed `email:` identifier.
- * @returns {string | undefined} the base identity identifier, if any.
- */
 function resolveOrgScopedBaseIdentity(
   identifiers: string[],
   emailIdentifier?: string,
@@ -120,14 +78,6 @@ function resolveOrgScopedBaseIdentity(
   )
 }
 
-/**
- * Identity key for an org-scoped provider: the base identity qualified with
- * the org (`base|org:`), the org alone when no base exists, else undefined.
- *
- * @param {string[]} identifiers - tagged identifiers of the credential.
- * @param {string | undefined} emailIdentifier - the precomputed `email:` identifier.
- * @returns {string | undefined} the org-qualified identity key, if any.
- */
 function resolveOrgScopedIdentityKey(
   identifiers: string[],
   emailIdentifier?: string,
@@ -143,14 +93,6 @@ function resolveOrgScopedIdentityKey(
   return `${base}|${orgIdentifier}`
 }
 
-/**
- * Identity key for a plain provider: `account:` preferred over `email:` over
- * `project:`.
- *
- * @param {string[]} identifiers - tagged identifiers of the credential.
- * @param {string | undefined} emailIdentifier - the precomputed `email:` identifier.
- * @returns {string | undefined} the identity key, if any.
- */
 function resolveBaseIdentityKey(
   identifiers: string[],
   emailIdentifier?: string,
@@ -186,15 +128,6 @@ function resolveProviderCredentialIdentityKey(
   return resolveBaseIdentityKey(identifiers, emailIdentifier)
 }
 
-/**
- * Identity key of a credential: `email:<address>|org:<id>` for org-scoped
- * providers, `account:`/`email:`/`project:` otherwise; undefined for an API
- * key or an OAuth credential without any identity.
- *
- * @param {string} provider - the provider id.
- * @param {AuthCredential} credential - the credential to key.
- * @returns {string | undefined} the credential identity key, if any.
- */
 function resolveCredentialIdentityKey(
   provider: string,
   credential: AuthCredential,

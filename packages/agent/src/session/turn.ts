@@ -5,7 +5,6 @@ import { resolveChatModel } from './catalog.js'
 import { resolveSelection } from './selection.js'
 import type { SessionContext, TurnPreparation } from './types.js'
 
-// Swaps the credential into pi-ai's single slot for the next provider call.
 async function swapIntoSlot(
   ctx: SessionContext,
   provider: string,

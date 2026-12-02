@@ -18,14 +18,8 @@ import type { OAuthCredential, StoredAuthCredential } from './types.js'
  * pi's ephemeral slot still refreshed — and could hit a definitive failure
  * the durable path never saw. */
 const OAUTH_REFRESH_SKEW_MS = 5 * 60_000
-/** Provider refresh timeout, raced against the caller's AbortSignal. */
 const DEFAULT_OAUTH_REFRESH_TIMEOUT_MS = 10_000
 
-/**
- * Provider refresh dispatch seam (in moko: pi-ai's per-provider refresh).
- * Receives the full stored row so the dispatch can target the credential's
- * own provider.
- */
 type OAuthRefreshFn = (row: StoredAuthCredential, signal: AbortSignal) => Promise<OAuthCredential>
 
 interface OAuthRefresherOptions {
@@ -101,9 +95,6 @@ function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
   return linked
 }
 
-/**
- * Single-process OAuth refresher over the credential store.
- */
 class OAuthRefresher {
   readonly #store: AuthCredentialStore
   readonly #refresh: OAuthRefreshFn
@@ -114,15 +105,6 @@ class OAuthRefresher {
     this.#refresh = options.refresh
   }
 
-  /**
-   * Returns the credential unchanged while it outlives the refresh skew;
-   * otherwise refreshes it (single-flight per row id) and persists the
-   * merged result. A definitive failure soft-disables the row and rethrows.
-   *
-   * @param {StoredAuthCredential} row - the stored credential row.
-   * @param {RefreshOptions} [options] - signal / rejected access token.
-   * @returns {Promise<StoredAuthCredential>} the usable row.
-   */
   refreshIfNeeded(
     row: StoredAuthCredential,
     options?: RefreshOptions,
@@ -185,12 +167,6 @@ class OAuthRefresher {
     }
   }
 
-  /**
-   * The active OAuth row for a credential id, with its credential narrowed.
-   *
-   * @param {number} id - the credential row id.
-   * @returns {{ row: StoredAuthCredential; credential: OAuthCredential }} the active OAuth row.
-   */
   #requireOAuthRow(id: number): { row: StoredAuthCredential; credential: OAuthCredential } {
     const row = this.#store.listAuthCredentials().find((candidate) => candidate.id === id)
     if (row !== undefined && isOAuthCredential(row.credential)) {

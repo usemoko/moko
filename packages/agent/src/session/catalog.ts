@@ -6,13 +6,10 @@ import { type } from 'arktype'
 
 import type { ProviderModels, SessionContext } from './types.js'
 
-/** pi-ai provider id for the official OpenAI API (API key and Sign in with ChatGPT). */
 const OPENAI = 'openai'
 
-/** Official OpenAI model list endpoint used for Sign in with ChatGPT catalogs. */
 const OPENAI_MODELS_URL = 'https://api.openai.com/v1/models'
 
-/** Bound on each official `/v1/models` attempt (no hanging picker/default). */
 const OPENAI_MODELS_TIMEOUT_MS = 10_000
 
 /**
@@ -22,29 +19,18 @@ const OPENAI_MODELS_TIMEOUT_MS = 10_000
  */
 const CHAT_LATEST = 'chat-latest'
 
-/** Wire shape of one official `/v1/models` row (id is the only field we need). */
 const OfficialModel = type({ id: 'string' })
 
-/** Wire shape of OpenAI's list-models payload; unknown fields are ignored. */
 const OfficialModelsResponse = type({ data: OfficialModel.array() })
 
-/** Whether this row is a Sign in with ChatGPT (openai OAuth) account. */
 function isSiwcRow(row: StoredAuthCredential): boolean {
   return row.provider === OPENAI && row.credential.type === 'oauth'
 }
 
-/**
- * Display name for a catalog id: pi's static metadata when present, else the
- * slug itself (unknown SIWC-only models have no static name).
- */
 function modelDisplayName(ctx: SessionContext, id: string): string {
   return ctx.models.getModel(OPENAI, id)?.name ?? id
 }
 
-/**
- * Parse and validate an official `/v1/models` JSON body at the trust boundary.
- * Rejects malformed payloads; keeps every id the account returned.
- */
 function parseOfficialModels(ctx: SessionContext, body: unknown): ModelOption[] {
   const parsed = OfficialModelsResponse(body)
   if (parsed instanceof type.errors) {
@@ -106,9 +92,6 @@ function resolveChatModel(
   return ctx.models.getModel(row.provider, modelId)
 }
 
-/**
- * One bounded GET of the official model list under a bearer access token.
- */
 function fetchOfficialModels(access: string): Promise<Response> {
   return fetch(OPENAI_MODELS_URL, {
     headers: { Authorization: `Bearer ${access}` },
@@ -116,7 +99,6 @@ function fetchOfficialModels(access: string): Promise<Response> {
   })
 }
 
-/** The OAuth access token on a refreshed SIWC row, or throw. */
 function siwcAccessToken(credential: StoredAuthCredential['credential']): string {
   if (credential.type !== 'oauth' || typeof credential.access !== 'string' || !credential.access) {
     throw new Error('Sign in with ChatGPT account has no access token')
@@ -124,15 +106,6 @@ function siwcAccessToken(credential: StoredAuthCredential['credential']): string
   return credential.access
 }
 
-/**
- * Fetches the Sign in with ChatGPT account's accessible catalog via the
- * official OpenAI `/v1/models` endpoint using that account's current access
- * token (refreshed first). A single 401 retries once after
- * `refreshIfNeeded(..., { rejectedAccess })` so a revoked token still inside
- * local expiry is forced through the durable refresher (and #101 re-login on
- * definitive failure) instead of stranding the chat on no-selection. Never
- * falls back to pi's static openai list; no retry loop beyond that one 401.
- */
 async function fetchSiwcModels(
   ctx: SessionContext,
   row: StoredAuthCredential,
@@ -141,7 +114,6 @@ async function fetchSiwcModels(
   let access = siwcAccessToken(current.credential)
   let response = await fetchOfficialModels(access)
   if (response.status === 401) {
-    // Access rejected while local expiry still looked valid: force refresh.
     current = await ctx.refresher.refreshIfNeeded(current, { rejectedAccess: access })
     access = siwcAccessToken(current.credential)
     response = await fetchOfficialModels(access)
@@ -152,10 +124,6 @@ async function fetchSiwcModels(
   return parseOfficialModels(ctx, await response.json())
 }
 
-/**
- * Models the picker and selection logic may offer for this account row.
- * SIWC: live official catalog for that credential only. Others: pi static list.
- */
 async function modelsForAccount(
   ctx: SessionContext,
   row: StoredAuthCredential,
@@ -166,11 +134,6 @@ async function modelsForAccount(
   return ctx.models.getModels(row.provider).map((model) => ({ id: model.id, name: model.name }))
 }
 
-/**
- * Default model id for an account's catalog: SIWC skips `chat-latest` and
- * takes the first remaining id (undefined when the catalog is empty or only
- * `chat-latest`); every other account takes the provider catalog's first id.
- */
 function defaultModelId(
   row: StoredAuthCredential,
   models: readonly { id: string }[],
@@ -205,7 +168,6 @@ async function staticCatalogEntry(
   }
 }
 
-// One SIWC account-scoped catalog entry (optional `account` on ProviderModels).
 async function siwcCatalogEntry(
   ctx: SessionContext,
   row: StoredAuthCredential,
@@ -225,8 +187,6 @@ async function siwcCatalogEntry(
   }
 }
 
-// Catalog entries for one provider: account-scoped SIWC rows first, then a
-// single provider-wide entry when any non-SIWC account remains (API key).
 async function catalogForProvider(
   ctx: SessionContext,
   provider: string,
@@ -250,12 +210,6 @@ async function catalogForProvider(
   return entries
 }
 
-/**
- * The picker catalog: provider-wide entries for non-SIWC accounts (API key
- * and other providers), and one account-scoped entry per Sign in with ChatGPT
- * account from that account's official `/v1/models` list. Providers are
- * independent, so lookups run in parallel; Promise.all preserves provider order.
- */
 async function listAvailableModels(ctx: SessionContext): Promise<ProviderModels[]> {
   const providers = [
     ...new Set(ctx.credentialStore.listAuthCredentials().map((row) => row.provider)),

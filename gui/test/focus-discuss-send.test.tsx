@@ -14,11 +14,6 @@ import {
   WIRE_NULL,
 } from './focus-recap-helpers'
 
-/**
- * Chat Discuss in chat (#91): attach without auto-send; carry reference on
- * manual Send only.
- */
-
 const ACCOUNT = {
   provider: 'anthropic',
   type: 'oauth' as const,

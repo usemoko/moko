@@ -1,8 +1,3 @@
-/**
- * Grounded Project turn gates (#97): confirmation-required, unavailable,
- * general-help, confirmed excerpts, and unknown-project confirm 404.
- */
-
 import { randomUUID } from 'node:crypto'
 
 import type { ProviderAccount } from '@moko/agent-contract'

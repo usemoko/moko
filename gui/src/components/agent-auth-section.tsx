@@ -25,15 +25,6 @@ import { useAgentAuthSnapshot } from './use-agent-auth/snapshot'
  * the addable provider set comes from the sidecar's /auth/providers.
  */
 
-/**
- * Signed-in state: every account with a per-account remove button, plus the
- * add-account controls.
- *
- * @param {object} props - the panel props.
- * @param {ProviderAccount[]} props.accounts - the signed-in accounts.
- * @param {ProviderDescriptor[]} [props.providers] - the addable providers.
- * @returns {React.JSX.Element} the logged-in panel.
- */
 function LoggedInPanel({
   accounts,
   providers,
@@ -166,14 +157,6 @@ function LoggingInPanel({ auth, pasteInput, onPasteInputChange }: PasteFormProps
   )
 }
 
-/**
- * The forwarded login-method select (e.g. browser vs device code): each
- * option is a button whose id answers the flow's pending prompt.
- *
- * @param {object} props - the select props.
- * @param {AgentAuthState} props.auth - the auth state holding the select.
- * @returns {React.JSX.Element} the select prompt.
- */
 function LoginMethodSelect({ auth }: { auth: AgentAuthState }) {
   return (
     <div>
@@ -229,11 +212,6 @@ function ReLoginPanel({ accounts }: { accounts: AgentAuthState['reLogin'] }) {
   )
 }
 
-/**
- * Renders the provider account auth panel for the current auth state.
- *
- * @returns {React.JSX.Element} the auth panel.
- */
 export function AgentAuthSection() {
   const auth = useAgentAuthSnapshot()
   const [pasteInput, setPasteInput] = useState('')

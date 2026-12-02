@@ -5,10 +5,8 @@ import { accountKeyOf, findAccountRow, stillActive } from './accounts.js'
 import { defaultModelId, isSiwcRow, modelsForAccount, resolveChatModel } from './catalog.js'
 import type { ActiveModelSelection, ResolvedSelection, SessionContext } from './types.js'
 
-/** Outcome of one selection resolve (status + turn share this path). */
 type SelectionResolve =
   | { status: 'resolved'; value: ResolvedSelection }
-  /** SIWC catalog probe failed temporarily; account still active. */
   | { status: 'catalog-unavailable' }
   | { status: 'none' }
 
@@ -152,7 +150,6 @@ async function getActiveSelection(ctx: SessionContext): Promise<ActiveModelSelec
   return resolved.status === 'resolved' ? resolved.value.selection : undefined
 }
 
-// Validate and persist the active model selection against the account's catalog.
 async function setActiveSelection(
   ctx: SessionContext,
   selection: ActiveModelSelection,

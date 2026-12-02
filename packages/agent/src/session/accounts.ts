@@ -67,7 +67,6 @@ function toProviderAccount(
   }
 }
 
-// The active account row for a public account key.
 function findAccountRow(
   ctx: SessionContext,
   provider: string,
@@ -130,7 +129,6 @@ async function fallbackSelection(
   return { provider: row.provider, account: accountKeyOf(row), model }
 }
 
-// Active (not disabled) provider accounts, secret-free.
 function listAccounts(ctx: SessionContext): Promise<ProviderAccount[]> {
   return Promise.resolve(
     ctx.credentialStore
@@ -168,8 +166,6 @@ async function rehomeSelection(
   }
 }
 
-// After an account removal: drops pi-ai's slot copy for the provider when
-// no rows remain, else swaps the first remaining row's credential in.
 async function syncSlotAfterRemoval(ctx: SessionContext, provider: string): Promise<void> {
   const [first] = ctx.credentialStore.listAuthCredentials(provider)
   await (first

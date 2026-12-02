@@ -5,12 +5,6 @@ import { refreshAgentAuth } from '../src/lib/agent-auth'
 import { setAgentAuthState } from '../src/lib/agent-auth/state'
 import { Chat } from '../src/routes/chat'
 
-/**
- * Chat sidebar component seam (ticket #85): stub the typed `hc` client at
- * global `fetch` (auth bootstrap + /chats + optional /chat) and exercise
- * create / open / confirmed-delete against the exported Chat route UI.
- */
-
 const CHAT_A = '550e8400-e29b-41d4-a716-446655440000'
 const CHAT_B = '550e8400-e29b-41d4-a716-446655440001'
 const CREATED_AT = 1_700_000_000_000
@@ -92,12 +86,7 @@ function installSidecar(options?: {
   reLogin?: Array<{ provider: string; cause: string; email?: string; orgName?: string }>
   selection?: typeof SELECTION | null
   chats?: ChatRow[]
-  /** Chat ids whose GET detail fails with 404 even when listed. */
   failGetIds?: string[]
-  /**
-   * Optional /chat POST body factory. Default is an immediate terminal done.
-   * Return a Response (e.g. delayed SSE) to control stream timing.
-   */
   chatResponse?: (body: unknown) => Response | Promise<Response>
 }) {
   const accounts = options?.accounts ?? [ACCOUNT]
@@ -150,7 +139,6 @@ function installSidecar(options?: {
 
     if (path === '/chats' && method === 'POST') {
       posts.push({ method, path, body: parsed })
-      // Empty wire title: UI should fall back to "Untitled chat".
       const created: ChatRow = {
         id: CHAT_B,
         title: '',
@@ -481,15 +469,12 @@ describe('Chat sidebar', () => {
     const turnAlert = alerts.find((node) => node.textContent?.includes('provider blew up'))
     expect(crudAlert).toBeTruthy()
     expect(turnAlert).toBeTruthy()
-    // Navigation CRUD error is its own alert with no Retry control.
     expect(within(crudAlert!).queryByRole('button', { name: 'Retry' })).toBeNull()
-    // Prior turn failure keeps Retry attributable to that message only.
     expect(within(turnAlert!).getByRole('button', { name: 'Retry' })).toBeTruthy()
     expect(
       stub.posts.filter((entry) => entry.path === '/chat' && entry.method === 'POST'),
     ).toHaveLength(chatPostsBeforeOpen)
 
-    // Still on the original chat; open did not switch selection.
     expect(
       within(sidebar).getByRole('button', { name: 'Planning notes' }).getAttribute('aria-current'),
     ).toBe('true')
@@ -540,7 +525,6 @@ describe('Chat auth re-login prompt', () => {
       expect(screen.getByText('History is sidecar-owned.')).toBeTruthy()
     })
 
-    // No provider account/selection: composer is omitted entirely (not merely disabled).
     expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
     expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull()
   })

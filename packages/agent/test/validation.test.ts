@@ -29,14 +29,12 @@ import type { SseEvent } from './sse'
 
 afterEach(cleanupAccountsTempStore)
 
-// A fresh temp store plus an app with remote calls stubbed to fail.
 async function isolatedApp(): Promise<AgentApp> {
   await freshTempStore()
   stubFetchToFail()
   return createAgentServer()
 }
 
-// POSTs a raw, not-necessarily-parseable body as application/json.
 function postRaw(app: AgentApp, path: string, body: string): Promise<Response> {
   return app.request(`http://127.0.0.1${path}`, {
     method: 'POST',
@@ -45,7 +43,6 @@ function postRaw(app: AgentApp, path: string, body: string): Promise<Response> {
   })
 }
 
-// Asserts the 400 contract without pinning the exact validation wording.
 async function expectBadRequest(response: Response): Promise<void> {
   expect(response.status).toBe(400)
   const body: unknown = await response.json()
@@ -59,16 +56,11 @@ async function expectBadRequest(response: Response): Promise<void> {
   }
 }
 
-// Captures the full /auth/status payload (accounts, re-login state, active
-// selection) through the HTTP seam for before/after comparisons.
 async function captureStatus(app: AgentApp): Promise<unknown> {
   const response = await app.request('http://127.0.0.1/auth/status')
   return response.json()
 }
 
-// Terminal login cancellation: an `error` SSE event with a non-empty
-// message, then the stream closes. The exact wording is incidental
-// ('Login cancelled' today), so only the terminal shape is pinned.
 async function expectTerminalCancel(events: AsyncGenerator<SseEvent>): Promise<void> {
   const error = await expectEvent(events, 'error')
   const { message } = JSON.parse(error.data) as { message: string }
@@ -101,7 +93,6 @@ describe('POST /auth/logout side effects', () => {
     const { app } = await appWithMockedLogin()
     await loginToDone(app)
 
-    // A second login stays in flight (token exchange never settles).
     mockUnsettledTokenExchange()
     const pending = await startLoginStream(app)
     expect(pending.response.status).toBe(200)
@@ -114,9 +105,6 @@ describe('POST /auth/logout side effects', () => {
     const rejected = await postRaw(app, '/auth/logout', '{unclosed')
     await expectBadRequest(rejected)
 
-    // Neither side effect happened: accounts, re-login state, and the
-    // active selection are unchanged, and the pending login still accepts
-    // its select answer.
     expect(await captureStatus(app)).toEqual(before)
     const answer = await postJson(app, '/auth/login/select', { option: 'browser' })
     expect(answer.status).toBe(204)
@@ -216,7 +204,6 @@ describe('POST /auth/login answers', () => {
       { id: 'copy_code', label: 'Copy code login (headless)' },
     ])
 
-    // The pending select still accepts a valid answer.
     const answer = await postJson(app, '/auth/login/select', { option: 'browser' })
     expect(answer.status).toBe(204)
     await expectEvent(stream.events, 'auth_url')
@@ -243,7 +230,6 @@ describe('POST /auth/accounts/delete and /auth/selection request shape', () => {
       }),
     )
 
-    // Nothing was deleted and no selection was set.
     expect(await captureStatus(app)).toEqual(before)
   })
 })

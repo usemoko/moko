@@ -1,11 +1,3 @@
-/**
- * Kimi device-code login at the sidecar HTTP seam (spec #21, ticket #28):
- * the RFC 8628 user code + verification URI stream with account-id capture
- * from the access token claims, and the edge cases — cancellable poll,
- * fingerprint headers with a persisted device id, and the
- * unknown-provider rejection — all with Kimi's endpoints mocked.
- */
-
 import { describe, expect, it } from 'vite-plus/test'
 
 import { createAgentServer } from '../src/index'
@@ -41,8 +33,6 @@ describe('kimi device-code login', () => {
     await expectDeviceCode(events)
     await expectKimiLoginAccount(app, events, 'oauth')
 
-    // The vendored fingerprint headers ride on every Kimi auth request,
-    // and the device id in the headers is the persisted one.
     await expectFingerprintedDeviceLogin(calls)
   })
 

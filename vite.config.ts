@@ -34,7 +34,6 @@ export default defineConfig({
       },
     },
   },
-  // Keep vitest from descending into nix flake inputs and agent cache.
   test: {
     exclude: [
       '**/node_modules/**',

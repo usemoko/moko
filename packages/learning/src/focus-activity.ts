@@ -1,6 +1,3 @@
-/**
- * Local activity summary + next-step kind priority for Standalone Focus (#90).
- */
 import type { FocusActivity, FocusNextStepKind } from '@moko/agent-contract/focus'
 
 import { JSON_NULL } from './focus-json.js'
@@ -38,11 +35,6 @@ interface MessageEvidenceRow {
   created_at: number
 }
 
-/**
- * @param {MessageEvidenceRow[]} messages - chat messages
- * @param {RegExp} pattern - user-text pattern
- * @returns {MessageEvidenceRow | undefined} latest matching user message
- */
 function latestMatchingUser(
   messages: MessageEvidenceRow[],
   pattern: RegExp,
@@ -55,32 +47,15 @@ function latestMatchingUser(
   }
 }
 
-/**
- * @param {MessageEvidenceRow[]} messages - chat messages
- * @returns {boolean} self-report present
- */
 function hasSelfReport(messages: MessageEvidenceRow[]): boolean {
   return messages.some((message) => message.role === 'user' && SELF_REPORT.test(message.text))
 }
 
-/**
- * @param {MessageEvidenceRow[]} messages - ordered messages
- * @param {MessageEvidenceRow} anchor - matched user message
- * @returns {boolean} true when a later array element is a user message
- */
 function hasLaterUserMessage(messages: MessageEvidenceRow[], anchor: MessageEvidenceRow): boolean {
   const index = messages.indexOf(anchor)
   return index !== -1 && messages.slice(index + 1).some((message) => message.role === 'user')
 }
 
-/**
- * Unfulfilled explicit next-step / practice request only.
- * Later user turns supersede the request; a problem at/after it fulfills practice asks.
- *
- * @param {MessageEvidenceRow[]} messages - chat messages
- * @param {PracticeEvidenceRow[]} [problems] - problems in the chat
- * @returns {boolean} current unfulfilled explicit request
- */
 function hasExplicitRequest(
   messages: MessageEvidenceRow[],
   problems?: PracticeEvidenceRow[],
@@ -95,14 +70,6 @@ function hasExplicitRequest(
   return true
 }
 
-/**
- * Current sticking point only: latest help request not superseded or fulfilled
- * by a later problem, or assisted classification on the latest attempt.
- *
- * @param {MessageEvidenceRow[]} messages - messages
- * @param {PracticeEvidenceRow[]} problems - problems
- * @returns {boolean} current sticking point
- */
 function hasStickingPoint(
   messages: MessageEvidenceRow[],
   problems: PracticeEvidenceRow[],
@@ -117,18 +84,10 @@ function hasStickingPoint(
   return !problems.some((problem) => problem.created_at > stuck.created_at)
 }
 
-/**
- * @param {PracticeEvidenceRow | undefined} problem - latest
- * @returns {boolean} open hidden solution
- */
 function unfinishedHidden(problem: PracticeEvidenceRow | undefined): boolean {
   return problem !== undefined && (problem.status === 'active' || problem.status === 'left')
 }
 
-/**
- * @param {PracticeEvidenceRow[]} problems - problems
- * @returns {boolean} independent success
- */
 function independentSuccess(problems: PracticeEvidenceRow[]): boolean {
   for (let i = problems.length - 1; i >= 0; i -= 1) {
     const problem = problems[i]
@@ -139,12 +98,6 @@ function independentSuccess(problems: PracticeEvidenceRow[]): boolean {
   return false
 }
 
-/**
- * Priority after grounded: explicit → sticking → resume → fresh → continue.
- *
- * @param {object} input - chat + evidence
- * @returns {FocusNextStepKind} required kind when grounded
- */
 function groundedNextStepKind(input: {
   chat: ChatScopeRow
   messages: MessageEvidenceRow[]
@@ -185,20 +138,11 @@ function requiredNextStepKind(
   return groundedNextStepKind({ chat, messages, problems })
 }
 
-/**
- * @param {string} text - source
- * @param {number} [max] - max length
- * @returns {string} truncated
- */
 function truncate(text: string, max = 160): string {
   const single = text.replaceAll(/\s+/gu, ' ').trim()
   return single.length <= max ? single : `${single.slice(0, max - 1)}…`
 }
 
-/**
- * @param {PracticeEvidenceRow} latest - latest problem
- * @returns {FocusActivity | undefined} activity
- */
 function activityFromProblem(latest: PracticeEvidenceRow): FocusActivity | undefined {
   const createdAt = latest.created_at
   switch (latest.status) {
@@ -236,12 +180,6 @@ function activityFromProblem(latest: PracticeEvidenceRow): FocusActivity | undef
   }
 }
 
-/**
- * @param {ChatScopeRow} chat - chat row
- * @param {MessageEvidenceRow[]} messages - messages
- * @param {PracticeEvidenceRow[]} problems - problems
- * @returns {FocusActivity} local activity summary
- */
 function deriveActivity(
   chat: ChatScopeRow,
   messages: MessageEvidenceRow[],

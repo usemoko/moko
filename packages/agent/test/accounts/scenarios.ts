@@ -1,8 +1,3 @@
-/**
- * Scenario-level drivers and assertions for the accounts seam suites, on
- * top of accounts-harness.ts's mocked-Anthropic login flows.
- */
-
 import { expect } from 'vite-plus/test'
 
 import { createAgentServer } from '../../src/index'
@@ -27,14 +22,12 @@ interface MockedApp {
   identity: LoginIdentity
 }
 
-// Fresh temp store plus a fetch stub that fails on any network access.
 async function isolatedAppSetup(): Promise<AgentApp> {
   await freshTempStore()
   stubFetchToFail()
   return createAgentServer()
 }
 
-// Fresh temp store + mocked Anthropic API + app, as one OAuth setup.
 async function setupMockedApp(email: string): Promise<MockedApp> {
   await freshTempStore()
   const identity = { email, rotated: false }
@@ -43,7 +36,6 @@ async function setupMockedApp(email: string): Promise<MockedApp> {
   return { app, calls, identity }
 }
 
-// Points the mock at `email` and drives one Anthropic login for it.
 function loginAs(
   app: AgentApp,
   identity: LoginIdentity,
@@ -53,7 +45,6 @@ function loginAs(
   return loginAnthropic(app, anthropicAccount(email))
 }
 
-// Logs in `email` and immediately makes it the active selection.
 async function loginAsSelected(
   app: AgentApp,
   identity: LoginIdentity,
@@ -64,8 +55,6 @@ async function loginAsSelected(
   return account
 }
 
-// Re-authenticates `email` with rotated tokens, expecting the account row
-// to come back identical to `expected`.
 async function rotateAndRelogin(
   app: AgentApp,
   identity: LoginIdentity,
@@ -78,7 +67,6 @@ async function rotateAndRelogin(
   return again
 }
 
-// Makes `account` the active selection, expecting the 204 ack.
 async function selectAccount(app: AgentApp, account: Record<string, unknown>): Promise<void> {
   const select = await postJson(app, '/auth/selection', {
     provider: 'anthropic',
@@ -88,7 +76,6 @@ async function selectAccount(app: AgentApp, account: Record<string, unknown>): P
   expect(select.status).toBe(204)
 }
 
-// Deletes an account, expecting the given status.
 async function deleteAccount(
   app: AgentApp,
   target: { provider: string; account: string; status: number },
@@ -97,7 +84,6 @@ async function deleteAccount(
   expect(removed.status).toBe(target.status)
 }
 
-// Deletes an account then expects the remaining listing + selection.
 async function deleteAndExpectAccounts(
   app: AgentApp,
   target: { provider: string; account: string; status: number },
@@ -107,7 +93,6 @@ async function deleteAndExpectAccounts(
   await expectAccounts(app, listing.remaining, listing.selection)
 }
 
-// One chat turn on `account`, asserting the canned reply and wire details.
 async function expectChatOnAccount(
   app: AgentApp,
   calls: ApiCalls,
@@ -126,13 +111,11 @@ async function expectChatOnAccount(
   expect(calls.chatBodies[0]).toMatchObject({ model: CHAT_MODEL })
 }
 
-// Posts one chat turn, expecting the signed-out 401.
 async function expectChatSignedOut(app: AgentApp): Promise<void> {
   const chat = await postChat(app, 'Hi')
   expect(chat.status).toBe(401)
 }
 
-// Reads GET /auth/status and asserts accounts + selection.
 async function expectStatus(
   app: AgentApp,
   accounts: Record<string, unknown>[],
@@ -147,8 +130,6 @@ async function expectStatus(
   expect(body.selection).toMatchObject(selection)
 }
 
-// Removes the selected `grace` account and expects the selection re-homed
-// to the remaining same-provider `ada`.
 async function expectSelectedRemovalReselectsSameProvider(
   app: AgentApp,
   ada: Record<string, unknown>,
@@ -164,8 +145,6 @@ async function expectSelectedRemovalReselectsSameProvider(
   )
 }
 
-// Removes the provider's last account (`ada`) and expects the selection to
-// fall back across providers to the remaining OpenAI API-key account.
 async function expectProviderRemovalFallsBack(
   app: AgentApp,
   ada: Record<string, unknown>,
@@ -176,7 +155,6 @@ async function expectProviderRemovalFallsBack(
   return openai
 }
 
-// Removes the final account and expects an empty listing plus signed-out chat.
 async function expectFinalRemovalSignsOut(
   app: AgentApp,
   openai: Record<string, unknown>,
@@ -186,7 +164,6 @@ async function expectFinalRemovalSignsOut(
   await expectChatSignedOut(app)
 }
 
-// Expects the provider's catalog to list `model` (and be non-empty).
 async function expectCatalogHasModel(
   app: AgentApp,
   provider: string,
@@ -201,13 +178,11 @@ async function expectCatalogHasModel(
   expect(entries?.map((entry) => entry.id)).toContain(model)
 }
 
-// Expects the raw secret to appear nowhere on the status surface.
 async function expectSecretAbsent(app: AgentApp, secret: string): Promise<void> {
   const status = await app.request('http://127.0.0.1/auth/status')
   expect(JSON.stringify(await status.json())).not.toContain(secret)
 }
 
-// Expects the /auth/providers catalog to report the given auth types.
 async function expectProviderAuthTypes(
   app: AgentApp,
   expected: Record<string, string[]>,
@@ -220,7 +195,6 @@ async function expectProviderAuthTypes(
   }
 }
 
-// Opens a login stream, expecting the given failure status.
 async function expectLoginRejected(app: AgentApp, body: unknown, status: number): Promise<void> {
   const response = await app.request('http://127.0.0.1/auth/login', {
     method: 'POST',

@@ -7,11 +7,6 @@ import { refreshAgentAuth } from '../src/lib/agent-auth'
 import { setAgentAuthState } from '../src/lib/agent-auth/state'
 import { Chat } from '../src/routes/chat'
 
-/**
- * Practice Focus (ticket #87): component callbacks plus one Chat+fetch
- * reachability path (Practice opens Focus; leave/resume via practice HTTP).
- */
-
 afterEach(() => {
   cleanup()
 })
@@ -317,7 +312,6 @@ describe('PracticeFocus left / revealed / submitted', () => {
 
     expect(screen.getByText('Independent attempt')).toBeTruthy()
     expect(screen.getByRole('region', { name: 'Solution' })).toBeTruthy()
-    // Feedback lives in chat, not a second Focus copy.
     expect(screen.queryByText('Solid quorum reasoning.')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Submit response' })).toBeNull()
 
@@ -518,7 +512,6 @@ describe('Chat practice Focus reachability', () => {
       expect(practicePosts).toContainEqual({ action: 'leave', draft: 'saved for later' })
     })
 
-    // Leave closes Focus; Resume practice re-opens left surface without solution.
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Resume practice' })).toBeTruthy()
     })

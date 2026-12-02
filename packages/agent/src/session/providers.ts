@@ -2,12 +2,6 @@ import type { Models, MutableModels } from '@earendil-works/pi-ai'
 
 import { PROVIDER_FACTORIES } from '../provider/registry.js'
 
-/**
- * Registers every supported provider on the pi Models collection.
- *
- * @param {MutableModels} models - the pi Models collection.
- * @returns {void}
- */
 function registerProviders(models: MutableModels): void {
   for (const factory of PROVIDER_FACTORIES) {
     models.setProvider(factory())

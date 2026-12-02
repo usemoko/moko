@@ -1,8 +1,3 @@
-/**
- * API-key provider seam tests (spec #21, ticket #29) — see
- * accounts-harness.ts for the shared temp-store setup.
- */
-
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 
 import { createAgentServer } from '../src/index'
@@ -24,10 +19,8 @@ describe('API-key providers', () => {
 
     const account = await loginApiKey(app, 'openai', 'sk-test-openai-key')
 
-    // The picker catalog now includes the provider's models.
     await expectCatalogHasModel(app, 'openai', 'gpt-4.1')
 
-    // The raw key never appears on any status surface.
     await expectSecretAbsent(app, 'sk-test-openai-key')
     expect(account).toEqual({
       provider: 'openai',
@@ -41,9 +34,6 @@ describe('API-key providers', () => {
     const app = await isolatedAppSetup()
     const account = await loginApiKey(app, 'openai', 'sk-test-openai-key')
 
-    // Simulate a sidecar restart: a brand-new app over the same credential
-    // store file still lists the account, resolves the single-account
-    // default selection (#26), and serves the unlocked catalog.
     const restarted = createAgentServer()
     await expectAccounts(restarted, [account], {
       provider: 'openai',

@@ -1,7 +1,3 @@
-/**
- * Grounding eligibility predicate and excerpt selector (#97 wave 1).
- */
-
 import { selectGroundingExcerpts } from '@moko/learning/grounding'
 import type { StoredSourcePassage } from '@moko/learning/grounding'
 import { describe, expect, it } from 'vite-plus/test'

@@ -10,7 +10,6 @@ import type { PracticeProblem, Project } from '@moko/agent-contract'
 
 import type { ReuseAttempt } from './reuse.js'
 
-/** Modes the chat turn runner uses to restrict learning tools. */
 type TeachingTurnMode = 'normal' | 'problem' | 'feedback' | 'help'
 
 /**
@@ -40,7 +39,6 @@ Tools and boundaries
 - Prefer tools over freeform text when recording a check question, proposing a problem, giving attempt feedback, or helping on an unfinished practice problem.
 - Do not reveal hidden solutions, unaccepted hint text, tool argument payloads, or internal ids the learner did not need.`
 
-/** Explicit whole-turn skip phrases for a pending check (not wrong answers). */
 function isCheckSkipText(text: string): boolean {
   const normalized = text
     .trim()
@@ -77,44 +75,34 @@ function requestsPracticeProblem(text: string): boolean {
   if (t.length === 0) {
     return false
   }
-  // Optional topic tail after the request.
   const topic = '(?:\\s+(?:about|on|for|regarding)\\s+.+)?'
   const please = '(?:please\\s+)?'
   const patterns = [
-    // "give me a problem", "please give me another practice problem about X"
     new RegExp(
       `^${please}give me (?:a |another |one more )?(?:fresh |new )?(?:practice )?problem${topic}$`,
       'u',
     ),
-    // "can/could/may I get/have/try a problem"
     new RegExp(
       `^(?:can|could|may) i (?:please )?(?:get|have|try|do) (?:a |another )?(?:fresh |new )?(?:practice )?problem${topic}$`,
       'u',
     ),
-    // "I want/need a problem"
     new RegExp(
       `^i (?:want|need) (?:a |another )?(?:fresh |new )?(?:practice )?problem${topic}$`,
       'u',
     ),
-    // "I'd like a problem"
     new RegExp(
       `^i(?:'|’)?d like (?:a |another )?(?:fresh |new )?(?:practice )?problem${topic}$`,
       'u',
     ),
-    // "let's try a problem" / "please start a practice problem"
     new RegExp(
       `^(?:let(?:'|’)?s|please) (?:do|try|start) (?:a |another )?(?:practice )?problem${topic}$`,
       'u',
     ),
-    // bare "practice" / "practice problem please"
     new RegExp(`^practice(?: problem)?(?: please)?${topic}$`, 'u'),
   ]
   return patterns.some((re) => re.test(t))
 }
 
-/**
- * Whether an existing problem still blocks opening a fresh one (active/left).
- */
 function hasUnfinishedPractice(problem: PracticeProblem | null | undefined): boolean {
   return (
     problem !== null &&
@@ -122,12 +110,6 @@ function hasUnfinishedPractice(problem: PracticeProblem | null | undefined): boo
     (problem.status === 'active' || problem.status === 'left')
   )
 }
-
-/**
- * Safe practice excerpt for the model: never includes a hidden solution or
- * unaccepted hint text. Accepted help (clarifications + accepted hints) is
- * included so later turns and feedback stay grounded.
- */
 
 function safePracticeExcerpt(
   problem: PracticeProblem | null | undefined,
@@ -173,20 +155,15 @@ function safePracticeExcerpt(
   return lines.join('\n')
 }
 
-/**
- * Builds the full system prompt for one turn, including optional context.
- */
 function buildTeachingSystemPrompt(input: {
   mode: TeachingTurnMode
   project?: Project | null
-  /** Standalone chat topic (title) when set and no Project is attached. */
   topic?: string
   practice?: PracticeProblem | null
   omitPracticeSolution?: boolean
   pendingCheck?: boolean
   skippedChecks?: number
   skipThisTurn?: boolean
-  /** Scope-level practice skip: suppress unprompted practice offers. */
   practiceSkipped?: boolean
   feedback?: {
     problemId: string
@@ -194,11 +171,6 @@ function buildTeachingSystemPrompt(input: {
     response: string
     solution: string
   }
-  /**
-   * Confirmed Project source excerpts for this turn (post grounding gate).
-   * Model must name source and page when relying on them. Passage id is for
-   * solutionPassageIds only — never surface ids to the learner.
-   */
   sourceExcerpts?: {
     id: string
     sourceName: string
@@ -206,10 +178,6 @@ function buildTeachingSystemPrompt(input: {
     page?: number
   }[]
   reusedAttempts?: readonly ReuseAttempt[]
-  /**
-   * Focus claim under discussion with server-resolved attempt projections (#91).
-   * Enables revise_focus after a successful challenge.
-   */
   discussion?: {
     claimText: string
     uncertain: boolean | undefined

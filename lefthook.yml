@@ -1,6 +1,3 @@
-# Lefthook configuration
-# https://github.com/evilmartians/lefthook
-
 pre-commit:
   parallel: true
   jobs:
@@ -9,3 +6,5 @@ pre-commit:
       stage_fixed: true
     - name: file-names
       run: pnpm run lint:filenames
+    - name: comments
+      run: pnpm run lint:comments

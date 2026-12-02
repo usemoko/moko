@@ -4,10 +4,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { loadProjectFocus, runProjectFocusRefresh } from './focus-recap-lib'
 
-/**
- * Load + refresh state for Project Focus recap UI (#93, #99).
- */
-
 interface Snapshot {
   forProjectId: string
   recap: ProjectFocusRecapData | undefined
@@ -48,10 +44,6 @@ async function loadSnapshot(projectId: string): Promise<Snapshot> {
   }
 }
 
-/**
- * @param {string} projectId - Project id
- * @returns {ProjectFocusRecapState} busy/error/recap plus refresh handler
- */
 function useProjectFocusRecap(projectId: string): ProjectFocusRecapState {
   const [snapshot, setSnapshot] = useState<Snapshot>(() => ({
     forProjectId: projectId,

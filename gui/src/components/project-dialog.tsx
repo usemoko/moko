@@ -44,7 +44,6 @@ function ProjectDialog({ project, includeFromChat, onClose, onDraft, onSave }: P
   const id = useId()
   const editing = project !== undefined
 
-  // Create starts on goal entry; edit opens on the plan fields.
   const [stage, setStage] = useState<'goal' | 'review'>(editing ? 'review' : 'goal')
   const [title, setTitle] = useState(project?.title ?? '')
   const [goal, setGoal] = useState(project?.goal ?? '')

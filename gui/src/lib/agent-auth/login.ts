@@ -24,30 +24,15 @@ import type { ProviderAccount } from './state'
 
 let loginAbort = undefined as AbortController | undefined
 
-/** Aborts the in-flight login stream, if any (idempotent, synchronous). */
 function abortPendingLogin(): void {
   loginAbort?.abort()
 }
 
-/** Terminal callbacks the login stream consumer drives. */
 interface LoginSink {
   resolve: (account: ProviderAccount) => void
   reject: (error: Error) => void
 }
 
-/**
- * Starts a provider login: the sidecar runs the provider's flow for the
- * auth type ('oauth' or 'api_key') and streams progress. The system browser
- * opens from the `auth_url` event; pasted input (OAuth code/redirect URL or
- * the API key) goes through `submitAgentPaste`. Resolves with the new
- * provider account on success; rejects with an Error on failure or cancel;
- * every rejection is converted to the `error` auth state (e.g. when the
- * sidecar is unreachable).
- *
- * @param {string} provider - the provider id to log in to.
- * @param {'oauth' | 'api_key'} authType - the login kind to run.
- * @returns {Promise<ProviderAccount>} the logged-in account.
- */
 function startAgentLogin(
   provider: string,
   authType: 'oauth' | 'api_key',
@@ -63,7 +48,6 @@ function startAgentLogin(
   return promise
 }
 
-/** Inputs driving the login stream lifecycle. */
 interface RunLoginOptions {
   abort: AbortController
   provider: string
@@ -200,31 +184,14 @@ function reportPastePrompt(data: PastePromptData): void {
   })
 }
 
-/**
- * Feeds pasted input (code or redirect URL) into the pending paste prompt.
- *
- * @param {string} input - the pasted authorization code or redirect URL.
- * @returns {Promise<void>}
- */
 async function submitAgentPaste(input: string): Promise<void> {
   await ensureOk(agentClient.auth.login.paste.$post({ json: { input } }))
 }
 
-/**
- * Answers the pending login-method select with the picked option id.
- *
- * @param {string} option - the option id (e.g. 'browser', 'device_code').
- * @returns {Promise<void>}
- */
 async function submitAgentLoginSelect(option: string): Promise<void> {
   await ensureOk(agentClient.auth.login.select.$post({ json: { option } }))
 }
 
-/**
- * Cancels an in-flight login (best effort).
- *
- * @returns {Promise<void>}
- */
 async function cancelAgentLogin(): Promise<void> {
   abortPendingLogin()
   await ensureOk(agentClient.auth.login.cancel.$post({ json: null })).catch(() => {})

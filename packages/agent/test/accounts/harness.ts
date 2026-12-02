@@ -30,7 +30,6 @@ const CHAT_MODEL = 'claude-fable-5'
 
 let temp = undefined as TempCredentialStore | undefined
 
-// Cleans up the temp store; register with afterEach in each suite.
 async function cleanupAccountsTempStore(): Promise<void> {
   vi.unstubAllGlobals()
   await temp?.cleanup()
@@ -53,19 +52,13 @@ function requestUrl(input: RequestInfo | URL): string {
   return rawUrl(input).split('?')[0]
 }
 
-/** Live controls for the mocked claude.ai / Anthropic endpoints. */
 interface LoginIdentity {
-  /** The identity (email) the next token exchange + bootstrap report. */
   email: string
-  /** Set to rotate the tokens reported for `email`. */
   rotated: boolean
 }
 
-/** Everything the mock observed, live. */
 interface ApiCalls {
-  /** Recorded messages endpoint Authorization headers. */
   readonly authorizations: string[]
-  /** Recorded chat request bodies. */
   readonly chatBodies: Record<string, unknown>[]
 }
 
@@ -74,15 +67,6 @@ function accessToken(identity: LoginIdentity): string {
   return `sk-ant-oat-${identity.email}${rotation}`
 }
 
-/**
- * Mocks globalThis.fetch so the Anthropic token, bootstrap-identity, and
- * messages endpoints are handled locally; every other URL fails the test.
- * Token/bootstrap answers follow `identity` (each login reports its own
- * account); messages replies succeed with a canned assistant reply.
- *
- * @param {LoginIdentity} identity - the live identity controls.
- * @returns {ApiCalls} the observed requests, live.
- */
 function mockAccountApi(identity: LoginIdentity): ApiCalls {
   const calls: ApiCalls = { authorizations: [], chatBodies: [] }
   vi.stubGlobal(
@@ -108,7 +92,6 @@ function mockAccountApi(identity: LoginIdentity): ApiCalls {
   return calls
 }
 
-// Stubs fetch so any network access fails the test.
 function stubFetchToFail(): void {
   vi.stubGlobal(
     'fetch',
@@ -118,7 +101,6 @@ function stubFetchToFail(): void {
   )
 }
 
-// The account shape a login with the given email produces.
 function anthropicAccount(email: string): Record<string, unknown> {
   return {
     provider: 'anthropic',
@@ -129,7 +111,6 @@ function anthropicAccount(email: string): Record<string, unknown> {
   }
 }
 
-// Opens POST /auth/login with a JSON body and the parsed event stream.
 async function startJsonLoginStream(
   app: AgentApp,
   body: unknown,
@@ -145,7 +126,6 @@ async function startJsonLoginStream(
   return { response, events: readSse(response.body as ReadableStream<Uint8Array>) }
 }
 
-// Drives one mocked Anthropic paste login through to its done account.
 async function loginAnthropic(
   app: AgentApp,
   expected: Record<string, unknown>,
@@ -159,12 +139,10 @@ async function loginAnthropic(
   return expectDoneAccount(stream.events, expected)
 }
 
-// The non-secret public fingerprint the sidecar derives from an API key.
 function keyFingerprint(key: string): string {
   return `key:${createHash('sha256').update(key).digest('hex').slice(0, 16)}`
 }
 
-// Drives one API-key login through the paste prompt to its done account.
 async function loginApiKey(
   app: AgentApp,
   provider: string,

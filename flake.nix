@@ -36,7 +36,6 @@
 
         inherit (pkgs) lib stdenv;
 
-        # Tauri 2 on Linux links against WebKitGTK/GTK3 via pkg-config.
         linuxNativeDeps = with pkgs; [
           at-spi2-atk
           atkmm
@@ -51,13 +50,8 @@
           webkitgtk_4_1
         ];
 
-        # GLib/GTK find schemas and TLS modules through the environment, not
-        # rpath; without these the dev binary starts but WebKit can't do
-        # HTTPS and GTK warns about missing gsettings schemas.
         linuxHook = ''
           export GIO_EXTRA_MODULES="${pkgs.glib-networking}/lib/gio/modules''${GIO_EXTRA_MODULES:+:$GIO_EXTRA_MODULES}"
-          # nixpkgs' webkitgtk renders a blank window under the DMA-BUF
-          # renderer on many Nvidia/Wayland setups; software path is safe.
           export WEBKIT_DISABLE_DMABUF_RENDERER=1
           export XDG_DATA_DIRS="${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}:${pkgs.gtk3}/share/gsettings-schemas/${pkgs.gtk3.name}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
         '';
@@ -89,8 +83,6 @@
 
           buildInputs = lib.optionals stdenv.hostPlatform.isLinux linuxNativeDeps;
 
-          # Corepack refuses to write shims into the read-only Nix store, so
-          # point it at a project-local, gitignored directory instead.
           shellHook =
             lib.optionalString stdenv.hostPlatform.isLinux linuxHook
             + lib.optionalString stdenv.hostPlatform.isDarwin darwinHook

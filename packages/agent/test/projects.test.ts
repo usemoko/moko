@@ -16,13 +16,6 @@ import {
 import { createTempCredentialStore, postJson } from './helpers'
 import type { TempCredentialStore } from './helpers'
 
-/**
- * HTTP seam tests for Projects (#92): draft through the provider (no create
- * until confirm), plan edit + goal history, Project chat membership, delete
- * cascade, and Standalone chat independence. Fetch is stubbed; never hits
- * real providers or store tables directly.
- */
-
 let temp = undefined as TempCredentialStore | undefined
 const stores: AuthCredentialStore[] = []
 
@@ -125,7 +118,6 @@ describe('POST /projects/draft', () => {
     expect(api.messages.length).toBeGreaterThanOrEqual(1)
     const first = api.messages[0]!
     expect(toolNames(first)).toEqual(['draft_project'])
-    // No chat history, no desktop tools.
     expect(toolNames(first).some((n) => /bash|shell|fs|browser|read_file/i.test(n))).toBe(false)
 
     const listed = await app.request('http://127.0.0.1/projects')
@@ -203,7 +195,6 @@ describe('Project create, edit, chats, delete', () => {
     })
     expect(await turn.text()).toContain('event: done')
 
-    // Learner may skip path / next step on save.
     const patched = await app.request(`http://127.0.0.1/projects/${project.id}`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
@@ -233,7 +224,6 @@ describe('Project create, edit, chats, delete', () => {
       ],
     })
 
-    // Standalone create remains without projectId.
     const standalone = await createChat(app)
     expect(standalone).not.toHaveProperty('projectId')
     const standaloneDetail = await app.request(`http://127.0.0.1/chats/${standalone.id}`)
@@ -254,7 +244,6 @@ describe('Project create, edit, chats, delete', () => {
     ).toBe(404)
     expect((await app.request(`http://127.0.0.1/chats/${projectChat.id}`)).status).toBe(404)
 
-    // Standalone chat survives Project deletion.
     expect((await app.request(`http://127.0.0.1/chats/${standalone.id}`)).status).toBe(200)
 
     const missing = await app.request(`http://127.0.0.1/projects/${MISSING_PROJECT_ID}`, {

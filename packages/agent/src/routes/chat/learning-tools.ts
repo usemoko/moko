@@ -25,7 +25,6 @@ const ERR_NO_PROBLEM = 'No unfinished practice problem for this turn.'
 interface LearningRunState {
   mode: TeachingTurnMode
   effects: LearningEffect[]
-  /** Reply text taken from a structured tool (check, feedback, clarification). */
   replyText: string | undefined
   /** Successful practice proposal to emit after commit. */
   practice: { id: string; statement: string } | undefined
@@ -40,7 +39,6 @@ interface LearningRunState {
    * must be a subset; empty means no solution-passage citations allowed.
    */
   offeredPassageIds: ReadonlySet<string>
-  /** True when POST /chat carried a validated Focus discussion reference. */
   allowFocusRevise: boolean
 }
 
@@ -72,7 +70,6 @@ function nonBlank(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined
 }
 
-/** True when solution is an exact or obvious substring of the statement. */
 function solutionLeaksIntoStatement(statement: string, solution: string): boolean {
   const norm = (s: string) => s.toLowerCase().replace(/\s+/gu, ' ').trim()
   const s = norm(statement)
@@ -83,7 +80,6 @@ function solutionLeaksIntoStatement(statement: string, solution: string): boolea
   return sol.length >= 8 && s.includes(sol)
 }
 
-/** Parse solutionPassageIds; undefined means malformed (not merely empty). */
 function readPassageIds(value: unknown): string[] | undefined {
   if (value === undefined || value === null) {
     return []
@@ -373,7 +369,6 @@ function reviseFocusTool(state: LearningRunState): AgentTool {
   }
 }
 
-/** Exactly the learning tools allowed for this turn mode. */
 function toolsForMode(state: LearningRunState): AgentTool[] {
   switch (state.mode) {
     case 'normal': {

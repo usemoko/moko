@@ -49,10 +49,6 @@ function findLoginError(
   return undefined
 }
 
-// Everything the login handler needs to decide before the SSE stream opens:
-// an error Response to return, or the validated request to stream against.
-// `body` is the contract-validated request body, or null for the
-// absent-body default.
 async function prepareLogin(
   c: Context,
   session: AgentSession,
@@ -160,9 +156,6 @@ function createLoginHandlers(session: AgentSession, login: LoginRegistry) {
         )
       },
     ),
-    // Paste fallback for the login flow (OAuth manual code / redirect URL /
-    // API key — all a single pasted string) and the gui's answer to a
-    // forwarded `select` prompt.
     loginPaste: factory.createHandlers(
       normalizeJsonBody,
       arktypeValidator('json', PasteBody, failOnInvalid),

@@ -27,7 +27,6 @@ const BOOTSTRAP_MODEL = 'claude-opus-4-8'
 const CLAUDE_CODE_USER_AGENT = 'claude-code/2.0.56'
 const BOOTSTRAP_TIMEOUT_MS = 30_000
 
-/** Account + organization identity slice from the CLI bootstrap endpoint. */
 interface AnthropicIdentity {
   accountId?: string
   email?: string
@@ -37,7 +36,6 @@ interface AnthropicIdentity {
 
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>
 
-/** JSON shape of the CLI bootstrap response (all fields optional). */
 interface AnthropicBootstrapResponse {
   oauth_account?: {
     account_uuid?: string
@@ -47,22 +45,10 @@ interface AnthropicBootstrapResponse {
   }
 }
 
-/**
- * Empty/whitespace-only strings carry no identity; everything else does.
- *
- * @param {string | undefined} value - the raw value.
- * @returns {string | undefined} the value when non-empty, else undefined.
- */
 function nonEmpty(value: string | undefined): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
-/**
- * Parses the bootstrap response body, throwing on malformed JSON.
- *
- * @param {string} body - the raw response body.
- * @returns {AnthropicBootstrapResponse} the parsed payload.
- */
 function parseBootstrapBody(body: string): AnthropicBootstrapResponse {
   try {
     return JSON.parse(body) as AnthropicBootstrapResponse
@@ -71,15 +57,6 @@ function parseBootstrapBody(body: string): AnthropicBootstrapResponse {
   }
 }
 
-/**
- * Fetches the signed-in account/org identity Claude Code's CLI bootstrap
- * reports. Throws on HTTP or JSON failure; callers (the identity hook)
- * swallow and continue identity-less.
- *
- * @param {string} accessToken - the OAuth access token.
- * @param {FetchLike} [fetchImpl] - fetch implementation (injectable for tests).
- * @returns {Promise<AnthropicIdentity>} the account/org identity slice.
- */
 async function fetchAnthropicBootstrapIdentity(
   accessToken: string,
   fetchImpl: FetchLike = fetch,

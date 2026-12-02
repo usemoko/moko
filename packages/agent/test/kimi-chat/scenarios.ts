@@ -1,9 +1,3 @@
-/**
- * Scenario drivers for the Kimi chat-turn and provider-switching suites
- * (spec #21, ticket #28), on top of kimi-harness.ts's fixture lifecycle and
- * kimi-helpers.ts's mocked endpoints.
- */
-
 import { expect } from 'vite-plus/test'
 
 import type { AgentApp } from '../../src/index'
@@ -36,17 +30,6 @@ import type { KimiCalls } from '../kimi/helpers'
 import { USER_HI } from '../selection/harness'
 import { expectDelta, expectDoneText } from '../sse'
 
-/**
- * Runs one chat turn on the app's active selection, asserting the canned
- * reply arrives as a delta then as the done text.
- *
- * @param {AgentApp} app - the in-process app.
- * @param {string} text - the user message text.
- * @param {string} reply - the canned reply text.
- * @param {string} [chatId] - existing chat id for a same-chat follow-up.
- * @returns {Promise<Record<string, unknown> & { chatId: string }>} the done
- *   event payload plus the resolved chat id.
- */
 async function expectChatTurn(
   app: AgentApp,
   text: string,
@@ -59,14 +42,6 @@ async function expectChatTurn(
   return { ...done, chatId: chat.chatId }
 }
 
-/**
- * Sets up the expired-token refresh scenario: an app over a store seeded
- * with an expired Kimi account, plus mocked endpoints whose token endpoint
- * rotates the tokens and whose chat endpoint replies 'refreshed'.
- *
- * @returns {{ app: AgentApp; calls: KimiCalls; store: AuthCredentialStore }}
- *   the app, the live recorded requests, and the seeded store.
- */
 function refreshChatSetup(): {
   app: AgentApp
   calls: KimiCalls
@@ -80,14 +55,6 @@ function refreshChatSetup(): {
   return { app: appOver(store), calls, store }
 }
 
-/**
- * Asserts every recorded Kimi chat request carried the fingerprint headers
- * and the bearer token for `access`.
- *
- * @param {KimiCalls} calls - the live recorded requests.
- * @param {string} access - the expected bearer access token.
- * @returns {void}
- */
 function expectFingerprintedBearerChats(calls: KimiCalls, access: string): void {
   expect(calls.chats).toHaveLength(1)
   for (const record of calls.chats) {
@@ -96,13 +63,6 @@ function expectFingerprintedBearerChats(calls: KimiCalls, access: string): void 
   }
 }
 
-/**
- * Asserts the single recorded token request was a refresh of the old
- * refresh token, fingerprint headers included.
- *
- * @param {KimiCalls} calls - the live recorded requests.
- * @returns {void}
- */
 function expectRefreshTokenRequest(calls: KimiCalls): void {
   expect(calls.tokens).toHaveLength(1)
   for (const record of calls.tokens) {
@@ -112,14 +72,6 @@ function expectRefreshTokenRequest(calls: KimiCalls): void {
   }
 }
 
-/**
- * Asserts the stored Kimi OAuth row carries exactly the rotated tokens.
- *
- * @param {AuthCredentialStore} store - the credential store.
- * @param {string} access - the expected rotated access token.
- * @param {string} refresh - the expected rotated refresh token.
- * @returns {void}
- */
 function expectRotatedCredential(
   store: AuthCredentialStore,
   access: string,
@@ -133,13 +85,6 @@ function expectRotatedCredential(
   expect(row.credential.refresh).toBe(refresh)
 }
 
-/**
- * Asserts `/auth/status` reports no accounts, no selection, and one re-login
- * entry for Kimi with the fixed public oauth-refresh cause.
- *
- * @param {AgentApp} app - the in-process app.
- * @returns {Promise<void>}
- */
 async function expectReloginStatus(app: AgentApp): Promise<void> {
   const status = await app.request('http://127.0.0.1/auth/status')
   const body = (await status.json()) as {
@@ -169,25 +114,12 @@ async function expectRestartedKimiTurn(): Promise<void> {
   closeAndUntrack(store)
 }
 
-/**
- * Asserts every recorded chat turn used one stable device id.
- *
- * @param {KimiCalls} calls - the live recorded requests.
- * @returns {void}
- */
 function expectStableDeviceIds(calls: KimiCalls): void {
   expect(calls.chats).toHaveLength(2)
   const deviceIds = calls.chats.map((record) => record.headers['x-msh-device-id'])
   expect(new Set(deviceIds).size).toBe(1)
 }
 
-/**
- * Mocks the Anthropic messages endpoint plus every Kimi endpoint for the
- * two-provider switching suite; unmatched URLs fail the test.
- *
- * @returns {{ anthropic: AnthropicMock; calls: KimiCalls }} both mocks' live
- *   recorded requests.
- */
 function mockSwitchingEndpoints(): { anthropic: AnthropicMock; calls: KimiCalls } {
   const anthropic = new AnthropicMock({
     messages: () => sseResponse(assistantReply('Claude here')),
@@ -199,11 +131,6 @@ function mockSwitchingEndpoints(): { anthropic: AnthropicMock; calls: KimiCalls 
   return { anthropic, calls }
 }
 
-/**
- * Seeds the temp store with one Anthropic and one Kimi account.
- *
- * @returns {AuthCredentialStore} the tracked seeded store.
- */
 function switchingStore(): AuthCredentialStore {
   const store = trackedStore(tempPath())
   store.upsertAuthCredential('anthropic', { ...CHAT_CREDENTIAL })
@@ -211,14 +138,6 @@ function switchingStore(): AuthCredentialStore {
   return store
 }
 
-/**
- * Posts a model selection, expecting the 204 ack.
- *
- * @param {AgentApp} app - the in-process app.
- * @param {{ provider: string; account: string; model: string }} selection -
- *   the selection triple.
- * @returns {Promise<void>}
- */
 async function selectModel(
   app: AgentApp,
   selection: { provider: string; account: string; model: string },
@@ -227,15 +146,6 @@ async function selectModel(
   expect(response.status).toBe(204)
 }
 
-/**
- * Selects Claude and runs one turn, attributing it to the Claude selection
- * while Kimi sees no chat request.
- *
- * @param {AgentApp} app - the in-process app.
- * @param {AnthropicMock} anthropic - the mocked Anthropic endpoint.
- * @param {KimiCalls} calls - the live recorded Kimi requests.
- * @returns {Promise<string>} the chat id for a same-chat follow-up turn.
- */
 async function expectClaudeTurn(
   app: AgentApp,
   anthropic: AnthropicMock,

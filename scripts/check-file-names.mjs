@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-// Enforces kebab-case file names for TypeScript source files.
-//
-// Rules:
-//   - .ts/.tsx/.mts/.cts files must be kebab-case: lower-case letters, digits
-//     and dashes, e.g. `use-query.ts`, `shell-pane.tsx`.
-//   - A leading underscore (or TanStack Router's `__`) is allowed for
-//     convention files; dot-separated segments are allowed when each is
-//     kebab-case (`vite.config.ts`, `vite-env.d.ts`).
-//
-// Usage: node scripts/check-file-names.mjs [--fix]
 
 import { readdirSync, renameSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -29,7 +19,6 @@ const IGNORED_DIRS = new Set([
 const IGNORED_PREFIXES = ['crates/']
 
 const TS_RE = /\.(?:tsx?|mts|cts)$/u
-// Each dot-separated segment must itself be kebab-case.
 const SEGMENT_SOURCE = String.raw`_?[a-z0-9]+(?:-[a-z0-9]+)*`
 const KEBAB_DOTTED = new RegExp(String.raw`^_{0,2}${SEGMENT_SOURCE}(?:\.${SEGMENT_SOURCE})*$`, 'u')
 

@@ -1,7 +1,3 @@
-/**
- * Provider fetch stubs and SSE helpers for grounded turn tests (#97).
- */
-
 import { afterEach, vi } from 'vite-plus/test'
 
 import type { AgentApp } from '../src/index'

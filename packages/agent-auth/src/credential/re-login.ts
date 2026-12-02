@@ -14,12 +14,8 @@
 import { isPlainRecord, parseJson } from './serde.js'
 import type { AuthRow } from './serde.js'
 
-/** Fixed soft-disable cause for a definitive OAuth refresh failure. */
 const RELOGIN_DISABLED_CAUSE = 'oauth_refresh_failed'
 
-/**
- * One account that needs an interactive re-login: public identity only.
- */
 interface ReLoginAccount {
   provider: string
   email?: string
@@ -44,13 +40,6 @@ function isReLoginDisabledCause(cause: string | null | undefined): boolean {
   return cause.trim() === RELOGIN_DISABLED_CAUSE
 }
 
-/**
- * Public OAuth identity fields from a row payload. Tokens and other secret
- * fields in `data` are ignored.
- *
- * @param {string} data - the raw JSON credential payload.
- * @returns {{ email?: string; orgName?: string }} public identity fields.
- */
 function publicOAuthIdentity(data: string): { email?: string; orgName?: string } {
   const parsed = parseJson(data)
   if (!isPlainRecord(parsed)) {
@@ -70,14 +59,6 @@ function publicOAuthIdentity(data: string): { email?: string; orgName?: string }
   }
 }
 
-/**
- * Projects a disabled credential row as a re-login account when its cause
- * is the durable definitive-failure marker; `undefined` otherwise (or when
- * the row is still active).
- *
- * @param {AuthRow} row - the raw credential row.
- * @returns {ReLoginAccount | undefined} the public re-login entry, if any.
- */
 function toReLoginAccount(row: AuthRow): ReLoginAccount | undefined {
   if (!isReLoginDisabledCause(row.disabled_cause)) {
     return undefined

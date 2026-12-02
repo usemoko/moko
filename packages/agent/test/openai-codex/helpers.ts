@@ -14,39 +14,26 @@ const USER_CODE_URL = 'https://auth.openai.com/api/accounts/deviceauth/usercode'
 const DEVICE_TOKEN_URL = 'https://auth.openai.com/api/accounts/deviceauth/token'
 const RESPONSES_URL = 'https://chatgpt.com/backend-api/codex/responses'
 
-/** The verification page the device flow points the user at. */
 const DEVICE_VERIFICATION_URI = 'https://auth.openai.com/codex/device'
-/** The device flow's token-exchange redirect_uri. */
 const DEVICE_REDIRECT_URI = 'https://auth.openai.com/deviceauth/callback'
 
-/** One recorded Codex responses (chat) request. */
 interface CodexResponsesRequest {
-  /** The Authorization header pi attached, e.g. "Bearer <access>". */
   authorization: string | null
-  /** The parsed JSON request body. */
   body: Record<string, unknown>
 }
 
-/** Everything the mock observed, live. */
 interface OpenAiCodexCalls {
-  /** Recorded token endpoint request bodies (form-decoded). */
   readonly tokens: Record<string, unknown>[]
-  /** Recorded device usercode request bodies. */
   readonly usercodes: Record<string, unknown>[]
-  /** Recorded device token poll request bodies. */
   readonly devicePolls: Record<string, unknown>[]
-  /** Recorded Codex responses requests, one per attempt. */
   readonly responses: CodexResponsesRequest[]
 }
 
 interface OpenAiCodexMockOptions {
-  /** Produces the token endpoint response for each request body. */
   token?: (body: Record<string, unknown>) => Response | Promise<Response>
-  /** Produces the device usercode response. */
   usercode?: () => Response | Promise<Response>
   /** Produces the device token poll response (403/404 = still pending). */
   devicePoll?: (body: Record<string, unknown>, index: number) => Response | Promise<Response>
-  /** Produces the Codex responses endpoint response for each request. */
   responses?: (request: CodexResponsesRequest, index: number) => Response | Promise<Response>
 }
 
@@ -61,13 +48,11 @@ function unexpected(endpoint: string): never {
   throw new Error(`unexpected fetch: ${endpoint}`)
 }
 
-// The subset of node:zlib this module relies on.
 interface ZlibWithZstd {
   /** Async zstd decompression (Node >= 22.15); absent on older runtimes. */
   zstdDecompress?:
     | ((data: Uint8Array, callback: (error: Error | null, result: Uint8Array) => void) => void)
     | undefined
-  /** Sync fallback for runtimes without the async variant. */
   zstdDecompressSync: (data: Uint8Array) => Uint8Array
 }
 
@@ -186,24 +171,10 @@ function mockOpenAiCodexApi(options: OpenAiCodexMockOptions = {}): OpenAiCodexCa
   return mock
 }
 
-/**
- * Builds one SSE event frame.
- *
- * @param {string} name - the SSE event name.
- * @param {Record<string, unknown>} data - the JSON payload.
- * @returns {string} the framed event text.
- */
 function frame(name: string, data: Record<string, unknown>): string {
   return `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`
 }
 
-/**
- * A canned streaming reply from the Codex responses endpoint: one message
- * item whose text arrives as the given deltas, then a completed response.
- *
- * @param {...string} deltas - successive text deltas of the reply.
- * @returns {string} the full SSE body.
- */
 function codexReply(...deltas: string[]): string {
   const text = deltas.join('')
   const response = {
@@ -232,12 +203,6 @@ function codexReply(...deltas: string[]): string {
   return frames.join('')
 }
 
-/**
- * Wraps canned SSE frames in a streaming response.
- *
- * @param {string} body - the SSE frame text.
- * @returns {Response} the streaming response.
- */
 function sseResponse(body: string): Response {
   return new Response(body, {
     status: 200,

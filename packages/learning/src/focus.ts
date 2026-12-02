@@ -1,11 +1,3 @@
-/**
- * Focus store: Standalone (#90, #91) and Project (#93) interpretations —
- * attempt inspect, challenge revision, and Project-scope recaps.
- *
- * Wire via {@link createFocusStore} on the shared db; call {@link migrateFocus}
- * from the learning schema ladder (v6) and {@link migrateProjectFocus} (v10
- * immediately after #98 v9). #91 feedback_corrections is v11 after #93.
- */
 /* oxlint-disable import/no-nodejs-modules -- learning store is Node/SQLite only */
 import type { DatabaseSync } from 'node:sqlite'
 
@@ -63,7 +55,6 @@ import type { ProjectAttemptEvidence } from './focus-model.js'
 import { createReuseStore } from './reuse.js'
 import type { ReuseAttempt, ReuseStore } from './reuse.js'
 
-/** Attribution stamped when a refresh persists a valid interpretation. */
 interface FocusAttribution {
   provider: string
   account: string
@@ -91,12 +82,7 @@ interface ProjectDiscussion {
 }
 
 interface FocusStore {
-  /** Standalone chat recap; undefined when missing or Project-scoped. */
   readonly read: (chatId: string) => FocusResponse | undefined
-  /**
-   * JSON evidence + required next-step kind for the model. Undefined when the
-   * chat is missing or not Standalone. Never includes hidden solutions.
-   */
   readonly modelInput: (chatId: string) => string | undefined
   /**
    * Parse and persist model JSON. Returns undefined on success; a safe error
@@ -107,42 +93,23 @@ interface FocusStore {
     rawJson: string,
     attribution: FocusAttribution,
   ) => string | undefined
-  /** Project Focus offline recap; undefined when the project is missing. */
   readonly readProject: (projectId: string) => ProjectFocusResponse | undefined
-  /**
-   * Project evidence JSON and its citation/goal snapshot. Only pass reuse
-   * selected and approved for the recipient account.
-   */
   readonly modelInputProject: (
     projectId: string,
     reuseAttempts?: readonly ReuseAttempt[],
   ) => ProjectFocusInput | undefined
-  /**
-   * Persist only against the evidence that went out, if the goal and all
-   * dependencies are still live.
-   */
   readonly saveProjectModelOutput: (
     projectId: string,
     rawJson: string,
     attribution: FocusAttribution,
     snapshot: ProjectFocusInput,
   ) => string | undefined
-  /** Drop stored Project interpretation (e.g. after goal change). */
   readonly clearProject: (projectId: string) => void
-  /**
-   * Shared attempt projection for inspect/discuss (#91). Chat-scoped ownership.
-   * Same shape {@link projectAttempt} — no solution/draft/sources/messages.
-   */
   readonly inspectAttempt: (chatId: string, attemptId: string) => FocusAttemptInspect | undefined
   readonly inspectProjectAttempt: (
     projectId: string,
     attemptId: string,
   ) => FocusAttemptInspect | undefined
-  /**
-   * Validate a Focus discuss reference: claim text + attempt ids must match a
-   * stored claim on this Standalone chat. Returns claim + attempt projections
-   * for the system prompt; undefined when out of scope or stale.
-   */
   readonly resolveDiscussion: (
     chatId: string,
     reference: { claimText: string; attemptIds: string[] },
@@ -151,9 +118,6 @@ interface FocusStore {
     projectId: string,
     reference: DiscussionReference,
   ) => ProjectDiscussion | undefined
-  /**
-   * Challenge revision replaces only the attached claim and withdraws its recommendation.
-   */
   readonly reviseFromChallenge: (
     chatId: string,
     reference: DiscussionReference,
@@ -168,12 +132,6 @@ interface FocusStore {
   ) => string | undefined
 }
 
-/**
- * Creates focus_recaps. Run once from the learning user_version ladder.
- *
- * @param {DatabaseSync} db - learning database
- * @returns {void}
- */
 function migrateFocus(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE focus_recaps (
@@ -188,13 +146,6 @@ function migrateFocus(db: DatabaseSync): void {
   `)
 }
 
-/**
- * Project Focus recaps (#93). Integrate as user_version 11 after #98 (9) and
- * #91 (10); this branch appends as the next ladder step without blank pads.
- *
- * @param {DatabaseSync} db - learning database
- * @returns {void}
- */
 function migrateProjectFocus(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE project_focus_recaps (
@@ -234,11 +185,6 @@ function scrubStoredNextStep(
   return nextStep
 }
 
-/**
- * @param {DatabaseSync} db - learning database
- * @param {string} chatId - chat id
- * @returns {FocusResponse | undefined} offline recap
- */
 function readFocus(db: DatabaseSync, chatId: string): FocusResponse | undefined {
   const chat = loadChat(db, chatId)
   if (chat === undefined || !isStandalone(chat)) {
@@ -262,11 +208,6 @@ function readFocus(db: DatabaseSync, chatId: string): FocusResponse | undefined 
   }
 }
 
-/**
- * @param {DatabaseSync} db - learning database
- * @param {string} chatId - chat id
- * @returns {string | undefined} model evidence JSON
- */
 function modelInputForChat(db: DatabaseSync, chatId: string): string | undefined {
   const chat = loadChat(db, chatId)
   if (chat === undefined || !isStandalone(chat)) {
@@ -284,10 +225,6 @@ function modelInputForChat(db: DatabaseSync, chatId: string): string | undefined
   })
 }
 
-/**
- * @param {object} input - persist args
- * @returns {void}
- */
 function persistFocusRecap(input: {
   db: DatabaseSync
   chatId: string
@@ -317,10 +254,6 @@ function persistFocusRecap(input: {
   )
 }
 
-/**
- * @param {object} input - validated model + chat context
- * @returns {string | undefined} error when next step rejects
- */
 function commitValidatedOutput(input: {
   db: DatabaseSync
   chatId: string
@@ -345,10 +278,6 @@ function commitValidatedOutput(input: {
   })
 }
 
-/**
- * @param {object} input - save args
- * @returns {string | undefined} error string or undefined on success
- */
 function saveFocusModelOutput(input: {
   db: DatabaseSync
   chatId: string
@@ -422,9 +351,7 @@ function readProjectFocus(
     try {
       const step = ProjectFocusNextStep(JSON.parse(stored.next_step_json))
       if ('kind' in step) storedStep = step
-    } catch {
-      // Ignore invalid or legacy stored steps.
-    }
+    } catch {}
   }
   const latestProblem = problems.at(-1)
   if (
@@ -490,10 +417,6 @@ function modelInputForProject(
   }
 }
 
-/**
- * @param {object} input - persist project recap
- * @returns {void}
- */
 function persistProjectFocusRecap(input: {
   db: DatabaseSync
   projectId: string
@@ -544,10 +467,6 @@ function transactProjectFocus(
   }
 }
 
-/**
- * @param {object} input - save project model output
- * @returns {string | undefined} error or undefined
- */
 function saveProjectFocusModelOutput(input: {
   db: DatabaseSync
   reuse: ReuseStore
@@ -582,21 +501,12 @@ function saveProjectFocusModelOutput(input: {
     if (project === undefined || snapshot.projectId !== projectId) return 'unknown project'
     if (project.goal !== snapshot.goal) return 'Project goal changed during Focus refresh.'
     persistProjectFocusRecap({ db, projectId, goal: snapshot.goal, claims, nextStep, attribution })
-    // The interpretation and next step can depend on evidence even if it wasn't cited.
     if (!reuse.replaceFocusDependencies(projectId, [...snapshot.attempts.keys()])) {
       return 'Focus evidence changed during refresh.'
     }
   })
 }
 
-/**
- * Chat-scoped attempt inspect using the shared projection.
- *
- * @param {DatabaseSync} db - learning database
- * @param {string} chatId - Standalone chat id
- * @param {string} attemptId - attempt id
- * @returns {FocusAttemptInspect | undefined} projection when owned by chat
- */
 function inspectAttemptForChat(
   db: DatabaseSync,
   chatId: string,
@@ -636,13 +546,6 @@ function inspectAttemptForProject(
   if (cited) return projectAttempt(db, attemptId)
 }
 
-/**
- * Match attempt id multisets (order-insensitive).
- *
- * @param {string[]} left - first id list
- * @param {string[]} right - second id list
- * @returns {boolean} same members and counts
- */
 function sameAttemptIds(left: string[], right: string[]): boolean {
   if (left.length !== right.length) {
     return false
@@ -661,14 +564,6 @@ function sameAttemptIds(left: string[], right: string[]): boolean {
   return true
 }
 
-/**
- * Resolve a Focus discuss reference against the stored recap + attempt ownership.
- *
- * @param {DatabaseSync} db - learning database
- * @param {string} chatId - Standalone chat id
- * @param {{ claimText: string; attemptIds: string[] }} reference - client reference
- * @returns {{ claim: FocusClaim; attempts: FocusAttemptInspect[] } | undefined} context
- */
 function resolveDiscussionForChat(
   db: DatabaseSync,
   chatId: string,
@@ -740,12 +635,6 @@ function resolveDiscussionForProject(
   return { claim: current.claim, attempts, reuseDependencies }
 }
 
-/**
- * Challenge revision replaces the attached claim and withdraws the next step.
- *
- * @param {object} input - revise args
- * @returns {string | undefined} error or undefined on success
- */
 function reviseFocusFromChallenge(input: {
   db: DatabaseSync
   chatId: string
@@ -841,19 +730,10 @@ function reviseProjectFocusFromChallenge(input: {
   })
 }
 
-/**
- * @param {DatabaseSync} db - db
- * @param {string} projectId - project id
- * @returns {void}
- */
 function clearProjectFocus(db: DatabaseSync, projectId: string): void {
   db.prepare(`DELETE FROM project_focus_recaps WHERE project_id = ?`).run(projectId)
 }
 
-/**
- * @param {DatabaseSync} db - learning database
- * @returns {FocusStore} focus store API
- */
 function createFocusStore(db: DatabaseSync): FocusStore {
   const reuse = createReuseStore(db)
   return {

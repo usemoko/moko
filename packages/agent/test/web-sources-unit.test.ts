@@ -8,10 +8,6 @@ import {
 } from '../src/routes/web-source'
 import { htmlPage } from './web-sources-helpers'
 
-/**
- * Unit seams for fetchWebSource (#96): success, failure, sign-in, non-text.
- */
-
 afterEach(() => {
   vi.unstubAllGlobals()
 })
@@ -27,11 +23,6 @@ function htmlOk(title: string, body: string): Response {
   })
 }
 
-/**
- * @param {Awaited<ReturnType<typeof fetchWebSource>>} result - fetch result
- * @param {number} before - timestamp before call
- * @returns {void}
- */
 function expectSuccessfulFetch(
   result: {
     name: string

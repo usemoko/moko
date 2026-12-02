@@ -71,7 +71,6 @@ const KIMI_OAUTH: ProviderAccount = {
 describe('modelsForAccount catalog lookup', () => {
   it('uses account-tagged rows only for openai oauth (SIWC)', () => {
     expect(modelsForAccount(CATALOG, 'openai', SIWC_ACCOUNT)).toEqual(SIWC_MODELS)
-    // Missing SIWC row must not fall back to the provider-wide static list.
     expect(modelsForAccount(CATALOG, 'openai', { ...SIWC_ACCOUNT, key: 'siwc-missing' })).toEqual(
       [],
     )

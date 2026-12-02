@@ -1,8 +1,3 @@
-/**
- * Multi-account OAuth login seam tests (spec #21, ticket #29) — see
- * accounts-harness.ts for the shared mocked-Anthropic setup.
- */
-
 import { afterEach, describe, it } from 'vite-plus/test'
 
 import {
@@ -34,10 +29,8 @@ describe('multi-account OAuth login', () => {
     })
 
     const grace = await loginAs(app, identity, 'grace@example.com')
-    // Two accounts: the single-account default no longer resolves.
     await expectAccounts(app, [ada, grace])
 
-    // Any stored account can become the active selection.
     await selectAccount(app, ada)
 
     // Re-authenticating the same identity replaces its credential in place:
@@ -50,9 +43,6 @@ describe('multi-account OAuth login', () => {
       model: CHAT_MODEL,
     })
 
-    // The next turn runs on the replaced credential: the provider sees the
-    // rotated access token, proving the stored row was updated rather than
-    // orphaned.
     await expectChatOnAccount(app, calls, {
       account: ada,
       authorization: 'Bearer sk-ant-oat-ada@example.com-rotated-access',

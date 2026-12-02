@@ -15,25 +15,11 @@ import { SQLITE_NOW_EPOCH } from './migrations.js'
 import { storesSerializedCredential } from './serde.js'
 import type { AuthRow } from './serde.js'
 
-/**
- * Bind sentinel for identity-less rows: node:sqlite converts an `undefined`
- * anonymous parameter to SQL NULL, so this preserves the prior
- * `identityKey ?? null` persistence without a null literal. The cast only
- * satisfies the SQLInputValue parameter type; the runtime value stays
- * `undefined`.
- */
 const IDENTITY_KEY_ABSENT: SQLInputValue = undefined as unknown as SQLInputValue
 
 const SELECT_ROW_COLUMNS =
   'SELECT id, provider, credential_type, data, disabled_cause, identity_key'
 
-/**
- * Active (not soft-disabled) rows of one provider, in insertion order.
- *
- * @param {DatabaseSync} db - the credential store database.
- * @param {string} provider - the provider id.
- * @returns {AuthRow[]} the provider's active rows.
- */
 function listActiveCredentialRows(db: DatabaseSync, provider: string): AuthRow[] {
   return db
     .prepare(
@@ -42,27 +28,12 @@ function listActiveCredentialRows(db: DatabaseSync, provider: string): AuthRow[]
     .all(provider) as unknown as AuthRow[]
 }
 
-/**
- * One row by id, whatever its soft-delete state.
- *
- * @param {DatabaseSync} db - the credential store database.
- * @param {number} id - the credential row id.
- * @returns {AuthRow | undefined} the row, when it exists.
- */
 function findCredentialRow(db: DatabaseSync, id: number): AuthRow | undefined {
   return db.prepare(`${SELECT_ROW_COLUMNS} FROM auth_credentials WHERE id = ?`).get(id) as
     | AuthRow
     | undefined
 }
 
-/**
- * Inserts one credential row.
- *
- * @param {DatabaseSync} db - the credential store database.
- * @param {string} provider - the provider id.
- * @param {SerializedCredentialRecord} serialized - the row payload columns.
- * @returns {void}
- */
 function insertCredentialRow(
   db: DatabaseSync,
   provider: string,
@@ -105,14 +76,6 @@ function updateCredentialRow(
   )
 }
 
-/**
- * Soft-deletes one active row by id; returns whether a row was disabled.
- *
- * @param {DatabaseSync} db - the credential store database.
- * @param {number} id - the credential row id.
- * @param {string} cause - the disable cause recorded on the row.
- * @returns {boolean} true when an active row was soft-deleted.
- */
 function softDeleteCredential(db: DatabaseSync, id: number, cause: string): boolean {
   const result = db
     .prepare(
@@ -122,25 +85,10 @@ function softDeleteCredential(db: DatabaseSync, id: number, cause: string): bool
   return result.changes > 0
 }
 
-/**
- * Soft-deletes one active row.
- *
- * @param {DatabaseSync} db - the credential store database.
- * @param {number} id - the credential row id.
- * @param {string} cause - the disable cause recorded on the row.
- * @returns {void}
- */
 function softDeleteCredentialRow(db: DatabaseSync, id: number, cause: string): void {
   softDeleteCredential(db, id, cause)
 }
 
-/**
- * Disabled (soft-deleted) rows, optionally filtered by provider, in id order.
- *
- * @param {DatabaseSync} db - the credential store database.
- * @param {string} [provider] - optional provider id filter.
- * @returns {AuthRow[]} the disabled rows.
- */
 function listDisabledCredentialRows(db: DatabaseSync, provider?: string): AuthRow[] {
   if (provider !== undefined) {
     return db

@@ -1,4 +1,3 @@
-/** Cross-Project attempt selection, consent, and Focus dependency tracking (#99). */
 /* oxlint-disable import/no-nodejs-modules -- learning store is Node/SQLite only */
 import type { DatabaseSync } from 'node:sqlite'
 /* oxlint-enable import/no-nodejs-modules */
@@ -6,7 +5,6 @@ import type { DatabaseSync } from 'node:sqlite'
 import { projectAttempt } from './attempt-projection.js'
 import type { AttemptProjection } from './attempt-projection.js'
 
-/** Safe outbound projection. `directGoal` is a local eligibility gate, not a progress judgement. */
 interface ReuseAttempt {
   attemptId: string
   originProjectId: string
@@ -20,7 +18,6 @@ interface ReuseAttempt {
   directGoal: boolean
 }
 
-/** Cross-Project reuse API bound to one learning database. */
 interface ReuseStore {
   /**
    * Rank submitted attempts from other Projects against `query`, deriving the
@@ -29,32 +26,13 @@ interface ReuseStore {
    * or no other-Project attempt scores.
    */
   select: (projectId: string, query: string) => ReuseAttempt[]
-  /** Whether this Project may send reused attempts to the account. */
   isConfirmed: (projectId: string, provider: string, account: string) => boolean
-  /**
-   * Records reused-attempt confirmation for the account on this Project.
-   * Returns false when the Project is unknown (no row written).
-   */
   confirm: (projectId: string, provider: string, account: string) => boolean
-  /**
-   * Replace the Focus dependency index for a Project. Records every attempt id
-   * the interpretation relied on — own-Project and reused — so a later attempt
-   * delete invalidates the recap via trigger. Returns false and leaves prior
-   * rows untouched when any id is unknown (caller may roll back a surrounding
-   * transaction).
-   */
   replaceFocusDependencies: (projectId: string, attemptIds: readonly string[]) => boolean
-  /** Attempt ids currently indexed for a Project Focus interpretation. */
   focusDependencyIds: (projectId: string) => string[]
-  /**
-   * Safe provider projection of one reused attempt for this Project.
-   * Undefined when the attempt is missing, belongs to this Project, or sits in
-   * a Standalone chat (reuse draws only from other Projects).
-   */
   projectForReuse: (projectId: string, attemptId: string) => ReuseAttempt | undefined
 }
 
-/** Candidate row used during local rank (before full projection). */
 interface CandidateRow {
   attempt_id: string
   statement: string
@@ -65,7 +43,6 @@ interface CandidateRow {
 
 const REUSE_LIMIT = 8
 const REUSE_TEXT_BUDGET = 12_000
-// Only the most recent submitted attempts enter local ranking; no provider is involved.
 const RANK_LIMIT = 256
 const WORD_TOKEN = /[\p{L}\p{N}]+/gu
 const STOPWORDS = new Set(
@@ -74,7 +51,6 @@ const STOPWORDS = new Set(
   ),
 )
 
-/** Schema v12; applied from the learning migration ladder. */
 function migrateReuse(db: DatabaseSync): void {
   db.exec(`
     ALTER TABLE messages ADD COLUMN reused_evidence INTEGER NOT NULL DEFAULT 0;
@@ -145,7 +121,6 @@ function isDirectGoal(hits: number, goalSize: number): boolean {
   return goalSize > 0 && hits >= minimum
 }
 
-/** Explicit allowlist; the inspect projection also carries private attribution. */
 function toSafeReuseAttempt(
   body: AttemptProjection,
   origin: Pick<CandidateRow, 'origin_project_id' | 'origin_project'>,

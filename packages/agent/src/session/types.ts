@@ -23,21 +23,18 @@ import type {
  * machinery built on top of them.
  */
 
-/** The login surface a provider's auth method is driven with. */
 interface LoginInteraction {
   signal?: AbortSignal
   prompt: (prompt: AuthPrompt) => Promise<string>
   notify: (event: unknown) => void
 }
 
-/** The login request: the provider, the auth kind to run, and pi's login interaction surface. */
 interface LoginOptions {
   provider: string
   authType: 'oauth' | 'api_key'
   interaction: LoginInteraction
 }
 
-/** How a turn's credential injection resolved. */
 type TurnPreparation =
   | {
       status: 'ready'
@@ -45,23 +42,15 @@ type TurnPreparation =
       selection: ActiveModelSelection
       /** The selected account's store row (internal: 401-refresh targeting). */
       accountRowId: number
-      /** Resolved chat model for this turn (static catalog or SIWC-synthesized). */
       model: Model<Api>
     }
-  /** No provider account is stored (or the only one died): sign in first. */
   | { status: 'no-account' }
-  /** Accounts exist but no selection resolves: pick a model first. */
   | { status: 'no-selection' }
-  /**
-   * A persisted selection exists but its SIWC catalog could not be verified
-   * (temporary upstream failure). Chat must not send without membership.
-   */
   | { status: 'catalog-unavailable' }
 
 interface AgentSession {
   /** pi Models collection backed by the single-slot in-memory store. */
   readonly models: Models
-  /** The multi-account credential store backing this session. */
   readonly credentialStore: AuthCredentialStore
   /** Active (not disabled) provider accounts, secret-free. */
   listAccounts: () => Promise<ProviderAccount[]>
@@ -79,11 +68,6 @@ interface AgentSession {
    * persist the active model selection. Throws on an unknown account or model.
    */
   setActiveSelection: (selection: ActiveModelSelection) => Promise<void>
-  /**
-   * The picker catalog: provider-wide entries for non-SIWC accounts, and one
-   * account-scoped entry per Sign in with ChatGPT account from that
-   * account's official `/v1/models` list.
-   */
   listAvailableModels: () => Promise<ProviderModels[]>
   /**
    * Per-turn credential injection: resolves the active model selection,
@@ -124,18 +108,11 @@ interface AgentSession {
    * no such active account exists.
    */
   deleteAccount: (provider: string, account: string) => Promise<boolean>
-  /** Drop all accounts for one provider and pi-ai's slot copy. */
   logout: (provider: string) => Promise<void>
-  /**
-   * The registered providers the gui can add accounts for: id, display
-   * name, and supported auth types (driving the OAuth vs API-key choice).
-   */
   listProviders: () => Promise<ProviderDescriptor[]>
-  /** Accounts whose refresh failed definitively (persisted in the credential store). */
   reLoginAccounts: () => ReLoginAccount[]
 }
 
-/** Shared state every session operation closes over. */
 interface SessionContext {
   readonly models: Models
   readonly credentialStore: AuthCredentialStore
@@ -143,7 +120,6 @@ interface SessionContext {
   readonly refresher: OAuthRefresher
 }
 
-/** A resolved selection together with the account row backing it. */
 interface ResolvedSelection {
   selection: ActiveModelSelection
   row: StoredAuthCredential

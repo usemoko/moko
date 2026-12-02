@@ -12,10 +12,6 @@ import {
 } from './focus-recap-helpers'
 import type { FocusPayload } from './focus-recap-helpers'
 
-/**
- * FocusRecap Refresh SSE seams (#90).
- */
-
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
@@ -77,11 +73,6 @@ function expectSuccessfulRefreshCalls(calls: { method: string; path: string }[])
   ).toBeGreaterThanOrEqual(2)
 }
 
-/**
- * @param {HTMLElement} root - recap root
- * @param {() => boolean} wasRefreshed - flag
- * @returns {Promise<void>}
- */
 async function awaitRefreshUi(root: HTMLElement, wasRefreshed: () => boolean): Promise<void> {
   await waitFor(() => {
     expect(wasRefreshed()).toBe(true)

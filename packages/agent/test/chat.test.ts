@@ -75,7 +75,6 @@ async function appWithFileLearning(credential: typeof CHAT_CREDENTIAL = CHAT_CRE
   }
 }
 
-// Reopens composition over the same file-backed stores after closing handles.
 function reopenApp(store: AuthCredentialStore, learning: LearningStore): AgentApp {
   store.close()
   learning.close()
@@ -95,7 +94,6 @@ function reopenApp(store: AuthCredentialStore, learning: LearningStore): AgentAp
   })
 }
 
-// Reads /auth/status as a typed body.
 async function authStatus(app: AgentApp): Promise<{
   accounts: unknown[]
   reLogin: { provider: string; cause: string }[]
@@ -109,7 +107,6 @@ async function authStatus(app: AgentApp): Promise<{
   }
 }
 
-/** Wire ChatDetail body. */
 interface ChatDetailBody {
   chat: { id: string; title: string; createdAt: number }
   messages: Array<
@@ -155,8 +152,6 @@ describe('POST /chat streaming', () => {
     await expectDelta(chat.events, 'Hel')
     await expectDelta(chat.events, 'lo')
     await expectDoneText(chat.events, 'Hello')
-    // The turn runs on the active selection's default: the only account's
-    // provider with the first model of the provider's catalog.
     const [first] = api.messages
     expect(first?.body.model).toBe('claude-fable-5')
   })
@@ -203,8 +198,6 @@ describe('POST /chat transparent refresh', () => {
     await expectDelta(chat.events, 'fresh')
     await expectDoneText(chat.events, 'fresh')
 
-    // The refresh hit the token endpoint and the provider call carried the
-    // new access token — all on the stored credential, no login involved.
     expect(api.tokens[0]).toMatchObject({
       grant_type: 'refresh_token',
       refresh_token: 'injected-refresh',
@@ -227,7 +220,6 @@ describe('POST /chat transparent refresh', () => {
     const chat = await postChat(app, 'Hi')
     expect(chat.status).toBe(401)
 
-    // The dead account is soft-disabled and reported as needing a re-login.
     const body = await authStatus(app)
     expect(body.accounts).toEqual([])
     expect(body.reLogin).toHaveLength(1)
@@ -252,7 +244,6 @@ describe('POST /chat 401 refresh and retry', () => {
     await expectDoneText(chat.events, 'Back again')
 
     expect(api.messages).toHaveLength(2)
-    // The rotation is persisted in the credential store, not just in memory.
     const [row] = store.listAuthCredentials('anthropic')
     expect(row?.credential).toMatchObject({
       type: 'oauth',
@@ -359,7 +350,6 @@ describe('POST /chat concurrency and delete-during-turn', () => {
 
       const second = await postChat(app, 'second', chatId)
       expect(second.status).toBe(409)
-      // Second must not start its own prepareTurn refresh or messages call.
       expect(api.tokens).toHaveLength(1)
       expect(api.messages).toHaveLength(0)
     } finally {

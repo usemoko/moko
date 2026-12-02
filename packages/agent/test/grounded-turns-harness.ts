@@ -1,7 +1,3 @@
-/**
- * In-process harness for grounded Project turn HTTP tests (#97).
- */
-
 import { createCredentialStore } from '@moko/agent-auth'
 import type { AuthCredentialStore } from '@moko/agent-auth'
 import type { ProviderAccount } from '@moko/agent-contract'

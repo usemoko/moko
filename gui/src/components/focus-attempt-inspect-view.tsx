@@ -1,9 +1,5 @@
 import type { FocusAttemptInspect } from '@moko/agent-contract/focus'
 
-/**
- * Shared in-place attempt inspection pane.
- */
-
 interface FocusAttemptInspectViewProps {
   attempt: FocusAttemptInspect
   originProjectLabel?: string | undefined

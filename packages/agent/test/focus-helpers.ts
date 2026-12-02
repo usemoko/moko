@@ -18,7 +18,6 @@ import type { SseEvent } from './sse'
 
 export { createChat, mockAnthropicApi } from './chat/helpers'
 
-/** Wire JSON null for Focus nextStep/generatedAt assertions. */
 // oxlint-disable-next-line unicorn/no-null -- Focus wire fields use JSON null
 const JSON_NULL = null
 
@@ -69,9 +68,6 @@ const ATTR = {
   model: 'claude-sonnet-5-5',
 } as const
 
-/**
- * @returns {Promise<FocusHarness>} mini app with Focus routes + real learning store
- */
 async function focusHarness(): Promise<FocusHarness> {
   temp = await createTempCredentialStore()
   const store = openCredentialStore(temp.path)
@@ -92,10 +88,6 @@ async function focusHarness(): Promise<FocusHarness> {
   }
 }
 
-/**
- * @param {string} path - credential db path
- * @returns {AuthCredentialStore} store
- */
 function openCredentialStore(path: string): AuthCredentialStore {
   const store = createCredentialStore(path)
   stores.push(store)
@@ -103,21 +95,12 @@ function openCredentialStore(path: string): AuthCredentialStore {
   return store
 }
 
-/**
- * @returns {LearningStore} in-memory learning store
- */
 function openLearningStore(): LearningStore {
   const learning = createLearningStore(':memory:')
   learningStores.push(learning)
   return learning
 }
 
-/**
- * @param {LearningStore} learning - store
- * @param {string} chatId - chat
- * @param {{ id: string; statement: string; solution?: string }} input - problem
- * @returns {void}
- */
 function seedProblem(
   learning: LearningStore,
   chatId: string,
@@ -139,10 +122,6 @@ function seedProblem(
   expect(ok).toBe(true)
 }
 
-/**
- * @param {unknown} value - GET JSON body
- * @returns {FocusView} focus object
- */
 function readFocusView(value: unknown): FocusView {
   if (!value || typeof value !== 'object' || !('focus' in value)) {
     throw new Error('missing focus envelope')
@@ -154,11 +133,6 @@ function readFocusView(value: unknown): FocusView {
   return focus as FocusView
 }
 
-/**
- * @param {Hono} app - test app
- * @param {string} chatId - chat id
- * @returns {Promise<FocusGetResult>} GET result
- */
 async function getFocus(app: Hono, chatId: string): Promise<FocusGetResult> {
   const response = await app.request(`http://127.0.0.1/chats/${chatId}/focus`)
   const json: unknown = await response.json()
@@ -168,11 +142,6 @@ async function getFocus(app: Hono, chatId: string): Promise<FocusGetResult> {
   return { status: 200, focus: readFocusView(json) }
 }
 
-/**
- * @param {Hono} app - test app
- * @param {string} chatId - chat id
- * @returns {Promise<{ response: Response; events: AsyncGenerator<SseEvent> }>} refresh stream
- */
 async function refreshFocus(app: Hono, chatId: string) {
   const response = await app.request(`http://127.0.0.1/chats/${chatId}/focus/refresh`, {
     method: 'POST',
@@ -183,10 +152,6 @@ async function refreshFocus(app: Hono, chatId: string) {
   return { response, events: readSse(response.body) }
 }
 
-/**
- * @param {SseEvent} frame - one SSE frame
- * @returns {{ done?: Record<string, unknown>; error?: string }} terminal payload
- */
 function takeTerminal(frame: SseEvent): {
   done?: Record<string, unknown>
   error?: string
@@ -203,11 +168,6 @@ function takeTerminal(frame: SseEvent): {
   return {}
 }
 
-/**
- * @param {DrainResult} acc - accumulator
- * @param {SseEvent} frame - frame
- * @returns {boolean} whether drain should stop
- */
 function applyFrame(acc: DrainResult, frame: SseEvent): boolean {
   acc.names.push(frame.event)
   if (frame.event === 'confirmation-required') {
@@ -243,12 +203,6 @@ async function drainRefresh(events: AsyncGenerator<SseEvent>): Promise<DrainResu
   return acc
 }
 
-/**
- * @param {Hono} app - test app
- * @param {string} chatId - chat id
- * @param {unknown} payload - model JSON body
- * @returns {Promise<DrainResult>} drain
- */
 async function refreshJson(app: Hono, chatId: string, payload: unknown): Promise<DrainResult> {
   mockAnthropicApi({
     messages: () => sseResponse(assistantReply(JSON.stringify(payload))),
@@ -258,10 +212,6 @@ async function refreshJson(app: Hono, chatId: string, payload: unknown): Promise
   return drainRefresh(refresh.events)
 }
 
-/**
- * @param {object} input - seed args
- * @returns {string} attempt id
- */
 function seedSubmittedAttempt(input: {
   learning: LearningStore
   chatId: string

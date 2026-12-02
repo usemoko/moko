@@ -16,10 +16,6 @@ import {
   sseFrame,
 } from './grounded-chat-helpers'
 
-/**
- * Grounded Project chat: general-help + citation labels (#97).
- */
-
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()

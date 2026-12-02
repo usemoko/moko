@@ -31,7 +31,6 @@ import {
   startLoginStream,
 } from './sse'
 
-/** Public Anthropic OAuth account. Not grounding-eligible. */
 const ANTHROPIC_OAUTH_ACCOUNT = { ...LOGGED_IN_ACCOUNT, groundingEligible: false }
 
 /**
@@ -47,13 +46,8 @@ async function emitsDoneAccountOnCompletion(): Promise<void> {
   const { app, calls } = await appWithMockedLogin()
   const { stream, account } = await loginToDone(app)
   expectSseOk(stream.response)
-  // Public account fields are provider/type/identity plus groundingEligible —
-  // no store row id or token expiry leaks to the gui.
   expect(account).toEqual(ANTHROPIC_OAUTH_ACCOUNT)
-  // The bootstrap identity call went out with the fresh access token.
   expect(calls.bootstraps).toEqual(['Bearer live-access'])
-  // The account persisted in the credential store, with the single-account
-  // default selection resolved for it.
   await expectAccounts(app, [account], DEFAULT_SELECTION)
 }
 
@@ -166,8 +160,6 @@ describe('credential store persistence', () => {
 
     const { account } = await loginToDone(app)
 
-    // Simulate a sidecar restart: a brand-new app over the same credential
-    // store file reports the account with no login and no keychain involved.
     const restarted = createAgentServer()
     await expectAccounts(restarted, [account], DEFAULT_SELECTION)
   })
@@ -200,7 +192,6 @@ describe('environment override', () => {
       store.close()
       expect(row?.provider).toBe('anthropic')
 
-      // The same path through the sidecar's default session sees the row.
       const app = createAgentServer()
       await expectAccounts(
         app,

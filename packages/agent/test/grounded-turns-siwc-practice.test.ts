@@ -1,8 +1,3 @@
-/**
- * SIWC terminal grounding mark, #89 practice continuity, and #98 solution
- * passage withhold at the HTTP seam.
- */
-
 import { describe, expect, it, vi } from 'vite-plus/test'
 
 import {
@@ -127,7 +122,6 @@ function mockKimiChatSequence(reply: (body: Record<string, unknown>, index: numb
   return { chats }
 }
 
-/** Drain through optional deltas to terminal practice+done frames. */
 async function drainPractice(
   events: AsyncGenerator<SseEvent>,
 ): Promise<{ practice: Record<string, unknown>; done: Record<string, unknown> }> {

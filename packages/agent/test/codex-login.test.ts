@@ -25,7 +25,6 @@ import { expectDoneAccount, expectError, expectEvent, expectSseOk, startLoginStr
 
 installCodexStoreCleanup()
 
-/** Public Codex OAuth account. Not grounding-eligible. */
 const CODEX_OAUTH_ACCOUNT = { ...CODEX_ACCOUNT, groundingEligible: false }
 
 // pi's browser flow binds loopback port 1455, shared with the openai
@@ -58,7 +57,6 @@ describe('POST /auth/login (openai-codex browser)', () => {
     const account = await finishBrowserLogin(stream.events, url, 'codex-authorization-code')
     expectSseOk(stream.response)
 
-    // The token exchange carried the loopback authorization code.
     expect(calls.tokens[0]).toMatchObject({
       grant_type: 'authorization_code',
       code: 'codex-authorization-code',
@@ -141,14 +139,10 @@ describe('openai-codex multi-account (one workspace, distinct member emails)', (
       selection: CODEX_DEFAULT_SELECTION,
     })
 
-    // Same ChatGPT workspace, different member email: a second account,
-    // not an overwrite.
     const grace = await loginCodexMemberExpectingAccounts(app, 'code-grace', {
       accounts: [adaAccount, CODEX_MEMBERS['code-grace']!.account],
     })
 
-    // Re-authenticating the same member replaces its account in place:
-    // still two accounts, same public keys.
     await loginCodexMemberExpectingAccounts(app, 'code-ada', { accounts: [ada, grace] })
   })
 })

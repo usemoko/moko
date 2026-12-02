@@ -47,7 +47,6 @@ const DIRECT_TOKEN_SCOPE = 'chatgpt.tokens.use.direct'
 const FULL_SCOPE = `openid profile email offline_access resource.invoke ${DIRECT_TOKEN_SCOPE}`
 const ISSUED_CLIENT_ID = 'issued-client-id-1'
 
-/** New user turn text for POST /chat (sidecar-owned history). */
 const USER_HI = 'Hi'
 /** Identity-less public SIWC account. Grounding-eligible until a terminal sharing block. */
 const OPENAI_ACCOUNT = {
@@ -60,7 +59,6 @@ const OPENAI_ACCOUNT = {
 /** Unknown-to-pi slug returned by a SIWC account catalog (must still be usable). */
 const ACCOUNT_ONLY_MODEL = 'gpt-account-only-slug'
 
-/** Default /v1/models payload for SIWC catalog stubs. */
 const DEFAULT_MODELS_BODY = {
   data: [
     { id: 'chat-latest', object: 'model' },
@@ -69,33 +67,24 @@ const DEFAULT_MODELS_BODY = {
   ],
 }
 
-/** One recorded Responses API request. */
 interface ResponsesRequest {
   authorization: string | null
   body: Record<string, unknown>
 }
 
-/** One recorded /v1/models request. */
 interface ModelsRequest {
   authorization: string | null
 }
 
-/** Everything the mocked OpenAI endpoints observed, live. */
 interface ChatGptCalls {
-  /** Token endpoint request bodies (form-decoded). */
   readonly tokens: Record<string, unknown>[]
-  /** Responses API requests, one per attempt. */
   readonly responses: ResponsesRequest[]
-  /** Official /v1/models list requests (SIWC catalog). */
   readonly models: ModelsRequest[]
 }
 
 interface ChatGptMockOptions {
-  /** Produces the token endpoint response for each form-decoded body. */
   token?: (body: Record<string, unknown>) => Response | Promise<Response>
-  /** Produces the Responses API response for each request. */
   responses?: (request: ResponsesRequest, index: number) => Response | Promise<Response>
-  /** Produces the /v1/models response for each request (default DEFAULT_MODELS_BODY). */
   models?: (request: ModelsRequest, index: number) => Response | Promise<Response>
 }
 
@@ -106,9 +95,6 @@ function requestUrl(input: RequestInfo | URL): string {
   return input instanceof URL ? input.href : input.url
 }
 
-// Mocks globalThis.fetch so the Sign in with ChatGPT token endpoint, the
-// official /v1/models catalog, and the public Responses API are handled
-// locally; every other URL fails the test.
 function mockChatGptApi(options: ChatGptMockOptions = {}): ChatGptCalls {
   const calls: ChatGptCalls = { tokens: [], responses: [], models: [] }
   vi.stubGlobal(
@@ -165,13 +151,10 @@ function chatGptTokenResponse(
   })
 }
 
-// One SSE frame of a Responses API stream.
 function frame(name: string, data: Record<string, unknown>): string {
   return `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`
 }
 
-// A canned successful Responses API reply: created, one message item whose
-// text arrives as the given deltas, then response.completed.
 function chatGptReply(...deltas: string[]): string {
   const text = deltas.join('')
   return [
@@ -214,14 +197,11 @@ async function getLoopback(url: URL): Promise<void> {
   await promise
 }
 
-/** A consumed login stream plus its parsed authorize URL. */
 interface ChatGptLoginStream {
   stream: { response: Response; events: AsyncGenerator<SseEvent> }
   authorize: URL
 }
 
-// Starts the openai login and consumes the auth_url + paste events,
-// returning the parsed authorize URL for assertions and redirect driving.
 async function startChatGptLogin(app: AgentApp): Promise<ChatGptLoginStream> {
   const stream = await startLoginStream(app, 'openai')
   const authUrl = await expectEvent(stream.events, 'auth_url')
@@ -248,7 +228,6 @@ async function completeChatGptRedirect(
   await getLoopback(redirect)
 }
 
-// Completes a full mocked login on the app and asserts the done account.
 async function loginChatGpt(app: AgentApp, clientId = ISSUED_CLIENT_ID): Promise<void> {
   const { stream, authorize } = await startChatGptLogin(app)
   await completeChatGptRedirect(authorize, { code: 'chatgpt-authorization-code', clientId })
@@ -257,8 +236,6 @@ async function loginChatGpt(app: AgentApp, clientId = ISSUED_CLIENT_ID): Promise
   expectSseOk(stream.response)
 }
 
-// The stored openai credential row (via a fresh store handle on the pinned
-// temp database), for asserting non-public fields like the issued client ID.
 function storedOpenAiCredential(path: string): OAuthCredential {
   const store = createCredentialStore(path)
   try {
@@ -290,7 +267,6 @@ afterAll(async () => {
   await releaseLoopback?.()
 })
 
-// Pins the credential store to a fresh temp file and boots an app over it.
 async function freshApp(options: ChatGptMockOptions = {}): Promise<{
   app: AgentApp
   calls: ChatGptCalls
@@ -308,16 +284,12 @@ describe('openai Sign in with ChatGPT login', () => {
     })
     const { stream, authorize } = await startChatGptLogin(app)
 
-    // Dynamic registration: the fixed registration client id, moko's agent
-    // name hint, the persisted installation UUID, and the direct-token scope.
     expect(`${authorize.origin}${authorize.pathname}`).toBe(AUTHORIZE_URL)
     const params = authorize.searchParams
     expect(params.get('client_id')).toBe('dynamic_agent_client')
     expect(params.get('agent_name_hint')).toBe('Moko')
     expect(params.get('scope')?.split(' ')).toContain(DIRECT_TOKEN_SCOPE)
 
-    // The host id in the URL is the persisted per-installation UUID, stored
-    // owner-only next to the credential database.
     const hostId = params.get('ext_agent_host_id')
     expect(hostId).toMatch(/^urn:uuid:[0-9a-f-]{36}$/u)
     const hostIdPath = chatGptHostIdPath()
@@ -360,8 +332,6 @@ describe('openai Sign in with ChatGPT login', () => {
     await expectProgress(first.stream.events, 'Exchanging authorization code')
     await expectDoneAccount(first.stream.events, OPENAI_ACCOUNT)
 
-    // A second login on a freshly booted session (same installation)
-    // presents the identical agent host id — no re-registration identity.
     const secondApp = createAgentServer()
     const second = await startChatGptLogin(secondApp)
     expect(second.authorize.searchParams.get('ext_agent_host_id')).toBe(firstHostId)
@@ -379,7 +349,6 @@ describe('openai Sign in with ChatGPT login', () => {
     const { stream, authorize } = await startChatGptLogin(app)
     await completeChatGptRedirect(authorize, { error: 'access_denied' })
     await expectError(stream.events, 'access_denied')
-    // No token exchange, no stored account: the decline is terminal.
     expect(calls.tokens).toHaveLength(0)
     const status = await app.request('http://127.0.0.1/auth/status')
     const { accounts } = (await status.json()) as { accounts: unknown[] }
@@ -419,12 +388,9 @@ describe('openai Sign in with ChatGPT session and failure paths', () => {
     })
     await loginChatGpt(app)
 
-    // A recreated session (new process equivalent) over the same store.
     const restarted = createAgentServer()
     const chat = await startChatStream(restarted, USER_HI)
     await expectDelta(chat.events, 'fresh')
-    // The response.completed fixture is the turn's success: a terminal
-    // done carrying the full reply text.
     await expectDoneText(chat.events, 'fresh')
 
     expect(calls.tokens[1]).toMatchObject({
@@ -433,8 +399,6 @@ describe('openai Sign in with ChatGPT session and failure paths', () => {
       refresh_token: 'chatgpt-refresh-1',
       resource: RESOURCE,
     })
-    // The one public Responses request ran on the rotated access token and
-    // asked for a streamed, non-persisted reply (store:false, stream:true).
     expect(calls.responses).toHaveLength(1)
     expect(calls.responses[0]?.authorization).toBe('Bearer chatgpt-access-rotated')
     expect(calls.responses[0]?.body).toMatchObject({ store: false, stream: true })
@@ -462,18 +426,14 @@ describe('openai Sign in with ChatGPT session and failure paths', () => {
 
     const chat = await startChatStream(app, USER_HI)
     await expectError(chat.events, 'subscription_sharing_user_not_eligible')
-    // The stream ends after the error: no done event is fabricated.
     const remaining: SseEvent[] = []
     for await (const event of chat.events) {
       remaining.push(event)
     }
     expect(remaining).toEqual([])
 
-    // Terminal: exactly one provider attempt, zero token-endpoint calls (no
-    // refresh/reauth loop), and no silent fallback — the account list is
-    // unchanged and nothing is queued for re-login.
     expect(calls.responses).toHaveLength(1)
-    expect(calls.tokens).toHaveLength(1) // the login exchange only
+    expect(calls.tokens).toHaveLength(1)
     expect(calls.tokens[0]).toMatchObject({ grant_type: 'authorization_code' })
     const status = await app.request('http://127.0.0.1/auth/status')
     const body = (await status.json()) as { accounts: unknown[]; reLogin: unknown[] }
@@ -517,7 +477,6 @@ describe('openai Sign in with ChatGPT session and failure paths', () => {
     await loginChatGpt(app)
 
     const chat = await startChatStream(app, USER_HI)
-    // The deltas emitted before the failure reached the client...
     await expectDelta(chat.events, 'Hello')
     await expectDelta(chat.events, ' world')
     // ...then the learner-readable failure, and nothing else: the local
@@ -531,7 +490,7 @@ describe('openai Sign in with ChatGPT session and failure paths', () => {
     }
     expect(remaining).toEqual([])
     expect(calls.responses).toHaveLength(1)
-    expect(calls.tokens).toHaveLength(1) // the login exchange only
+    expect(calls.tokens).toHaveLength(1)
   })
 
   it('treats response.incomplete (max_output_tokens) as a failure — prior deltas kept, no done', async () => {
@@ -572,10 +531,7 @@ describe('openai Sign in with ChatGPT session and failure paths', () => {
     await loginChatGpt(app)
 
     const chat = await startChatStream(app, USER_HI)
-    // The delta emitted before the truncation reached the client...
     await expectDelta(chat.events, 'Partial')
-    // ...then the learner-readable failure, and nothing else: no done is
-    // fabricated from the incomplete terminal, no retry is attempted.
     await expectError(chat.events, 'before completing')
     const remaining: SseEvent[] = []
     for await (const event of chat.events) {
@@ -583,7 +539,7 @@ describe('openai Sign in with ChatGPT session and failure paths', () => {
     }
     expect(remaining).toEqual([])
     expect(calls.responses).toHaveLength(1)
-    expect(calls.tokens).toHaveLength(1) // the login exchange only
+    expect(calls.tokens).toHaveLength(1)
   })
 
   it('reports re-login when the stored credential refresh is revoked (invalid_grant)', async () => {
@@ -601,22 +557,15 @@ describe('openai Sign in with ChatGPT session and failure paths', () => {
     })
     await loginChatGpt(app)
 
-    // A recreated session (new process equivalent) over the same store.
     const restarted = createAgentServer()
     const chat = await startChatStream(restarted, USER_HI)
-    // The definitive refresh failure soft-disabled the only account: the
-    // turn never runs, so the learner gets the sign-in JSON, not a stream.
     expect(chat.response.status).toBe(401)
     const chatBody = (await chat.response.json()) as { error: string }
     expect(chatBody.error).toContain('sign in')
 
-    // No Responses call, no done, no silent account fallback: exactly one
-    // refresh attempt, and the account list is empty.
     expect(calls.responses).toHaveLength(0)
     expect(calls.tokens).toHaveLength(2)
     expect(calls.tokens[1]).toMatchObject({ grant_type: 'refresh_token' })
-    // The learner-visible state names the dead account and its cause: only
-    // a re-login recovers it.
     const status = await restarted.request('http://127.0.0.1/auth/status')
     const body = (await status.json()) as {
       accounts: unknown[]
@@ -629,7 +578,6 @@ describe('openai Sign in with ChatGPT session and failure paths', () => {
   })
 })
 
-/** Picker catalog entry shape from GET /auth/models. */
 interface CatalogEntry {
   provider: string
   account?: string
@@ -672,7 +620,6 @@ describe('openai Sign in with ChatGPT account catalog (#100)', () => {
     expect(scoped).toBeDefined()
     const ids = scoped?.models.map((model) => model.id) ?? []
     expect(ids).toEqual(expect.arrayContaining(['chat-latest', ACCOUNT_ONLY_MODEL, 'gpt-4.1']))
-    // One openai row only: account-scoped, not a duplicate provider-wide twin.
     expect(catalog.filter((entry) => entry.provider === 'openai')).toHaveLength(1)
 
     const status = await authStatus(app)
@@ -786,7 +733,6 @@ describe('openai Sign in with ChatGPT account catalog (#100)', () => {
     })
     await loginChatGpt(app)
 
-    // Persist the default so status can keep it when the live catalog fails.
     const persist = await postJson(app, '/auth/selection', {
       provider: 'openai',
       account: OPENAI_ACCOUNT.key,
@@ -805,7 +751,6 @@ describe('openai Sign in with ChatGPT account catalog (#100)', () => {
     const status = await authStatus(app)
     expect(status.selection).toEqual(before.selection)
     expect(status.accounts).toEqual([OPENAI_ACCOUNT])
-    // One catalog probe for status resolve — not a second identical retry.
     expect(calls.models.length).toBe(modelsAfterSetup + 1)
 
     const modelsBeforeChat = calls.models.length
@@ -814,10 +759,8 @@ describe('openai Sign in with ChatGPT account catalog (#100)', () => {
     const body = (await chat.response.json()) as { error: string }
     expect(body.error).toBe('model catalog temporarily unavailable')
     expect(calls.responses).toHaveLength(0)
-    // prepareTurn resolves once; no duplicate failed lookup in that resolve.
     expect(calls.models.length).toBe(modelsBeforeChat + 1)
 
-    // Picker omits the unavailable SIWC account; no static openai fallback.
     const catalog = await pickerCatalog(app)
     expect(catalog.filter((entry) => entry.provider === 'openai')).toHaveLength(0)
   })
@@ -848,8 +791,6 @@ describe('openai Sign in with ChatGPT account catalog (#100)', () => {
     const catalog = await pickerCatalog(app)
     expect(catalog.filter((entry) => entry.provider === 'openai')).toHaveLength(0)
 
-    // One models probe under the still-fresh access token, then one forced
-    // refresh that dies on invalid_grant — no second models attempt.
     expect(calls.models).toHaveLength(1)
     expect(calls.models[0]?.authorization).toBe('Bearer chatgpt-access-1')
     expect(calls.tokens).toHaveLength(2)

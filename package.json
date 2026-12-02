@@ -4,12 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "ready": "vp check && pnpm run lint:filenames && vp run -r check-types && vp run -r test && vp run -r build",
+    "ready": "vp check && pnpm run lint:filenames && pnpm run lint:comments && vp run -r check-types && vp run -r test && vp run -r build",
     "dev:gui": "node gui/node_modules/@tauri-apps/cli/tauri.js dev",
     "dev:agent": "pnpm --filter @moko/agent dev",
     "build:gui": "node gui/node_modules/@tauri-apps/cli/tauri.js build",
-    "lint": "oxlint --deny-warnings && node scripts/check-file-names.mjs",
-    "lint:fix": "oxlint --fix && node scripts/check-file-names.mjs --fix",
+    "lint": "oxlint --deny-warnings && node scripts/check-file-names.mjs && node scripts/check-comments.mjs",
+    "lint:fix": "oxlint --fix && node scripts/check-file-names.mjs --fix && node scripts/check-comments.mjs",
+    "lint:comments": "node scripts/check-comments.mjs",
     "lint:filenames": "node scripts/check-file-names.mjs",
     "format": "oxfmt",
     "format:check": "oxfmt --check"

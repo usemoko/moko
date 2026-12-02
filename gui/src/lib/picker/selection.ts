@@ -21,7 +21,6 @@ import type {
 
 const CHAT_LATEST = 'chat-latest'
 
-/** pi-ai / contract id for the official OpenAI API (API key and SIWC). */
 const OPENAI = 'openai'
 
 /**
@@ -44,17 +43,6 @@ function uniqueProviders(catalog: ProviderModels[] | undefined): string[] {
   return providers
 }
 
-/**
- * Models for one account. SIWC (provider=openai and type=oauth) → exact
- * account-scoped entry only (empty when the sidecar omitted it, e.g. failed
- * /v1/models — never the provider-wide static list). Every other account —
- * Claude/Codex/Kimi OAuth included — → provider-wide entry only.
- *
- * @param {ProviderModels[] | undefined} catalog - /auth/models providers.
- * @param {string} provider - provider id.
- * @param {ProviderAccount | undefined} account - the chosen account row.
- * @returns {ModelOption[]} the models list (possibly empty).
- */
 function modelsForAccount(
   catalog: ProviderModels[] | undefined,
   provider: string,
@@ -70,16 +58,6 @@ function modelsForAccount(
   return entries.find((entry) => entry.account === undefined)?.models ?? []
 }
 
-/**
- * Default model id for an account's catalog. SIWC skips `chat-latest` and
- * never falls back to it — even when it is the sole listing. Non-SIWC takes
- * the first catalog id (API-key static may default to `chat-latest`).
- *
- * @param {ModelOption[]} models - resolved models.
- * @param {string} provider - provider id (SIWC is openai + oauth only).
- * @param {ProviderAccount['type']} accountType - oauth vs api_key.
- * @returns {string | undefined} the default id, or undefined when none.
- */
 function defaultModelId(
   models: ModelOption[],
   provider: string,
@@ -164,28 +142,10 @@ function selectionForAccount(
   return model ? { provider: resolvedProvider, account: account.key, model } : undefined
 }
 
-/**
- * The next selection when switching model (always an explicit learner pick,
- * including `chat-latest` when listed).
- *
- * @param {ActiveModelSelection} selection - the current selection.
- * @param {string} model - the newly chosen model id.
- * @returns {ActiveModelSelection} the updated triple.
- */
 function selectionForModel(selection: ActiveModelSelection, model: string): ActiveModelSelection {
   return { ...selection, model }
 }
 
-/**
- * Applies a selection change through the sidecar, clearing any prior error
- * and reporting sidecar rejections to `onError`; an undefined triple (an
- * invalid cascade move) is ignored.
- *
- * @param {ActiveModelSelection | undefined} next - the triple to apply.
- * @param {(message: string) => void} onError - receives '' on a successful
- *   apply, the sidecar's rejection message otherwise.
- * @returns {Promise<void>}
- */
 async function applySelection(
   next: ActiveModelSelection | undefined,
   onError: (message: string) => void,

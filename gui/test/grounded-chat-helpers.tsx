@@ -25,14 +25,6 @@ import {
 } from './grounded-chat-fixtures'
 import type { Account, ChatMessage, Selection } from './grounded-chat-fixtures'
 
-/**
- * Shared grounded Project chat fetch install (#97).
- */
-
-/**
- * @param {RequestInfo | URL} input - Fetch target.
- * @returns {string} Pathname under the sidecar origin.
- */
 function pathOf(input: RequestInfo | URL): string {
   if (typeof input === 'string') {
     return new URL(input, 'http://127.0.0.1:8788').pathname

@@ -17,12 +17,6 @@ const SQLITE_NOW_EPOCH = "CAST(strftime('%s','now') AS INTEGER)"
  * `n + 1`, so a fresh database runs every step in order.
  */
 const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
-  /**
-   * Initial schema (version 0 → 1).
-   *
-   * @param {DatabaseSync} db - the database to migrate.
-   * @returns {void}
-   */
   (db) => {
     db.exec(`
       CREATE TABLE auth_credentials (
@@ -46,13 +40,6 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   },
 ]
 
-/**
- * Applies the migration step for the given schema version.
- *
- * @param {DatabaseSync} db - the database to migrate.
- * @param {number} version - the schema version to migrate FROM.
- * @returns {void}
- */
 function applyMigration(db: DatabaseSync, version: number): void {
   const migration = MIGRATIONS[version]
   if (migration !== undefined) {
@@ -60,14 +47,6 @@ function applyMigration(db: DatabaseSync, version: number): void {
   }
 }
 
-/**
- * Runs every migration step between the stored schema version and
- * {@link AUTH_SCHEMA_VERSION}; throws when the database is newer than this
- * build supports.
- *
- * @param {DatabaseSync} db - the open credential store database.
- * @returns {void}
- */
 function migrateSchema(db: DatabaseSync): void {
   const row = db.prepare('SELECT version FROM auth_schema_version WHERE id = 1').get() as
     | { version: number }

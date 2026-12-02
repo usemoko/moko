@@ -14,14 +14,8 @@ import type { AgentSession } from './session.js'
  * `createLearningStore` (`MOKO_LEARNING_STORE_PATH` or an explicit override).
  */
 interface AgentEnv {
-  /** Session override (tests); defaults to a fresh session over the SQLite credential store. */
   session?: AgentSession
-  /** Credential store override (tests); defaults to the env-overridden or platform app-data database. */
   credentialStore?: AuthCredentialStore
-  /**
-   * Learning store override (tests); defaults to `createLearningStore()` over
-   * the env-overridden or platform app-data `learning.db`.
-   */
   learningStore?: LearningStore
 }
 
@@ -29,7 +23,6 @@ interface AgentServices {
   session: AgentSession
   /** One-login-at-a-time registry shared by the login SSE stream and its answer/cancel endpoints. */
   login: LoginRegistry
-  /** Sidecar-owned standalone chat store (spec #85). */
   learning: LearningStore
 }
 

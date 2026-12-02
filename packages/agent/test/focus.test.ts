@@ -2,11 +2,6 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { ATTR, createChat, focusHarness, getFocus, JSON_NULL, seedProblem } from './focus-helpers'
 
-/**
- * Seam tests for Standalone Focus (#90): offline GET activity kinds and
- * Project/unknown rejection via createFocusHandlers + app.request.
- */
-
 describe('Focus offline empty explanation', () => {
   it('GET works offline with local activity and empty stored claims', async () => {
     const { app, server, learning } = await focusHarness()

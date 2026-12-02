@@ -10,10 +10,6 @@ import {
 } from './focus-helpers'
 import { expectSseOk, readSse } from './sse'
 
-/**
- * Project Focus (#93): cross-chat claims, include flow, goal-change reassessment.
- */
-
 async function getProjectFocus(
   app: { request: (url: string, init?: RequestInit) => Promise<Response> },
   projectId: string,
@@ -82,7 +78,6 @@ describe('Project Focus include flow', () => {
       statement: 'Explain quorum reads',
       response: 'Majority of replicas',
     })
-    // Standalone Focus still works before include.
     expect((await getFocus(app, standalone.id)).status).toBe(200)
 
     const created = await server.request('http://127.0.0.1/projects', {
@@ -100,7 +95,6 @@ describe('Project Focus include flow', () => {
     const project = (await created.json()) as { id: string }
     const detail = learning.readChat(standalone.id)
     expect(detail?.chat.projectId).toBe(project.id)
-    // Chat Focus rejects once included; Project Focus sees the attempt.
     expect((await getFocus(app, standalone.id)).status).toBe(409)
     await refreshProjectJson(app, project.id, {
       claims: [
@@ -124,7 +118,6 @@ describe('Project Focus include flow', () => {
         role: 'progress',
       },
     ])
-    // Included chat material is not a Project source.
     expect(learning.sources.list(project.id)).toEqual([])
   })
 
@@ -171,8 +164,6 @@ describe('Project Focus cross-chat claims', () => {
       statement: 'd/dx sin x',
       response: 'cos x',
     })
-    // Mark second attempt assisted via direct store if needed — submit is independent.
-    // Seed an assisted claim only on independent for A; B independent too.
     await refreshProjectJson(app, project.id, {
       claims: [
         {
@@ -314,7 +305,6 @@ describe('Project Focus refresh goal race', () => {
 
     mockAnthropicApi({
       messages: () => {
-        // Goal change while the model turn is in flight (clear + new goal).
         learning.updateProject(project.id, {
           title: 'Systems',
           goal: 'Diagnose stale reads under quorum',

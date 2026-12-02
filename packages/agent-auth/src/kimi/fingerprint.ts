@@ -60,53 +60,28 @@ const KIMI_CLI_VERSION = '0.1.0'
  */
 const MOKO_USER_AGENT = 'Moko/0.1.0'
 
-/** The provider id whose stored credentials classify Kimi API requests. */
 const KIMI_PROVIDER_ID = 'kimi-coding'
 
-/** The API host whose requests are classified by credential type. */
 const KIMI_API_HOST = 'api.kimi.com'
 
-/** File holding the per-install Kimi device id, next to the credential DB. */
 const DEVICE_ID_FILENAME = 'kimi-device-id'
 
-/** Hosts whose requests may carry the fingerprint headers. */
 const KIMI_FINGERPRINT_HOSTS: Record<string, true> = {
   'auth.kimi.com': true,
   'api.kimi.com': true,
 }
 
-/** Marker proving globalThis.fetch already carries the fingerprint wrapper. */
 const FINGERPRINT_FETCH_MARKER = Symbol.for('@moko/agent-auth:kimi-fingerprint-fetch')
 
-/** The frozen Kimi header block, cached per device-id path. */
 const headerCache = new Map<string, Readonly<Record<string, string>>>()
 
-/**
- * The credential stores consulted to classify Kimi API requests by
- * credential type. One is registered per session at install time; lookups
- * tolerate closed stores, so test-lifecycle handles linger harmlessly.
- */
 const classificationStores = new Set<AuthCredentialStore>()
 
-/**
- * Strips characters outside printable ASCII and falls back when nothing
- * printable remains (vendored `sanitizeHeaderValue`).
- *
- * @param {string} value - the raw header value.
- * @param {string} [fallback] - the fallback when sanitizing empties the value.
- * @returns {string} the sanitized value.
- */
 function sanitizeHeaderValue(value: string, fallback = 'unknown'): string {
   const sanitized = value.replaceAll(/[^\u0020-\u007E]/gu, '').trim()
   return sanitized || fallback
 }
 
-/**
- * The `X-Msh-Device-Model` value: a KimiCLI-style "macOS|Windows|Linux …"
- * label from the OS platform (vendored `getDeviceModel`).
- *
- * @returns {string} the device model label.
- */
 function getDeviceModel(): string {
   const system = platform()
   let label: string = system
@@ -135,16 +110,12 @@ function loadOrCreateDeviceId(deviceIdPath: string): string {
     if (existing) {
       return existing
     }
-  } catch {
-    // Unreadable device-id file: regenerate below.
-  }
+  } catch {}
   const deviceId = randomUUID().replaceAll('-', '')
   try {
     mkdirSync(dirname(deviceIdPath), { recursive: true })
     writeFileSync(deviceIdPath, `${deviceId}\n`, { mode: 0o600 })
-  } catch {
-    // Persist failure → ephemeral id for this process.
-  }
+  } catch {}
   return deviceId
 }
 
@@ -174,13 +145,6 @@ function getKimiCommonHeaders(): Readonly<Record<string, string>> {
   return headers
 }
 
-/**
- * The Kimi fingerprint host the request targets, if any.
- *
- * @param {Parameters<typeof fetch>[0]} input - the fetch input.
- * @returns {string | undefined} the hostname for auth.kimi.com /
- *   api.kimi.com requests, else undefined.
- */
 function kimiFingerprintHost(input: Parameters<typeof fetch>[0]): string | undefined {
   try {
     const { hostname } = new URL(requestUrl(input))
@@ -190,12 +154,6 @@ function kimiFingerprintHost(input: Parameters<typeof fetch>[0]): string | undef
   }
 }
 
-/**
- * The request URL as a string, for string / URL / Request inputs.
- *
- * @param {Parameters<typeof fetch>[0]} input - the fetch input.
- * @returns {string} the request URL.
- */
 function requestUrl(input: Parameters<typeof fetch>[0]): string {
   if (typeof input === 'string') {
     return input
@@ -206,13 +164,6 @@ function requestUrl(input: Parameters<typeof fetch>[0]): string {
   return input.url
 }
 
-/**
- * Returns the init with the fingerprint headers merged in (overriding any
- * same-named defaults — the fingerprint is the point of the request).
- *
- * @param {RequestInit} [init] - the original fetch init.
- * @returns {RequestInit | undefined} the merged init.
- */
 function withFingerprintHeaders(init?: RequestInit): RequestInit | undefined {
   const headers = new Headers(init?.headers)
   for (const [name, value] of Object.entries(getKimiCommonHeaders())) {
@@ -221,13 +172,6 @@ function withFingerprintHeaders(init?: RequestInit): RequestInit | undefined {
   return { ...init, headers }
 }
 
-/**
- * The bearer token a request carries, when its init has an Authorization
- * header.
- *
- * @param {RequestInit} [init] - the fetch init.
- * @returns {string | undefined} the bearer token, if any.
- */
 function bearerToken(init?: RequestInit): string | undefined {
   const authorization = new Headers(init?.headers).get('authorization')
   const matched = authorization === null ? null : /^Bearer\s+(?<token>.+)$/iu.exec(authorization)
@@ -256,7 +200,7 @@ function isKimiApiKeyRequest(init?: RequestInit): boolean {
     try {
       rows = store.listAuthCredentials(KIMI_PROVIDER_ID)
     } catch {
-      continue // A closed store (test lifecycle) holds no evidence.
+      continue
     }
     for (const row of rows) {
       if (row.credential.type === 'api_key' && row.credential.key === token) {
@@ -291,7 +235,6 @@ function withKeyRequestIdentity(init?: RequestInit): RequestInit {
   return { ...init, headers }
 }
 
-/** Options for {@link installKimiFingerprintFetch}. */
 interface KimiFingerprintFetchOptions {
   /**
    * The session's credential store, consulted per request to tell Kimi For

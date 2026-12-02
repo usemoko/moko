@@ -7,11 +7,6 @@ import { openrouterProvider } from '@earendil-works/pi-ai/providers/openrouter'
 import { togetherProvider } from '@earendil-works/pi-ai/providers/together'
 import { xaiProvider } from '@earendil-works/pi-ai/providers/xai'
 
-/**
- * pi-ai's API-key providers: a pasted key unlocks each through the same
- * login stream and account store as the subscription providers. These
- * factories follow the subscription set in the picker registration order.
- */
 const API_KEY_PROVIDER_FACTORIES = [
   openaiProvider,
   openrouterProvider,

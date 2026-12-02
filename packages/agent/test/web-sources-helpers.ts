@@ -11,10 +11,6 @@ import { CHAT_CREDENTIAL } from './chat/helpers'
 import { createTempCredentialStore, postJson } from './helpers'
 import type { TempCredentialStore } from './helpers'
 
-/**
- * Shared setup for public web-page source HTTP tests (#96).
- */
-
 interface WebSourcesFixture {
   stores: AuthCredentialStore[]
   learningStores: LearningStore[]
@@ -72,7 +68,6 @@ function htmlPage(title: string, body: string): string {
   return `<!doctype html><html><head><title>${title}</title></head><body>${body}</body></html>`
 }
 
-/** @param {string} page - HTML body @returns {void} */
 function stubPageFetch(page: string): void {
   vi.stubGlobal(
     'fetch',
@@ -89,12 +84,6 @@ function stubPageFetch(page: string): void {
   )
 }
 
-/**
- * @param {AgentApp} app - server
- * @param {string} projectId - project
- * @param {string} url - page URL
- * @returns {Promise<{ status: number; body: UrlSourceBody }>} create result
- */
 async function createUrlSource(
   app: AgentApp,
   projectId: string,
@@ -104,21 +93,12 @@ async function createUrlSource(
   return { status: created.status, body: (await created.json()) as UrlSourceBody }
 }
 
-/**
- * @param {AgentApp} app - server
- * @param {string} projectId - project
- * @returns {Promise<unknown[]>} listed sources
- */
 async function listSources(app: AgentApp, projectId: string): Promise<unknown[]> {
   const listed = await app.request(`http://127.0.0.1/projects/${projectId}/sources`)
   const listBody = (await listed.json()) as { sources: unknown[] }
   return listBody.sources
 }
 
-/**
- * @param {object} input - create success checks
- * @returns {Promise<UrlSourceBody['source']>} created source
- */
 async function expectCreatedUrlSource(input: {
   app: AgentApp
   projectId: string
@@ -138,10 +118,6 @@ async function expectCreatedUrlSource(input: {
   return source
 }
 
-/**
- * @param {object} input - create error checks
- * @returns {Promise<void>}
- */
 async function expectCreateUrlRejected(input: {
   app: AgentApp
   projectId: string
@@ -158,11 +134,6 @@ async function expectCreateUrlRejected(input: {
   }
 }
 
-/**
- * Mutable page fetch that increments generation per call.
- *
- * @returns {{ generation: () => number }} generation counter
- */
 function stubMutablePageFetch(): { generation: () => number } {
   let generation = 0
   vi.stubGlobal(
@@ -182,12 +153,6 @@ function stubMutablePageFetch(): { generation: () => number } {
   return { generation: () => generation }
 }
 
-/**
- * @param {UrlSourceBody['source']} first - initial source
- * @param {UrlSourceBody['source']} second - refreshed source
- * @param {() => number} gen - generation counter
- * @returns {void}
- */
 function assertRefreshBodies(
   first: UrlSourceBody['source'],
   second: UrlSourceBody['source'],
@@ -200,10 +165,6 @@ function assertRefreshBodies(
   expect(gen()).toBe(2)
 }
 
-/**
- * @param {object} input - refresh flow
- * @returns {Promise<void>}
- */
 async function expectRefreshReplacesText(input: {
   app: AgentApp
   projectId: string

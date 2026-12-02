@@ -1,7 +1,3 @@
-/**
- * Grounding confirmation store (#97 wave 1).
- */
-
 import { DatabaseSync } from 'node:sqlite'
 
 import { createGroundingStore, migrateGrounding } from '@moko/learning/grounding'

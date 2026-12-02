@@ -10,34 +10,20 @@ import type { AgentApp } from '../src/index'
 import { expectEvent } from './sse'
 import type { SseEvent } from './sse'
 
-/**
- * Driving helpers for the agent auth tests: fetch mocks for the Anthropic
- * token + bootstrap endpoints, credential-store seeding through the
- * agent-auth package's public API, and small request/assertion helpers
- * shared by the login, persistence, logout, and refresh tests.
- */
-
 const TOKEN_URL = 'https://platform.claude.com/v1/oauth/token'
 const BOOTSTRAP_URL = 'https://api.anthropic.com/api/claude_cli/bootstrap'
 
-/** Env var pinning the credential store to a temp file (never a real user DB). */
 const CREDENTIAL_STORE_PATH_ENV = 'MOKO_CREDENTIAL_STORE_PATH'
 
-/** Env var pinning the learning store to a temp file (never a real user DB). */
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 
-/** Everything the mocked Anthropic endpoints observed, live. */
 export interface AnthropicEndpointCalls {
-  /** Recorded token endpoint request bodies. */
   readonly tokens: Record<string, unknown>[]
-  /** Recorded bootstrap request authorization headers. */
   readonly bootstraps: string[]
 }
 
 interface AnthropicEndpointOptions {
-  /** Produces the token endpoint response for each request body. */
   token?: (body: Record<string, unknown>) => Response | Promise<Response>
-  /** Produces the bootstrap identity response for each request. */
   bootstrap?: (authorization: string) => Response | Promise<Response>
 }
 
@@ -48,15 +34,6 @@ function requestUrl(input: RequestInfo | URL): string {
   return input instanceof URL ? input.href : input.url
 }
 
-/**
- * Handles the token endpoint: records the parsed request body, then answers
- * through the configured handler (the default fails the test).
- *
- * @param {AnthropicEndpointCalls} calls - the recorded-request sink.
- * @param {AnthropicEndpointOptions} options - per-endpoint response handlers.
- * @param {RequestInit} [init] - the observed fetch init.
- * @returns {Response | Promise<Response>} the endpoint response.
- */
 function handleToken(
   calls: AnthropicEndpointCalls,
   options: AnthropicEndpointOptions,
@@ -70,16 +47,6 @@ function handleToken(
   return options.token(body)
 }
 
-/**
- * Handles the bootstrap endpoint: records the request's authorization
- * header, then answers through the configured handler (the default fails
- * the test).
- *
- * @param {AnthropicEndpointCalls} calls - the recorded-request sink.
- * @param {AnthropicEndpointOptions} options - per-endpoint response handlers.
- * @param {RequestInit} [init] - the observed fetch init.
- * @returns {Response | Promise<Response>} the endpoint response.
- */
 function handleBootstrap(
   calls: AnthropicEndpointCalls,
   options: AnthropicEndpointOptions,
@@ -93,14 +60,6 @@ function handleBootstrap(
   return options.bootstrap(authorization)
 }
 
-/**
- * Mocks globalThis.fetch so Anthropic token and bootstrap requests are
- * handled locally; every other URL fails the test.
- *
- * @param {AnthropicEndpointOptions} [options] - per-endpoint response
- *   handlers (defaults fail the test).
- * @returns {AnthropicEndpointCalls} the observed requests, live.
- */
 function mockAnthropicEndpoints(options: AnthropicEndpointOptions = {}): AnthropicEndpointCalls {
   const calls: AnthropicEndpointCalls = { tokens: [], bootstraps: [] }
   vi.stubGlobal(
@@ -119,13 +78,6 @@ function mockAnthropicEndpoints(options: AnthropicEndpointOptions = {}): Anthrop
   return calls
 }
 
-/**
- * A successful token endpoint response.
- *
- * @param {string} accessToken - the access token to return.
- * @param {string} refreshToken - the refresh token to return.
- * @returns {Response} the JSON token response.
- */
 function tokenResponse(accessToken: string, refreshToken: string): Response {
   return Response.json(
     { access_token: accessToken, refresh_token: refreshToken, expires_in: 3600 },
@@ -151,16 +103,13 @@ function bootstrapResponse(email = 'ada@example.com'): Response {
   })
 }
 
-/** Handle on a temp-file credential store pinned via the env override. */
 interface TempCredentialStore {
-  /** The pinned credential database path. */
   path: string
   /**
    * A file path in the temp dir for restart tests that inject an explicit
    * file-backed learning store. Ordinary tests use the `:memory:` env pin.
    */
   learningPath: string
-  /** Closes the given stores, removes the temp dir, unsets both env overrides. */
   cleanup: (stores?: AuthCredentialStore[]) => Promise<void>
 }
 
@@ -196,14 +145,6 @@ async function createTempCredentialStore(options?: {
   }
 }
 
-/**
- * POSTs a JSON body to a sidecar route.
- *
- * @param {AgentApp} app - the in-process app.
- * @param {string} path - the route path.
- * @param {unknown} body - the JSON body.
- * @returns {Promise<Response>} the route response.
- */
 function postJson(app: AgentApp, path: string, body: unknown): Promise<Response> {
   return app.request(`http://127.0.0.1${path}`, {
     method: 'POST',
@@ -212,19 +153,8 @@ function postJson(app: AgentApp, path: string, body: unknown): Promise<Response>
   })
 }
 
-/** The selection value `/auth/status` reports when none is persisted. */
 const NO_SELECTION = JSON.parse('null') as null
 
-/**
- * Asserts `/auth/status` reports exactly the expected accounts (matched
- * object-wise), no re-login state, and the expected active selection (null
- * when omitted).
- *
- * @param {AgentApp} app - the in-process app.
- * @param {Record<string, unknown>[]} accounts - the expected accounts.
- * @param {Record<string, unknown>} [selection] - the expected selection.
- * @returns {Promise<void>}
- */
 async function expectAccounts(
   app: AgentApp,
   accounts: Record<string, unknown>[],
@@ -238,15 +168,6 @@ async function expectAccounts(
   })
 }
 
-/**
- * Answers the forwarded `select` prompt (the flow's login-method choice)
- * with the given option id.
- *
- * @param {AgentApp} app - the in-process app.
- * @param {AsyncGenerator<SseEvent>} events - the login stream to read from.
- * @param {string} option - the option id to pick (e.g. 'browser').
- * @returns {Promise<void>}
- */
 async function answerLoginSelect(
   app: AgentApp,
   events: AsyncGenerator<SseEvent>,
@@ -257,17 +178,6 @@ async function answerLoginSelect(
   expect(response.status).toBe(204)
 }
 
-/**
- * Drives the browser + paste half of the login flow: consumes the `select`
- * event (answering 'browser'), consumes the `auth_url` event (asserting it
- * carries the claude.ai authorize URL), consumes the `paste` event, then
- * posts the pasted input.
- *
- * @param {AgentApp} app - the in-process app.
- * @param {AsyncGenerator<SseEvent>} events - the login stream to read from.
- * @param {string} input - the pasted code or redirect URL.
- * @returns {Promise<void>}
- */
 async function completePasteLogin(
   app: AgentApp,
   events: AsyncGenerator<SseEvent>,

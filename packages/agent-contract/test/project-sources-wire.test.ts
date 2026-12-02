@@ -11,11 +11,6 @@ import {
 } from '../src/project-sources'
 import { expectRejected, expectRoundTrip } from './roundtrip'
 
-/**
- * Project sources arktype seam (#94, #95, #96): list/detail/create/patch,
- * PDF/url coverage fields, and partial-preview confirm bodies.
- */
-
 const SOURCE_ID = '550e8400-e29b-41d4-a716-446655440003'
 const PROJECT_ID = '550e8400-e29b-41d4-a716-446655440004'
 const PREVIEW_ID = '550e8400-e29b-41d4-a716-446655440005'

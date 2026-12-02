@@ -22,14 +22,6 @@ import {
 } from '../src/index'
 import { expectRejected, expectRoundTrip } from './roundtrip'
 
-/**
- * SSE seam: each event variant is the DECODED {event, data} half of an SSE
- * frame (actual event:/data: framing is the transport's concern and is
- * covered by the sidecar's HTTP tests). Every chat and login variant
- * round-trips a literal known wire sample; plausible malformed combinations
- * of discriminator and payload are rejected.
- */
-
 describe('chat SSE events', () => {
   it('round-trips a delta frame', () => {
     const sample = { event: 'delta', data: { text: 'Hello' } } as const

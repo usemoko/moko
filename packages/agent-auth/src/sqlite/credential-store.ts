@@ -57,42 +57,20 @@ import type { ActiveSelection, AuthCredential, StoredAuthCredential } from '../t
 
 const DEFAULT_DISABLED_CAUSE = 'disabled'
 
-/**
- * SQLite-backed {@link AuthCredentialStore} on `node:sqlite`.
- */
 class SqliteCredentialStore implements AuthCredentialStore {
   readonly #db: DatabaseSync
   readonly #dbPath: string
 
-  /**
-   * Creates a store over an open database.
-   *
-   * @param {DatabaseSync} db - the open database handle.
-   * @param {string} dbPath - the database file path.
-   */
   private constructor(db: DatabaseSync, dbPath: string) {
     this.#db = db
     this.#dbPath = dbPath
   }
 
-  /**
-   * Opens (creating if needed) the credential store at the resolved path and
-   * runs the migration ladder to the supported schema version.
-   *
-   * @param {string} [dbPath] - explicit path (defaults to the env-overridden
-   *   or platform app-data location).
-   * @returns {SqliteCredentialStore} the open store.
-   */
   static open(dbPath: string = credentialStorePath()): SqliteCredentialStore {
     const db = prepareCredentialDatabase(dbPath)
     return new SqliteCredentialStore(db, dbPath)
   }
 
-  /**
-   * The database file path this store opened.
-   *
-   * @returns {string} the database file path.
-   */
   get path(): string {
     return this.#dbPath
   }
@@ -219,13 +197,6 @@ class SqliteCredentialStore implements AuthCredentialStore {
     }
   }
 
-  /**
-   * Runs `fn` inside a BEGIN IMMEDIATE/COMMIT transaction, rolling back on
-   * error.
-   *
-   * @param {() => T} fn - the work to run transactionally.
-   * @returns {T} the work result.
-   */
   #transaction<T>(fn: () => T): T {
     this.#db.exec('BEGIN IMMEDIATE')
     try {
