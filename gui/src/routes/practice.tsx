@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { usePracticeProblem } from '../components/chat/use-practice-problem'
 import { InlineError } from '../components/inline-error'
 import { PracticeFocus } from '../components/practice-focus'
-import { ScreenHeader } from '../components/screen-header'
+import { useSidebarCollapse } from '../components/practice/use-sidebar-collapse'
 import { useAgentAuthSnapshot } from '../components/use-agent-auth/snapshot'
 import { applyPracticeAction } from '../lib/chat'
 import type { PracticeAction } from '../lib/chat'
@@ -34,6 +34,7 @@ function PracticeScreen() {
   const { problem, setProblem, error, loaded } = usePracticeProblem(chatId)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | undefined>(undefined)
+  useSidebarCollapse()
   const canUseProvider = auth.status === 'logged-in' && auth.selection != null
 
   const handleBack = (): void => {
@@ -63,8 +64,16 @@ function PracticeScreen() {
       .finally(() => setBusy(false))
   }
 
-  const handleAction = async (problemId: string, action: PracticeAction): Promise<void> => {
+  const handleAction = async (
+    problemId: string,
+    action: PracticeAction,
+    options?: { silent?: boolean },
+  ): Promise<void> => {
     if (chatId === undefined || busy) {
+      return
+    }
+    if (options?.silent) {
+      await applyPracticeAction(chatId, problemId, action)
       return
     }
     setBusy(true)
@@ -86,7 +95,6 @@ function PracticeScreen() {
 
   return (
     <>
-      <ScreenHeader title="Practice" />
       {error ? <InlineError message={error} /> : undefined}
       {actionError ? <InlineError message={actionError} /> : undefined}
       {loaded ? (
@@ -94,6 +102,7 @@ function PracticeScreen() {
           key={problem?.id ?? 'none'}
           problem={problem}
           busy={busy}
+          crumbs={[{ label: projectId === undefined ? 'Chat' : 'Project', onClick: handleBack }]}
           onStart={handleStart}
           onAction={handleAction}
           onBack={handleBack}
