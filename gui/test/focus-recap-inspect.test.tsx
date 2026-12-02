@@ -8,8 +8,10 @@ import {
   baseRecap,
   CHAT_A,
   GENERATED_AT,
+  expandClaim,
   installFocusFetch,
   jsonResponse,
+  renderWithPanel,
   WIRE_NULL,
 } from './focus-recap-helpers'
 import type { FocusPayload } from './focus-recap-helpers'
@@ -84,12 +86,13 @@ describe('FocusRecap inspect in place', () => {
       byChat,
       onInspect: (id) => inspected.push(id),
     })
-    render(<FocusRecap chatId={CHAT_A} />)
+    renderWithPanel(<FocusRecap chatId={CHAT_A} />)
     const root = await screen.findByTestId('focus-recap')
     await waitFor(() => {
       expect(within(root).getByText(/You differentiated a polynomial independently/u)).toBeTruthy()
     })
-    fireEvent.click(within(root).getByRole('button', { name: 'Inspect' }))
+    expandClaim()
+    fireEvent.click(within(root).getByRole('button', { name: 'Inspect attempt 1' }))
     const panel = await screen.findByTestId('focus-attempt-inspect')
     expect(within(panel).getByText(/Differentiate a polynomial/u)).toBeTruthy()
     expect(within(panel).getByText(/power rule term by term/u)).toBeTruthy()
@@ -110,7 +113,7 @@ describe('FocusRecap discuss in chat', () => {
     await waitFor(() => {
       expect(within(root).getByText(/You differentiated a polynomial independently/u)).toBeTruthy()
     })
-    fireEvent.click(within(root).getByRole('button', { name: 'Discuss in chat' }))
+    fireEvent.click(within(root).getByRole('button', { name: 'Discuss claim' }))
     expect(onDiscussClaim).toHaveBeenCalledTimes(1)
     expect(onDiscussClaim).toHaveBeenCalledWith({
       claimText: 'You differentiated a polynomial independently.',
@@ -151,6 +154,6 @@ describe('FocusRecap uncertain claim label', () => {
     await waitFor(() => {
       expect(within(root).getByText(/Evidence is mixed/u)).toBeTruthy()
     })
-    expect(within(root).getByText(/uncertain/u)).toBeTruthy()
+    expect(within(root).getByText('Uncertain')).toBeTruthy()
   })
 })

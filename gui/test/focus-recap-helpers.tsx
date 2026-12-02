@@ -1,4 +1,8 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import type { ReactElement } from 'react'
 import { vi } from 'vite-plus/test'
+
+import { ShellSlotsProvider } from '../src/components/shell-slots'
 
 const CHAT_A = '550e8400-e29b-41d4-a716-446655440000'
 const CHAT_B = '550e8400-e29b-41d4-a716-446655440001'
@@ -153,7 +157,29 @@ function installFocusFetch(options: {
 }
 
 export type { FocusPayload }
+function renderWithPanel(ui: ReactElement) {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }),
+  })
+  const host = document.createElement('div')
+  document.body.append(host)
+  return render(<ShellSlotsProvider elements={{ panel: host }}>{ui}</ShellSlotsProvider>)
+}
+
+function expandClaim(index = 0): void {
+  fireEvent.click(screen.getAllByRole('button', { name: /^\d+ attempts?$/u })[index]!)
+}
+
 export {
+  expandClaim,
+  renderWithPanel,
   ACTIVITY_AT,
   ATTEMPT_ID,
   baseRecap,

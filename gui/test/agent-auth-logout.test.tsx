@@ -133,7 +133,9 @@ describe('Agent sign-out', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign out of all accounts' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
 
-    expect((await screen.findByRole('alert')).textContent).toContain('credential store unavailable')
+    expect((await screen.findByRole('alert', { hidden: true })).textContent).toContain(
+      'credential store unavailable',
+    )
     expect(screen.getByText(/learner@example\.com/)).toBeTruthy()
     expect(screen.getByText(/OpenRouter API key/)).toBeTruthy()
     expect(getAgentAuthState().status).toBe('logged-in')
@@ -162,7 +164,9 @@ describe('Agent sign-out', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign out of all accounts' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
 
-    expect((await screen.findByRole('alert')).textContent).toContain('sidecar restarting')
+    expect((await screen.findByRole('alert', { hidden: true })).textContent).toContain(
+      'sidecar restarting',
+    )
     expect(getAgentAuthState().status).toBe('logged-in')
     expect(getAgentAuthState().accounts).toEqual([ANTHROPIC_ACCOUNT])
   })

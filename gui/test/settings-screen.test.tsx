@@ -4,13 +4,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { setAgentAuthState } from '../src/lib/agent-auth/state'
 import { renderApp } from './render-app'
 
+const CHAT_ID = '550e8400-e29b-41d4-a716-446655440000'
+
 function stubFetch(): void {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
       const path = new URL(raw, 'http://127.0.0.1:8788').pathname
-      const body = path === '/auth/providers' ? { providers: [] } : { providers: [], chats: [] }
+      const bodies: Record<string, unknown> = {
+        '/auth/status': { accounts: [], reLogin: [], selection: null },
+        '/chats': { chats: [] },
+        [`/chats/${CHAT_ID}`]: {
+          chat: { id: CHAT_ID, title: 'Notes', createdAt: 1 },
+          messages: [],
+        },
+        '/projects': { projects: [] },
+      }
+      const body = bodies[path] ?? { providers: [] }
       return new Response(JSON.stringify(body), {
         headers: { 'Content-Type': 'application/json' },
       })
@@ -61,12 +72,12 @@ describe('Settings screen', () => {
   })
 
   it('links the chat footer reconnect prompt to settings', async () => {
+    const { router } = renderApp(`/chat/${CHAT_ID}`)
     setAgentAuthState({
       status: 'logged-in',
       accounts: [],
       reLogin: [{ provider: 'anthropic', cause: 'expired', email: 'me@example.com' }],
     })
-    const { router } = renderApp('/chat')
     fireEvent.click(await screen.findByRole('button', { name: 'Reconnect' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings'))
   })
