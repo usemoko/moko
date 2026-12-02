@@ -1,7 +1,7 @@
 import { Alert, AlertDescription } from '@moko/ui/components/alert'
 import { Button } from '@moko/ui/components/button'
 
-import { accountLabel } from '../../lib/agent-auth'
+import { accountLabel, PROVIDER_LABELS } from '../../lib/agent-auth'
 import type { ProviderAccount } from '../../lib/agent-auth'
 import { useAgentAuthSnapshot } from '../use-agent-auth/snapshot'
 
@@ -22,15 +22,18 @@ export function EligibilityNotice({ onSwitchAccount }: { onSwitchAccount: () => 
   const eligible = auth.accounts.filter(isEligible)
   const message =
     eligible.length === 0
-      ? 'The selected account cannot receive source excerpts. Connect Sign in with ChatGPT or a Kimi For Coding key to use grounding.'
-      : `The selected account cannot receive source excerpts. Eligible accounts: ${eligible
-          .map((account) => `${accountLabel(account)} (${account.provider})`)
+      ? 'This account can’t use Project sources. Connect an account that supports source excerpts to use grounding.'
+      : `This account can’t use Project sources. Switch to an eligible account: ${eligible
+          .map(
+            (account) =>
+              `${accountLabel(account)} (${PROVIDER_LABELS[account.provider] ?? account.provider})`,
+          )
           .join(', ')}.`
   return (
     <Alert variant="warning" data-testid="sources-eligibility-notice">
       <AlertDescription>{message}</AlertDescription>
       <Button type="button" size="sm" variant="outline" onClick={onSwitchAccount}>
-        Switch account
+        Manage accounts
       </Button>
     </Alert>
   )

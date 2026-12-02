@@ -59,7 +59,7 @@ function ProjectSources({ project, onProject, onSwitchAccount }: ProjectSourcesP
       {pageError ? (
         <InlineError message={pageError} onRetry={() => void core.reload()} />
       ) : undefined}
-      <Dropzone onFile={(file) => void add.handleDropFile(file)} />
+      <Dropzone busy={core.busy} onFile={(file) => void add.handleDropFile(file)} />
       <SourceList
         sources={core.sources}
         loaded={core.loaded}
