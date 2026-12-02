@@ -148,7 +148,7 @@ The revamp does five things:
 │ Sidebar      │ Header: breadcrumb · title · view actions     │ Context      │
 │ 248px,       ├───────────────────────────────────────────────┤ panel        │
 │ collapsible  │                                               │ (optional,   │
-│ to 0 (⌘\)    │ Main canvas                                   │ 320px)       │
+│ to 0 (⌘B)    │ Main canvas                                   │ 320px)       │
 │              │ content column max ~720px, centered           │ e.g. cited   │
 │              │                                               │ source,      │
 │              │                                               │ claim        │
@@ -237,7 +237,7 @@ Changes:
 - **The selected row** uses a filled `--sidebar-accent` background with full-contrast text and medium weight. Unselected rows use `--sidebar-foreground` at about 80%. Don't use the muted-grey-for-everything approach.
 - **Rename the "Standalone chats" heading to "Chats".** "Standalone" is glossary language, and the absence of a Project already says it. Sort by recent activity, and group by Today / This week / Earlier once the list passes about 15 items.
 - **Don't disable the whole sidebar** during streaming. Navigation stays available. If leaving would discard something (an unsent grounding decision, an active practice draft), save the draft automatically and continue. Only actions that truly conflict, like deleting the chat that's streaming, are disabled, and they get a tooltip explaining why.
-- **Collapsed sidebar (⌘\).** It hides completely, and the header gets a sidebar toggle. There's no icon-rail. It isn't worth it with this few top-level items.
+- **Collapsed sidebar (⌘B).** It hides completely, and the header gets a sidebar toggle. There's no icon-rail. It isn't worth it with this few top-level items.
 - **Deleting is permanent** (a hard delete, see §13), so both chats and Projects keep a confirm dialog. Delete is reached only through the `⋯` menu or the context menu, never by an always-visible `×`. The Project dialog names the count ("Delete _Linear Algebra_ and its 4 chats?").
 
 ### 5.4 Chat view (`/chat/:id`, `/p/:pid/chat/:id`)
@@ -480,7 +480,7 @@ Following the "should this animate at all?" rule. The app is used daily, so the 
 
 | Element                                                               | Motion                                                                                           | Why                                                                           |
 | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| Command palette, sidebar collapse via ⌘\, route changes, keyboard nav | **None**                                                                                         | High-frequency or keyboard-initiated. Animating them makes the app feel slow. |
+| Command palette, sidebar collapse via ⌘B, route changes, keyboard nav | **None**                                                                                         | High-frequency or keyboard-initiated. Animating them makes the app feel slow. |
 | Button press                                                          | `scale(0.97)` on `:active`, 160ms ease-out                                                       | Confirms the press.                                                           |
 | Popovers and menus (model chip, row `⋯`, Get help)                    | Fade plus `scale(0.96→1)`, ~150ms, `cubic-bezier(0.23,1,0.32,1)`, origin at the trigger          | Spatial link to the trigger.                                                  |
 | Dialogs (Project create, Reveal confirm, Delete Project)              | Fade plus `scale(0.97→1)`, 200ms, centered origin. The exit is faster, at 150ms.                 | Standard modal entry. Exits are snappier.                                     |
@@ -520,7 +520,7 @@ Each surface must design all of these explicitly. Today most render nothing or a
 | ⌘K             | Command palette                                                    |
 | ⌘N             | New chat (in current Project if inside one)                        |
 | ⌘⇧N            | New Project                                                        |
-| ⌘\             | Toggle sidebar                                                     |
+| ⌘B             | Toggle sidebar                                                     |
 | ⌘P             | Practice (open or resume)                                          |
 | ⌘⇧F            | Focus for current chat/Project                                     |
 | ⌘,             | Settings                                                           |
