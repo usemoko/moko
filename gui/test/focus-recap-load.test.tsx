@@ -28,7 +28,7 @@ function expectMountedRecap(root: HTMLElement): void {
   expect(within(root).getByText(/Read an explanation of derivatives/u)).toBeTruthy()
   expect(within(root).getByText(/You differentiated a polynomial independently/u)).toBeTruthy()
   expect(within(root).getByText(/Try a fresh product-rule problem/u)).toBeTruthy()
-  expect(within(root).getByText(/fresh problem/iu)).toBeTruthy()
+  expect(within(root).queryByText(/fresh problem/iu)).toBeNull()
   expect(within(root).getByText(new Date(ACTIVITY_AT).toLocaleString())).toBeTruthy()
   expect(root.textContent).toContain(new Date(GENERATED_AT).toLocaleString())
 }

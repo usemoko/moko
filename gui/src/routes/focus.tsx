@@ -1,3 +1,4 @@
+import { Button } from '@moko/ui/components/button'
 import { createRoute, useParams } from '@tanstack/react-router'
 
 import { FocusRecap } from '../components/focus-recap'
@@ -9,7 +10,7 @@ import { Route as appRoute } from './app-layout'
 function FocusScreen() {
   const { chatId } = useParams({ strict: false })
   const navigation = useAppNavigation()
-  const { chats, setDiscussion } = useWorkspace()
+  const { chats, setDiscussion, openProjectDialog } = useWorkspace()
   const chat = chats.find((candidate) => candidate.id === chatId)
   const title = chat?.title.trim() ? chat.title : 'Untitled chat'
 
@@ -18,6 +19,8 @@ function FocusScreen() {
   }
 
   const handleBack = (): void => void navigation.chat(chatId)
+  const handlePractice = (): void => void navigation.practice(chatId)
+  const handleTurnIntoProject = (): void => openProjectDialog(null, { id: chatId, title })
   const handleDiscussClaim = (payload: { claimText: string; attemptIds: string[] }): void => {
     if (payload.attemptIds.length === 0) {
       return
@@ -33,7 +36,12 @@ function FocusScreen() {
   return (
     <>
       <ScreenHeader crumbs={[{ label: title, onClick: handleBack }]} title="Focus" />
-      <FocusRecap chatId={chatId} onDiscussClaim={handleDiscussClaim} />
+      <FocusRecap chatId={chatId} onDiscussClaim={handleDiscussClaim} onPractice={handlePractice} />
+      <div>
+        <Button type="button" variant="ghost" size="sm" onClick={handleTurnIntoProject}>
+          Turn this chat into a Project
+        </Button>
+      </div>
     </>
   )
 }
