@@ -105,7 +105,10 @@ function ProgressSection({
       ) : (
         <div className={refreshing ? 'opacity-60' : undefined}>
           {recap.claims.length === 0 ? (
-            <p className="text-meta">No claims yet.</p>
+            <p className="text-meta">
+              Claims appear here as Moko records what you learn. Continue discussing this topic or
+              try a practice problem.
+            </p>
           ) : (
             <ClaimList claims={recap.claims} inspect={inspect} onDiscussClaim={onDiscussClaim} />
           )}
@@ -136,6 +139,12 @@ function FocusRecap({ chatId, onDiscussClaim, onPractice }: FocusRecapProps) {
         <NextStepCard
           text={nextStep.text}
           actionLabel={onPractice ? 'Start a problem' : undefined}
+          onAction={onPractice}
+        />
+      ) : visibleRecap?.claims.length === 0 && onPractice ? (
+        <NextStepCard
+          text="Try a problem based on this chat to start building your progress recap."
+          actionLabel="Start a problem"
           onAction={onPractice}
         />
       ) : undefined}
