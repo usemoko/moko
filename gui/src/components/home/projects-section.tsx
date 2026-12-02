@@ -24,6 +24,9 @@ function NewProjectCard() {
     <HomeCard onClick={handleClick} className="items-start border-dashed">
       <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
       <span className="text-heading">New Project</span>
+      <span className="text-meta text-muted-foreground">
+        Track a learning goal and keep its chats and sources together.
+      </span>
     </HomeCard>
   )
 }

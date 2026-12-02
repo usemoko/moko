@@ -28,6 +28,7 @@ export function HomeComposer() {
       value={draft}
       onChange={setDraft}
       onSubmit={handleSubmit}
+      placeholder="Ask a question or start a chat…"
       disabledReason={
         canUseProvider && !starting ? undefined : 'Connect an account to start chatting'
       }

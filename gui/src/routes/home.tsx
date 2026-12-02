@@ -2,10 +2,10 @@ import { Alert, AlertDescription } from '@moko/ui/components/alert'
 import { Button } from '@moko/ui/components/button'
 import { createRoute } from '@tanstack/react-router'
 
-import { ContinueSection } from '../components/home/continue-section'
 import { HomeComposer } from '../components/home/home-composer'
 import { HomeEmpty } from '../components/home/home-empty'
 import { ProjectsSection } from '../components/home/projects-section'
+import { RecentChats } from '../components/home/recent-chats'
 import { InlineError } from '../components/inline-error'
 import { ScreenHeader } from '../components/screen-header'
 import { ShellSlot } from '../components/shell-slots'
@@ -40,8 +40,8 @@ function HomeBody() {
   if (chats.length === 0 && projects.length === 0) return <HomeEmpty />
   return (
     <>
-      <ContinueSection chats={chats} projects={projects} />
       <ProjectsSection projects={projects} chats={chats} />
+      <RecentChats chats={chats} projects={projects} />
     </>
   )
 }
