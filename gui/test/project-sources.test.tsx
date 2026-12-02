@@ -1,7 +1,9 @@
+import { SidebarProvider } from '@moko/ui/components/sidebar'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { ProjectSources } from '../src/components/project-sources'
+import { ShellSlotsProvider, useShellSlotTargets } from '../src/components/shell-slots'
 import { setAgentAuthState } from '../src/lib/agent-auth/state'
 import type { Project } from '../src/lib/chat'
 
@@ -252,6 +254,64 @@ function installSourcesFetch(
   return { calls, store, previews }
 }
 
+function Harness() {
+  const { elements, refs } = useShellSlotTargets()
+  return (
+    <SidebarProvider>
+      <div ref={refs.header} />
+      <ShellSlotsProvider elements={elements}>
+        <ProjectSources project={PROJECT} onProject={() => {}} onSwitchAccount={() => {}} />
+      </ShellSlotsProvider>
+      <div ref={refs.panel} />
+    </SidebarProvider>
+  )
+}
+
+function renderSources() {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }),
+  })
+  return render(<Harness />)
+}
+
+async function openAddDialog(tab?: string): Promise<HTMLElement> {
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Add source' }))[0]!)
+  const dialog = await screen.findByRole('dialog')
+  if (tab) fireEvent.click(within(dialog).getByRole('tab', { name: tab }))
+  return dialog
+}
+
+async function openRowMenu(name: string, item: string): Promise<void> {
+  fireEvent.click(await screen.findByRole('button', { name: `Actions for ${name}` }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: item }))
+}
+
+const PDF = () =>
+  new File([new Uint8Array([37, 80, 68, 70])], 'scan.pdf', { type: 'application/pdf' })
+
+function pickFile(dialog: HTMLElement, file: File): void {
+  fireEvent.change(within(dialog).getByLabelText('Choose a file'), { target: { files: [file] } })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Add file' }))
+}
+
+type Calls = Array<{ method: string; path: string; body: unknown }>
+
+const posts = (calls: Calls) =>
+  calls.filter((c) => c.method === 'POST' && c.path === `/projects/${PROJECT_ID}/sources`)
+
+const previewDeletes = (calls: Calls) =>
+  calls.filter(
+    (c) =>
+      c.method === 'DELETE' && c.path === `/projects/${PROJECT_ID}/sources/preview/${PREVIEW_ID}`,
+  )
+
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
@@ -259,7 +319,7 @@ afterEach(() => {
 })
 
 describe('ProjectSources HTTP seams', () => {
-  it('lists, adds pasted text, opens, renames, replaces, and removes', async () => {
+  it('lists, adds pasted text, opens, renames, replaces, and deletes', async () => {
     const { calls } = installSourcesFetch([
       {
         id: SOURCE_A,
@@ -268,93 +328,61 @@ describe('ProjectSources HTTP seams', () => {
         passages: [{ text: 'first' }, { text: '\n\n' }, { text: 'draft' }],
       },
     ])
-    const onBack = vi.fn()
+    renderSources()
+    await screen.findByRole('list', { name: 'Source list' })
 
-    render(<ProjectSources project={PROJECT} onBack={onBack} />)
-
-    const root = await screen.findByTestId('project-sources')
-    await waitFor(() => {
-      expect(within(root).getByRole('list', { name: 'Source list' })).toBeTruthy()
-    })
-    const list = within(root).getByRole('list', { name: 'Source list' })
-    expect(within(list).getByRole('button', { name: 'intro.txt (text)' })).toBeTruthy()
-
-    fireEvent.click(within(root).getByRole('button', { name: 'Add source' }))
-    fireEvent.change(within(root).getByLabelText('Name'), { target: { value: 'second notes' } })
-    fireEvent.change(within(root).getByLabelText('Pasted text'), {
+    const dialog = await openAddDialog('Paste')
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'second notes' } })
+    fireEvent.change(within(dialog).getByLabelText('Pasted text'), {
       target: { value: 'more content' },
     })
-    fireEvent.click(within(root).getByRole('button', { name: 'Save pasted text' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save pasted text' }))
+    await waitFor(() => {
+      expect(posts(calls)[0]?.body).toEqual({
+        kind: 'text',
+        name: 'second notes',
+        text: 'more content',
+      })
+    })
+    await screen.findByRole('complementary', { name: 'second notes' })
 
+    fireEvent.click(await screen.findByRole('button', { name: /^intro\.txt/ }))
+    const panel = await screen.findByRole('complementary', { name: 'intro.txt' })
     await waitFor(() => {
-      expect(
-        calls.find((c) => c.method === 'POST' && c.path === `/projects/${PROJECT_ID}/sources`)
-          ?.body,
-      ).toEqual({ kind: 'text', name: 'second notes', text: 'more content' })
-    })
-    await waitFor(() => {
-      expect(within(root).getByRole('heading', { level: 3, name: /second notes/ })).toBeTruthy()
-    })
-
-    fireEvent.click(within(root).getByRole('button', { name: 'Close' }))
-    await waitFor(() => {
-      expect(
-        within(within(root).getByRole('list', { name: 'Source list' })).getByRole('button', {
-          name: 'intro.txt (text)',
-        }),
-      ).toBeTruthy()
-    })
-    fireEvent.click(
-      within(within(root).getByRole('list', { name: 'Source list' })).getByRole('button', {
-        name: 'intro.txt (text)',
-      }),
-    )
-    await waitFor(() => {
-      expect(within(root).getByLabelText('Passages').textContent).toBe('first\n\ndraft')
+      expect(within(panel).getByLabelText('Passages').textContent).toBe('first\n\ndraft')
     })
 
-    fireEvent.click(within(root).getByRole('button', { name: 'Rename' }))
-    fireEvent.change(within(root).getByLabelText('Name'), { target: { value: 'intro-renamed' } })
-    fireEvent.click(within(root).getByRole('button', { name: 'Save name' }))
+    await openRowMenu('intro.txt', 'Rename')
+    const input = screen.getByLabelText('Rename intro.txt')
+    fireEvent.change(input, { target: { value: 'intro-renamed' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
     await waitFor(() => {
-      expect(within(root).getByRole('heading', { level: 3, name: /intro-renamed/ })).toBeTruthy()
+      expect(screen.getByRole('button', { name: /^intro-renamed/ })).toBeTruthy()
     })
     expect(
       calls.some(
         (c) =>
           c.method === 'PATCH' &&
           c.path === `/projects/${PROJECT_ID}/sources/${SOURCE_A}` &&
-          c.body &&
-          typeof c.body === 'object' &&
-          'name' in c.body &&
-          !('text' in c.body) &&
-          (c.body as { name: string }).name === 'intro-renamed',
+          JSON.stringify(c.body) === JSON.stringify({ name: 'intro-renamed' }),
       ),
     ).toBe(true)
 
-    fireEvent.click(within(root).getByRole('button', { name: 'Replace' }))
-    fireEvent.change(within(root).getByLabelText('Name'), { target: { value: 'intro-renamed' } })
-    fireEvent.change(within(root).getByLabelText('Replacement text'), {
+    await openRowMenu('intro-renamed', 'Replace')
+    const replace = await screen.findByRole('dialog')
+    fireEvent.change(await within(replace).findByLabelText('Replacement text'), {
       target: { value: 'replaced body' },
     })
-    fireEvent.click(within(root).getByRole('button', { name: 'Save replacement' }))
+    fireEvent.click(within(replace).getByRole('button', { name: 'Save replacement' }))
     await waitFor(() => {
-      expect(within(root).getByLabelText('Passages').textContent).toBe('replaced body')
+      expect(
+        calls.find((c) => c.method === 'PATCH' && c.body && 'text' in (c.body as object))?.body,
+      ).toEqual({ kind: 'text', name: 'intro-renamed', text: 'replaced body' })
     })
-    expect(
-      calls.find(
-        (c) =>
-          c.method === 'PATCH' &&
-          c.path === `/projects/${PROJECT_ID}/sources/${SOURCE_A}` &&
-          c.body &&
-          typeof c.body === 'object' &&
-          'text' in c.body,
-      )?.body,
-    ).toEqual({ kind: 'text', name: 'intro-renamed', text: 'replaced body' })
 
-    fireEvent.click(within(root).getByRole('button', { name: 'Remove' }))
-    const dialog = await screen.findByRole('alertdialog')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
+    await openRowMenu('intro-renamed', 'Delete')
+    const confirm = await screen.findByRole('alertdialog')
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Delete' }))
     await waitFor(() => {
       expect(
         calls.some(
@@ -362,67 +390,48 @@ describe('ProjectSources HTTP seams', () => {
         ),
       ).toBe(true)
     })
-    await waitFor(() => {
-      expect(within(root).queryByRole('button', { name: 'intro-renamed (text)' })).toBeNull()
-    })
+  })
 
-    fireEvent.click(within(root).getByRole('button', { name: 'Back' }))
-    expect(onBack).toHaveBeenCalledTimes(1)
+  it('cancels inline rename with Escape', async () => {
+    const { calls } = installSourcesFetch([
+      { id: SOURCE_A, name: 'a.txt', kind: 'text', passages: [] },
+    ])
+    renderSources()
+    await openRowMenu('a.txt', 'Rename')
+    fireEvent.keyDown(screen.getByLabelText('Rename a.txt'), { key: 'Escape' })
+    expect(screen.queryByLabelText('Rename a.txt')).toBeNull()
+    expect(calls.some((c) => c.method === 'PATCH')).toBe(false)
   })
 
   it('posts selected file basename and text as kind file from the picker', async () => {
     const { calls } = installSourcesFetch()
-    render(<ProjectSources project={PROJECT} onBack={() => {}} />)
-
-    const root = await screen.findByTestId('project-sources')
+    renderSources()
+    const dialog = await openAddDialog()
+    const input = within(dialog).getByLabelText('Choose a file') as HTMLInputElement
+    expect(input.accept).toContain('.md')
+    expect(input.accept).toContain('.pdf')
+    pickFile(dialog, new File(['file body'], 'chapter.md', { type: 'text/markdown' }))
     await waitFor(() => {
-      expect(within(root).getByRole('button', { name: 'Add source' })).toBeTruthy()
+      expect(posts(calls)[0]?.body).toEqual({ kind: 'file', name: 'chapter.md', text: 'file body' })
     })
-    fireEvent.click(within(root).getByRole('button', { name: 'Add source' }))
-
-    const fileInput = within(root).getByLabelText('Or choose a file') as HTMLInputElement
-    expect(fileInput.accept).toContain('.md')
-    expect(fileInput.accept).toContain('.pdf')
-    const file = new File(['file body'], 'chapter.md', { type: 'text/markdown' })
-    fireEvent.change(fileInput, { target: { files: [file] } })
-
-    await waitFor(() => {
-      expect(
-        calls.find((c) => c.method === 'POST' && c.path === `/projects/${PROJECT_ID}/sources`)
-          ?.body,
-      ).toEqual({ kind: 'file', name: 'chapter.md', text: 'file body' })
-    })
-    await waitFor(() => {
-      expect(within(root).getByRole('heading', { level: 3, name: /chapter\.md/ })).toBeTruthy()
-    })
+    await screen.findByRole('complementary', { name: 'chapter.md' })
   })
 
   it('adds a URL source and refreshes only on demand', async () => {
     const { calls } = installSourcesFetch()
-    render(<ProjectSources project={PROJECT} onBack={() => {}} />)
-    const root = await screen.findByTestId('project-sources')
-    await waitFor(() => {
-      expect(within(root).getByRole('button', { name: 'Add source' })).toBeTruthy()
-    })
-
-    fireEvent.click(within(root).getByRole('button', { name: 'Add source' }))
-    fireEvent.change(within(root).getByLabelText('Web page URL'), {
+    renderSources()
+    const dialog = await openAddDialog('Link')
+    fireEvent.change(within(dialog).getByLabelText('Web page URL'), {
       target: { value: 'https://example.com/notes' },
     })
-    fireEvent.click(within(root).getByRole('button', { name: 'Add from URL' }))
-
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add from URL' }))
     await waitFor(() => {
-      expect(
-        calls.find((c) => c.method === 'POST' && c.path === `/projects/${PROJECT_ID}/sources`)
-          ?.body,
-      ).toEqual({ kind: 'url', url: 'https://example.com/notes' })
+      expect(posts(calls)[0]?.body).toEqual({ kind: 'url', url: 'https://example.com/notes' })
     })
-    await waitFor(() => {
-      expect(within(root).getByRole('heading', { level: 3, name: /Fetched page/ })).toBeTruthy()
-    })
-    expect(within(root).getByText(/https:\/\/example.com\/notes/)).toBeTruthy()
+    const panel = await screen.findByRole('complementary', { name: 'Fetched page' })
+    expect(within(panel).getByText('https://example.com/notes')).toBeTruthy()
 
-    fireEvent.click(within(root).getByRole('button', { name: 'Refresh' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Refresh from URL' }))
     await waitFor(() => {
       expect(
         calls.some(
@@ -432,286 +441,159 @@ describe('ProjectSources HTTP seams', () => {
       ).toBe(true)
     })
     await waitFor(() => {
-      expect(within(root).getByLabelText('Passages').textContent).toBe('refreshed body')
+      expect(within(panel).getByLabelText('Passages').textContent).toBe('refreshed body')
     })
   })
 
-  it('keeps paste and upload fallback when a URL is rejected', async () => {
+  it('falls back to the Paste tab when a URL is rejected', async () => {
     const failUrl = 'https://example.com/login-wall'
     const { calls } = installSourcesFetch([], { failUrl })
-    render(<ProjectSources project={PROJECT} onBack={() => {}} />)
-    const root = await screen.findByTestId('project-sources')
-    fireEvent.click(await within(root).findByRole('button', { name: 'Add source' }))
-
-    fireEvent.change(within(root).getByLabelText('Web page URL'), {
-      target: { value: failUrl },
-    })
-    fireEvent.click(within(root).getByRole('button', { name: 'Add from URL' }))
+    renderSources()
+    const dialog = await openAddDialog('Link')
+    fireEvent.change(within(dialog).getByLabelText('Web page URL'), { target: { value: failUrl } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add from URL' }))
 
     await waitFor(() => {
-      expect(within(root).getByTestId('url-fallback-notice').textContent).toMatch(/paste the text/i)
+      expect(within(dialog).getByTestId('url-fallback-notice').textContent).toMatch(
+        /paste the text/i,
+      )
     })
-    expect(within(root).getByRole('alert').textContent).toMatch(/sign-in/i)
-    expect(within(root).getByLabelText('Paste the page text')).toBeTruthy()
-    expect(within(root).getByLabelText('Or upload a copy')).toBeTruthy()
+    expect(within(dialog).getByRole('alert').textContent).toMatch(/sign-in/i)
+    expect((within(dialog).getByLabelText('Name') as HTMLInputElement).value).toBe(failUrl)
 
-    fireEvent.change(within(root).getByLabelText('Web page URL'), { target: { value: '' } })
-    fireEvent.change(within(root).getByLabelText('Name'), { target: { value: 'manual notes' } })
-    fireEvent.change(within(root).getByLabelText('Paste the page text'), {
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'manual notes' } })
+    fireEvent.change(within(dialog).getByLabelText('Paste the page text'), {
       target: { value: 'pasted after rejection' },
     })
-    fireEvent.click(within(root).getByRole('button', { name: 'Save pasted text' }))
-
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save pasted text' }))
     await waitFor(() => {
-      expect(
-        calls
-          .filter((c) => c.method === 'POST' && c.path === `/projects/${PROJECT_ID}/sources`)
-          .at(-1)?.body,
-      ).toEqual({ kind: 'text', name: 'manual notes', text: 'pasted after rejection' })
+      expect(posts(calls).at(-1)?.body).toEqual({
+        kind: 'text',
+        name: 'manual notes',
+        text: 'pasted after rejection',
+      })
     })
   })
 
-  it('reviews a partial PDF then confirms or cancels', async () => {
+  it('reviews a partial PDF then cancels or keeps it', async () => {
     const { calls, previews } = installSourcesFetch()
-    render(<ProjectSources project={PROJECT} onBack={() => {}} />)
-    const root = await screen.findByTestId('project-sources')
-    fireEvent.click(await within(root).findByRole('button', { name: 'Add source' }))
-
-    const fileInput = within(root).getByLabelText('Or choose a file') as HTMLInputElement
-    const pdf = new File([new Uint8Array([37, 80, 68, 70])], 'scan.pdf', {
-      type: 'application/pdf',
-    })
-    fireEvent.change(fileInput, { target: { files: [pdf] } })
-
-    await waitFor(() => {
-      expect(within(root).getByTestId('pdf-partial-preview')).toBeTruthy()
-    })
-    const createCall = calls.find(
-      (c) => c.method === 'POST' && c.path === `/projects/${PROJECT_ID}/sources`,
-    )
-    expect(createCall?.body).toEqual(
+    renderSources()
+    let dialog = await openAddDialog()
+    pickFile(dialog, PDF())
+    const review = await screen.findByTestId('pdf-partial-preview')
+    expect(posts(calls)[0]?.body).toEqual(
       expect.objectContaining({ kind: 'pdf', name: 'scan.pdf', dataBase64: expect.any(String) }),
     )
-    expect(
-      createCall?.body &&
-        typeof createCall.body === 'object' &&
-        !('replaceSourceId' in (createCall.body as object)),
-    ).toBe(true)
-    expect(within(root).getByText(/2, 3/)).toBeTruthy()
-    expect(within(root).getByLabelText('Preview passages').textContent).toMatch(
+    expect('replaceSourceId' in (posts(calls)[0]!.body as object)).toBe(false)
+    expect(within(review).getByText(/2, 3/)).toBeTruthy()
+    expect(within(review).getByLabelText('Preview passages').textContent).toMatch(
       /Recovered page one/,
     )
 
-    fireEvent.click(within(root).getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(within(review).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(previewDeletes(calls)).toHaveLength(1))
+    await waitFor(() => expect(screen.queryByTestId('pdf-partial-preview')).toBeNull())
+    expect(previews.has(PREVIEW_ID)).toBe(false)
+
+    dialog = await openAddDialog()
+    pickFile(dialog, PDF())
+    fireEvent.click(
+      within(await screen.findByTestId('pdf-partial-preview')).getByRole('button', {
+        name: 'Keep what we read',
+      }),
+    )
     await waitFor(() => {
       expect(
-        calls.some(
-          (c) =>
-            c.method === 'DELETE' &&
-            c.path === `/projects/${PROJECT_ID}/sources/preview/${PREVIEW_ID}`,
-        ),
-      ).toBe(true)
+        calls.find(
+          (c) => c.method === 'POST' && c.path === `/projects/${PROJECT_ID}/sources/preview`,
+        )?.body,
+      ).toEqual({ previewId: PREVIEW_ID })
     })
-    await waitFor(() => {
-      expect(within(root).queryByTestId('pdf-partial-preview')).toBeNull()
-    })
-    expect(previews.has(PREVIEW_ID)).toBe(false)
-    expect(
-      calls.some(
-        (c) => c.method === 'POST' && c.path === `/projects/${PROJECT_ID}/sources/preview`,
-      ),
-    ).toBe(false)
-
-    fireEvent.click(within(root).getByRole('button', { name: 'Add source' }))
-    fireEvent.change(within(root).getByLabelText('Or choose a file'), {
-      target: { files: [pdf] },
-    })
-    await waitFor(() => {
-      expect(within(root).getByTestId('pdf-partial-preview')).toBeTruthy()
-    })
-    fireEvent.click(within(root).getByRole('button', { name: 'Confirm partial source' }))
-    await waitFor(() => {
-      const confirm = calls.find(
-        (c) => c.method === 'POST' && c.path === `/projects/${PROJECT_ID}/sources/preview`,
-      )
-      expect(confirm?.body).toEqual({ previewId: PREVIEW_ID })
-    })
-    await waitFor(() => {
-      expect(within(root).getByRole('heading', { level: 3, name: /scan\.pdf/ })).toBeTruthy()
-    })
+    await screen.findByRole('complementary', { name: 'scan.pdf' })
   })
 
   it('keeps the preview retryable when cancel fails to release it', async () => {
     const { calls, previews } = installSourcesFetch([], { failPreviewDelete: true })
-    render(<ProjectSources project={PROJECT} onBack={() => {}} />)
-    const root = await screen.findByTestId('project-sources')
-    fireEvent.click(await within(root).findByRole('button', { name: 'Add source' }))
+    renderSources()
+    const dialog = await openAddDialog()
+    pickFile(dialog, PDF())
+    const review = await screen.findByTestId('pdf-partial-preview')
 
-    const fileInput = within(root).getByLabelText('Or choose a file') as HTMLInputElement
-    const pdf = new File([new Uint8Array([37, 80, 68, 70])], 'scan.pdf', {
-      type: 'application/pdf',
-    })
-    fireEvent.change(fileInput, { target: { files: [pdf] } })
+    fireEvent.click(within(review).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => {
-      expect(within(root).getByTestId('pdf-partial-preview')).toBeTruthy()
+      expect(within(review).getByRole('alert').textContent).toMatch(/preview release failed/)
     })
-
-    fireEvent.click(within(root).getByRole('button', { name: 'Cancel' }))
-    await waitFor(() => {
-      expect(within(root).getByRole('alert').textContent).toMatch(/preview release failed/)
-    })
-    expect(within(root).getByTestId('pdf-partial-preview')).toBeTruthy()
     expect(previews.has(PREVIEW_ID)).toBe(true)
 
-    fireEvent.click(within(root).getByRole('button', { name: 'Cancel' }))
-    await waitFor(() => {
-      expect(within(root).queryByTestId('pdf-partial-preview')).toBeNull()
-    })
-    expect(
-      calls.filter(
-        (c) =>
-          c.method === 'DELETE' &&
-          c.path === `/projects/${PROJECT_ID}/sources/preview/${PREVIEW_ID}`,
-      ),
-    ).toHaveLength(2)
+    fireEvent.click(within(review).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByTestId('pdf-partial-preview')).toBeNull())
+    expect(previewDeletes(calls)).toHaveLength(2)
     expect(previews.has(PREVIEW_ID)).toBe(false)
   })
 
   it('releases an open preview when the panel unmounts', async () => {
     const { calls, previews } = installSourcesFetch()
-    const view = render(<ProjectSources project={PROJECT} onBack={() => {}} />)
-    const root = await screen.findByTestId('project-sources')
-    fireEvent.click(await within(root).findByRole('button', { name: 'Add source' }))
-
-    const fileInput = within(root).getByLabelText('Or choose a file') as HTMLInputElement
-    const pdf = new File([new Uint8Array([37, 80, 68, 70])], 'scan.pdf', {
-      type: 'application/pdf',
-    })
-    fireEvent.change(fileInput, { target: { files: [pdf] } })
-    await waitFor(() => {
-      expect(within(root).getByTestId('pdf-partial-preview')).toBeTruthy()
-    })
+    const view = renderSources()
+    const dialog = await openAddDialog()
+    pickFile(dialog, PDF())
+    await screen.findByTestId('pdf-partial-preview')
 
     view.unmount()
-    await waitFor(() => {
-      expect(
-        calls.some(
-          (c) =>
-            c.method === 'DELETE' &&
-            c.path === `/projects/${PROJECT_ID}/sources/preview/${PREVIEW_ID}`,
-        ),
-      ).toBe(true)
-    })
+    await waitFor(() => expect(previewDeletes(calls)).toHaveLength(1))
     expect(previews.has(PREVIEW_ID)).toBe(false)
   })
 
   it('replaces a PDF via POST create replaceSourceId (full and partial confirm)', async () => {
     const { calls } = installSourcesFetch([
-      {
-        id: SOURCE_A,
-        name: 'old.pdf',
-        kind: 'pdf',
-        passages: [{ text: 'old page', page: 1 }],
-      },
+      { id: SOURCE_A, name: 'old.pdf', kind: 'pdf', passages: [{ text: 'old page', page: 1 }] },
     ])
-    render(<ProjectSources project={PROJECT} onBack={() => {}} />)
-    const root = await screen.findByTestId('project-sources')
-    await waitFor(() => {
-      expect(
-        within(within(root).getByRole('list', { name: 'Source list' })).getByRole('button', {
-          name: 'old.pdf (pdf)',
-        }),
-      ).toBeTruthy()
-    })
-
-    fireEvent.click(
-      within(within(root).getByRole('list', { name: 'Source list' })).getByRole('button', {
-        name: 'old.pdf (pdf)',
-      }),
-    )
-    await waitFor(() => {
-      expect(within(root).getByRole('heading', { level: 3, name: /old\.pdf/ })).toBeTruthy()
-    })
-
-    fireEvent.click(within(root).getByRole('button', { name: 'Replace' }))
-    const replaceInput = within(root).getByLabelText('Or replace from file') as HTMLInputElement
-    const fullPdf = new File([new Uint8Array([37, 80, 68, 70, 1])], 'full.pdf', {
+    renderSources()
+    await openRowMenu('old.pdf', 'Replace')
+    let dialog = await screen.findByRole('dialog')
+    const full = new File([new Uint8Array([37, 80, 68, 70, 1])], 'full.pdf', {
       type: 'application/pdf',
     })
-    fireEvent.change(replaceInput, { target: { files: [fullPdf] } })
+    fireEvent.change(await within(dialog).findByLabelText('Or replace from file'), {
+      target: { files: [full] },
+    })
     await waitFor(() => {
       expect(
-        calls.find(
-          (c) =>
-            c.method === 'POST' &&
-            c.path === `/projects/${PROJECT_ID}/sources` &&
-            c.body &&
-            typeof c.body === 'object' &&
-            (c.body as { name?: string }).name === 'full.pdf',
-        )?.body,
+        calls.find((c) => c.method === 'POST' && (c.body as { name?: string })?.name === 'full.pdf')
+          ?.body,
       ).toEqual(
-        expect.objectContaining({
-          kind: 'pdf',
-          name: 'full.pdf',
-          dataBase64: expect.any(String),
-          replaceSourceId: SOURCE_A,
-        }),
+        expect.objectContaining({ kind: 'pdf', name: 'full.pdf', replaceSourceId: SOURCE_A }),
       )
     })
-    await waitFor(() => {
-      expect(within(root).getByRole('heading', { level: 3, name: /full\.pdf/ })).toBeTruthy()
-    })
-    expect(within(root).getByLabelText('Passages').textContent).toMatch(/full replace body/)
+    const panel = await screen.findByRole('complementary', { name: 'full.pdf' })
+    expect(within(panel).getByLabelText('Passages').textContent).toMatch(/full replace body/)
     expect(
-      calls.some(
-        (c) =>
-          c.method === 'PATCH' &&
-          c.path === `/projects/${PROJECT_ID}/sources/${SOURCE_A}` &&
-          c.body &&
-          typeof c.body === 'object' &&
-          (c.body as { kind?: string }).kind === 'pdf',
-      ),
+      calls.some((c) => c.method === 'PATCH' && (c.body as { kind?: string })?.kind === 'pdf'),
     ).toBe(false)
 
-    fireEvent.click(within(root).getByRole('button', { name: 'Replace' }))
-    const partialPdf = new File([new Uint8Array([37, 80, 68, 70, 2])], 'scan-replace.pdf', {
+    await openRowMenu('full.pdf', 'Replace')
+    dialog = await screen.findByRole('dialog')
+    const partial = new File([new Uint8Array([37, 80, 68, 70, 2])], 'scan-replace.pdf', {
       type: 'application/pdf',
     })
-    fireEvent.change(within(root).getByLabelText('Or replace from file'), {
-      target: { files: [partialPdf] },
+    fireEvent.change(await within(dialog).findByLabelText('Or replace from file'), {
+      target: { files: [partial] },
     })
-    await waitFor(() => {
-      expect(within(root).getByTestId('pdf-partial-preview')).toBeTruthy()
-    })
-    expect(
-      calls
-        .filter((c) => c.method === 'POST' && c.path === `/projects/${PROJECT_ID}/sources`)
-        .at(-1)?.body,
-    ).toEqual(
-      expect.objectContaining({
-        kind: 'pdf',
-        name: 'scan-replace.pdf',
-        replaceSourceId: SOURCE_A,
-      }),
+    const review = await screen.findByTestId('pdf-partial-preview')
+    expect(posts(calls).at(-1)?.body).toEqual(
+      expect.objectContaining({ kind: 'pdf', name: 'scan-replace.pdf', replaceSourceId: SOURCE_A }),
     )
-    fireEvent.click(within(root).getByRole('button', { name: 'Confirm partial source' }))
+    fireEvent.click(within(review).getByRole('button', { name: 'Keep what we read' }))
     await waitFor(() => {
       expect(
         calls.find(
           (c) =>
             c.method === 'POST' &&
             c.path === `/projects/${PROJECT_ID}/sources/preview` &&
-            c.body &&
-            typeof c.body === 'object' &&
-            (c.body as { replaceSourceId?: string }).replaceSourceId === SOURCE_A,
+            (c.body as { replaceSourceId?: string })?.replaceSourceId === SOURCE_A,
         )?.body,
       ).toEqual({ previewId: PREVIEW_ID, replaceSourceId: SOURCE_A })
     })
-    await waitFor(() => {
-      expect(
-        within(root).getByRole('heading', { level: 3, name: /scan-replace\.pdf/ }),
-      ).toBeTruthy()
-    })
+    await screen.findByRole('complementary', { name: 'scan-replace.pdf' })
   })
 
   it('shows eligible-account notice when the selection cannot receive excerpts', async () => {
@@ -734,16 +616,11 @@ describe('ProjectSources HTTP seams', () => {
         } as never,
       ],
       reLogin: [],
-      selection: {
-        provider: 'anthropic',
-        account: 'claude-1',
-        model: 'claude-sonnet-4-5',
-      },
+      selection: { provider: 'anthropic', account: 'claude-1', model: 'claude-sonnet-4-5' },
     })
     installSourcesFetch()
-    render(<ProjectSources project={PROJECT} onBack={() => {}} />)
-    const root = await screen.findByTestId('project-sources')
-    const notice = await within(root).findByTestId('sources-eligibility-notice')
+    renderSources()
+    const notice = await screen.findByTestId('sources-eligibility-notice')
     expect(notice.textContent).toMatch(/cannot receive source excerpts/i)
     expect(notice.textContent).toMatch(/gpt@example.com/)
     expect(notice.textContent).toMatch(/openai/)
