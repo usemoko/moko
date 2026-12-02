@@ -1,6 +1,9 @@
 import type { ChatDoneGrounding } from '@moko/agent-contract'
+import { Button } from '@moko/ui/components/button'
 import { Message, MessageContent, MessageGroup } from '@moko/ui/components/message'
 import { Spinner } from '@moko/ui/components/spinner'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@moko/ui/components/tooltip'
+import { Info } from 'lucide-react'
 
 import type { ActiveModelSelection, ProviderAccount } from '../lib/agent-auth'
 import { accountLabel, PROVIDER_LABELS } from '../lib/agent-auth'
@@ -25,7 +28,23 @@ function AttributionLine({
   const label = (
     account ? [provider, accountLabel(account), attribution.model] : [provider, attribution.model]
   ).join(' · ')
-  return <span className="model-badge text-meta text-muted-foreground">{label}</span>
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            aria-label={`Model details: ${label}`}
+            className="opacity-0 group-hover/message:opacity-100 focus-visible:opacity-100"
+            size="icon-xs"
+            variant="ghost"
+          >
+            <Info aria-hidden="true" />
+          </Button>
+        }
+      />
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
 }
 
 function GroundingFooter({
