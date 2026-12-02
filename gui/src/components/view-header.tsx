@@ -8,7 +8,7 @@ import {
 } from '@moko/ui/components/breadcrumb'
 import { SidebarTrigger } from '@moko/ui/components/sidebar'
 import { Tabs, TabsList, TabsTrigger } from '@moko/ui/components/tabs'
-import { useEffect } from 'react'
+import { Fragment, useEffect } from 'react'
 import type { ReactNode } from 'react'
 
 export interface ViewHeaderProps {
@@ -38,16 +38,18 @@ export function ViewHeader({
       <Breadcrumb>
         <BreadcrumbList>
           {crumbs.map((crumb, index) => (
-            <BreadcrumbItem key={`${index}-${crumb.label}`}>
-              {crumb.onClick ? (
-                <BreadcrumbLink render={<button type="button" onClick={crumb.onClick} />}>
-                  {crumb.label}
-                </BreadcrumbLink>
-              ) : (
-                <span>{crumb.label}</span>
-              )}
+            <Fragment key={`${index}-${crumb.label}`}>
+              <BreadcrumbItem>
+                {crumb.onClick ? (
+                  <BreadcrumbLink render={<button type="button" onClick={crumb.onClick} />}>
+                    {crumb.label}
+                  </BreadcrumbLink>
+                ) : (
+                  <span>{crumb.label}</span>
+                )}
+              </BreadcrumbItem>
               <BreadcrumbSeparator />
-            </BreadcrumbItem>
+            </Fragment>
           ))}
           <BreadcrumbItem>
             <BreadcrumbPage className="text-heading">{title}</BreadcrumbPage>
