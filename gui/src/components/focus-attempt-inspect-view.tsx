@@ -1,54 +1,72 @@
 import type { FocusAttemptInspect } from '@moko/agent-contract/focus'
+import type { ReactNode } from 'react'
 
 interface FocusAttemptInspectViewProps {
   attempt: FocusAttemptInspect
   originProjectLabel?: string | undefined
 }
 
+function Block({ heading, children }: { heading: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="text-ui font-medium">{heading}</p>
+      {children}
+    </div>
+  )
+}
+
+function HelpList({ help }: { help: FocusAttemptInspect['help'] }) {
+  if (help.length === 0) {
+    return
+  }
+  return (
+    <Block heading="Help">
+      <ul className="flex flex-col gap-1">
+        {help.map((entry) => (
+          <li key={`${entry.kind}:${entry.createdAt}:${entry.text}`} className="text-body">
+            <span className="text-meta">{entry.kind}: </span>
+            {entry.text}
+          </li>
+        ))}
+      </ul>
+    </Block>
+  )
+}
+
+function CorrectionList({ corrections }: { corrections: FocusAttemptInspect['corrections'] }) {
+  if (corrections.length === 0) {
+    return
+  }
+  return (
+    <Block heading="Corrections">
+      <ul className="flex flex-col gap-1">
+        {corrections.map((correction) => (
+          <li key={correction.id} className="text-body whitespace-pre-wrap">
+            {correction.text}
+          </li>
+        ))}
+      </ul>
+    </Block>
+  )
+}
+
 function FocusAttemptInspectView({ attempt, originProjectLabel }: FocusAttemptInspectViewProps) {
   return (
-    <div
-      className="mt-2 flex flex-col gap-2 rounded-md border p-3"
-      data-testid="focus-attempt-inspect"
-    >
-      {originProjectLabel ? (
-        <p className="text-sm text-muted-foreground">From project: {originProjectLabel}</p>
-      ) : undefined}
-      <p className="text-sm font-medium">Problem</p>
-      <p className="text-sm whitespace-pre-wrap">{attempt.statement}</p>
-      <p className="text-sm font-medium">Response · {attempt.classification}</p>
-      <p className="text-sm whitespace-pre-wrap">{attempt.response}</p>
-      {attempt.help.length > 0 ? (
-        <div className="flex flex-col gap-1">
-          <p className="text-sm font-medium">Help</p>
-          <ul className="flex flex-col gap-1">
-            {attempt.help.map((entry) => (
-              <li key={`${entry.kind}:${entry.createdAt}:${entry.text}`} className="text-sm">
-                <span className="text-muted-foreground">{entry.kind}: </span>
-                {entry.text}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : undefined}
+    <div className="flex flex-col gap-4" data-testid="focus-attempt-inspect">
+      {originProjectLabel ? <p className="text-meta">From project: {originProjectLabel}</p> : null}
+      <Block heading="Problem">
+        <p className="text-body whitespace-pre-wrap">{attempt.statement}</p>
+      </Block>
+      <Block heading={`Response · ${attempt.classification}`}>
+        <p className="text-body whitespace-pre-wrap">{attempt.response}</p>
+      </Block>
+      <HelpList help={attempt.help} />
       {attempt.feedback ? (
-        <div className="flex flex-col gap-1">
-          <p className="text-sm font-medium">Feedback</p>
-          <p className="text-sm whitespace-pre-wrap">{attempt.feedback.text}</p>
-        </div>
-      ) : undefined}
-      {attempt.corrections.length > 0 ? (
-        <div className="flex flex-col gap-1">
-          <p className="text-sm font-medium">Corrections</p>
-          <ul className="flex flex-col gap-1">
-            {attempt.corrections.map((correction) => (
-              <li key={correction.id} className="text-sm whitespace-pre-wrap">
-                {correction.text}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : undefined}
+        <Block heading="Feedback">
+          <p className="text-body whitespace-pre-wrap">{attempt.feedback.text}</p>
+        </Block>
+      ) : null}
+      <CorrectionList corrections={attempt.corrections} />
     </div>
   )
 }

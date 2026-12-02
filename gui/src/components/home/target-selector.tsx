@@ -1,0 +1,39 @@
+import { Button } from '@moko/ui/components/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@moko/ui/components/dropdown-menu'
+import { ChevronDown } from 'lucide-react'
+
+import type { Project } from '../../lib/chat'
+
+export function TargetSelector({
+  projects,
+  projectId,
+  onSelect,
+}: {
+  projects: Project[]
+  projectId?: string
+  onSelect: (projectId?: string) => void
+}) {
+  const current = projects.find((p) => p.id === projectId)
+  const handleStandalone = (): void => onSelect(undefined)
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="sm" />}>
+        {current ? `In ${current.title}` : 'Standalone'}
+        <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuItem onClick={handleStandalone}>Standalone</DropdownMenuItem>
+        {projects.map((project) => (
+          <DropdownMenuItem key={project.id} onClick={() => onSelect(project.id)}>
+            {project.title}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}

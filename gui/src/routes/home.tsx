@@ -1,9 +1,12 @@
+import { Alert, AlertDescription } from '@moko/ui/components/alert'
+import { Button } from '@moko/ui/components/button'
 import { createRoute } from '@tanstack/react-router'
-import { useState } from 'react'
 
-import { AgentAuthSection } from '../components/agent-auth-section'
-import { Composer } from '../components/composer'
-import { ModelChip } from '../components/model-chip'
+import { ContinueSection } from '../components/home/continue-section'
+import { HomeComposer } from '../components/home/home-composer'
+import { HomeEmpty } from '../components/home/home-empty'
+import { ProjectsSection } from '../components/home/projects-section'
+import { InlineError } from '../components/inline-error'
 import { ScreenHeader } from '../components/screen-header'
 import { ShellSlot } from '../components/shell-slots'
 import { useAgentAuthSnapshot } from '../components/use-agent-auth/snapshot'
@@ -11,31 +14,35 @@ import { useAppNavigation } from '../lib/navigation'
 import { useWorkspace } from '../lib/workspace'
 import { Route as appRoute } from './app-layout'
 
-function HomeComposer() {
-  const auth = useAgentAuthSnapshot()
-  const { createChat } = useWorkspace()
+function greeting(hour: number): string {
+  if (hour >= 5 && hour < 12) return 'Good morning.'
+  if (hour >= 12 && hour < 18) return 'Good afternoon.'
+  return 'Good evening.'
+}
+
+function ReconnectAlert() {
   const navigation = useAppNavigation()
-  const [draft, setDraft] = useState('')
-  const [starting, setStarting] = useState(false)
-  const canUseProvider = auth.status === 'logged-in' && auth.selection != null
-
-  const handleSubmit = (message: string): void => {
-    setStarting(true)
-    void createChat()
-      .then((created) => navigation.chat(created.id, undefined, { message }))
-      .finally(() => setStarting(false))
-  }
-
+  const handleReconnect = (): void => void navigation.settings()
   return (
-    <Composer
-      value={draft}
-      onChange={setDraft}
-      onSubmit={handleSubmit}
-      disabledReason={
-        canUseProvider && !starting ? undefined : 'Connect an account to start chatting'
-      }
-      footerEnd={<ModelChip />}
-    />
+    <Alert variant="warning">
+      <AlertDescription>Your account needs to sign in again.</AlertDescription>
+      <Button size="sm" onClick={handleReconnect}>
+        Reconnect
+      </Button>
+    </Alert>
+  )
+}
+
+function HomeBody() {
+  const { chats, projects, listError, reload } = useWorkspace()
+  const handleRetry = (): void => void reload()
+  if (listError !== undefined) return <InlineError message={listError} onRetry={handleRetry} />
+  if (chats.length === 0 && projects.length === 0) return <HomeEmpty />
+  return (
+    <>
+      <ContinueSection chats={chats} projects={projects} />
+      <ProjectsSection projects={projects} chats={chats} />
+    </>
   )
 }
 
@@ -44,8 +51,11 @@ function HomeScreen() {
   return (
     <>
       <ScreenHeader title="Home" />
-      <p className="text-ui">Select a chat or start a new one.</p>
-      {auth.reLogin.length > 0 ? <AgentAuthSection /> : undefined}
+      <div className="flex flex-col gap-6">
+        <p className="text-display">{greeting(new Date().getHours())}</p>
+        {auth.reLogin.length > 0 ? <ReconnectAlert /> : undefined}
+        <HomeBody />
+      </div>
       <ShellSlot name="footer">
         <HomeComposer />
       </ShellSlot>
