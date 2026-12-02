@@ -1,10 +1,11 @@
 import { Alert, AlertDescription, AlertTitle } from '@moko/ui/components/alert'
+import { Badge } from '@moko/ui/components/badge'
 import { Button } from '@moko/ui/components/button'
 import { Input } from '@moko/ui/components/input'
 import { Item, ItemContent, ItemDescription, ItemTitle } from '@moko/ui/components/item'
 import { Spinner } from '@moko/ui/components/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@moko/ui/components/toggle-group'
-import { ChevronDown, ChevronRight, Eye, EyeOff } from 'lucide-react'
+import { ChevronDown, ChevronRight, Eye, EyeOff, Search } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import type { AgentAuthState, ProviderDescriptor } from '../lib/agent-auth'
@@ -190,24 +191,38 @@ interface ProviderRowProps {
 function ProviderRow({ provider, expanded, loggingIn, auth, onToggle }: ProviderRowProps) {
   const label = PROVIDER_LABELS[provider.id] ?? provider.name
   const Chevron = expanded ? ChevronDown : ChevronRight
+  const actionsId = `provider-actions-${provider.id}`
   return (
     <Item variant="outline" className="flex-col items-stretch">
       <Button
         type="button"
         variant="ghost"
-        className="h-auto justify-start py-2 text-left"
+        className="h-auto w-full justify-start py-3 text-left hover:bg-muted/50"
         aria-expanded={expanded}
+        aria-controls={actionsId}
         onClick={onToggle}
       >
         <Chevron size={16} strokeWidth={1.5} aria-hidden="true" />
+        <span
+          aria-hidden="true"
+          className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-xs font-semibold text-muted-foreground"
+        >
+          {label.slice(0, 1).toUpperCase()}
+        </span>
         <ItemContent>
           <ItemTitle className="text-ui">{label}</ItemTitle>
           <ItemDescription className="text-meta">{providerDescription(provider)}</ItemDescription>
         </ItemContent>
+        <span className="flex shrink-0 flex-wrap gap-1">
+          {provider.authTypes.includes('oauth') ? (
+            <Badge variant="outline">Subscription</Badge>
+          ) : null}
+          {provider.authTypes.includes('api_key') ? <Badge variant="outline">API key</Badge> : null}
+        </span>
       </Button>
-      {expanded ? (
+      <div id={actionsId} hidden={!expanded}>
         <ProviderActions provider={provider} loggingIn={loggingIn} auth={auth} />
-      ) : undefined}
+      </div>
     </Item>
   )
 }
@@ -215,13 +230,51 @@ function ProviderRow({ provider, expanded, loggingIn, auth, onToggle }: Provider
 export function ProviderList() {
   const auth = useAgentAuthSnapshot()
   const [expandedId, setExpandedId] = useState<string>()
+  const [query, setQuery] = useState('')
   const loggingIn = auth.status === 'logging-in'
   const failed = auth.status === 'error' || auth.error !== undefined
   const rowOwnsLogin = loggingIn && expandedId !== undefined
+  const providers = auth.providers ?? []
+  const normalizedQuery = query.trim().toLocaleLowerCase()
+  const filteredProviders = providers.filter((provider) => {
+    if (normalizedQuery.length === 0) return true
+    const label = PROVIDER_LABELS[provider.id] ?? provider.name
+    const searchable = [
+      label,
+      provider.name,
+      provider.id,
+      providerDescription(provider),
+      ...provider.authTypes,
+    ]
+    return searchable.some((value) => value.toLocaleLowerCase().includes(normalizedQuery))
+  })
   return (
     <div className="flex flex-col gap-3">
       {loggingIn && !rowOwnsLogin ? <LoggingIn auth={auth} /> : undefined}
-      {(auth.providers ?? []).map((provider) => (
+      {providers.length > 0 ? (
+        <>
+          <p className="text-meta text-muted-foreground">
+            Choose a provider you already use. Sign in with a subscription, or connect with an API
+            key when you have one.
+          </p>
+          <div className="relative">
+            <Search
+              size={16}
+              strokeWidth={1.5}
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              aria-label="Search providers"
+              placeholder="Search providers…"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              className="pl-9"
+            />
+          </div>
+        </>
+      ) : null}
+      {filteredProviders.map((provider) => (
         <ProviderRow
           key={provider.id}
           provider={provider}
@@ -233,6 +286,11 @@ export function ProviderList() {
           }
         />
       ))}
+      {providers.length > 0 && filteredProviders.length === 0 ? (
+        <p className="px-1 py-3 text-meta text-muted-foreground" role="status">
+          No providers match “{query.trim()}”.
+        </p>
+      ) : null}
       {failed ? (
         <Alert variant="destructive">
           <AlertTitle>Couldn&apos;t connect. Try again.</AlertTitle>
