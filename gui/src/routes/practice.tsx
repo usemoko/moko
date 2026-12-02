@@ -31,7 +31,7 @@ function PracticeScreen() {
   const navigation = useAppNavigation()
   const { createChat } = useWorkspace()
   const { chatId, projectId } = usePracticeChatId()
-  const { problem, setProblem, error } = usePracticeProblem(chatId)
+  const { problem, setProblem, error, loaded } = usePracticeProblem(chatId)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | undefined>(undefined)
   const canUseProvider = auth.status === 'logged-in' && auth.selection != null
@@ -89,13 +89,16 @@ function PracticeScreen() {
       <ScreenHeader title="Practice" />
       {error ? <InlineError message={error} /> : undefined}
       {actionError ? <InlineError message={actionError} /> : undefined}
-      <PracticeFocus
-        problem={problem}
-        busy={busy}
-        onStart={handleStart}
-        onAction={handleAction}
-        onBack={handleBack}
-      />
+      {loaded ? (
+        <PracticeFocus
+          key={problem?.id ?? 'none'}
+          problem={problem}
+          busy={busy}
+          onStart={handleStart}
+          onAction={handleAction}
+          onBack={handleBack}
+        />
+      ) : undefined}
     </>
   )
 }

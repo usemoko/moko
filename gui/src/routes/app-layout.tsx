@@ -13,7 +13,7 @@ function AppLayout() {
   const { listError } = useWorkspace()
   const { elements, refs } = useShellSlotTargets()
 
-  if (auth.status === 'logged-out') {
+  if (auth.status === 'logged-out' && auth.reLogin.length === 0) {
     return <Navigate to="/welcome" replace />
   }
 

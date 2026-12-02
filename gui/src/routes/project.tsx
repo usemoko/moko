@@ -71,7 +71,10 @@ function ProjectScreen() {
     void navigation.chat(chatId, projectId)
   }
   const handleResume = (chatId: string): void => void navigation.chat(chatId, projectId)
-  const handlePractice = (): void => void navigation.practice(projectChat?.id ?? '', projectId)
+  const handlePractice = async (): Promise<void> => {
+    const chatId = projectChat?.id ?? (await createChat(projectId)).id
+    void navigation.chat(chatId, projectId, { start: 'practice' })
+  }
 
   return (
     <>
@@ -91,7 +94,7 @@ function ProjectScreen() {
           onDiscussClaim={blocked ? undefined : (payload) => void handleDiscuss(payload)}
           onReuseConfirmation={blocked ? undefined : reuse.setPrompt}
           onResume={blocked ? undefined : handleResume}
-          onPractice={blocked ? undefined : handlePractice}
+          onPractice={blocked ? undefined : () => void handlePractice()}
           blockedByPractice={blocked}
         />
       )}

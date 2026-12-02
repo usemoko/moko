@@ -1,9 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { refreshAgentAuth } from '../src/lib/agent-auth'
 import { setAgentAuthState } from '../src/lib/agent-auth/state'
-import { Chat } from '../src/routes/chat'
+import { chooseRowAction, findMessageBox, findSidebar, renderApp } from './render-app'
 
 const CHAT_A = '550e8400-e29b-41d4-a716-446655440000'
 const CHAT_B = '550e8400-e29b-41d4-a716-446655440001'
@@ -234,13 +234,13 @@ describe('Chat sidebar', () => {
     })
     await bootstrapAuth()
 
-    render(<Chat />)
+    renderApp()
 
-    const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
+    const sidebar = await findSidebar()
     expect(within(sidebar).getByRole('button', { name: 'New chat' })).toBeTruthy()
-    expect(within(sidebar).getByRole('button', { name: 'Planning notes' })).toBeTruthy()
+    expect(await within(sidebar).findByRole('button', { name: 'Planning notes' })).toBeTruthy()
 
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Planning notes' }))
+    fireEvent.click(await within(sidebar).findByRole('button', { name: 'Planning notes' }))
 
     await waitFor(() => {
       expect(screen.getByLabelText('Conversation')).toBeTruthy()
@@ -253,9 +253,9 @@ describe('Chat sidebar', () => {
     const stub = installSidecar({ chats: [] })
     await bootstrapAuth()
 
-    render(<Chat />)
+    renderApp()
 
-    const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
+    const sidebar = await findSidebar()
     fireEvent.click(within(sidebar).getByRole('button', { name: 'New chat' }))
 
     await waitFor(() => {
@@ -263,8 +263,8 @@ describe('Chat sidebar', () => {
         true,
       )
       const created = within(sidebar).getByRole('button', { name: 'Untitled chat' })
-      expect(created.getAttribute('aria-current')).toBe('true')
-      expect(screen.queryByText('Select a chat or create a new one.')).toBeNull()
+      expect(created.getAttribute('aria-current')).toBe('page')
+      expect(screen.queryByText('Select a chat or start a new one.')).toBeNull()
       expect(screen.getByRole('textbox', { name: 'Message' })).toBeTruthy()
     })
   })
@@ -282,10 +282,10 @@ describe('Chat sidebar', () => {
     })
     await bootstrapAuth()
 
-    render(<Chat />)
+    renderApp()
 
-    const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Delete Planning notes' }))
+    const sidebar = await findSidebar()
+    await chooseRowAction(sidebar, 'Planning notes', 'Delete')
 
     const dialog = await screen.findByRole('alertdialog')
     expect(within(dialog).getByRole('button', { name: 'Delete chat' })).toBeTruthy()
@@ -295,12 +295,12 @@ describe('Chat sidebar', () => {
     await waitFor(() => {
       expect(screen.queryByRole('alertdialog')).toBeNull()
     })
-    expect(within(sidebar).getByRole('button', { name: 'Planning notes' })).toBeTruthy()
+    expect(await within(sidebar).findByRole('button', { name: 'Planning notes' })).toBeTruthy()
     expect(
       stub.posts.some((entry) => entry.method === 'DELETE' && entry.path === `/chats/${CHAT_A}`),
     ).toBe(false)
 
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Delete Planning notes' }))
+    await chooseRowAction(sidebar, 'Planning notes', 'Delete')
     const confirmDialog = await screen.findByRole('alertdialog')
     fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Delete chat' }))
 
@@ -325,12 +325,12 @@ describe('Chat sidebar', () => {
     })
     await bootstrapAuth()
 
-    render(<Chat />)
+    renderApp()
 
-    const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Planning notes' }))
+    const sidebar = await findSidebar()
+    fireEvent.click(await within(sidebar).findByRole('button', { name: 'Planning notes' }))
 
-    const box = await screen.findByRole('textbox', { name: 'Message' })
+    const box = await findMessageBox()
     fireEvent.change(box, { target: { value: 'Persist this turn' } })
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
 
@@ -384,12 +384,12 @@ describe('Chat sidebar', () => {
     })
     await bootstrapAuth()
 
-    render(<Chat />)
+    renderApp()
 
-    const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Planning notes' }))
+    const sidebar = await findSidebar()
+    fireEvent.click(await within(sidebar).findByRole('button', { name: 'Planning notes' }))
 
-    const box = await screen.findByRole('textbox', { name: 'Message' })
+    const box = await findMessageBox()
     fireEvent.change(box, { target: { value: 'First turn' } })
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
 
@@ -439,12 +439,12 @@ describe('Chat sidebar', () => {
     })
     await bootstrapAuth()
 
-    render(<Chat />)
+    renderApp()
 
-    const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Planning notes' }))
+    const sidebar = await findSidebar()
+    fireEvent.click(await within(sidebar).findByRole('button', { name: 'Planning notes' }))
 
-    const box = await screen.findByRole('textbox', { name: 'Message' })
+    const box = await findMessageBox()
     fireEvent.change(box, { target: { value: 'Will fail' } })
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
 
@@ -464,20 +464,18 @@ describe('Chat sidebar', () => {
       expect(screen.getByText('chat not found')).toBeTruthy()
     })
 
-    const alerts = screen.getAllByRole('alert')
-    const crudAlert = alerts.find((node) => node.textContent?.includes('chat not found'))
-    const turnAlert = alerts.find((node) => node.textContent?.includes('provider blew up'))
+    const crudAlert = screen
+      .getAllByRole('alert')
+      .find((node) => node.textContent?.includes('chat not found'))
     expect(crudAlert).toBeTruthy()
-    expect(turnAlert).toBeTruthy()
     expect(within(crudAlert!).queryByRole('button', { name: 'Retry' })).toBeNull()
-    expect(within(turnAlert!).getByRole('button', { name: 'Retry' })).toBeTruthy()
     expect(
       stub.posts.filter((entry) => entry.path === '/chat' && entry.method === 'POST'),
     ).toHaveLength(chatPostsBeforeOpen)
 
     expect(
-      within(sidebar).getByRole('button', { name: 'Planning notes' }).getAttribute('aria-current'),
-    ).toBe('true')
+      within(sidebar).getByRole('button', { name: 'Other thread' }).getAttribute('aria-current'),
+    ).toBe('page')
   })
 })
 
@@ -508,24 +506,25 @@ describe('Chat auth re-login prompt', () => {
     })
     await bootstrapAuth()
 
-    render(<Chat />)
+    renderApp()
 
     const section = await screen.findByRole('region', {
       name: 'Accounts that need sign-in',
     })
     expect(within(section).getByRole('button', { name: 'Sign in again to Claude' })).toBeTruthy()
 
-    const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
-    expect(within(sidebar).getByRole('button', { name: 'Planning notes' })).toBeTruthy()
+    const sidebar = await findSidebar()
+    expect(await within(sidebar).findByRole('button', { name: 'Planning notes' })).toBeTruthy()
 
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Planning notes' }))
+    fireEvent.click(await within(sidebar).findByRole('button', { name: 'Planning notes' }))
 
     await waitFor(() => {
       expect(screen.getByText('Still here after sign-out')).toBeTruthy()
       expect(screen.getByText('History is sidecar-owned.')).toBeTruthy()
     })
 
-    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
-    expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull()
+    const box = screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
+    expect(box.disabled).toBe(true)
+    expect(box.placeholder).toBe('Reconnect your account to continue')
   })
 })

@@ -1,6 +1,7 @@
 import { createRoute } from '@tanstack/react-router'
 import { useState } from 'react'
 
+import { AgentAuthSection } from '../components/agent-auth-section'
 import { Composer } from '../components/composer'
 import { ModelChip } from '../components/model-chip'
 import { ScreenHeader } from '../components/screen-header'
@@ -39,10 +40,12 @@ function HomeComposer() {
 }
 
 function HomeScreen() {
+  const auth = useAgentAuthSnapshot()
   return (
     <>
       <ScreenHeader title="Home" />
       <p className="text-ui">Select a chat or start a new one.</p>
+      {auth.reLogin.length > 0 ? <AgentAuthSection /> : undefined}
       <ShellSlot name="footer">
         <HomeComposer />
       </ShellSlot>

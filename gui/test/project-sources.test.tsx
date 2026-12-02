@@ -1,7 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { ChatSidebar } from '../src/components/chat-sidebar'
 import { ProjectSources } from '../src/components/project-sources'
 import { setAgentAuthState } from '../src/lib/agent-auth/state'
 import type { Project } from '../src/lib/chat'
@@ -748,55 +747,5 @@ describe('ProjectSources HTTP seams', () => {
     expect(notice.textContent).toMatch(/cannot receive source excerpts/i)
     expect(notice.textContent).toMatch(/gpt@example.com/)
     expect(notice.textContent).toMatch(/openai/)
-  })
-})
-
-describe('ChatSidebar Sources menu', () => {
-  it('exposes Sources and calls onOpenSources with the project', async () => {
-    const onOpenSources = vi.fn()
-    render(
-      <ChatSidebar
-        chats={[]}
-        projects={[PROJECT]}
-        selectedId={undefined}
-        onNewChat={() => {}}
-        onOpenChat={() => {}}
-        onDeleteChat={() => {}}
-        onNewProject={() => {}}
-        onEditProject={() => {}}
-        onDeleteProject={() => {}}
-        onOpenSources={onOpenSources}
-        onOpenProjectFocus={() => undefined}
-      />,
-    )
-
-    const sidebar = screen.getByRole('complementary', { name: 'Chats' })
-    fireEvent.click(within(sidebar).getByRole('button', { name: `Actions for ${PROJECT.title}` }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Sources' }))
-    expect(onOpenSources).toHaveBeenCalledWith(PROJECT)
-  })
-
-  it('exposes Focus and calls onOpenProjectFocus with the project', async () => {
-    const onOpenProjectFocus = vi.fn()
-    render(
-      <ChatSidebar
-        chats={[]}
-        projects={[PROJECT]}
-        selectedId={undefined}
-        onNewChat={() => {}}
-        onOpenChat={() => {}}
-        onDeleteChat={() => {}}
-        onNewProject={() => {}}
-        onEditProject={() => {}}
-        onDeleteProject={() => {}}
-        onOpenSources={() => {}}
-        onOpenProjectFocus={onOpenProjectFocus}
-      />,
-    )
-
-    const sidebar = screen.getByRole('complementary', { name: 'Chats' })
-    fireEvent.click(within(sidebar).getByRole('button', { name: `Actions for ${PROJECT.title}` }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Focus' }))
-    expect(onOpenProjectFocus).toHaveBeenCalledWith(PROJECT)
   })
 })

@@ -143,6 +143,29 @@ describe('AppSidebar', () => {
   })
 })
 
+describe('AppSidebar project menu', () => {
+  it.each([
+    ['Open', 'onOpenProject', ['p1']],
+    ['New chat', 'onNewChat', ['p1']],
+    ['Sources', 'onOpenSources', ['p1']],
+    ['Edit goal', 'onEditProjectGoal', ['p1']],
+  ] as const)('%s calls %s with the project id', async (label, handler, args) => {
+    const props = sidebarProps()
+    renderSidebar(props)
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Spanish' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: label }))
+    expect(props[handler]).toHaveBeenCalledWith(...args)
+  })
+
+  it('chat rows delete through the actions menu', async () => {
+    const props = sidebarProps()
+    renderSidebar(props)
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Loose chat' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    expect(props.onDeleteChat).toHaveBeenCalledWith('c2')
+  })
+})
+
 describe('AppShell', () => {
   it('renders all slots', () => {
     render(

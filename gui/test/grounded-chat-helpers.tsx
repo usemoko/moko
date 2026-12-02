@@ -1,8 +1,7 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import { vi } from 'vite-plus/test'
 
 import { refreshAgentAuth } from '../src/lib/agent-auth'
-import { Chat } from '../src/routes/chat'
 import {
   authModelsResponse,
   authProvidersResponse,
@@ -24,6 +23,7 @@ import {
   WIRE_NULL,
 } from './grounded-chat-fixtures'
 import type { Account, ChatMessage, Selection } from './grounded-chat-fixtures'
+import { renderApp } from './render-app'
 
 function pathOf(input: RequestInfo | URL): string {
   if (typeof input === 'string') {
@@ -227,9 +227,7 @@ function installGroundedSidecar(options: InstallOptions = {}) {
 
 async function openProjectChat(): Promise<void> {
   await refreshAgentAuth()
-  render(<Chat />)
-  const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
-  fireEvent.click(within(sidebar).getByRole('button', { name: 'Linear algebra' }))
+  renderApp(`/p/${PROJECT_ID}/chat/${CHAT_ID}`)
   await screen.findByRole('group', { name: 'Conversation' })
 }
 

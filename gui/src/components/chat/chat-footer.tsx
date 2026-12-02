@@ -22,11 +22,11 @@ function discussionAttachment(
 }
 
 function composerDisabledReason(session: ChatSession): string | undefined {
-  if (!session.loggedIn) {
-    return 'Connect an account to start chatting'
-  }
   if (session.auth.reLogin.length > 0) {
     return 'Reconnect your account to continue'
+  }
+  if (!session.loggedIn) {
+    return 'Connect an account to start chatting'
   }
   return session.canUseProvider ? undefined : 'Choose a model to continue'
 }

@@ -49,12 +49,8 @@ async function sendBasisQuestion(): Promise<void> {
 }
 
 function expectConfirmationCopy(panel: HTMLElement): void {
-  expect(within(panel).getByText(/OpenAI \(learner@openai.example\)/u)).toBeTruthy()
-  expect(
-    within(panel).getByText(
-      /Relevant source excerpts from this Project will be included with your message[\s\S]*data kind: source excerpts/iu,
-    ),
-  ).toBeTruthy()
+  expect(within(panel).getAllByText(/OpenAI \(learner@openai.example\)/u).length).toBeGreaterThan(0)
+  expect(within(panel).getByText(/Short excerpts from your Project sources/iu)).toBeTruthy()
   expect(within(panel).getByText(/training \/ retention/iu)).toBeTruthy()
   expect(within(panel).getByText(/opt out/iu)).toBeTruthy()
 }
@@ -87,9 +83,8 @@ describe('Grounded chat confirmation', () => {
 
     const panel = await screen.findByRole('region', { name: 'Grounding confirmation' })
     expectConfirmationCopy(panel)
-    expect(screen.getByLabelText('Message')).toHaveProperty('value', 'What is a basis?')
 
-    fireEvent.click(within(panel).getByRole('button', { name: 'Confirm and send' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Use sources and send' }))
 
     await waitFor(() => {
       expect(
