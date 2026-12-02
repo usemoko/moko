@@ -119,14 +119,6 @@ function groundedNextStepKind(input: {
   return 'continue'
 }
 
-/**
- * Required next-step kind for the model. JSON null when the scope is empty.
- *
- * @param {ChatScopeRow} chat - chat scope row
- * @param {MessageEvidenceRow[]} messages - messages
- * @param {PracticeEvidenceRow[]} problems - problems
- * @returns {FocusNextStepKind | null} required kind or JSON null
- */
 function requiredNextStepKind(
   chat: ChatScopeRow,
   messages: MessageEvidenceRow[],

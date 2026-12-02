@@ -10,8 +10,6 @@ import { DEVICE_VERIFICATION_URI } from '../openai-codex/helpers'
 import { expectDoneAccount, expectEvent, expectSelect } from '../sse'
 import type { SseEvent } from '../sse'
 
-// The login-method select pi's Codex flow opens with, forwarded to the gui
-// instead of being hardcoded.
 const LOGIN_METHOD_OPTIONS = [
   { id: 'browser', label: 'Browser login (default)' },
   { id: 'device_code', label: 'Device code login (headless)' },
@@ -35,9 +33,6 @@ async function expectBrowserAuthUrl(events: AsyncGenerator<SseEvent>): Promise<s
   return url
 }
 
-// Consumes the `paste` prompt pi races in alongside the loopback wait,
-// completes the browser authorization with the given code, and asserts the
-// terminal done account.
 async function finishBrowserLogin(
   events: AsyncGenerator<SseEvent>,
   url: string,
@@ -48,8 +43,6 @@ async function finishBrowserLogin(
   return expectDoneAccount(events, CODEX_ACCOUNT)
 }
 
-// Issues a real GET against pi's loopback callback server, bypassing the
-// global fetch mock (which only knows the provider endpoints).
 async function getLoopback(url: URL): Promise<void> {
   const { promise, resolve, reject } = Promise.withResolvers<void>()
   const req = request(url, (res) => {
@@ -61,10 +54,6 @@ async function getLoopback(url: URL): Promise<void> {
   await promise
 }
 
-// Simulates the browser half of the flow: the caller already consumed the
-// single `auth_url` event pi emitted (asserting its URL), so this redirects
-// to that URL's loopback redirect_uri carrying a code and the PKCE state, as
-// auth.openai.com would after the user authorizes.
 async function completeCodexLoopbackRedirect(url: string, code: string): Promise<void> {
   const authorize = new URL(url)
   const redirect = new URL(authorize.searchParams.get('redirect_uri') ?? 'http://invalid')
@@ -83,9 +72,6 @@ async function expectCodexDeviceCode(events: AsyncGenerator<SseEvent>): Promise<
   })
 }
 
-// Asserts the recorded device-flow requests: the usercode call, the polls
-// (kept polling through the pending 403 until authorization), and the token
-// exchange carrying the device authorization code.
 function expectDeviceFlowRequests(
   calls: OpenAiCodexCalls,
   tokenFields: Record<string, unknown>,

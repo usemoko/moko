@@ -90,12 +90,6 @@ function loadMessages(db: DatabaseSync, chatId: string): MessageEvidenceRow[] {
     .all(chatId) as unknown as MessageEvidenceRow[]
 }
 
-/**
- * @param {DatabaseSync} db - learning db
- * @param {string} projectId - project id
- * @param {boolean} [providerOnly] - omit assistant messages containing protected evidence
- * @returns {MessageEvidenceRow[]} messages across project chats in time order
- */
 function loadProjectMessages(
   db: DatabaseSync,
   projectId: string,
@@ -211,7 +205,6 @@ function buildProjectEvidencePayload(input: {
     projectId: project.id,
     goal: project.goal,
     path,
-    // Path/nextStep on the plan are optional suggestions — never prerequisites gates.
     pathIsOptionalSuggestion: true,
     requiredNextStepKind: required,
     chatIds: chats.map((chat) => chat.id),
@@ -273,13 +266,6 @@ function attemptPayloads(problems: PracticeEvidenceRow[], db: DatabaseSync) {
     })
 }
 
-/**
- * Virtual chat scope for project-wide next-step / activity derivation.
- *
- * @param {ProjectScopeRow} project - project
- * @param {ChatScopeRow[]} chats - member chats
- * @returns {ChatScopeRow} synthetic scope row
- */
 function projectAsChatScope(project: ProjectScopeRow, chats: ChatScopeRow[]): ChatScopeRow {
   const skipped = chats.some((chat) => chat.practice_skipped !== 0) ? 1 : 0
   return {

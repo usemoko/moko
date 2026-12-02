@@ -18,12 +18,6 @@ import {
 } from './focus-recap-lib'
 import { useFocusRecap } from './use-focus-recap'
 
-/**
- * Standalone Focus recap (#90, #91): self-fetching GET /chats/:chatId/focus;
- * inspect-in-place for cited attempts; Discuss in chat attaches claim context
- * without sending.
- */
-
 interface FocusDiscussPayload {
   claimText: string
   attemptIds: string[]
@@ -31,7 +25,6 @@ interface FocusDiscussPayload {
 
 interface FocusRecapProps {
   chatId: string
-  /** Attach claim + attempts to the chat composer; must not send. */
   onDiscussClaim?: (payload: FocusDiscussPayload) => void
 }
 

@@ -186,12 +186,6 @@ function applyFrame(acc: DrainResult, frame: SseEvent): boolean {
   return false
 }
 
-/**
- * Drain SSE until a terminal frame. Frames must stay ordered.
- *
- * @param {AsyncGenerator<SseEvent>} events - SSE frames
- * @returns {Promise<DrainResult>} drain result
- */
 async function drainRefresh(events: AsyncGenerator<SseEvent>): Promise<DrainResult> {
   const acc: DrainResult = { names: [] }
   // oxlint-disable-next-line no-await-in-loop -- SSE frames must be consumed strictly in order

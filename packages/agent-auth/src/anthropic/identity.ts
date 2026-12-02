@@ -10,20 +10,10 @@
 
 import type { OAuthCredential } from '../types.js'
 
-/**
- * Absolute lifetime of an Anthropic OAuth grant family, anchored at the
- * interactive login. Refresh-token rotation does NOT extend it: ~30 days
- * after authorization the token endpoint returns
- * `invalid_grant: "Refresh token expired"` and only a fresh interactive
- * login recovers the account. Display heuristic for a "re-login needed soon"
- * UI state, not a wire contract. Vendored from oh-my-pi
- * `registry/oauth/anthropic-constants.ts` (MIT).
- */
 const ANTHROPIC_OAUTH_GRANT_TTL_MS = 30 * 24 * 60 * 60 * 1000
 
 const BOOTSTRAP_URL = 'https://api.anthropic.com/api/claude_cli/bootstrap'
 const BOOTSTRAP_MODEL = 'claude-opus-4-8'
-/** Vendored substitute for upstream's claude-code version fingerprint. */
 const CLAUDE_CODE_USER_AGENT = 'claude-code/2.0.56'
 const BOOTSTRAP_TIMEOUT_MS = 30_000
 
@@ -86,14 +76,6 @@ async function fetchAnthropicBootstrapIdentity(
   }
 }
 
-/**
- * Boots the signed-in account/org identity, swallowing every failure as
- * `undefined` (an identity-less account is still stored).
- *
- * @param {OAuthCredential} credential - the credential whose access token identifies the account.
- * @param {FetchLike} [fetchImpl] - fetch implementation (injectable for tests).
- * @returns {Promise<AnthropicIdentity | undefined>} the identity slice, or undefined on failure.
- */
 async function captureBootstrapIdentity(
   credential: OAuthCredential,
   fetchImpl?: FetchLike,
@@ -105,27 +87,12 @@ async function captureBootstrapIdentity(
   }
 }
 
-/**
- * Anthropic identity capture: fills account (and, at login only,
- * organization) identity from the bootstrap endpoint when the token response
- * left it unset. A refresh with stored identity must not bootstrap at all (a
- * bootstrap org/account must never re-key or overwrite the stored row), and
- * bootstrap failure yields the input credential unchanged.
- *
- * @param {OAuthCredential} credential - the freshly exchanged credential.
- * @param {'login' | 'refresh'} phase - login captures org identity; refresh never does.
- * @param {FetchLike} [fetchImpl] - fetch implementation (injectable for tests).
- * @returns {Promise<OAuthCredential>} the credential with recovered identity.
- */
 async function applyAnthropicIdentity(
   credential: OAuthCredential,
   phase: 'login' | 'refresh',
   fetchImpl?: FetchLike,
 ): Promise<OAuthCredential> {
   const includeOrg = phase === 'login'
-  // The email is the primary identity: when it is already known there is
-  // nothing to recover, and a login missing only the account id is still
-  // fully identified.
   if (nonEmpty(credential.email) !== undefined && (!includeOrg || credential.orgId !== undefined)) {
     return credential
   }
@@ -136,8 +103,6 @@ async function applyAnthropicIdentity(
   return {
     ...credential,
     accountId: credential.accountId ?? bootstrap.accountId,
-    // The applied email is trimmed: provider payloads are known to pad the
-    // address with whitespace, and the stored value feeds the identity key.
     email: credential.email ?? nonEmpty(bootstrap.email?.trim()),
     ...(includeOrg
       ? {

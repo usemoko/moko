@@ -52,7 +52,6 @@ type ChatMessage =
       provider: string
       account: string
       model: string
-      /** Same shape as chat `done.grounding` when the turn considered sources. */
       grounding?:
         | { kind: 'general-help'; sources: [] }
         | {

@@ -22,13 +22,6 @@ import { postJson } from './helpers'
 import { expectSseOk, readSse } from './sse'
 import type { SseEvent } from './sse'
 
-/**
- * Focus inspect, challenge revision, corrections (#91).
- * Seam: POST /chat learning tools + Focus GET/inspect over isolated stores.
- * revise_focus / correct_feedback run through scripted Anthropic tool_use, not
- * direct commitTurn for the actions under test.
- */
-
 const PROBLEM_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const PROBLEM_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 const SWITCHED_MODEL = 'claude-opus-5-5'

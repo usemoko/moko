@@ -36,14 +36,6 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/**
- * Whether a row already stores exactly the serialized record (skip-write
- * optimization: unchanged refreshes never touch `updated_at`).
- *
- * @param {AuthRow} row - the stored row.
- * @param {SerializedCredentialRecord} serialized - the candidate payload columns.
- * @returns {boolean} true when no column would change.
- */
 function storesSerializedCredential(row: AuthRow, serialized: SerializedCredentialRecord): boolean {
   return (
     row.data === serialized.data &&
@@ -52,15 +44,6 @@ function storesSerializedCredential(row: AuthRow, serialized: SerializedCredenti
   )
 }
 
-/**
- * Serializes a credential into the row payload columns. The identity key is
- * recomputed here (never read back from the request) so extraction and
- * matching stay in lockstep.
- *
- * @param {string} provider - the provider id.
- * @param {AuthCredential} credential - the credential to serialize.
- * @returns {SerializedCredentialRecord} the row payload columns.
- */
 function serializeCredential(
   provider: string,
   credential: AuthCredential,

@@ -8,12 +8,6 @@ import {
   selectionForProvider,
 } from '../src/lib/picker/selection'
 
-/**
- * Picker selection pure-helper seam (spec #21, tickets #26/#100): catalog
- * lookup is account-tagged only for Sign in with ChatGPT (openai + oauth).
- * Claude/Codex/Kimi OAuth must keep using provider-wide entries.
- */
-
 const SIWC_MODELS = [
   { id: CHAT_LATEST, name: 'Chat latest' },
   { id: 'gpt-5.1', name: 'GPT-5.1' },

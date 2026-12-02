@@ -5,18 +5,8 @@ import { isPlainRecord, parseJson } from './serde.js'
 
 const ACTIVE_SELECTION_SETTINGS_KEY = 'active_selection'
 
-/** Settings row key: JSON string[] of `provider\\0accountKey` grounding blocks. */
 const GROUNDING_BLOCKED_SETTINGS_KEY = 'grounding_blocked_accounts'
 
-/**
- * The persisted active model selection parsed from a settings row value;
- * `undefined` on malformed JSON or a wrong-shaped payload. The row id is
- * the selection's internal persistence handle — public account references
- * use account keys, never this id.
- *
- * @param {string} value - the raw settings row value.
- * @returns {ActiveSelection | undefined} the parsed selection, if valid.
- */
 function parseActiveSelection(value: string): ActiveSelection | undefined {
   const parsed: unknown = parseJson(value)
   if (
@@ -46,13 +36,6 @@ function writeActiveSelection(db: DatabaseSync, selection: ActiveSelection): voi
   ).run(ACTIVE_SELECTION_SETTINGS_KEY, JSON.stringify(selection))
 }
 
-/**
- * Removes the persisted active model selection (signed-out / no usable
- * account left): the gui reads the absence as "no selection".
- *
- * @param {DatabaseSync} db - the credential store database.
- * @returns {void}
- */
 function clearActiveSelection(db: DatabaseSync): void {
   db.prepare('DELETE FROM settings WHERE key = ?').run(ACTIVE_SELECTION_SETTINGS_KEY)
 }
@@ -87,15 +70,6 @@ function writeGroundingBlocked(db: DatabaseSync, keys: ReadonlySet<string>): voi
   ).run(GROUNDING_BLOCKED_SETTINGS_KEY, JSON.stringify([...keys]))
 }
 
-/**
- * Marks one account unable to receive Project-source excerpts after a
- * terminal SIWC rejection. Durable across store reopen.
- *
- * @param {DatabaseSync} db - the credential store database.
- * @param {string} provider - provider id.
- * @param {string} accountKey - public account key.
- * @returns {void}
- */
 function markGroundingBlocked(db: DatabaseSync, provider: string, accountKey: string): void {
   const keys = readGroundingBlocked(db)
   keys.add(groundingBlockKey(provider, accountKey))

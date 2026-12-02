@@ -7,29 +7,10 @@ import type {
   ProviderModels,
 } from '../agent-auth/state'
 
-/**
- * Picker selection moves (spec #21, tickets #26/#100): pure helpers computing
- * the next (provider, account, model) triple for each cascade select, plus the
- * apply path that posts it to the sidecar. The sidecar owns the selection;
- * the gui only mirrors the confirmed value into its state.
- *
- * Sign in with ChatGPT (openai OAuth) uses only its account-scoped catalog
- * row (never the provider-wide static list). Every other account — including
- * Claude/Codex/Kimi OAuth — uses the provider-wide row. SIWC never
- * auto-defaults to `chat-latest`; account switches never auto-retain it.
- */
-
 const CHAT_LATEST = 'chat-latest'
 
 const OPENAI = 'openai'
 
-/**
- * Unique provider ids in catalog order (first occurrence wins). Account-scoped
- * and provider-wide rows for the same provider collapse to one option.
- *
- * @param {ProviderModels[] | undefined} catalog - /auth/models providers.
- * @returns {string[]} distinct provider ids.
- */
 function uniqueProviders(catalog: ProviderModels[] | undefined): string[] {
   const seen = new Set<string>()
   const providers: string[] = []
@@ -72,18 +53,6 @@ function defaultModelId(
   return models[0]?.id
 }
 
-/**
- * The next selection when switching provider: the provider's first account
- * and that account's default catalog model. Undefined when the account has
- * no default (e.g. SIWC catalog empty or only `chat-latest`) — the picker
- * keeps a local unconfirmed provider/account draft so the learner can still
- * pick a model explicitly.
- *
- * @param {AgentAuthState} auth - the current auth state (accounts + catalog).
- * @param {string} provider - the newly chosen provider.
- * @returns {ActiveModelSelection | undefined} the triple, or undefined when
- *   no default model resolves.
- */
 function selectionForProvider(
   auth: AgentAuthState,
   provider: string,
@@ -97,16 +66,6 @@ function selectionForProvider(
   return model ? { provider, account: account.key, model } : undefined
 }
 
-/**
- * Whether a prior model may be retained when switching accounts. Non-
- * `chat-latest` ids that still appear in the new catalog are kept.
- * `chat-latest` is never auto-retained on an account switch (only an explicit
- * model pick on the target account may select it).
- *
- * @param {string | undefined} previous - the prior selection's model id.
- * @param {ModelOption[]} models - the target account's models.
- * @returns {string | undefined} the retained id, if any.
- */
 function retainedModelOnAccountSwitch(
   previous: string | undefined,
   models: ModelOption[],
@@ -117,19 +76,6 @@ function retainedModelOnAccountSwitch(
   return models.some((candidate) => candidate.id === previous) ? previous : undefined
 }
 
-/**
- * The next selection when switching account. Retains a non-`chat-latest`
- * model still offered by the new account; otherwise the account's default.
- * Works from a null selection when `provider` is known. Returns undefined
- * when no default resolves (picker holds unconfirmed provider/account).
- *
- * @param {ActiveModelSelection | undefined} selection - the current selection.
- * @param {string} provider - provider id (used when selection is absent).
- * @param {ModelOption[]} models - the target account's catalog models.
- * @param {ProviderAccount} account - the newly chosen account.
- * @returns {ActiveModelSelection | undefined} the triple, or undefined when
- *   the catalog offers no default model.
- */
 function selectionForAccount(
   selection: ActiveModelSelection | undefined,
   provider: string,
@@ -157,8 +103,6 @@ async function applySelection(
     await setActiveSelection(next)
     onError('')
   } catch (error_) {
-    // The sidecar rejected the selection; the state (and the picker) keep
-    // the previous triple.
     onError(error_ instanceof Error ? error_.message : String(error_))
   }
 }

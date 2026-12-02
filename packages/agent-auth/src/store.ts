@@ -16,41 +16,17 @@ interface AuthCredentialStore {
   close: () => void
   listAuthCredentials: (provider?: string) => StoredAuthCredential[]
   listReLoginAccounts: () => ReLoginAccount[]
-  /**
-   * Upsert a credential in one transaction: a matching active row is updated
-   * in place, extra matches are soft-disabled, otherwise a new row is
-   * inserted. A successful OAuth upsert also hard-deletes definitive
-   * re-login rows for the same public identity. Returns the provider's full
-   * active row list.
-   */
   upsertAuthCredential: (provider: string, credential: AuthCredential) => StoredAuthCredential[]
-  /**
-   * Transactional replace-all for a provider (API-key login): unmatched
-   * existing rows are soft-disabled. Returns the provider's active rows.
-   */
   replaceAuthCredentials: (
     provider: string,
     credentials: AuthCredential[],
   ) => StoredAuthCredential[]
   updateAuthCredential: (id: number, credential: AuthCredential) => StoredAuthCredential
-  /**
-   * Soft-delete one active row; returns false when already absent/disabled
-   * (a concurrent logout wins — the cause is not overwritten).
-   */
   deleteAuthCredential: (id: number, disabledCause: string) => boolean
   logoutProvider: (provider: string) => void
   getActiveSelection: () => ActiveSelection | undefined
   setActiveSelection: (selection: ActiveSelection) => void
   clearActiveSelection: () => void
-  /**
-   * Mark one public account key unable to receive Project-source excerpts
-   * after terminal SIWC subscription-sharing rejection. Durable across
-   * reopen. Does not disable chat, login, or selection.
-   *
-   * @param {string} provider - provider id.
-   * @param {string} accountKey - public account key.
-   * @returns {void}
-   */
   markGroundingIneligible: (provider: string, accountKey: string) => void
   isGroundingIneligible: (provider: string, accountKey: string) => boolean
 }

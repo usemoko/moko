@@ -29,7 +29,6 @@ const CODEX_JWT_CLAIM_PATH = 'https://api.openai.com/auth'
 const CODEX_JWT_PROFILE_CLAIM = 'https://api.openai.com/profile'
 
 interface CodexIdentity {
-  /** The ChatGPT workspace id (the subscription pool). */
   accountId?: string
   email?: string
   planType?: string
@@ -77,21 +76,6 @@ function extractCodexIdentity(accessToken: string): CodexIdentity {
   }
 }
 
-/**
- * OpenAI Codex identity capture: fills the account identity from the
- * access-token JWT claims when the token exchange left it unset. At login
- * the pi-ai-extracted identity (accountId, email) wins over the decode and
- * the ChatGPT workspace is recorded as the account's org scope (upstream
- * `openAICodexProfileHook`, MIT); at refresh the decoded claims update the
- * account identity but the stored org scope always wins — a refresh must
- * never re-key the stored row. pi-ai guarantees the workspace id is present
- * on fresh credentials (its exchange fails otherwise), so a claim-less
- * token still stores a fully keyed account.
- *
- * @param {OAuthCredential} credential - the freshly exchanged credential.
- * @param {'login' | 'refresh'} phase - login captures the org scope; refresh never does.
- * @returns {OAuthCredential} the credential with decoded identity.
- */
 function applyCodexIdentity(
   credential: OAuthCredential,
   phase: 'login' | 'refresh',
@@ -112,7 +96,6 @@ function applyCodexIdentity(
     ...credential,
     ...(accountId === undefined ? {} : { accountId }),
     ...(email === undefined ? {} : { email }),
-    // The ChatGPT workspace is the subscription pool: org scope at login.
     ...(accountId === undefined ? {} : { orgId: accountId }),
     ...(decoded.planType === undefined ? {} : { orgName: decoded.planType }),
   }

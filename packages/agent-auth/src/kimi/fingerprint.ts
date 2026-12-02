@@ -44,20 +44,8 @@ import { credentialStorePath } from '../sqlite/credential-store.js'
 import type { AuthCredentialStore } from '../store.js'
 import type { StoredAuthCredential } from '../types.js'
 
-/**
- * moko's KimiCLI-compatible client version, sent as the `KimiCLI/<version>`
- * User-Agent and the `X-Msh-Version` header (upstream sends its package
- * version; moko's agent-auth package carries no version field).
- */
 const KIMI_CLI_VERSION = '0.1.0'
 
-/**
- * The User-Agent sent on every Kimi API-key request: moko's own identity,
- * unconditionally (ticket #82 asks for Moko's identity, not the underlying
- * library's, so pi-ai's truthful `pi/<version> (…)` is replaced too).
- * Matches the desktop app's version; moko's packages carry no version
- * field.
- */
 const MOKO_USER_AGENT = 'Moko/0.1.0'
 
 const KIMI_PROVIDER_ID = 'kimi-coding'
@@ -95,15 +83,6 @@ function getDeviceModel(): string {
   return [label, release(), arch()].filter(Boolean).join(' ').trim()
 }
 
-/**
- * The per-install device id, persisted next to the credential store with
- * owner-only permissions. Best-effort: an unreadable file regenerates, an
- * unwritable dir yields a per-process ephemeral id (vendored persistence
- * contract — header construction must never fail).
- *
- * @param {string} deviceIdPath - the persistence file path.
- * @returns {string} the 32-hex device id.
- */
 function loadOrCreateDeviceId(deviceIdPath: string): string {
   try {
     const existing = readFileSync(deviceIdPath, 'utf8').trim()
@@ -119,14 +98,6 @@ function loadOrCreateDeviceId(deviceIdPath: string): string {
   return deviceId
 }
 
-/**
- * The lazily resolved, frozen Kimi header block for the current credential
- * store (vendored `getKimiCommonHeaders`, cached per device-id path so each
- * store directory owns a stable id). Resolution touches the filesystem on
- * first use only.
- *
- * @returns {Readonly<Record<string, string>>} the KimiCLI-compatible headers.
- */
 function getKimiCommonHeaders(): Readonly<Record<string, string>> {
   const deviceIdPath = join(dirname(credentialStorePath()), DEVICE_ID_FILENAME)
   let headers = headerCache.get(deviceIdPath)
@@ -178,18 +149,6 @@ function bearerToken(init?: RequestInit): string | undefined {
   return matched?.groups?.token
 }
 
-/**
- * Whether the request authenticates with a stored Kimi For Coding API key.
- * The bearer token is correlated per request against the registered
- * credential stores — the credentials actually stored — never a key-prefix
- * guess or mutable per-turn state, so concurrent sessions and accounts
- * classify independently. Unknown bearers (and bearer-less requests)
- * classify as non-key, keeping the legacy fingerprint treatment so OAuth
- * behavior is never weakened.
- *
- * @param {RequestInit} [init] - the fetch init.
- * @returns {boolean} true when the bearer matches a stored API key.
- */
 function isKimiApiKeyRequest(init?: RequestInit): boolean {
   const token = bearerToken(init)
   if (token === undefined) {
@@ -214,16 +173,6 @@ function isKimiApiKeyRequest(init?: RequestInit): boolean {
   return false
 }
 
-/**
- * Returns the init for an API-key request under Kimi's documented
- * third-party route (the tool's real identity): every `X-Msh-*`
- * fingerprint header is dropped and the User-Agent is always moko's own —
- * neither a KimiCLI User-Agent nor the underlying library's
- * `pi/<version>` identity goes out on a key request.
- *
- * @param {RequestInit} [init] - the original fetch init.
- * @returns {RequestInit} the de-fingerprinted init.
- */
 function withKeyRequestIdentity(init?: RequestInit): RequestInit {
   const headers = new Headers(init?.headers)
   for (const name of [...headers.keys()]) {
@@ -236,30 +185,9 @@ function withKeyRequestIdentity(init?: RequestInit): RequestInit {
 }
 
 interface KimiFingerprintFetchOptions {
-  /**
-   * The session's credential store, consulted per request to tell Kimi For
-   * Coding API-key traffic (truthful identity, no spoofed headers) from
-   * OAuth traffic (the KimiCLI-compatible fingerprint).
-   */
   credentialStore?: AuthCredentialStore
 }
 
-/**
- * Installs the Kimi fingerprint fetch wrapper on `globalThis.fetch`:
- * idempotent (a marker guards against double-wrapping when several session
- * instances are created in one process, while every session's credential
- * store still registers for classification), delegating to the fetch
- * captured at install time. Requests to non-Kimi hosts, and `Request`-object
- * inputs (whose headers are immutable), pass through untouched. OAuth
- * traffic gets the fingerprint headers; an `api.kimi.com` request bearing a
- * stored API key gets the de-fingerprinted identity instead. Test suites
- * that re-stub `fetch` per test get a fresh wrapper with the next session
- * created after the stub.
- *
- * @param {KimiFingerprintFetchOptions} [options] - the session's credential
- *   store for per-request credential classification.
- * @returns {void}
- */
 function installKimiFingerprintFetch(options?: KimiFingerprintFetchOptions): void {
   if (options?.credentialStore !== undefined) {
     classificationStores.add(options.credentialStore)

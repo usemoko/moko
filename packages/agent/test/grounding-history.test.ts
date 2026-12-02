@@ -1,9 +1,3 @@
-/**
- * Outbound provider history must not replay source-grounded assistant text
- * when the current account is unconfirmed/ineligible, general-help is chosen,
- * or solution passages are withheld (#84 / #98).
- */
-
 import type { ChatDetail } from '@moko/agent-contract'
 import { describe, expect, it } from 'vite-plus/test'
 
@@ -35,7 +29,6 @@ describe('grounded history privacy (#98)', () => {
     })
     expect(seeded).toBe(true)
 
-    // No lexical match → no gate; provider runs without current excerpts.
     const stream = await postChatBody(ctx.app, {
       chatId,
       text: 'How is the weather in Lisbon today?',

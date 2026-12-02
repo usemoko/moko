@@ -10,16 +10,6 @@ import { assistantReply, postChat, sseResponse } from './chat/helpers'
 import { bootstrapResponse, createTempCredentialStore, postJson, tokenResponse } from './helpers'
 import type { TempCredentialStore } from './helpers'
 
-/**
- * Re-login reporting seam (spec #21 / ticket #101): definitive refresh
- * failures persist in the credential store and survive a close/reopen. A
- * successful login clears only that identity; provider logout and logout-all
- * clear through the HTTP surface. Transient refresh errors never persist a
- * prompt. Sibling disabled accounts stay reported after one account
- * re-authenticates. Only the durable `oauth_refresh_failed` cause prompts;
- * legacy free-form `oauth refresh failed:…` text does not.
- */
-
 const TOKEN_URL = 'https://platform.claude.com/v1/oauth/token'
 const BOOTSTRAP_URL = 'https://api.anthropic.com/api/claude_cli/bootstrap'
 const MESSAGES_URL = 'https://api.anthropic.com/v1/messages'
@@ -114,8 +104,6 @@ function expiredAccount(email: string) {
   }
 }
 
-// Still valid to the wall clock but inside the 5min durable skew (~2min left):
-// forces store refresh rather than relying on an already-dead pi slot token.
 function nearExpiryAccount(email: string) {
   return {
     ...expiredAccount(email),
@@ -164,9 +152,6 @@ async function authStatus(app: AgentApp): Promise<{
   }
 }
 
-// Selects the account and runs one chat turn, expecting the 4xx the dead
-// refresh surfaces: 409 while other accounts still need a selection, 401
-// once the last account is soft-disabled.
 async function expectTurnFails(
   app: AgentApp,
   account: Record<string, unknown>,
@@ -182,10 +167,6 @@ async function expectTurnFails(
   expect(chat.status).toBe(status)
 }
 
-// Both accounts hit the dead refresh through real turns and land in the
-// re-login report, soft-disabled. Ada dies first (grace still stands,
-// so the turn stops at no-selection); grace's failure empties the
-// store (no-account).
 async function failBothAccounts(
   app: AgentApp,
 ): Promise<{ ada: Record<string, unknown>; grace: Record<string, unknown> }> {

@@ -12,16 +12,6 @@ import type { TempCredentialStore } from '../helpers'
 import { codexAccessToken, mockOpenAiCodexApi } from '../openai-codex/helpers'
 import type { OpenAiCodexCalls, OpenAiCodexMock } from '../openai-codex/helpers'
 import { expectDelta, expectDoneText } from '../sse'
-
-/**
- * Fixtures and chat-scenario drivers for the OpenAI Codex seam tests:
- * temp-store app boot, the stored-credential shapes, the token-refresh and
- * re-login turns, and the Claude ↔ Codex switching turn. Split out of the
- * suites so each test body stays within the lint complexity budgets without
- * losing any assertion; the login-flow drivers live in
- * codex-login-harness.ts.
- */
-
 const CODEX_ACCOUNT = {
   provider: 'openai-codex',
   type: 'oauth',
@@ -30,8 +20,6 @@ const CODEX_ACCOUNT = {
   orgName: 'plus',
 }
 
-// The default active selection with exactly one account: that account plus
-// the provider's first catalog model (the generated registry's order).
 const CODEX_DEFAULT_SELECTION = {
   provider: 'openai-codex',
   account: CODEX_ACCOUNT.key,
@@ -117,8 +105,6 @@ async function expectCodexReloginState(app: AgentApp): Promise<void> {
   expect(body.reLogin[0]?.cause).toBe('oauth_refresh_failed')
 }
 
-// Stubs fetch so Codex URLs go to the Codex mock and everything else goes to
-// the Anthropic mock (the two mocks cover disjoint endpoint sets).
 function stubDualProviderFetch(anthropic: AnthropicMock, codex: OpenAiCodexMock): void {
   vi.stubGlobal(
     'fetch',

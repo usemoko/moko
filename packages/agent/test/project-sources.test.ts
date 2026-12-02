@@ -103,7 +103,6 @@ describe('Project sources (#94)', () => {
     expect(pastedBody.source.name).toBe('Notes')
     expect(pastedBody.source.kind).toBe('text')
     expect(pastedBody.source.passages.length).toBeGreaterThanOrEqual(2)
-    // Separators stay on the preceding passage so join restores the source exactly.
     expect(pastedBody.source.passages.map((p) => p.text).join('')).toBe(PASTED_TEXT)
     expect(pastedBody.source.passages[0]?.text).toContain('First paragraph.')
     expect(pastedBody.source.passages.at(-1)?.text).toContain('Third note.')
@@ -855,7 +854,6 @@ describe('Project sources solution passage withhold (#98)', () => {
     expect(activeBody.source.passages.every((p) => !p.text.includes(ANSWER_MARKER))).toBe(true)
     expect(activeBody.source.passagesWithheld).toBe(true)
 
-    // No-op rewrite: public response stays withheld (no-op body proves retention).
     const noop = await app.request(`http://127.0.0.1/projects/${project.id}/sources/${sourceId}`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },

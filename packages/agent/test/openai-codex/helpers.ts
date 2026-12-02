@@ -2,13 +2,6 @@ import { promisify } from 'node:util'
 
 import { vi } from 'vite-plus/test'
 
-/**
- * Driving helpers for the OpenAI Codex tests: fetch mocks for the Codex
- * token/device/responses endpoints, JWT identity fixtures, and canned
- * responses-API reply frames. pi internals are never touched; every
- * endpoint the flow can hit is mocked at globalThis.fetch.
- */
-
 const TOKEN_URL = 'https://auth.openai.com/oauth/token'
 const USER_CODE_URL = 'https://auth.openai.com/api/accounts/deviceauth/usercode'
 const DEVICE_TOKEN_URL = 'https://auth.openai.com/api/accounts/deviceauth/token'
@@ -49,15 +42,12 @@ function unexpected(endpoint: string): never {
 }
 
 interface ZlibWithZstd {
-  /** Async zstd decompression (Node >= 22.15); absent on older runtimes. */
   zstdDecompress?:
     | ((data: Uint8Array, callback: (error: Error | null, result: Uint8Array) => void) => void)
     | undefined
   zstdDecompressSync: (data: Uint8Array) => Uint8Array
 }
 
-// Prefers node:zlib's async zstdDecompress; falls back to zstdDecompressSync
-// on runtimes that only ship the sync variant.
 function decompressZstd(bytes: Uint8Array): Promise<Uint8Array> {
   const zlib = process.getBuiltinModule('node:zlib') as ZlibWithZstd
   const decompress = zlib.zstdDecompress
@@ -153,15 +143,6 @@ class OpenAiCodexMock implements OpenAiCodexCalls {
   }
 }
 
-/**
- * Mocks globalThis.fetch so the OpenAI Codex endpoints are handled locally;
- * every other URL fails the test (compose with the Anthropic mock for
- * multi-provider tests).
- *
- * @param {OpenAiCodexMockOptions} [options] - per-endpoint response handlers
- *   (defaults fail the test).
- * @returns {OpenAiCodexCalls} the observed requests, live.
- */
 function mockOpenAiCodexApi(options: OpenAiCodexMockOptions = {}): OpenAiCodexCalls {
   const mock = new OpenAiCodexMock(options)
   vi.stubGlobal(

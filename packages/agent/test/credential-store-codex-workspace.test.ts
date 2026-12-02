@@ -3,19 +3,9 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { identityOf, oauth, tempDbPath } from './credential-store/helpers.ts'
 
-/**
- * OpenAI Codex workspace identity semantics: the ChatGPT workspace id
- * (chatgpt_account_id) is the shared org scope, so distinct member emails
- * inside one workspace are separate accounts while the same member re-login
- * replaces its row in place.
- */
-
 async function keepsDistinctWorkspaceMembersAsSeparateAccounts(): Promise<void> {
   const store = createCredentialStore(await tempDbPath())
   try {
-    // One ChatGPT workspace, two member emails: the workspace id
-    // (chatgpt_account_id) is the shared org scope, so the per-user
-    // identity is the email qualified with the workspace.
     const ada = oauth({
       email: 'ada@example.com',
       accountId: 'chatgpt-acc-1',
@@ -62,9 +52,6 @@ async function replacesSameWorkspaceMemberInPlace(): Promise<void> {
         access: 'new',
       }),
     )
-    // Same workspace member re-login: one row, replaced in place — the
-    // repeated workspace id in the account slot is the provider's canonical
-    // claim, not a conflicting identity.
     expect(second).toHaveLength(1)
     expect(second[0]?.id).toBe(first?.id)
     expect(second[0]?.credential).toMatchObject({ refresh: 'rotated' })
@@ -76,8 +63,6 @@ async function replacesSameWorkspaceMemberInPlace(): Promise<void> {
 async function claimsLegacyWorkspaceKeyedRow(): Promise<void> {
   const store = createCredentialStore(await tempDbPath())
   try {
-    // A pre-org-scope row keyed by the bare workspace id, as stored before
-    // the Codex identity key qualified the email with the workspace.
     const [legacy] = store.upsertAuthCredential(
       'openai-codex',
       oauth({ email: 'ada@example.com', accountId: 'chatgpt-acc-1' }),

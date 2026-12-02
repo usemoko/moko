@@ -117,7 +117,6 @@ function oneTool(name: string, input: Record<string, unknown>, preText?: string)
   return toolUseReply([{ name, input }], preText)
 }
 
-/** System field only — empty when absent (never stringify the whole body). */
 function systemBlob(request: MessagesRequest): string {
   const system = request.body.system
   if (typeof system === 'string') return system
@@ -362,7 +361,6 @@ describe('standalone practice (#87)', () => {
     const api = mockAnthropicApi({
       messages: (request) => {
         const names = toolNames(request)
-        // Unsolicited: only check tool — model wrongly calls propose anyway.
         if (!names.includes('propose_practice_problem')) {
           return sseResponse(
             oneTool('propose_practice_problem', {
@@ -385,7 +383,6 @@ describe('standalone practice (#87)', () => {
     })
     expectSseOk(unsolicited.response)
     const bad = await drainStream(unsolicited.events)
-    // Invalid tool may terminal-error or complete without practice; never opens a problem.
     expect(bad.practice).toBeUndefined()
     expect((await getPractice(app, chat.id)).body.problem).toBeNull()
     expect(bad.names).not.toContain('delta')
@@ -665,7 +662,6 @@ describe('help during practice (#88)', () => {
             oneTool('propose_practice_problem', { statement: STATEMENT, solution: SOLUTION }),
           )
         }
-        // Mixed prose + tool: prose must not carry the unaccepted hint either.
         return sseResponse(
           oneTool('offer_hint', { text: HINT_TEXT }, `Here is a freeform leak: ${HINT_TEXT}`),
         )
@@ -702,7 +698,6 @@ describe('help during practice (#88)', () => {
     const detail = await chatDetail(app, chat.id)
     expect(JSON.stringify(detail.body)).not.toContain(HINT_TEXT)
 
-    // Next outbound request still must not see unaccepted hint text.
     const next = await postChat(app, {
       chatId: chat.id,
       text: 'Still stuck on the first step',
@@ -860,7 +855,6 @@ describe('help during practice (#88)', () => {
       attempt: { classification: 'independent' },
     })
 
-    // Later independent success must not relabel the earlier assisted attempt.
     expect(assisted.body).toMatchObject({
       attempt: { id: assistedAttemptId, classification: 'assisted' },
     })
@@ -954,7 +948,6 @@ describe('help during practice (#88)', () => {
     expect(unpromptedDrain.practice).toBeUndefined()
     expect(JSON.stringify(unpromptedDrain)).not.toContain('leaked-after-skip')
 
-    // Explicit fresh practice request still works and clears suppression.
     const fresh = await openProblem(app, skipApi, chat.id, 'action', {
       statement: 'After skip',
       solutionNeedle: 'after-skip-solution',

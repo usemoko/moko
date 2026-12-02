@@ -132,8 +132,6 @@ describe('chat request', () => {
       text: 'Hi',
       messages: [{ role: 'user', text: 'Hi', createdAt: CREATED_AT }],
     })
-    // Extra keys are allowed by arktype defaults; a body that is only the
-    // old envelope (no chatId/text) must still fail.
     expectRejected(ChatRequest, {
       messages: [
         {

@@ -100,14 +100,6 @@ async function expectReloginStatus(app: AgentApp): Promise<void> {
   expect(entry?.cause).toBe('oauth_refresh_failed')
 }
 
-/**
- * One chat turn ('hi') through a fresh credential-store handle over the
- * same temp file — a simulated sidecar restart — closed and untracked
- * afterwards so the suite cleanup never double-closes the handle. Requires
- * the account to be seeded already (see `seedKimiAccount`).
- *
- * @returns {Promise<void>}
- */
 async function expectRestartedKimiTurn(): Promise<void> {
   const store = trackedStore(tempPath())
   await expectChatTurn(appOver(store), USER_HI, 'hi')
@@ -159,17 +151,6 @@ async function expectClaudeTurn(
   return done.chatId
 }
 
-/**
- * Switches to Kimi on the same chat and checks attribution, fingerprint
- * headers, and no new Anthropic request. The sidecar assembles history
- * from the learning store (Claude turn already committed).
- *
- * @param {AgentApp} app - the in-process app.
- * @param {AnthropicMock} anthropic - the mocked Anthropic endpoint.
- * @param {KimiCalls} calls - the live recorded Kimi requests.
- * @param {string} chatId - the chat id from the Claude turn.
- * @returns {Promise<void>}
- */
 async function expectKimiTurnAfterSwitch(
   app: AgentApp,
   anthropic: AnthropicMock,

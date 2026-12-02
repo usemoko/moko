@@ -23,16 +23,6 @@ interface ReLoginAccount {
   cause: string
 }
 
-/**
- * Whether a soft-disable cause marks a definitive refresh failure that
- * should surface as a re-login prompt. Only the fixed
- * {@link RELOGIN_DISABLED_CAUSE} counts; legacy textual
- * `oauth refresh failed:…` prefixes and logout/replaced/generic disables
- * do not.
- *
- * @param {string | null | undefined} cause - the row's disabled_cause.
- * @returns {boolean} true when the cause is the durable re-login marker.
- */
 function isReLoginDisabledCause(cause: string | null | undefined): boolean {
   if (cause === null || cause === undefined) {
     return false

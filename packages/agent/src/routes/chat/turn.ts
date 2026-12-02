@@ -21,11 +21,6 @@ import { checked } from '../shared.js'
 import { createLearningRunState, toolsForMode } from './learning-tools.js'
 import type { LearningRunState } from './learning-tools.js'
 
-/**
- * Host-supplied persistence for a completed reply. Returns an error message
- * when the host cannot save (chat deleted, or a structured effect refused);
- * the runner then emits a terminal error instead of `done` / `practice`.
- */
 type PersistCompletedTurn = (
   reply: ChatDonePayload,
   effects: LearningEffect[],
@@ -36,30 +31,17 @@ interface TurnContext {
   session: AgentSession
   model: Model<Api>
   selection: ActiveModelSelection
-  /** The selected account's store row: the 401-refresh target (OAuth only). */
   accountRowId: number
-  /**
-   * The prepared credential the turn runs on. Its type gates 401 recovery:
-   * only OAuth credentials may force-refresh and retry; an API-key 401 is
-   * the provider's final word.
-   */
   credential: Credential
-  /** Prior store messages plus this turn's user text (in memory only until commit). */
   history: ChatMessage[]
-  /** Assistant text already emitted to the client (across attempts). */
   committed: number
-  /** Host persistence boundary; a message means do not emit successful `done`. */
   persistCompletedTurn: PersistCompletedTurn
   mode: TeachingTurnMode
   systemPrompt: string
-  /** Feedback turns bind only this attempt id. */
   expectedAttemptId?: string
-  /** Help turns bind tools to this unfinished problem id. */
   problemId?: string
-  /** Validated Focus discussion unlocks revise_focus on this turn. */
   allowFocusRevise?: boolean
   grounding?: ChatDoneGrounding
-  /** Passage ids offered as source excerpts this turn (solution refs must subset). */
   offeredPassageIds?: ReadonlySet<string>
 }
 
@@ -73,7 +55,6 @@ type TurnResult =
   | { outcome: 'auth-expired'; message: string }
   | { outcome: 'error'; message: string }
 
-/** Safe notices for help turns — never include hint/solution tool args. */
 const HELP_FALLBACK =
   'I can clarify what the problem asks, offer a hint you can accept above the chat, or note if a solution was given away. Ask about the problem when you are ready.'
 const HELP_HINT_NOTICE =
@@ -114,7 +95,6 @@ function isAuthFailure(message: string): boolean {
   return /\b401\b/iu.test(message)
 }
 
-/** Client-facing errors must never carry tool args or freeform model dumps. */
 function safeErrorMessage(mode: TeachingTurnMode, message: string): string {
   if (!isStructuredMode(mode)) {
     return message
@@ -122,7 +102,6 @@ function safeErrorMessage(mode: TeachingTurnMode, message: string): string {
   if (isAuthFailure(message)) {
     return message
   }
-  // Keep our own short terminal messages; strip anything that might echo tools.
   if (
     message === 'No practice problem was created.' ||
     message === 'No attempt feedback was produced.' ||
@@ -208,14 +187,12 @@ async function emitDelta(ctx: TurnContext, text: string, delta: string): Promise
   return full
 }
 
-/** Problem/feedback/help turns never stream freeform prose (solution leak risk). */
 function suppressDeltas(ctx: TurnContext): boolean {
   return isStructuredMode(ctx.mode)
 }
 
 function helpDoneText(run: LearningRunState): string {
   if (run.replyText !== undefined) {
-    // Authoritative clarification only — never mix streamed freeform.
     return run.replyText
   }
   if (run.effects.some((effect) => effect.kind === 'hint-offered')) {
@@ -236,11 +213,8 @@ function turnOutcome(message: AgentMessage, siwc: boolean, run: LearningRunState
     if (isAuthFailure(detail)) {
       return { outcome: 'auth-expired', message: detail }
     }
-    // Keep the raw provider message: SIWC terminal detection runs before
-    // safeErrorMessage at the stream boundary for every turn kind.
     return { outcome: 'error', message: detail }
   }
-  // SIWC length stop is not a successful completion on the Responses route.
   if (siwc && message.stopReason === 'length') {
     return {
       outcome: 'error',
@@ -254,10 +228,6 @@ function turnOutcome(message: AgentMessage, siwc: boolean, run: LearningRunState
     .map((block) => block.text)
     .join('')
 
-  // Problem: statement is the durable assistant text (no freeform leak).
-  // Feedback: tool text only. Help: clarification or safe notice only.
-  // Normal check: keep streamed explanation and append the authoritative
-  // question when it is not already present.
   let text = streamedText
   if (run.mode === 'problem') {
     text = run.practice?.statement ?? ''
@@ -292,12 +262,6 @@ function turnOutcome(message: AgentMessage, siwc: boolean, run: LearningRunState
   }
 }
 
-/**
- * One streaming turn with the teaching system prompt and mode-scoped learning
- * tools. A hard streamFn gate blocks any second provider request after the
- * first assistant response that involved tools (or structured modes), so
- * mixed/unknown batches cannot echo hidden arguments outbound.
- */
 async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResult> {
   let text = ''
   let outcome = undefined as TurnResult | undefined
@@ -328,8 +292,6 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
       return models.streamSimple(model, context, { ...options, transport: 'sse' })
     },
     finishTurn: async (turn) => {
-      // Unknown/unparseable tool paths may omit terminate; end whenever any
-      // tool result landed so mixed batches never continue to the provider.
       if (turn.toolResults.length > 0 || lockFurtherProviderCalls) {
         return { action: 'end' }
       }

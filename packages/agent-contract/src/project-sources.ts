@@ -12,10 +12,6 @@ type ProjectSourceParams = typeof ProjectSourceParams.infer
 const ProjectSourceKind = type("'text' | 'file' | 'pdf' | 'url'")
 type ProjectSourceKind = typeof ProjectSourceKind.infer
 
-/**
- * Selected file basename only: no path separators; extension .txt / .md /
- * .markdown (case-insensitive). Used when kind is `file`.
- */
 const FileSourceName = NonBlankString.narrow((value, ctx) => {
   if (/[/\\]/u.test(value)) {
     return ctx.reject({ expected: 'a basename without path separators', actual: value })

@@ -13,10 +13,6 @@ import { RELOGIN_DISABLED_CAUSE } from './credential/re-login.js'
 import type { AuthCredentialStore } from './store.js'
 import type { OAuthCredential, StoredAuthCredential } from './types.js'
 
-/** Match pi-ai `resolveStoredOAuth` `DEFAULT_OAUTH_MINIMUM_VALIDITY_MS`
- * (5 min). A shorter skew left tokens our refresher treated as fresh while
- * pi's ephemeral slot still refreshed — and could hit a definitive failure
- * the durable path never saw. */
 const OAUTH_REFRESH_SKEW_MS = 5 * 60_000
 const DEFAULT_OAUTH_REFRESH_TIMEOUT_MS = 10_000
 
@@ -29,7 +25,6 @@ interface OAuthRefresherOptions {
 
 interface RefreshOptions {
   signal?: AbortSignal
-  /** The access token a provider rejected with 401 (forces a re-check). */
   rejectedAccess?: string
 }
 
@@ -40,16 +35,6 @@ function isOAuthCredential(value: unknown): value is OAuthCredential {
   return value.type === 'oauth' && typeof value.access === 'string'
 }
 
-/**
- * Definitive OAuth failures: the refresh (and usually the whole grant
- * family) is dead and only a fresh interactive login recovers the account
- * (`invalid_grant: "Refresh token expired"`). Some providers, including
- * pi-ai's Kimi flow, expose only the expiration description and omit the
- * OAuth error code.
- *
- * @param {unknown} error - the thrown refresh error.
- * @returns {boolean} true for definitive grant-expiry failures.
- */
 function isDefinitiveOAuthFailure(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)
   return /invalid_grant|refresh token expired/iu.test(message)
@@ -59,17 +44,6 @@ function oauthExpiryMs(credential: OAuthCredential): number {
   return typeof credential.expires === 'number' ? credential.expires : 0
 }
 
-/**
- * Merges a refreshed credential over the stored one: refreshed
- * access/refresh/expires win; identity (account/email/org) falls back to
- * stored, and the org scope carries over only from the stored row — a
- * refresh never re-keys identity (upstream `mergeRefreshedCredential` /
- * `mergeRefreshedOrganizationScope`, trimmed).
- *
- * @param {OAuthCredential} stored - the stored credential row payload.
- * @param {OAuthCredential} refreshed - the freshly refreshed credential.
- * @returns {OAuthCredential} the merged credential.
- */
 function mergeRefreshedCredential(
   stored: OAuthCredential,
   refreshed: OAuthCredential,
@@ -121,15 +95,6 @@ class OAuthRefresher {
     return this.refreshById(row.id, options)
   }
 
-  /**
-   * Refreshes one credential row regardless of expiry, with single-flight
-   * per row id: concurrent callers (and providers that rotate refresh
-   * tokens) join the same in-flight refresh.
-   *
-   * @param {number} id - the credential row id.
-   * @param {RefreshOptions} [options] - signal / rejected access token.
-   * @returns {Promise<StoredAuthCredential>} the refreshed row.
-   */
   refreshById(id: number, options?: RefreshOptions): Promise<StoredAuthCredential> {
     const inFlight = this.#inFlight.get(id)
     if (inFlight !== undefined) {
@@ -137,9 +102,6 @@ class OAuthRefresher {
     }
     const refresh = this.#refreshRow(id, options)
     this.#inFlight.set(id, refresh)
-    // The shadow promise only clears the single-flight slot; the
-    // caller-facing promise stays `refresh`, so this cannot surface an
-    // unhandled rejection.
     void this.#settleInFlight(id, refresh)
     return refresh
   }
@@ -175,15 +137,6 @@ class OAuthRefresher {
     throw new Error(`No active OAuth credential row ${id}`)
   }
 
-  /**
-   * Soft-disables the row with a fixed secret-free re-login cause on a
-   * definitive OAuth failure. No-ops when the row is already disabled
-   * (logout or a prior disable wins over a stale in-flight refresh).
-   *
-   * @param {number} id - the credential row id.
-   * @param {unknown} error - the thrown refresh error.
-   * @returns {void}
-   */
   #disableDefinitively(id: number, error: unknown): void {
     if (isDefinitiveOAuthFailure(error)) {
       this.#store.deleteAuthCredential(id, RELOGIN_DISABLED_CAUSE)

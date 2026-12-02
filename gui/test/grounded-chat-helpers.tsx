@@ -135,7 +135,6 @@ function handleChatPost(state: SidecarState, parsed: unknown): Response {
   ) {
     const done = donePayloadFromFrame(frame)
     if (done) {
-      // Mirror backend: GET history after done includes the same grounding.
       state.messages.push(
         { role: 'user', text: parsed.text, createdAt: CREATED_AT + state.chatPostCount },
         {

@@ -46,8 +46,6 @@ async function prepareTurn(ctx: SessionContext): Promise<TurnPreparation> {
     return { status: 'catalog-unavailable' }
   }
   try {
-    // Re-read the row: resolveSelection may already have refreshed OAuth for
-    // a SIWC catalog check, and the snapshot on `value` can be stale.
     const row = ctx.credentialStore
       .listAuthCredentials(value.row.provider)
       .find((candidate) => candidate.id === value.row.id)
@@ -71,9 +69,6 @@ async function prepareTurn(ctx: SessionContext): Promise<TurnPreparation> {
       model,
     }
   } catch (error) {
-    // A definitive failure soft-disables the row (reported through
-    // reLoginAccounts) and the turn cannot run on a dead credential;
-    // transient failures propagate to the caller.
     if (!stillActive(ctx, value.row)) {
       return ctx.credentialStore.listAuthCredentials().length === 0
         ? { status: 'no-account' }

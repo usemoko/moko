@@ -116,9 +116,6 @@ describe('kimi api key chat turns', () => {
     const { events } = await startChatStream(app, USER_HI)
     const failure = await expectEvent(events, 'error')
     const { message } = JSON.parse(failure.data) as { message: string }
-    // The provider's own rejection, verbatim: an API key cannot be rotated,
-    // so there is no refresh attempt, no internal credential-store row id,
-    // no retry, no fallback, and no fabricated done event after this.
     expect(message).toContain('The API Key appears to be invalid or may have expired')
     expect(message).not.toContain('refresh')
     expect(message).not.toMatch(/credential row \d+/u)

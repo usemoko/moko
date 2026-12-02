@@ -634,7 +634,6 @@ describe('ProjectSources HTTP seams', () => {
       expect(within(root).getByRole('heading', { level: 3, name: /old\.pdf/ })).toBeTruthy()
     })
 
-    // Full replace: POST …/sources with replaceSourceId → 201 same id (no preview).
     fireEvent.click(within(root).getByRole('button', { name: 'Replace' }))
     const replaceInput = within(root).getByLabelText('Or replace from file') as HTMLInputElement
     const fullPdf = new File([new Uint8Array([37, 80, 68, 70, 1])], 'full.pdf', {

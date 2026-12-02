@@ -1,6 +1,3 @@
-/**
- * Explicit JSON null for Focus wire fields (`nextStep`, `generatedAt`) and SQL NULL.
- */
 // oxlint-disable-next-line unicorn/no-null -- Focus wire + SQL NULL use JSON/SQL null
 const JSON_NULL = null
 

@@ -7,9 +7,6 @@ import { codexAccessToken, codexTokenResponse } from '../openai-codex/helpers'
 import { expectDoneAccount, expectEvent, startLoginStream } from '../sse'
 import { chooseBrowserLogin, completeCodexLoopbackRedirect, expectBrowserAuthUrl } from './harness'
 
-// The shared ChatGPT workspace's members: the same org scope, distinct
-// profile emails, so the per-user identity is the email and two members
-// must coexist as distinct accounts (spec #29).
 const CODEX_MEMBERS: Record<string, { account: Record<string, unknown>; email: string }> = {
   'code-ada': {
     account: { ...CODEX_ACCOUNT, groundingEligible: false },
@@ -39,9 +36,6 @@ function codexMembersToken(body: Record<string, unknown>): Response {
   )
 }
 
-// One full browser login for `code`, returning the terminal done account.
-// Browser logins race a loopback callback server on a fixed port, so these
-// run sequentially within one suite (never in parallel files).
 async function loginCodexMember(app: AgentApp, code: string): Promise<Record<string, unknown>> {
   const member = CODEX_MEMBERS[code]
   if (!member) {

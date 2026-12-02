@@ -23,24 +23,12 @@ import { agentClient, ensureOk, readJson, sidecarError } from './agent-client'
 import { readSse } from './sse'
 import type { SseEvent } from './sse'
 
-/**
- * Chat client (spec #19, tickets #85–#94, #97): typed `hc` transport for
- * sidecar-owned chats, projects, Standalone practice, and Project grounding
- * gates. History lives in the learning store; the gui streams turns and
- * projects list/detail.
- */
-
 interface ChatHandlers {
   onDelta: (text: string) => void
   onPractice?: (problem: { id: string; statement: string }) => void
-  /** Non-terminal: a pending hint offer (text gated until accept). */
   onHintOffered?: (offer: { problemId: string; id: string }) => void
   onSolutionSeen?: (payload: { problemId: string }) => void
   onConfirmationRequired?: (payload: ChatConfirmationRequiredPayload) => void
-  /**
-   * Terminal gate: selected account cannot receive excerpts; lists eligible
-   * connected accounts for the learner (no silent switch).
-   */
   onGroundingUnavailable?: (payload: ChatGroundingUnavailablePayload) => void
   onDone: (text: string, attribution: ActiveModelSelection, grounding?: ChatDoneGrounding) => void
   onError: (message: string) => void
@@ -66,10 +54,6 @@ async function consumeChatStream(
   handlers.onError('chat stream ended without a terminal event')
 }
 
-// Dispatches one chat SSE frame to the turn's handlers; true once a
-// terminal event (done/error/grounding gate) was handled. Frames that fail
-// contract validation reject the stream at the parse, like malformed JSON
-// did before the typed client.
 function handleChatEvent(event: SseEvent, handlers: ChatHandlers): boolean {
   const decoded = ChatEvent.assert({ event: event.event, data: JSON.parse(event.data) })
   switch (decoded.event) {
@@ -177,14 +161,12 @@ async function listProjects(): Promise<Project[]> {
   return body.projects
 }
 
-/** Asks the sidecar to draft a Project plan from a goal (nothing persisted). */
 async function draftProject(input: ProjectDraftRequest): Promise<ProjectPlan> {
   const response = await agentClient.projects.draft.$post({ json: input })
   if (!response.ok) throw await sidecarError(response)
   return ProjectPlan.assert(await response.json())
 }
 
-/** Persists a reviewed Project plan as a new Project; optional include moves a Standalone chat. */
 async function createProject(
   plan: ProjectPlan,
   options?: { includeChatId?: string },
@@ -196,7 +178,6 @@ async function createProject(
   return Project.assert(await response.json())
 }
 
-/** Updates an existing Project's plan (goal history retained server-side). */
 async function updateProject(projectId: string, plan: ProjectPlan): Promise<Project> {
   const response = await agentClient.projects[':projectId'].$patch({
     param: { projectId },
@@ -206,7 +187,6 @@ async function updateProject(projectId: string, plan: ProjectPlan): Promise<Proj
   return Project.assert(await response.json())
 }
 
-/** Deletes a Project and its nested chats. */
 async function deleteProject(projectId: string): Promise<void> {
   await ensureOk(agentClient.projects[':projectId'].$delete({ param: { projectId } }))
 }
@@ -225,7 +205,6 @@ async function confirmProjectGrounding(
   )
 }
 
-/** Loads the latest practice problem for a chat (any status), or null. */
 async function getPractice(chatId: string): Promise<PracticeProblem | null> {
   const response = await agentClient.chats[':chatId'].practice.$get({ param: { chatId } })
   if (response.status !== 200) throw await sidecarError(response)

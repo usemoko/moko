@@ -21,13 +21,6 @@ import { createTempCredentialStore, postJson, tokenResponse } from './helpers'
 import type { TempCredentialStore } from './helpers'
 import { expectDelta, expectDoneText, expectError, expectSseOk, readSse } from './sse'
 
-/**
- * Seam tests: chat runs end-to-end on the stored credential and the sidecar
- * learning store. Each test seeds one account (the same write path login
- * uses), then exercises chat CRUD and POST /chat at the HTTP seam with
- * fetch stubbed — never against pi internals or store tables.
- */
-
 let temp = undefined as TempCredentialStore | undefined
 const stores: AuthCredentialStore[] = []
 const learningStores: LearningStore[] = []
@@ -41,8 +34,6 @@ afterEach(async () => {
   temp = undefined
 })
 
-// Seeds one provider account and serves it through a fresh session/app.
-// Learning store defaults to the `:memory:` env pin from createTempCredentialStore.
 async function appWithAccount(
   credential: typeof CHAT_CREDENTIAL = CHAT_CREDENTIAL,
 ): Promise<{ app: AgentApp; store: AuthCredentialStore }> {
@@ -53,7 +44,6 @@ async function appWithAccount(
   return { app: createAgentServer({ session: createSession({ credentialStore: store }) }), store }
 }
 
-// File-backed learning + credential stores for restart (close/reopen handles).
 async function appWithFileLearning(credential: typeof CHAT_CREDENTIAL = CHAT_CREDENTIAL): Promise<{
   app: AgentApp
   store: AuthCredentialStore
@@ -78,7 +68,6 @@ async function appWithFileLearning(credential: typeof CHAT_CREDENTIAL = CHAT_CRE
 function reopenApp(store: AuthCredentialStore, learning: LearningStore): AgentApp {
   store.close()
   learning.close()
-  // Drop closed handles so afterEach does not double-close.
   const storeIdx = stores.indexOf(store)
   if (storeIdx >= 0) stores.splice(storeIdx, 1)
   const learningIdx = learningStores.indexOf(learning)
@@ -393,8 +382,6 @@ describe('POST /chat upstream errors', () => {
 
 describe('POST /chat concurrency and delete-during-turn', () => {
   it('rejects a second concurrent turn on the same chat with 409', async () => {
-    // Hold OAuth prepareTurn (expired seed + deferred refresh) so the race
-    // sits before the provider messages call — the original inflight TOCTOU.
     const { promise: heldRefresh, resolve: releaseRefresh } = Promise.withResolvers<Response>()
     const api = mockAnthropicApi({
       messages: () => sseResponse(assistantReply('ok')),
@@ -415,7 +402,6 @@ describe('POST /chat concurrency and delete-during-turn', () => {
       expect(api.tokens).toHaveLength(1)
       expect(api.messages).toHaveLength(0)
     } finally {
-      // Always release so a failed assertion cannot hang the suite.
       releaseRefresh(tokenResponse('sk-ant-oat01-refreshed', 'refreshed-refresh'))
     }
 
@@ -484,7 +470,6 @@ describe('POST /chat concurrency and delete-during-turn', () => {
 
     const stream = await streamPromise
     expectSseOk(stream.response)
-    // Deltas already in flight may arrive; the terminal frame is error, not done.
     await expectDelta(stream.events, 'too late')
     await expectError(stream.events, 'Chat was deleted before the reply could be saved.')
 

@@ -21,8 +21,6 @@ interface LoginRequest {
   authType: 'oauth' | 'api_key'
 }
 
-// The default login request: an absent (or explicit `null`) body keeps the
-// day-one default so older guis keep working (spec #21 ticket #25).
 const DEFAULT_LOGIN: LoginRequest = { provider: 'anthropic', authType: 'oauth' }
 
 function loginFailureMessage(error: unknown, aborted: boolean): string {
@@ -103,9 +101,6 @@ async function runLoginStream(context: LoginStreamContext): Promise<void> {
   }
 }
 
-// Runs after the body validation so an invalid body still gets the uniform
-// 400 even while a login is in progress; only a valid body on a busy login
-// keeps failing with the stateful 409.
 function loginBusyGuard(
   login: LoginRegistry,
 ): (c: Context, next: Next) => Promise<Response | undefined> {
@@ -118,22 +113,6 @@ function loginBusyGuard(
   }
 }
 
-/**
- * Builds the login-lifecycle route handlers (the SSE stream plus its
- * paste/select answer endpoints and cancel) with their dependencies
- * injected. The handlers share the one-login-at-a-time registry.
- *
- * The login route validates `LoginBody | null`: an absent (or `null`) body
- * is the day-one default; a present body must name a provider — `{}` is a
- * 400, as is unparseable JSON (the shared normalizer's {error} 400, raised
- * before the schema runs and before the busy guard). The answer endpoints
- * validate first, so a malformed answer is a 400 even when no flow is
- * waiting; a valid answer with no pending flow keeps its 409.
- *
- * @param {AgentSession} session - the credential session.
- * @param {LoginRegistry} login - the shared login registry.
- * @returns the login-lifecycle route handler tuples.
- */
 function createLoginHandlers(session: AgentSession, login: LoginRegistry) {
   return {
     login: factory.createHandlers(

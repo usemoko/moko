@@ -38,26 +38,6 @@ function extractOrgQualifierId(identityKey: string): string | undefined {
   return undefined
 }
 
-/**
- * Whether an incoming credential whose identity key equals the stored key
- * nonetheless asserts a conflicting account identity: a base identifier
- * that merely repeats the org qualifier's id (a workspace id duplicated
- * into the account slot) carries no per-user identity, so an incoming
- * credential whose key was established by a different, real base (an
- * email) while also claiming that repeated identifier conflicts with the
- * stored row and must not replace it — unless the stored row itself
- * asserts the same identifier, in which case it is the provider's
- * canonical account claim (for Codex the ChatGPT workspace id fills both
- * the account slot and the org slot) and the replacement stands. When the
- * repeated identifier IS the key's own base the replacement also stands —
- * the whole identity is the shared workspace id, so both rows denote the
- * same subscription.
- *
- * @param {string[]} incomingIdentifiers - tagged identifiers of the incoming credential.
- * @param {string} incomingIdentityKey - the incoming credential's identity key.
- * @param {string[]} existingIdentifiers - tagged identifiers of the stored row.
- * @returns {boolean} true when a conflicting base identifier is claimed.
- */
 function hasConflictingBaseIdentifier(
   incomingIdentifiers: string[],
   incomingIdentityKey: string,
@@ -108,23 +88,6 @@ function matchesOAuthReplacement(context: OAuthReplacementContext): boolean {
   })
 }
 
-/**
- * Whether upserting `incoming` replaces the active row holding `existing`
- * (stored under `existingIdentityKey`) instead of inserting a new row beside
- * it. API keys match by exact key equality. OAuth matches on equal identity
- * keys — except an incoming credential whose account id merely repeats the
- * org qualifier's id while the key's base is a different identifier claims
- * a conflicting identity and is rejected, unless the stored row asserts
- * that same identifier (the provider's canonical account claim, e.g. the
- * ChatGPT workspace id) — plus a one-way org-scoped upgrade: an incoming
- * org-qualified key claims org-only rows, base-only legacy rows, and
- * same-org rows whose stored credential shares a base identifier. The
- * reverse never matches — an org-less credential must never clobber an
- * org-scoped row.
- *
- * @param {CredentialReplacement} replacement - the candidate replacement inputs.
- * @returns {boolean} true when the incoming credential replaces the stored row.
- */
 function matchesReplacementCredential(replacement: CredentialReplacement): boolean {
   const { provider, existing, existingIdentityKey, incoming } = replacement
   if (existing === undefined || existing.type !== incoming.type) {

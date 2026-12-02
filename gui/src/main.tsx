@@ -13,8 +13,6 @@ const applyColorScheme = ({ matches }: MediaQueryList | MediaQueryListEvent) => 
 applyColorScheme(colorScheme)
 colorScheme.addEventListener('change', applyColorScheme)
 
-// Read the sidecar's provider accounts (the credential store is the
-// sidecar's; the gui never holds credentials).
 void restoreAgentSession()
 
 ReactDOM.createRoot(document.querySelector('#root') as HTMLElement).render(

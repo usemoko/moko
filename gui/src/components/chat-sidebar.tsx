@@ -19,15 +19,6 @@ import { useState } from 'react'
 
 import type { ChatSummary, Project } from '../lib/chat'
 
-/**
- * Workspace sidebar (tickets #85, #92, #94): Projects as compact folders with
- * nested chats, Standalone chats listed separately. Parent owns selection
- * and fetch; this component is presentational plus delete confirmations.
- * Empty store titles render as "Untitled chat". Delete is icon-only so the
- * title button keeps width; the accessible name stays `Delete <title>`.
- * Project menu: Focus, Sources, Goal & path, and confirmed Delete.
- */
-
 interface ChatSidebarProps {
   chats: ChatSummary[]
   projects: Project[]

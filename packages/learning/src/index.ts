@@ -323,11 +323,8 @@ function prepareLearningDatabase(dbPath: string): DatabaseSync {
     if (dbPath !== MEMORY_PATH) {
       try {
         chmodSync(dbPath, 0o600)
-      } catch {
-        // Best-effort owner-only (e.g. Windows).
-      }
+      } catch {}
     }
-    // Wait rather than fail on the first lock-taking pragma.
     db.exec('PRAGMA busy_timeout = 5000')
     db.exec('PRAGMA foreign_keys = ON')
     if (dbPath !== MEMORY_PATH) {
@@ -526,10 +523,6 @@ interface LearningStore {
   hasChat(chatId: string): boolean
   readChat(chatId: string, options?: { forProvider: true }): ChatDetail | undefined
   deleteChat(chatId: string): boolean
-  /**
-   * Atomic messages + effects. Rejected structured effects roll back the turn
-   * (false). Teaching check/skip/answered no-op quietly when not applicable.
-   */
   commitTurn(
     chatId: string,
     text: string,
@@ -1169,7 +1162,6 @@ class SqliteLearningStore implements LearningStore {
     if (updated.changes === 0) throw new StructuredEffectRejected()
   }
 
-  /** Every cited passage id must resolve under this Project's sources. */
   #passagesBelongToProject(projectId: string, passageIds: readonly string[]): boolean {
     if (passageIds.length === 0) return true
     const row = this.#db
@@ -1192,8 +1184,6 @@ class SqliteLearningStore implements LearningStore {
   ): void {
     switch (effect.kind) {
       case 'check':
-        // Authoritative question lives on the effect (reply text may also
-        // carry a prior streamed explanation for the assistant bubble).
         this.#db
           .prepare(
             `UPDATE teaching_checks SET outcome = 'answered' WHERE chat_id = ? AND outcome = 'pending'`,

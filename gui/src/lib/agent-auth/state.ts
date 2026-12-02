@@ -1,13 +1,3 @@
-/**
- * Agent auth state store (spec #21, tickets #25/#26; typed against the
- * shared contract in #31): the observable state machine the UI subscribes
- * to, plus the sidecar URL and the active model selection + picker catalog
- * shared by the login, session, picker, and chat modules. The wire shapes
- * (accounts, providers, models, selection) are the contract package's
- * inferred types, never hand-maintained here. Provider credentials live in
- * the sidecar's credential store; the gui never touches them.
- */
-
 import type {
   ActiveModelSelection,
   ModelOption,

@@ -21,7 +21,6 @@ import {
 import { useProjectFocusRecap } from './use-project-focus-recap'
 import type { ProjectFocusReuseConfirmation } from './use-project-focus-recap'
 
-/** Discuss-in-chat payload: attaches context only; must not send a turn. */
 interface ProjectFocusDiscussPayload {
   scope: 'project-focus'
   claimText: string
@@ -30,11 +29,9 @@ interface ProjectFocusDiscussPayload {
 
 interface ProjectFocusRecapProps {
   projectId: string
-  /** Attach claim + attempts to the project chat composer; must not send. */
   onDiscussClaim?: (payload: ProjectFocusDiscussPayload) => void
   onPractice?: () => void
   onResume?: (chatId: string) => void
-  /** Show confirmation in chat; refreshing alone does not give consent. */
   onReuseConfirmation?: (payload: ProjectFocusReuseConfirmation) => void
   blockedByPractice?: boolean
 }

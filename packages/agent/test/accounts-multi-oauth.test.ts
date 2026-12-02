@@ -33,9 +33,6 @@ describe('multi-account OAuth login', () => {
 
     await selectAccount(app, ada)
 
-    // Re-authenticating the same identity replaces its credential in place:
-    // still two accounts, and the persisted selection (keyed to the stored
-    // row) keeps resolving onto the rotated credential.
     await rotateAndRelogin(app, identity, { email: 'ada@example.com', expected: ada })
     await expectAccounts(app, [ada, grace], {
       provider: 'anthropic',

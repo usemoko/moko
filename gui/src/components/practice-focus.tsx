@@ -6,12 +6,6 @@ import { Textarea } from '@moko/ui/components/textarea'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, RefObject } from 'react'
 
-/**
- * Focus practice surface (tickets #87–#88): controlled problem view for leave /
- * resume / reveal / submit / help / skip. Parent owns server state; this holds
- * the in-progress draft and empty-submit recovery. Feedback stays in chat.
- */
-
 interface PracticeFocusProps {
   problem: PracticeProblem | null
   busy: boolean
@@ -111,7 +105,6 @@ function PracticeFocus({ problem, busy, onStart, onAction, onBack }: PracticeFoc
     try {
       await onAction(problem.id, action)
     } catch (caught) {
-      // Keep local draft on failure so leave/submit/help does not wipe work.
       setActionError(caught instanceof Error ? caught.message : String(caught))
     }
   }

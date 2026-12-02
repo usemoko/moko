@@ -14,13 +14,6 @@ import {
 import type { AnthropicEndpointCalls, TempCredentialStore } from '../helpers'
 import { expectDoneAccount, expectEvent, expectProgress, startLoginStream } from '../sse'
 import type { SseEvent } from '../sse'
-
-/**
- * Harness for the auth seam tests: the temp-store lifecycle, the loopback
- * redirect driving, and the mocked-login app fixtures shared by the suites.
- * The pi internals and store tables are never touched directly.
- */
-
 let temp = undefined as TempCredentialStore | undefined
 
 afterEach(async () => {
@@ -34,8 +27,6 @@ async function tempStore(): Promise<string> {
   return temp.path
 }
 
-// Issues a real GET against pi's loopback callback server, bypassing the
-// global fetch mock (which only knows the Anthropic endpoints).
 async function getLoopback(url: URL): Promise<void> {
   const { promise, resolve, reject } = Promise.withResolvers<void>()
   const req = request(url, (res) => {
@@ -47,9 +38,6 @@ async function getLoopback(url: URL): Promise<void> {
   await promise
 }
 
-// Simulates the browser half of the flow: reads the authorize URL event,
-// then redirects to its loopback redirect_uri carrying a code and the PKCE
-// state, as claude.ai would after the user authorizes.
 async function completeLoopbackRedirect(
   events: AsyncGenerator<SseEvent>,
   code: string,
@@ -71,8 +59,6 @@ const LOGGED_IN_ACCOUNT = {
   orgName: 'Example Org',
 }
 
-// The default active selection with exactly one account: that account plus
-// the provider's first catalog model (the generated registry's order).
 const DEFAULT_SELECTION = {
   provider: 'anthropic',
   account: LOGGED_IN_ACCOUNT.key,
@@ -107,14 +93,11 @@ async function loginToDone(app: AgentApp): Promise<{
   return { stream, account }
 }
 
-// Mocks the token exchange so it never settles; a login stays in flight.
 function mockUnsettledTokenExchange(): void {
   const { promise: unsettled } = Promise.withResolvers<Response>()
   mockAnthropicEndpoints({ token: () => unsettled })
 }
 
-// A login kept in flight: fresh temp store, unsettled token exchange, and the
-// login-method select left unconsumed for the caller.
 async function appWithUnsettledLogin(): Promise<{ app: AgentApp; stream: LoginStream }> {
   await tempStore()
   mockUnsettledTokenExchange()

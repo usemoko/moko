@@ -3,7 +3,6 @@ import { type } from 'arktype'
 
 import { ChatId, EpochMs, NonBlankString, ProjectId } from './index.js'
 
-/** Local activity summary kinds for where the learner left off. */
 const FocusActivityKind = type(
   "'empty' | 'explanation' | 'unfinished-problem' | 'skip' | 'reveal' | 'attempt'",
 )
@@ -21,7 +20,6 @@ const FocusClaim = type({
   '+': 'reject',
   text: NonBlankString,
   attemptIds: type('string.uuid').array(),
-  /** Ambiguous evidence — show as uncertainty, not a misconception. */
   'uncertain?': 'boolean',
 })
 type FocusClaim = typeof FocusClaim.infer
@@ -68,10 +66,6 @@ const FocusResponse = type({
 })
 type FocusResponse = typeof FocusResponse.infer
 
-/**
- * Loose model JSON for Focus refresh. Sidecar filters claims and enforces
- * the required next-step kind after parse; blank/forbidden text is dropped.
- */
 const FocusModelClaim = type({
   text: 'string',
   attemptIds: 'unknown[]',
@@ -97,7 +91,6 @@ type ProjectFocusWork = typeof ProjectFocusWork.infer
 const ProjectFocusRole = type("'progress' | 'groundwork' | 'uncertainty'")
 type ProjectFocusRole = typeof ProjectFocusRole.infer
 
-/** Project-scope claim: cites attempts across chats; labels work + role. */
 const ProjectFocusClaim = type({
   '+': 'reject',
   text: NonBlankString,

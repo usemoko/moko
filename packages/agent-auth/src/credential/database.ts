@@ -24,11 +24,7 @@ function prepareCredentialDatabase(dbPath: string): DatabaseSync {
   const db = new DatabaseSync(dbPath)
   try {
     chmodSync(dbPath, 0o600)
-  } catch {
-    // Best-effort owner-only permissions (e.g. ignored on Windows).
-  }
-  // busy_timeout must be installed BEFORE the first lock-taking statement
-  // (the WAL pragma below); upstream issue can1357/oh-my-pi#2421.
+  } catch {}
   db.exec('PRAGMA busy_timeout = 5000')
   db.exec(`
     PRAGMA journal_mode=WAL;

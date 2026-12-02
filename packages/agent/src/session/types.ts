@@ -15,14 +15,6 @@ import type {
   ReLoginAccount,
 } from '@moko/agent-contract'
 
-/**
- * The wire-facing shapes (provider accounts, re-login state, the active
- * model selection, provider/catalog descriptors) are the shared contract's
- * inferred types — defined once in `@moko/agent-contract`, never maintained
- * again here (spec #22, ticket #31). This module owns only the session
- * machinery built on top of them.
- */
-
 interface LoginInteraction {
   signal?: AbortSignal
   prompt: (prompt: AuthPrompt) => Promise<string>
@@ -40,7 +32,6 @@ type TurnPreparation =
       status: 'ready'
       credential: Credential
       selection: ActiveModelSelection
-      /** The selected account's store row (internal: 401-refresh targeting). */
       accountRowId: number
       model: Model<Api>
     }
@@ -49,42 +40,15 @@ type TurnPreparation =
   | { status: 'catalog-unavailable' }
 
 interface AgentSession {
-  /** pi Models collection backed by the single-slot in-memory store. */
   readonly models: Models
   readonly credentialStore: AuthCredentialStore
-  /** Active (not disabled) provider accounts, secret-free. */
   listAccounts: () => Promise<ProviderAccount[]>
-  /**
-   * The resolved active model selection: the persisted triple while its
-   * account row is present (SIWC membership confirmed, or kept across a
-   * transient catalog failure), else the single-account default (that
-   * account plus its catalog default — SIWC skips chat-latest). Undefined
-   * when neither applies (no accounts, or several with nothing persisted).
-   */
   getActiveSelection: () => Promise<ActiveModelSelection | undefined>
-  /**
-   * Validate (the account is configured, the model is in that account's
-   * catalog — SIWC official list or the provider static catalog) and
-   * persist the active model selection. Throws on an unknown account or model.
-   */
   setActiveSelection: (selection: ActiveModelSelection) => Promise<void>
   listAvailableModels: () => Promise<ProviderModels[]>
   prepareTurn: () => Promise<TurnPreparation>
   forceRefresh: (accountRowId: number) => Promise<Credential>
-  /**
-   * Run pi's login for a registered provider and auth type ('oauth' or
-   * 'api_key') and store the result as a provider account. OAuth results
-   * pass through the provider's identity-capture hook (Anthropic's
-   * bootstrap account/org identity); repeating the flow adds a distinct
-   * identity-keyed account while the same identity replaces its row in
-   * place.
-   */
   login: (options: LoginOptions) => Promise<ProviderAccount>
-  /**
-   * Remove one provider account by its public key, re-homing the active
-   * model selection when it pointed at the removed row. Resolves false when
-   * no such active account exists.
-   */
   deleteAccount: (provider: string, account: string) => Promise<boolean>
   logout: (provider: string) => Promise<void>
   listProviders: () => Promise<ProviderDescriptor[]>
@@ -101,10 +65,6 @@ interface SessionContext {
 interface ResolvedSelection {
   selection: ActiveModelSelection
   row: StoredAuthCredential
-  /**
-   * False only when a persisted SIWC selection is kept across a transient
-   * catalog failure (status may show it; chat must not send).
-   */
   membershipConfirmed: boolean
 }
 

@@ -1,17 +1,3 @@
-/**
- * Sign in with ChatGPT seams for the `openai` provider (issue #79): pi-ai
- * 1.5.2's real `loginOpenAIChatGPT` flow driven end-to-end in-process —
- * the authorize URL's moko identity (agent name, persisted per-installation
- * host UUID, direct-token scope), the dynamic client registration whose
- * issued client ID must survive on the stored credential, declined and
- * scope-less grants failing visibly, refresh rotation across a recreated
- * session, and the `subscription_sharing_*` Responses API failure paths
- * (terminal, learner-readable, no OAuth loop, no account fallback, no
- * fabricated done). auth.openai.com and api.openai.com are mocked at
- * globalThis.fetch; pi's loopback callback server is driven with real
- * HTTP GETs. Never the excluded openai-codex/backend-api route.
- */
-
 import { readFileSync, statSync } from 'node:fs'
 import { request } from 'node:http'
 
@@ -48,7 +34,6 @@ const FULL_SCOPE = `openid profile email offline_access resource.invoke ${DIRECT
 const ISSUED_CLIENT_ID = 'issued-client-id-1'
 
 const USER_HI = 'Hi'
-/** Identity-less public SIWC account. Grounding-eligible until a terminal sharing block. */
 const OPENAI_ACCOUNT = {
   provider: 'openai',
   type: 'oauth',
@@ -56,7 +41,6 @@ const OPENAI_ACCOUNT = {
   groundingEligible: true,
 }
 
-/** Unknown-to-pi slug returned by a SIWC account catalog (must still be usable). */
 const ACCOUNT_ONLY_MODEL = 'gpt-account-only-slug'
 
 const DEFAULT_MODELS_BODY = {
@@ -184,8 +168,6 @@ function chatGptReply(...deltas: string[]): string {
   ].join('')
 }
 
-// Issues a real GET against pi's loopback callback server, bypassing the
-// global fetch mock (which only knows the provider endpoints).
 async function getLoopback(url: URL): Promise<void> {
   const { promise, resolve, reject } = Promise.withResolvers<void>()
   const req = request(url, (res) => {
@@ -257,8 +239,6 @@ afterEach(async () => {
   temp = undefined
 })
 
-// pi's SIWC flow binds loopback port 1455, shared with the openai-codex
-// browser-login tests in another worker.
 let releaseLoopback: (() => Promise<void>) | undefined
 beforeAll(async () => {
   releaseLoopback = await holdLoopbackPort(1455)
@@ -304,8 +284,6 @@ describe('openai Sign in with ChatGPT login', () => {
     await expectProgress(stream.events, 'Exchanging authorization code')
     await expectDoneAccount(stream.events, OPENAI_ACCOUNT)
 
-    // The token exchange ran under the issued (not the registration) client
-    // id, and the stored credential retains it for refresh/reauthorization.
     expect(calls.tokens[0]).toMatchObject({
       grant_type: 'authorization_code',
       client_id: ISSUED_CLIENT_ID,
@@ -377,8 +355,6 @@ describe('openai Sign in with ChatGPT login', () => {
 
 describe('openai Sign in with ChatGPT session and failure paths', () => {
   it('rotates the refresh token under the issued client ID across a recreated session', async () => {
-    // expires_in below pi's 3-minute expiry margin: the stored credential
-    // is already expired, so the next provider call must refresh first.
     const { app, calls, path } = await freshApp({
       token: (body) =>
         body.grant_type === 'refresh_token'
@@ -479,10 +455,6 @@ describe('openai Sign in with ChatGPT session and failure paths', () => {
     const chat = await startChatStream(app, USER_HI)
     await expectDelta(chat.events, 'Hello')
     await expectDelta(chat.events, ' world')
-    // ...then the learner-readable failure, and nothing else: the local
-    // work survives, no done event is fabricated, no retry is attempted.
-    // The OpenAI SDK throws on an SSE `event: error` frame before pi's
-    // in-stream handler, so the learner sees the provider's own message.
     await expectError(chat.events, 'usage limit has been reached')
     const remaining: SseEvent[] = []
     for await (const event of chat.events) {
@@ -494,8 +466,6 @@ describe('openai Sign in with ChatGPT session and failure paths', () => {
   })
 
   it('treats response.incomplete (max_output_tokens) as a failure — prior deltas kept, no done', async () => {
-    // pi-ai maps a Responses `response.incomplete` terminal to stopReason
-    // 'length'; on the SIWC route only `response.completed` is a success.
     const { app, calls } = await freshApp({
       responses: () =>
         sseResponse(
@@ -543,9 +513,6 @@ describe('openai Sign in with ChatGPT session and failure paths', () => {
   })
 
   it('reports re-login when the stored credential refresh is revoked (invalid_grant)', async () => {
-    // expires_in below pi's expiry margin: the stored credential is
-    // already expired, so the chat turn must refresh first — and the
-    // refresh grant is dead (invalid_grant: the learner revoked access).
     const { app, calls } = await freshApp({
       token: (body) =>
         body.grant_type === 'refresh_token'
@@ -720,10 +687,6 @@ describe('openai Sign in with ChatGPT account catalog (#100)', () => {
   })
 
   it('keeps status selection and returns 502 when /v1/models is temporarily down', async () => {
-    // A transient catalog failure must not look like "select a model" (409):
-    // keep a persisted selection on status, refuse the turn with 502, never
-    // hit Responses, and omit the SIWC account from the picker (no static
-    // openai fallback).
     let modelsDown = false
     const { app, calls } = await freshApp({
       models: () =>
@@ -766,10 +729,6 @@ describe('openai Sign in with ChatGPT account catalog (#100)', () => {
   })
 
   it('reports re-login when still-valid SIWC access gets 401 from /v1/models and refresh is revoked', async () => {
-    // Access expiry is still in the future (default expires_in 3600), so the
-    // catalog path would otherwise skip refresh — until /v1/models 401s and
-    // forces rejectedAccess through the durable refresher. A dead grant must
-    // surface re-login rather than leave the account stranded before chat.
     const { app, calls } = await freshApp({
       token: (body) =>
         body.grant_type === 'refresh_token'

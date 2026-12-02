@@ -34,16 +34,6 @@ import {
 } from './sse'
 
 const ANTHROPIC_OAUTH_ACCOUNT = { ...LOGGED_IN_ACCOUNT, groundingEligible: false }
-
-/**
- * Seam tests: the real Hono app in-process over a temp-file credential
- * store, pi's real OAuth flow driving a real loopback callback server, and
- * claude.ai / Anthropic HTTP mocked at globalThis.fetch (token exchange,
- * bootstrap identity, and refresh all hit the mocked endpoints). pi
- * internals and store tables are never touched directly. Shared fixtures
- * live in ./auth-harness.
- */
-
 async function emitsDoneAccountOnCompletion(): Promise<void> {
   const { app, calls } = await appWithMockedLogin()
   const { stream, account } = await loginToDone(app)
@@ -73,8 +63,6 @@ async function rejectsSecondConcurrentLogin(): Promise<void> {
   const second = await app.request('http://127.0.0.1/auth/login', { method: 'POST' })
   expect(second.status).toBe(409)
 
-  // pi prompts the login-method select once; answerLoginSelect consumes that
-  // single event and posts the picked option.
   await answerLoginSelect(app, stream.events, 'browser')
   await expectPastePrompt(stream.events)
   const pasteResponse = await postJson(app, '/auth/login/paste', { input: 'code' })
@@ -178,12 +166,8 @@ describe('POST /auth/login loopback redirect', () => {
     const { app, calls } = await appWithMockedLogin('loopback-access', 'loopback-refresh')
     const stream = await startLoginStream(app)
 
-    // The flow opens with the forwarded login-method select; the browser
-    // choice starts pi's real loopback callback server.
     await answerLoginSelect(app, stream.events, 'browser')
 
-    // pi's real loopback callback server is already listening; the mocked
-    // authorize redirect "browser" completes it (token exchange stays mocked).
     await completeLoopbackRedirect(stream.events, 'loopback-authorization-code')
 
     // pi races the manual-code prompt in alongside the loopback wait; it is

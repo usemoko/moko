@@ -18,8 +18,6 @@ const NO_SELECTION: null = JSON.parse('null')
 function createAuthHandlers(session: AgentSession, login: LoginRegistry) {
   return {
     status: factory.createHandlers(async (c) => {
-      // Resolve selection first: SIWC catalog refresh can soft-disable the
-      // active row, so accounts/reLogin must be read after that side effect.
       const selection = await session.getActiveSelection()
       const accounts = await session.listAccounts()
       const payload = checked(AuthStatusResponse, {
@@ -52,10 +50,6 @@ function createAuthHandlers(session: AgentSession, login: LoginRegistry) {
         return noContent()
       },
     ),
-    // An absent (or `null`) body signs out of every provider; a present
-    // body must name one. The normalizer turns an unparseable JSON body
-    // into the {error} 400 before this handler runs, so a malformed logout
-    // can never reach the side effects (spec #22 ticket #31).
     logout: factory.createHandlers(
       normalizeJsonBody,
       arktypeValidator('json', LogoutBody.or('null'), failOnInvalid),
@@ -86,9 +80,6 @@ function createAuthHandlers(session: AgentSession, login: LoginRegistry) {
   }
 }
 
-// Signs out of every provider that is registered or still needs a re-login
-// (providers with only soft-disabled rows). Each logout awaits the previous
-// one so the credential store is never touched by two logouts at once.
 async function logoutEveryProvider(session: AgentSession): Promise<void> {
   const providers = await session.listProviders()
   const ids = new Set(providers.map((provider) => provider.id))

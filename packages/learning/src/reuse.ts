@@ -19,12 +19,6 @@ interface ReuseAttempt {
 }
 
 interface ReuseStore {
-  /**
-   * Rank submitted attempts from other Projects against `query`, deriving the
-   * current goal internally. Bounded, deterministic. Each row is a safe
-   * outbound projection (no account keys). Empty when the Project is unknown
-   * or no other-Project attempt scores.
-   */
   select: (projectId: string, query: string) => ReuseAttempt[]
   isConfirmed: (projectId: string, provider: string, account: string) => boolean
   confirm: (projectId: string, provider: string, account: string) => boolean
@@ -74,7 +68,6 @@ function migrateReuse(db: DatabaseSync): void {
     CREATE INDEX idx_submitted_problems_recent
       ON practice_problems(created_at DESC, id DESC) WHERE status = 'submitted';
 
-    -- Pre-reuse recaps could only depend on attempts from their own Project.
     INSERT INTO project_focus_attempts (project_id, attempt_id)
       SELECT r.project_id, a.id
       FROM project_focus_recaps r
@@ -115,7 +108,6 @@ function overlap(tokens: ReadonlySet<string>, query: ReadonlySet<string>): numbe
   return score
 }
 
-/** Single shared terms are usually groundwork, not a direct test of a multi-term goal. */
 function isDirectGoal(hits: number, goalSize: number): boolean {
   const minimum = goalSize <= 2 ? goalSize : Math.max(2, Math.ceil(goalSize * 0.4))
   return goalSize > 0 && hits >= minimum
@@ -224,7 +216,6 @@ function createReuseStore(db: DatabaseSync): ReuseStore {
       for (const id of unique) {
         if (exists.get(id) === undefined) return false
       }
-      // Same connection: parent wraps in a transaction when pairing with recap save.
       db.prepare(`DELETE FROM project_focus_attempts WHERE project_id = ?`).run(projectId)
       const insert = db.prepare(
         `INSERT INTO project_focus_attempts (project_id, attempt_id) VALUES (?, ?)`,

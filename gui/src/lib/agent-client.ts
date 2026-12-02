@@ -17,13 +17,6 @@ async function agentFetch(input: RequestInfo | URL, init?: RequestInit): Promise
 
 const agentClient = hc<AgentApp>(loopbackAgentUrl, { fetch: agentFetch })
 
-/**
- * The slice of a route response the helpers below rely on. Every `hc` route
- * call resolves to hono's `ClientResponse`, which satisfies this shape
- * structurally, so the helpers stay decoupled from hono's response generics
- * while `T` still infers as the route's concrete decoded payload — no cast,
- * no per-route schema, no hand-maintained client types.
- */
 interface SidecarResponse<T> {
   readonly ok: boolean
   readonly status: number

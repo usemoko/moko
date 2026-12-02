@@ -54,11 +54,6 @@ function pathLooksLikeAuth(url: string): boolean {
   }
 }
 
-/**
- * Access-wall copy only — not prose that merely mentions signing in.
- * @param {string} text - page or body sample
- * @returns {boolean} true when the sample is gated behind sign-in
- */
 function textLooksLikeAccessWall(text: string): boolean {
   const sample = text.slice(0, 4000).toLowerCase()
   return [
@@ -516,15 +511,6 @@ function buildFetchedResult(args: {
   return extractHtmlResult({ body, originUrl, fetchedAt })
 }
 
-/**
- * Fetches one public http(s) URL without cookies/credentials and returns
- * readable text plus fetch metadata. Throws {@link Error} with one of the
- * stable {@link WEB_SOURCE_FETCH_FAILED}, {@link WEB_SOURCE_SIGN_IN_REQUIRED},
- * or {@link WEB_SOURCE_NON_TEXT} messages.
- *
- * @param {string} url - absolute http(s) URL to retrieve
- * @returns {Promise<FetchedWebSource>} readable text, name, origin URL, fetch time
- */
 async function fetchWebSource(url: string): Promise<FetchedWebSource> {
   try {
     const signal = AbortSignal.timeout(WEB_SOURCE_TIMEOUT_MS)

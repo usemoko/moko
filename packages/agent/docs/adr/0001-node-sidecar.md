@@ -18,6 +18,8 @@ The shell starts and owns the sidecar in both development and production. The ma
 
 Release builds stage the official Node runtime, compiled agent and production dependencies, including workspace packages and their assets, under `crates/shell/agent-bundle/`. Tauri bundles these as resources. Staging supports native builds only: the runtime and native dependencies must match the build host. Development builds the agent first and runs its workspace output; an installed application needs no Node installation or development tooling.
 
+Keep `crates/shell/agent-bundle/.gitkeep` checked in so Tauri can resolve the resource directory before a release build has staged the runtime. The staged runtime and dependencies are build output, not repository contents.
+
 The HTTP surface has one composition root: `createAgentServer(env)` constructs the credential session, login registry, and [learning store](0003-sidecar-owned-learning-state.md) once per process. `createApp(services)` mounts handlers for health, Projects, chats, practice, chat SSE, and provider authentication. Handlers close over their dependencies rather than using module-level singletons; `src/index.ts` re-exports the assembly.
 
 ## Validation, shared contract, typed client (amended for spec #22, ticket #31)
@@ -27,3 +29,5 @@ The API shapes — every request/response schema and both SSE event families (ch
 The desktop GUI uses Hono's typed client with `AgentApp`, a type-only export derived from the sidecar's chained route registration. Widening the app type to `Hono` would erase per-route inference. GUI fetch wrappers validate decoded SSE frames against the shared `ChatEvent` and `LoginEvent` schemas. Contract field changes are caught by the GUI type check, and off-contract frames fail validation at emit or parse time.
 
 The shared SSE schemas describe the decoded `{ event, data }` frame; Hono owns the `event:`/`data:` framing. Contract tests validate decoded shapes, and the sidecar HTTP tests exercise framing. A `done` or `error` frame is terminal; consumers process frames in order. Authentication status returns an explicit `selection: null` when unset and never exposes secrets or credential-store row IDs.
+
+Login and prompt answers validate before checking for a busy or missing flow: malformed requests always get 400, while a valid request that conflicts with login state gets 409. The typed client sends JSON `null` to request all-provider logout because its validated input requires a `json` field. The login bridge retains the original prompt tag for the error path, so an unsupported provider prompt can still be named after TypeScript has exhausted the known variants.

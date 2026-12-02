@@ -210,7 +210,6 @@ async function caseUnrelatedMessageSkipsGate(): Promise<void> {
       },
     ],
   })
-  // Message shares no informative tokens with the guide; goal must not force a gate.
   const done = await streamExpectReply({
     app: ctx.app,
     text: 'How is the weather in Lisbon today?',

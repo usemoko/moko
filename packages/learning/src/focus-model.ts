@@ -14,7 +14,6 @@ type ModelOutput = typeof FocusModelOutput.infer
 type ModelClaim = typeof FocusModelClaim.infer
 type ModelNextStep = typeof FocusModelNextStep.infer
 
-/** Mastery / schedule / misconception language never reaches the learner. */
 const FORBIDDEN_CLAIM =
   /\bmastery\b|\bpercent(?:age)?\b|\b\d+\s*%|\breview[-\s]?due\b|\bspaced\s+repetition\b|\bpersistent\s+misconception\b|\bmisconception\b/iu
 

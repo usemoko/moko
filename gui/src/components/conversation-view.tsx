@@ -6,19 +6,6 @@ import type { ActiveModelSelection, ProviderAccount } from '../lib/agent-auth'
 import { accountLabel, PROVIDER_LABELS } from '../lib/agent-auth'
 import type { ChatMessage } from '../lib/chat'
 
-/**
- * Conversation rendering for the chat route (spec #19, tickets #85/#97): the
- * server-projected message list with attribution, optional grounding
- * citations / general-help label on each assistant message's own `grounding`,
- * and the streaming indicator. The gui never owns history — it only projects
- * sidecar messages plus a transient in-flight assistant stream.
- */
-
-/**
- * The (provider, account, model) badge on an assistant message: the
- * selection that produced the reply, kept per message across later
- * selection switches.
- */
 function AttributionBadge({
   attribution,
   accounts,

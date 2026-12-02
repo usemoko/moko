@@ -116,7 +116,6 @@ describe('FocusRecap discuss in chat', () => {
       claimText: 'You differentiated a polynomial independently.',
       attemptIds: [ATTEMPT_ID],
     })
-    // Discuss does not POST chat or refresh — parent owns attach + manual send.
     expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
     const postCalls = vi.mocked(globalThis.fetch).mock.calls.filter((call) => {
       const input = call[0]

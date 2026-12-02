@@ -105,24 +105,10 @@ function bootstrapResponse(email = 'ada@example.com'): Response {
 
 interface TempCredentialStore {
   path: string
-  /**
-   * A file path in the temp dir for restart tests that inject an explicit
-   * file-backed learning store. Ordinary tests use the `:memory:` env pin.
-   */
   learningPath: string
   cleanup: (stores?: AuthCredentialStore[]) => Promise<void>
 }
 
-/**
- * Points the credential store at a fresh temp file and pins the learning
- * store to `:memory:` for ordinary HTTP tests (never a real user DB).
- * `learningPath` remains available for restart tests that inject a
- * file-backed LearningStore explicitly.
- *
- * @param {object} [options] - temp dir options.
- * @param {string} [options.suffix] - temp dir suffix for debugging.
- * @returns {Promise<TempCredentialStore>} the pinned paths and cleanup.
- */
 async function createTempCredentialStore(options?: {
   suffix?: string
 }): Promise<TempCredentialStore> {
@@ -193,18 +179,8 @@ async function completePasteLogin(
   expect(response.status).toBe(204)
 }
 
-/** Locks older than this are from a killed test process and are reclaimed. */
 const LOOPBACK_LOCK_STALE_MS = 60_000
 
-/**
- * Holds a cross-process lock on a fixed OAuth loopback port. pi's openai
- * (Sign in with ChatGPT) and openai-codex browser flows both bind 1455, and
- * vitest runs test files in parallel workers, so files driving either flow
- * take this lock for their whole run.
- *
- * @param port - The loopback callback port the flow binds.
- * @returns Releases the lock.
- */
 async function holdLoopbackPort(port: number): Promise<() => Promise<void>> {
   const lock = join(tmpdir(), `moko-test-loopback-${port}.lock`)
   for (;;) {

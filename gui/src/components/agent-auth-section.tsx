@@ -13,18 +13,6 @@ import {
 } from '../lib/agent-auth'
 import { useAgentAuthSnapshot } from './use-agent-auth/snapshot'
 
-/**
- * Provider account auth surface (spec #21, tickets #25/#26/#27/#28/#29),
- * mounted on the /chat route: it renders the logged-out / logging-in /
- * logged-in states, drives the provider OAuth flows through the shared
- * login SSE machinery — the login-method select, the browser flow with
- * paste-code fallback, Kimi's RFC 8628 device-code flow (user code +
- * verification URI, cancellable) — plus the API-key input fallback, and
- * manages the account list — adding accounts per provider and removing one
- * account without disturbing its siblings. The panel is provider-agnostic;
- * the addable provider set comes from the sidecar's /auth/providers.
- */
-
 function LoggedInPanel({
   accounts,
   providers,
@@ -65,15 +53,6 @@ function LoggedInPanel({
   )
 }
 
-/**
- * The add-account controls: pick a provider, then connect via subscription
- * OAuth or by pasting an API key (the same paste form the OAuth fallback
- * uses — the sidecar prompts for the key through the login stream).
- *
- * @param {object} props - the form props.
- * @param {ProviderDescriptor[]} props.providers - the addable providers.
- * @returns {React.JSX.Element} the add-account form.
- */
 function AddAccountForm({ providers }: { providers: ProviderDescriptor[] }) {
   const [providerId, setProviderId] = useState(providers[0]?.id ?? '')
   const provider = providers.find((candidate) => candidate.id === providerId)

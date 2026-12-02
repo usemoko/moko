@@ -10,11 +10,6 @@ import {
   seedSubmittedAttempt,
 } from './focus-helpers'
 
-/**
- * #90: fulfilled historical explicit/sticking intent must not permanently
- * outrank resume / fresh-problem. Current unfulfilled intent still wins.
- */
-
 describe('Focus fulfilled explicit request yields resume', () => {
   it('does not keep explicit-request after a problem was already given', async () => {
     const { app, server, learning } = await focusHarness()

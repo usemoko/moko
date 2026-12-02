@@ -149,24 +149,19 @@ function Chat() {
   const [streamText, setStreamText] = useState<string | undefined>(undefined)
   const [streaming, setStreaming] = useState(false)
   const [navBusy, setNavBusy] = useState(false)
-  // Turn failures (stream) vs sidebar CRUD/nav — Retry only when actionable.
   const [turnError, setTurnError] = useState<string | undefined>(undefined)
   const [crudError, setCrudError] = useState<string | undefined>(undefined)
   const [draft, setDraft] = useState('')
-  /** Focus claim attached to the composer; sent only with the next manual send. */
   const [discussion, setDiscussion] = useState<ChatDiscussionReference | undefined>(undefined)
   const [listError, setListError] = useState<string | undefined>(undefined)
 
-  // Project dialog: undefined = closed; null = create; Project = edit.
   const [projectDialog, setProjectDialog] = useState<Project | null | undefined>(undefined)
-  // Only set when create starts from a Standalone chat action (#93 include choice).
   const [createIncludeChat, setCreateIncludeChat] = useState<
     { id: string; title: string } | undefined
   >(undefined)
   const [sourcesProject, setSourcesProject] = useState<Project | undefined>(undefined)
 
   const [focusOpen, setFocusOpen] = useState(false)
-  /** Project Focus surface (#93); practice routes through practiceChatId. */
   const [projectFocus, setProjectFocus] = useState<Project | undefined>(undefined)
   const [practice, setPractice] = useState<PracticeProblem | null>(null)
   const [practiceBusy, setPracticeBusy] = useState(false)
@@ -177,13 +172,9 @@ function Chat() {
   const confirmingRef = useRef<GroundingPrompt | undefined>(undefined)
   const confirming = groundingPrompt !== undefined && confirmingPrompt === groundingPrompt
 
-  // Generation token: chat switches and new sends invalidate in-flight
-  // async completions so a slow response cannot paint on the wrong chat.
   const generationRef = useRef(0)
   const requestRef = useRef<ChatStreamHandle | undefined>(undefined)
-  // Practice id announced mid-stream; resolved via GET after done.
   const practiceEventIdRef = useRef<string | undefined>(undefined)
-  // Help SSE / unfinished practice: reload after done without forcing Focus.
   const practiceHelpTouchRef = useRef(false)
   const practiceRef = useRef<PracticeProblem | null>(null)
   practiceRef.current = practice
@@ -198,8 +189,6 @@ function Chat() {
       ? selected.chat.id
       : chats.find((chat) => chat.projectId === projectFocus.id)?.id
     : selected?.chat.id
-  // Block sidebar nav while Focus holds an in-progress draft, or Sources is open
-  // only for stream/IO — Sources allows deliberate chat/project switches.
   const sidebarNavLocked = busy || showFocus
 
   const bumpGeneration = useCallback(() => {
@@ -233,7 +222,6 @@ function Chat() {
   const applyLoadedPractice = useCallback((problem: PracticeProblem | null) => {
     setPractice(problem)
     setPracticeLoadError(undefined)
-    // Reopen can restore feedback retry from store without an in-memory id.
     if (needsFeedback(problem) && problem !== null) {
       setPendingTurn({ chatId: problem.chatId, action: 'feedback', problemId: problem.id })
     }
@@ -268,7 +256,6 @@ function Chat() {
     [applyLoadedPractice],
   )
 
-  // History is available without a signed-in account (re-login / logged-out).
   useEffect(() => {
     const generation = generationRef.current
     void refreshList(generation)
@@ -284,11 +271,9 @@ function Chat() {
 
   const openChat = useCallback(
     async (chatId: string, nextProjectFocus?: Project) => {
-      // Focus holds an in-progress draft — leave first so nav cannot wipe it.
       if (busy || focusOpen) {
         return
       }
-      // Same chat from Sources: only leave Sources; keep draft / Retry / practice.
       if (selected?.chat.id === chatId) {
         if (showSources) {
           setSourcesProject(undefined)
@@ -307,8 +292,6 @@ function Chat() {
         if (generation !== generationRef.current) {
           return
         }
-        // Commit the switch only after detail lands so a failed open keeps
-        // the prior turn error, Retry target, practice, and composer draft.
         setSelected(detail)
         setDraft('')
         setDiscussion(undefined)
@@ -319,13 +302,11 @@ function Chat() {
         setFocusOpen(false)
         setPractice(null)
         setPracticeLoadError(undefined)
-        // Load practice for Standalone and Project chats (Project Focus hosts PracticeFocus).
         await loadPracticeForChat(chatId, generation, false)
       } catch (err) {
         if (generation !== generationRef.current) {
           return
         }
-        // Keep the prior selection, turn Retry, and practice on failed navigation.
         setCrudError(err instanceof Error ? err.message : String(err))
       } finally {
         if (generation === generationRef.current) {
@@ -509,7 +490,6 @@ function Chat() {
 
   const handleOpenSources = useCallback(
     (project: Project) => {
-      // Focus draft must not be abandoned by opening Sources.
       if (busy || confirming || focusOpen || projectFocus !== undefined) {
         return
       }
@@ -532,7 +512,6 @@ function Chat() {
       const isPracticeTurn = 'action' in body && body.action === 'practice'
       const isFeedbackTurn = 'action' in body && body.action === 'feedback'
       const isTextTurn = optimisticText !== undefined
-      // Text while unfinished practice is a help turn — refresh after done.
       const currentPractice = practiceRef.current
       const helpTurn =
         isTextTurn &&
@@ -650,7 +629,6 @@ function Chat() {
             provider: attribution.provider,
             account: attribution.account,
             model: attribution.model,
-            // onDone projects grounding onto the assistant row until GET history.
             ...(grounding === undefined ? {} : { grounding }),
           } as ChatMessage
           setSelected((prev) => {
@@ -669,7 +647,6 @@ function Chat() {
                 assistant,
               ]
             } else if (reply.trim().length > 0) {
-              // Feedback turns project assistant text without an optimistic user line.
               messages = [...messages, assistant]
             }
             return { ...prev, messages }
@@ -709,7 +686,6 @@ function Chat() {
             setFocusOpen(false)
             void loadPracticeForChat(chatId, generation, false)
           } else if (reloadHelp) {
-            // Clarifications / hints: refresh store state; do not move Focus.
             void loadPracticeForChat(chatId, generation, false)
           }
         },
@@ -721,13 +697,11 @@ function Chat() {
           if (optimisticText !== undefined) {
             rollBackOptimisticText(optimisticText)
           }
-          // pendingTurn already names text / practice / feedback for Retry.
           setStreamText(undefined)
           setStreaming(false)
           setTurnError(message)
           practiceEventIdRef.current = undefined
           practiceHelpTouchRef.current = false
-          // Definitive provider refresh failures surface via reLogin on status.
           void refreshAgentAuth()
         },
       })
@@ -957,8 +931,6 @@ function Chat() {
       if (chatId === undefined || busy) {
         return
       }
-      // Leave / resume / reveal / submit / help / skip hit the store only;
-      // feedback is a separate model turn gated on a usable selection below.
       const generation = generationRef.current
       setPracticeBusy(true)
       setCrudError(undefined)
@@ -971,13 +943,11 @@ function Chat() {
         setPractice(next)
 
         if (action.action === 'leave' || action.action === 'save-draft') {
-          // Get help / leave: open existing chat surface without sending.
           setFocusOpen(false)
           setProjectFocus(undefined)
           return
         }
         if (action.action === 'skip') {
-          // Skip ends active practice; no fresh-problem upsell (Focus handles UI).
           setFocusOpen(true)
           return
         }
@@ -990,16 +960,13 @@ function Chat() {
           return
         }
         if (action.action === 'accept-hint' || action.action === 'decline-hint') {
-          // Offer lives on chat; do not yank Focus open over the draft.
           return
         }
         if (action.action === 'submit') {
-          // Attempt is recorded server-side before any provider call (#87).
           setFocusOpen(false)
           setProjectFocus(undefined)
           setPracticeBusy(false)
           setPendingTurn({ chatId, action: 'feedback', problemId })
-          // No model yet: leave pending feedback for retry after reconnect.
           if (!loggedIn || auth.selection == null) {
             return
           }
@@ -1011,8 +978,6 @@ function Chat() {
         if (generation !== generationRef.current) {
           return
         }
-        // Stay in Focus with local draft; never open chat on failed save-draft.
-        // Route crudError only — no rethrow (hint buttons are fire-and-forget).
         setCrudError(err instanceof Error ? err.message : String(err))
       } finally {
         if (generation === generationRef.current) {
@@ -1036,7 +1001,6 @@ function Chat() {
         return
       }
       setProjectDialog(undefined)
-      // Practice/help routes through a real Project chat (shared PracticeFocus).
       const preferred =
         selected?.chat.projectId === project.id
           ? selected.chat
@@ -1057,7 +1021,6 @@ function Chat() {
     setProjectFocus(undefined)
   }, [])
 
-  /** Discuss in chat: attach claim reference to composer; send nothing. */
   const handleDiscussClaim = useCallback((payload: { claimText: string; attemptIds: string[] }) => {
     setFocusOpen(false)
     if (payload.attemptIds.length === 0) {
@@ -1118,7 +1081,6 @@ function Chat() {
     })
   }, [busy, loadPracticeForChat, selected?.chat.id])
 
-  // Leave/resume/reveal/submit stay usable offline; model turns need selection.
   const practiceFocusBusy = practiceBusy || navBusy || streaming
   const canUseProvider = loggedIn && auth.selection != null
   const turnRetry =

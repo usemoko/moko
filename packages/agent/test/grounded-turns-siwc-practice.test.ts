@@ -142,7 +142,6 @@ async function drainPractice(
   return { practice: practice!, done: done! }
 }
 
-/** Skip optional text deltas then assert terminal done text (help has no deltas). */
 async function expectSettledDone(
   events: AsyncGenerator<SseEvent>,
   text: string,
@@ -161,7 +160,6 @@ async function expectSettledDone(
   throw new Error('stream ended before done')
 }
 
-/** Learner-facing payloads must never carry solution text or passage-id fields. */
 function assertNoSolutionLeak(payload: Record<string, unknown>): void {
   expect(payload).not.toHaveProperty('solution')
   expect(payload).not.toHaveProperty('solutionPassageIds')
@@ -336,7 +334,6 @@ async function proposeWithSolutionPassages(args: {
   chats: Record<string, unknown>[]
   solutionPassageId: string
   chatId: string
-  /** When true, use synthetic action:practice (grounds via Project goal). */
   viaAction?: boolean
 }): Promise<string> {
   const before = args.chats.length
@@ -360,7 +357,6 @@ async function proposeWithSolutionPassages(args: {
   assertNoSolutionLeak(done)
   expect(done).toMatchObject({ text: PROBLEM_STATEMENT })
 
-  // Structured problem mode: single provider call; no second request after tool.
   expect(args.chats.length).toBe(before + 1)
   const proposeBody = args.chats[before]!
   expect(kimiTools(proposeBody)).toContain('propose_practice_problem')
@@ -368,7 +364,6 @@ async function proposeWithSolutionPassages(args: {
   expect(blob).toContain(SOLUTION_MARKER)
   expect(blob).toContain(`passage ${args.solutionPassageId}`)
   if (!args.viaAction) {
-    // Learner text names both markers; action path grounds from the goal only.
     expect(blob).toContain(OPEN_MARKER)
   }
 
@@ -437,7 +432,6 @@ async function assertFeedbackGroundsSolution(args: {
   await expectSettledDone(readSse(response.body as ReadableStream<Uint8Array>), 'Solid attempt.')
   expect(args.chats.length).toBe(before + 1)
   const blob = JSON.stringify(args.chats[before]!)
-  // Synthetic feedback text is uninformative; problem+response must ground.
   expect(blob).toContain(SOLUTION_MARKER)
   expect(kimiTools(args.chats[before]!)).toContain('give_attempt_feedback')
 }

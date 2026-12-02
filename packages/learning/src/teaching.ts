@@ -1,21 +1,9 @@
-/**
- * Moko teaching system prompt and turn-mode helpers (specs #86–#88).
- *
- * The prompt is product doctrine for every chat provider request. Turn mode
- * selects which learning tools the model may call; recognition of practice
- * requests stays conservative so casual mentions never open Focus.
- */
-
 import type { PracticeProblem, Project } from '@moko/agent-contract'
 
 import type { ReuseAttempt } from './reuse.js'
 
 type TeachingTurnMode = 'normal' | 'problem' | 'feedback' | 'help'
 
-/**
- * Core teaching doctrine. Wording is stable enough for presence tests but not
- * pinned as a golden string — callers may append contextual sections.
- */
 const TEACHING_SYSTEM_PROMPT = `You are Moko, a calm desktop learning partner for self-directed adults.
 
 Teaching
@@ -62,11 +50,6 @@ function isCheckSkipText(text: string): boolean {
   )
 }
 
-/**
- * Explicit request for a fresh practice problem. Short anchored positive
- * forms only (optional please / can / could and a topic tail). Mentions in
- * larger questions do not count.
- */
 function requestsPracticeProblem(text: string): boolean {
   const t = text
     .trim()

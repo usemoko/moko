@@ -43,7 +43,6 @@ type FormMode =
   | { kind: 'rename'; source: ProjectSource }
   | { kind: 'replace'; source: ProjectSource }
 
-/** PDF create body (optional replaceSourceId for in-place replace). */
 type PdfSourceBody = Extract<ProjectSourceCreateBody, { kind: 'pdf' }>
 
 const SOURCE_FILE_ACCEPT = '.txt,.md,.markdown,.pdf,text/plain,text/markdown,application/pdf'
@@ -90,7 +89,6 @@ async function getSource(projectId: string, sourceId: string): Promise<ProjectSo
   return ProjectSourceDetail.assert(await response.json()).source
 }
 
-/** 201 always detail; 200 may be detail (replace) or PDF preview. */
 function decodeSourceOrPreview(
   status: number,
   json: unknown,
@@ -145,7 +143,6 @@ async function confirmPreview(
     param: { projectId },
     json: replaceSourceId === undefined ? { previewId } : { previewId, replaceSourceId },
   })
-  // Create path → 201; replace path → 200 (201 also accepted).
   if (response.status !== 200 && response.status !== 201) {
     throw await sidecarError(response)
   }
@@ -194,7 +191,6 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
   const [open, setOpen] = useState<ProjectSource | undefined>(undefined)
   const [form, setForm] = useState<FormMode | undefined>(undefined)
   const [preview, setPreview] = useState<ProjectSourcePartialPreview | undefined>(undefined)
-  /** When preview came from PDF replace, confirm must pass this id. */
   const [previewReplaceSourceId, setPreviewReplaceSourceId] = useState<string | undefined>(
     undefined,
   )
@@ -267,7 +263,6 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
 
   function beginReplace(source: ProjectSource): void {
     setName(source.name)
-    // Do not prefill a truncated body when solution passages are withheld.
     setText(source.passagesWithheld === true ? '' : source.passages.map((p) => p.text).join(''))
     setUrl('')
     setUrlRejected(false)
@@ -363,7 +358,6 @@ function ProjectSources({ project, onBack }: ProjectSourcesProps) {
           replaceSourceId === undefined
             ? { kind: 'pdf', name: file.name, dataBase64 }
             : { kind: 'pdf', name: file.name, dataBase64, replaceSourceId }
-        // Create and replace both POST …/sources (replace sets replaceSourceId).
         await applyCreateResult(await createSource(project.id, body), replaceSourceId)
         return
       }

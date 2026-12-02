@@ -55,7 +55,6 @@ describe('kimi device-code login edge cases', () => {
 
   it('cancelling the login aborts the device poll', async () => {
     await freshKimiTempStore('moko-kimi-cancel-')
-    // A long interval guarantees the cancel lands during the first wait.
     const calls = mockKimiEndpoints({
       deviceAuthorization: () => deviceAuthorizationResponse({ interval: 30 }),
       token: () => pendingTokenResponse(),

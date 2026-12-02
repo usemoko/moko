@@ -123,8 +123,6 @@ describe('POST /chat (Claude ↔ Codex switching)', () => {
       model: 'claude-fable-5',
     })
 
-    // Turn 2 on Codex in the same chat: the active selection applies to the
-    // next turn only; the sidecar assembles history from the learning store.
     const secondDone = await runTurnOn(app, {
       selection: { provider: 'openai-codex', account: CODEX_ACCOUNT.key, model: 'gpt-5.6-sol' },
       text: 'Who are you?',

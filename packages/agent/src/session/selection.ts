@@ -10,10 +10,6 @@ type SelectionResolve =
   | { status: 'catalog-unavailable' }
   | { status: 'none' }
 
-// The single-account default: that account plus its catalog default model.
-// SIWC uses the account's official catalog (never chat-latest); other
-// accounts use the provider's first static catalog model. Reuse a lookup
-// only for the row whose catalog we loaded.
 async function defaultSelection(
   ctx: SessionContext,
   cached?: { rowId: number; models: ModelOption[] },
@@ -28,8 +24,6 @@ async function defaultSelection(
     try {
       loaded = await modelsForAccount(ctx, row)
     } catch {
-      // Sole SIWC account with a temporary catalog failure: chat must not
-      // look like "pick a model"; status has nothing persisted to keep.
       return isSiwcRow(row) && stillActive(ctx, row)
         ? { status: 'catalog-unavailable' }
         : { status: 'none' }
@@ -52,11 +46,6 @@ async function defaultSelection(
   }
 }
 
-// Resolve a persisted SIWC selection with one catalog fetch. Transient
-// failure keeps the selection when the account is still active (status) but
-// marks membership unconfirmed (chat must not send). A successful list that
-// drops the model hands the loaded catalog to the single-account default so
-// this resolve does not fetch again.
 async function resolvePersistedSiwc(
   ctx: SessionContext,
   row: StoredAuthCredential,
@@ -101,10 +90,6 @@ async function resolvePersistedSiwc(
   }
 }
 
-// The resolved active selection: the persisted triple while its account row
-// is present and (for SIWC) either confirmed in the live catalog or kept
-// unverified across a transient catalog failure; else the single-account
-// default. One resolve never retries the same failed SIWC catalog lookup.
 async function resolveSelection(ctx: SessionContext): Promise<SelectionResolve> {
   const persisted = ctx.credentialStore.getActiveSelection()
   if (persisted) {
@@ -135,7 +120,6 @@ async function resolveSelection(ctx: SessionContext): Promise<SelectionResolve> 
         if (result.status !== 'none') {
           return result
         }
-        // Account left during a failed lookup: try other accounts only.
         return defaultSelection(ctx)
       }
     }
@@ -143,8 +127,6 @@ async function resolveSelection(ctx: SessionContext): Promise<SelectionResolve> 
   return defaultSelection(ctx)
 }
 
-// The resolved active model selection, public triple only. May still return a
-// persisted SIWC selection whose catalog membership could not be verified.
 async function getActiveSelection(ctx: SessionContext): Promise<ActiveModelSelection | undefined> {
   const resolved = await resolveSelection(ctx)
   return resolved.status === 'resolved' ? resolved.value.selection : undefined

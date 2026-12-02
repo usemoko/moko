@@ -46,7 +46,6 @@ function useFocusRecap(chatId: string): FocusRecapState {
     status: 'loading',
   }))
 
-  // Derive loading when chatId changes — no synchronous setState in the effect.
   const isStale = snapshot.forChatId !== chatId
   const busy = isStale || snapshot.status === 'loading'
   const error = isStale ? undefined : snapshot.error

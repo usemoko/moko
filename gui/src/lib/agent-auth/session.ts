@@ -2,15 +2,6 @@ import { agentClient, ensureOk } from '../agent-client'
 import { abortPendingLogin } from './login'
 import { refreshAgentAuth } from './refresh'
 
-/**
- * App-start wiring for provider auth (spec #21, tickets #25/#26; typed
- * against the shared contract in #31): the sidecar owns the credential
- * store, so bootstrap is a single status fetch through the typed `hc`
- * client — no keychain reads, no credential injection, no rotation mirror.
- * Idempotent and best-effort: the app must start cleanly when the sidecar
- * is not up yet (the login flow retries implicitly).
- */
-
 let restored = false
 
 async function restoreAgentSession(): Promise<void> {
@@ -18,35 +9,17 @@ async function restoreAgentSession(): Promise<void> {
     return
   }
   restored = true
-  // Sidecar unreachable (e.g. not launched yet): stay 'unknown'; the login
-  // flow surfaces its own error when the user acts.
   await refreshAgentAuth()
 }
 
 async function signOutAgent(provider?: string): Promise<void> {
   abortPendingLogin()
-  // The validated route input makes `json` required, so the no-argument
-  // shape can't be expressed client-side; `null` is the contract's explicit
-  // "absent body" value and hits the same sign-out-all default (the wire
-  // body is the JSON literal `null`, which the boundary pre-seeds for
-  // bodyless requests too).
   await ensureOk(
     agentClient.auth.logout.$post({ json: provider === undefined ? null : { provider } }),
   )
   await refreshAgentAuth({ strict: true })
 }
 
-/**
- * Removes one provider account by its public key: the sidecar drops the
- * account's credential row, re-homes the active selection when it pointed
- * at the removed account, and the remaining accounts stay signed in. The
- * secret is never returned to the gui — accounts are referenced by their
- * public key.
- *
- * @param {string} provider - the account's provider id.
- * @param {string} account - the account's public key.
- * @returns {Promise<void>}
- */
 async function removeAgentAccount(provider: string, account: string): Promise<void> {
   await ensureOk(agentClient.auth.accounts.delete.$post({ json: { provider, account } }))
   await refreshAgentAuth()

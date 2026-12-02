@@ -27,15 +27,6 @@ function codexAccessToken(
   })
 }
 
-/**
- * A successful Codex token endpoint response; the access token is a JWT so
- * pi-ai's account-id extraction and the vendored identity decode both have
- * their recorded fixture.
- *
- * @param {string} accessJwt - the access token (a JWT).
- * @param {string} refreshToken - the refresh token to return.
- * @returns {Response} the JSON token response.
- */
 function codexTokenResponse(accessJwt: string, refreshToken: string): Response {
   return Response.json(
     { access_token: accessJwt, refresh_token: refreshToken, expires_in: 3600 },

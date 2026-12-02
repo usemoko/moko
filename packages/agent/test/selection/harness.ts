@@ -51,13 +51,8 @@ interface SelectionHarness {
   appWithAccounts: (
     credentials?: SeedOAuthCredential[],
   ) => Promise<{ app: AgentApp; store: AuthCredentialStore }>
-  /** An OAuth credential for a distinct account (identity keyed by email). */
   accountCredential: (email: string) => SeedOAuthCredential
   onlyAccountKey: (app: AgentApp) => Promise<string>
-  /**
-   * Simulates a sidecar restart: a brand-new session over the same
-   * credential store file.
-   */
   reopen: () => AgentApp
   dispose: () => Promise<void>
 }
@@ -75,12 +70,6 @@ async function pickerCatalog(app: AgentApp): Promise<ProviderModelsEntry[]> {
   return body.providers
 }
 
-/**
- * An OAuth credential for a distinct account (identity keyed by email).
- *
- * @param {string} email - the account identity.
- * @returns {SeedOAuthCredential} the seeded credential row payload.
- */
 function accountCredential(email: string): SeedOAuthCredential {
   return { ...CHAT_CREDENTIAL, email }
 }
@@ -92,12 +81,6 @@ async function onlyAccountKey(app: AgentApp): Promise<string> {
   return account?.key ?? ''
 }
 
-/**
- * Builds the shared fixture helpers for the active-selection tests: each
- * call site owns its harness instance and must `dispose` it in `afterEach`.
- *
- * @returns {SelectionHarness} the selection fixture helpers.
- */
 function createSelectionHarness(): SelectionHarness {
   let temp = undefined as TempCredentialStore | undefined
   const stores: AuthCredentialStore[] = []
@@ -119,10 +102,6 @@ function createSelectionHarness(): SelectionHarness {
     return { app: createAgentServer({ session: createSession({ credentialStore: store }) }), store }
   }
 
-  /**
-   * Simulates a sidecar restart: a brand-new session over the same store file.
-   * @returns {AgentApp} the restarted app.
-   */
   function reopen(): AgentApp {
     const reopened = createCredentialStore(temp?.path ?? '')
     stores.push(reopened)

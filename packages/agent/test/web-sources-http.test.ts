@@ -18,11 +18,6 @@ import {
   stubPageFetch,
 } from './web-sources-helpers'
 
-/**
- * Sidecar HTTP for public web page sources (#96): create/refresh with stubbed
- * global fetch. No automatic refresh — only explicit POST …/refresh.
- */
-
 const fixture = createWebSourcesFixture()
 
 afterEach(async () => {

@@ -107,8 +107,6 @@ class SqliteCredentialStore implements AuthCredentialStore {
         isReplacementRow(row, provider, credential),
       )
       applyReplacement(this.#db, { matches, provider, serialized })
-      // OAuth re-login resolves only the matching public identity; API-key
-      // upserts never clear OAuth re-login prompts.
       if (credential.type === 'oauth') {
         this.#clearReLoginIdentity(provider, serialized.identityKey)
       }
@@ -175,15 +173,6 @@ class SqliteCredentialStore implements AuthCredentialStore {
     this.#db.close()
   }
 
-  /**
-   * Hard-deletes definitive re-login rows for one provider whose
-   * `identity_key` matches the successful OAuth upsert (both null = the
-   * identity-less slot). Runs inside the caller's transaction.
-   *
-   * @param {string} provider - the provider id.
-   * @param {string | undefined} identityKey - the upserted identity key.
-   * @returns {void}
-   */
   #clearReLoginIdentity(provider: string, identityKey: string | undefined): void {
     const targetKey = identityKey ?? null
     for (const row of listDisabledCredentialRows(this.#db, provider)) {
@@ -210,15 +199,6 @@ class SqliteCredentialStore implements AuthCredentialStore {
   }
 }
 
-/**
- * Opens the SQLite credential store (spec #21). The database path comes from
- * the `MOKO_CREDENTIAL_STORE_PATH` environment variable when set, else the
- * platform app-data directory; the file is created with owner-only (0600)
- * permissions.
- *
- * @param {string} [dbPath] - explicit path override (tests, local mode).
- * @returns {AuthCredentialStore} the open store.
- */
 function createCredentialStore(dbPath?: string): AuthCredentialStore {
   return SqliteCredentialStore.open(dbPath)
 }

@@ -147,10 +147,8 @@ describe('chat on the active selection', () => {
 
     const first = await runTurnOnModel({ app, text: USER_HI, account, model: 'claude-fable-5' })
 
-    // Switch the selection mid-conversation: only the next turn changes.
     await switchSelection(app, account, 'claude-haiku-4-5')
 
-    // Same chat: server assembles history; client only sends new text.
     await runTurnOnModel({
       app,
       text: 'Follow up',

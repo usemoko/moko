@@ -12,11 +12,6 @@ const OPENAI_MODELS_URL = 'https://api.openai.com/v1/models'
 
 const OPENAI_MODELS_TIMEOUT_MS = 10_000
 
-/**
- * Never the automatic default on the Sign in with ChatGPT route, even when it
- * is first or alone in the account catalog; the learner may still pick it
- * explicitly when the account lists it.
- */
 const CHAT_LATEST = 'chat-latest'
 
 const OfficialModel = type({ id: 'string' })
@@ -49,11 +44,6 @@ function parseOfficialModels(ctx: SessionContext, body: unknown): ModelOption[] 
   return models
 }
 
-/**
- * A valid OpenAI Responses model descriptor for streaming: pi's static entry
- * when the slug is known, otherwise a copy of an existing openai-responses
- * template with the account's slug (same baseUrl/api/compat as the provider).
- */
 function resolveOpenAiChatModel(ctx: SessionContext, modelId: string): Model<Api> | undefined {
   const known = ctx.models.getModel(OPENAI, modelId)
   if (known) {
@@ -76,11 +66,6 @@ function resolveOpenAiChatModel(ctx: SessionContext, modelId: string): Model<Api
   }
 }
 
-/**
- * The chat {@link Model} for a selection on this account row: account catalog
- * resolution for SIWC (static metadata or synthesized Responses descriptor),
- * pi's static catalog for every other account.
- */
 function resolveChatModel(
   ctx: SessionContext,
   row: StoredAuthCredential,
@@ -144,10 +129,6 @@ function defaultModelId(
   return models[0]?.id
 }
 
-// One non-SIWC provider catalog entry. OpenAI API-key chat models are the
-// static provider list (getAvailable only authenticates then returns
-// getModels unfiltered), so the shared turn slot is left alone. Other
-// providers may filter by credential and still need a slot write.
 async function staticCatalogEntry(
   ctx: SessionContext,
   provider: string,
@@ -159,7 +140,6 @@ async function staticCatalogEntry(
       models: ctx.models.getModels(OPENAI).map((model) => ({ id: model.id, name: model.name })),
     }
   }
-  // Slot write matches turn.swapIntoSlot; inlined to avoid a catalog↔turn cycle.
   await ctx.slot.modify(provider, () => Promise.resolve(row.credential as Credential))
   const models = await ctx.models.getAvailable(provider)
   return {
@@ -180,9 +160,6 @@ async function siwcCatalogEntry(
       models,
     }
   } catch {
-    // Refresh definitive-failure soft-disables the row elsewhere; a failed
-    // list leaves this account out of the picker rather than leaking static
-    // openai models under its name.
     return undefined
   }
 }

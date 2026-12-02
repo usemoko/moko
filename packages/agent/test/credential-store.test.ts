@@ -5,15 +5,6 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { oauth, tempDbPath } from './credential-store/helpers.ts'
 
-/**
- * Credential store behavior at the agent-auth package's public API seam:
- * schema/version ladder, delete/update/replace semantics, persistence across
- * reopen (the restart guarantee), and the active-selection settings row. No
- * table poking — everything observable goes through the store interface.
- * Upsert identity semantics live in credential-store-upsert.test.ts and the
- * Codex workspace identity suite in credential-store-codex-workspace.test.ts.
- */
-
 describe('schema and migration ladder', () => {
   it('opens a fresh database at the current schema version', async () => {
     const store = createCredentialStore(await tempDbPath())

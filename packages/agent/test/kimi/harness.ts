@@ -1,10 +1,3 @@
-/**
- * Shared harness for the Kimi provider suites (spec #21, ticket #28): the
- * temp credential-store lifecycle, the seeded Kimi account fixture, and
- * app construction over a store. One module instance per suite file, so
- * the module-level state below is per-file.
- */
-
 import type { AuthCredentialStore } from '@moko/agent-auth'
 import { createCredentialStore } from '@moko/agent-auth'
 import { afterEach, vi } from 'vite-plus/test'
@@ -55,13 +48,6 @@ function trackedStore(path: string): AuthCredentialStore {
   return store
 }
 
-/**
- * Closes a store and drops it from cleanup tracking, so the suite cleanup
- * never double-closes the handle.
- *
- * @param {AuthCredentialStore} store - the store to close and untrack.
- * @returns {void}
- */
 function closeAndUntrack(store: AuthCredentialStore): void {
   store.close()
   stores.splice(stores.indexOf(store), 1)

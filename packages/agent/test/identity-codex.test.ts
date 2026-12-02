@@ -12,13 +12,6 @@ function jwtSegment(value: Record<string, unknown>): string {
   return Buffer.from(JSON.stringify(value)).toString('base64url')
 }
 
-/**
- * Builds an unsigned JWT fixture: base64url header.payload.signature
- * segments, no signature material (the decode never verifies).
- *
- * @param {Record<string, unknown>} payload - the JWT payload claims.
- * @returns {string} the JWT string.
- */
 function unsignedJwt(payload: Record<string, unknown>): string {
   return `${jwtSegment({ alg: 'none', typ: 'JWT' })}.${jwtSegment(payload)}.`
 }
@@ -71,7 +64,6 @@ describe('applyCodexIdentity at login', () => {
     expect(withIdentity).toMatchObject({
       accountId: 'chatgpt-acc-1',
       email: 'ada@example.com',
-      // The workspace is the subscription pool: org scope at login.
       orgId: 'chatgpt-acc-1',
       orgName: 'plus',
     })
@@ -95,8 +87,6 @@ describe('applyCodexIdentity at login', () => {
     const credential = oauth({ access: unsignedJwt({ exp: 1 }), accountId: 'chatgpt-acc-1' })
     const withIdentity = applyCodexIdentity(credential, 'login')
 
-    // pi-ai guarantees the workspace id (its exchange fails otherwise), so
-    // the account is still fully keyed; no email/org claims are invented.
     expect(withIdentity).toMatchObject({ accountId: 'chatgpt-acc-1', orgId: 'chatgpt-acc-1' })
     expect(withIdentity.email).toBeUndefined()
     expect(withIdentity.orgName).toBeUndefined()

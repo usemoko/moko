@@ -38,41 +38,9 @@ import { streamChat, writeError } from './chat/turn.js'
 import type { TurnContext } from './chat/turn.js'
 import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from './shared.js'
 
-/**
- * Chat HTTP surface for the gui (specs #85–#88, #98).
- *
- * CRUD:
- *   GET    /chats           list chat summaries
- *   POST   /chats           create an empty Standalone chat (201 ChatSummary)
- *   GET    /chats/:chatId   chat detail + messages (404 when missing)
- *   DELETE /chats/:chatId   remove chat + messages (204 / 404)
- *
- * Practice (Standalone and Project chats):
- *   GET  /chats/:chatId/practice                 current/latest problem projection
- *   POST /chats/:chatId/practice/:problemId      Focus action → PracticeProblem
- *
- * `POST /chat` accepts `{ chatId, text }` | `{ chatId, action:'practice' }` |
- * `{ chatId, action:'feedback', problemId }`. Streams the model's reply over
- * SSE, commits user + assistant (+ learning effects) atomically before
- * terminal `done`, and may emit a `practice` frame first when a problem opens.
- * Help turns may also emit `hint-offered` / `solution-seen` after commit.
- *
- * SSE events:
- *   delta                   {text}
- *   practice                {id,statement}
- *   hint-offered            {problemId,id}
- *   solution-seen           {problemId}
- *   confirmation-required   grounding gate (no provider)
- *   grounding-unavailable   grounding gate (no provider)
- *   done                    {text, provider, account, model, grounding?}
- *   error                   {message}
- */
-
-/** Synthetic user text for action-only turns (not shown as freeform intent). */
 const PRACTICE_ACTION_USER_TEXT = 'Please give me a fresh practice problem.'
 const FEEDBACK_ACTION_USER_TEXT = 'Please give feedback on my submitted attempt.'
 
-/** Short-circuit grounding SSE (no provider call). */
 type GroundingGate =
   | { kind: 'confirmation-required'; payload: ChatConfirmationRequiredPayload }
   | { kind: 'grounding-unavailable'; payload: ChatGroundingUnavailablePayload }
@@ -88,12 +56,9 @@ interface PreparedChat {
   systemPrompt: string
   expectedAttemptId?: string
   problemId?: string
-  /** Validated Focus discussion unlocks revise_focus. */
   allowFocusRevise?: boolean
-  /** When set, stream emits this frame and closes without calling the provider. */
   groundingGate?: GroundingGate
   grounding?: ChatDoneGrounding
-  /** Passage ids offered this turn (solutionPassageIds must be a subset). */
   offeredPassageIds?: ReadonlySet<string>
 }
 
@@ -175,7 +140,6 @@ function resolveMode(
     effectsPrelude.push({ kind: 'answered-check' })
   }
 
-  // Active practice (Get help): help tools only — left stays normal teaching.
   if (latest !== null && latest.status === 'active') {
     return {
       mode: 'help',
@@ -203,9 +167,6 @@ function resolveMode(
   }
 }
 
-// Check the chat before preparing auth, then load history only if both are
-// still usable. A deletion during auth refresh must not reach the provider.
-
 function groundingCitations(
   excerpts: StoredSourcePassage[],
 ): { sourceId: string; name: string; page?: number }[] {
@@ -224,16 +185,6 @@ function groundingCitations(
   return sources
 }
 
-/**
- * Project grounding gate: relevant passages → general-help / ineligible /
- * unconfirmed / confirmed excerpts. Empty relevant set → no gate.
- *
- * Query text is the learner message for normal turns. Synthetic practice /
- * feedback action text is not informative, so those modes ground from the
- * Project goal (practice) or problem statement + attempt response (feedback).
- * The Project goal is never mixed into ordinary learner messages, so unrelated
- * turns stay ungrounded.
- */
 async function resolveGrounding(input: {
   learning: LearningStore
   session: AgentSession
@@ -256,7 +207,6 @@ async function resolveGrounding(input: {
   const passages = learning.sources.passages(projectId)
   if (!required && (passages === undefined || passages.length === 0)) return {}
 
-  // Withhold solution passages for unfinished (active/left) Project problems.
   const excludeIds = new Set(learning.withheldSolutionPassageIds(projectId))
   const excerpts = selectGroundingExcerpts(passages ?? [], query, undefined, { excludeIds })
   if (!required && excerpts.length === 0) return {}
@@ -300,7 +250,6 @@ async function resolveGrounding(input: {
   return { excerpts, grounding: { kind: 'grounded', sources: groundingCitations(excerpts) } }
 }
 
-/** True when prior source-grounded assistant text must not leave the machine. */
 async function omitGroundedHistory(input: {
   learning: LearningStore
   session: AgentSession
@@ -311,7 +260,6 @@ async function omitGroundedHistory(input: {
   const { learning, session, selection, projectId, body } = input
   if (projectId === undefined) return false
   if (body.grounding === 'general-help') return true
-  // Conservative: any unfinished solution-passage withhold strips prior grounded replies.
   if (learning.withheldSolutionPassageIds(projectId).length > 0) return true
   const accounts = await session.listAccounts()
   const selected = accounts.find(
@@ -321,7 +269,6 @@ async function omitGroundedHistory(input: {
   return !learning.grounding.isConfirmed(projectId, selection.provider, selection.account)
 }
 
-/** Provider-bound history only — never mutates store or GET /chats detail. */
 function projectProviderHistory(
   messages: readonly ChatMessage[],
   omitGrounded: boolean,
@@ -332,7 +279,6 @@ function projectProviderHistory(
   )
 }
 
-/** Lexical query for grounding: synthetic actions need goal/problem text. */
 function groundingQuery(input: {
   mode: TeachingTurnMode
   userText: string
@@ -391,7 +337,6 @@ async function resolveTurn(
       : null
   const practiceSkipped = learning.practiceSkipped(chatId)
 
-  // Feedback may target a historical problem; prefer that statement for query.
   const feedbackProblem =
     modeResult.feedback !== undefined
       ? learning.readPracticeById(chatId, modeResult.feedback.problemId)
@@ -420,7 +365,6 @@ async function resolveTurn(
   const reference = 'text' in body ? body.discussion : undefined
   const projectChallenge = reference?.scope === 'project-focus'
   const generalHelp = body.grounding === 'general-help'
-  // A Project revision must not pick up sources outside its Focus evidence.
   const grounding =
     projectChallenge && !generalHelp
       ? {}
@@ -576,7 +520,6 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
     }),
 
     create: factory.createHandlers((c) => {
-      // Standalone only here; Project chats use POST /projects/:id/chats.
       const payload = checked(ChatSummary, learning.createChat())
       return c.json(payload, 201)
     }),
@@ -690,7 +633,6 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
               await streamChat(ctx)
             } catch (error) {
               const message = error instanceof Error ? error.message : String(error)
-              // Never forward raw provider/tool dumps on structured modes.
               const safe =
                 prepared.mode === 'help' ||
                 prepared.mode === 'problem' ||

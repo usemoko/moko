@@ -22,13 +22,6 @@ interface KimiTokenClaims {
   sub?: string
 }
 
-/**
- * Decodes a JWT payload without verifying the signature (identity only,
- * not authorization). Returns undefined on any malformed input.
- *
- * @param {string} token - the JWT.
- * @returns {T | undefined} the parsed claims, or undefined.
- */
 function decodeJwt<T>(token: string): T | undefined {
   const parts = token.split('.')
   if (parts.length < 2) {
@@ -45,15 +38,6 @@ function decodeJwt<T>(token: string): T | undefined {
   }
 }
 
-/**
- * Fills the account id from the access token's `user_id` (falling back to
- * `sub`) claim when the credential does not already carry one. Never
- * throws and never re-keys a stored identity: unparseable tokens return
- * the credential unchanged.
- *
- * @param {OAuthCredential} credential - the freshly exchanged credential.
- * @returns {OAuthCredential} the credential with recovered account identity.
- */
 function applyKimiIdentity(credential: OAuthCredential): OAuthCredential {
   if (credential.accountId !== undefined) {
     return credential

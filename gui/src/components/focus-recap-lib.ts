@@ -134,12 +134,6 @@ async function awaitRefreshBody(
   throw new Error('Focus refresh ended without a terminal event')
 }
 
-/**
- * POST refresh and wait for a terminal SSE done/error frame.
- *
- * @param {string} chatId - Standalone chat id
- * @returns {Promise<void>} resolves when SSE reports done
- */
 async function runFocusRefresh(chatId: string): Promise<void> {
   const response = await focusRoutes().refresh.$post({ param: { chatId } })
   if (!response.ok) {
@@ -162,9 +156,6 @@ async function loadProjectFocus(projectId: string): Promise<ProjectFocusRecapDat
   return ProjectFocusResponse.assert(await response.json()).focus
 }
 
-/**
- * POST Project Focus refresh; return a terminal reuse gate without treating it as a failed refresh.
- */
 async function runProjectFocusRefresh(projectId: string): Promise<ReuseConfirmation | undefined> {
   const response = await projectFocusRoutes().refresh.$post({ param: { projectId } })
   if (!response.ok) throw await sidecarError(response)

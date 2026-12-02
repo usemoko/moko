@@ -4,15 +4,6 @@ import { PickerSelects } from './agent-model-picker-selects'
 import { useAgentAuthSnapshot } from './use-agent-auth/snapshot'
 import { usePickerCatalog } from './use-picker/catalog'
 
-/**
- * Active model selection picker (spec #21, ticket #26): a provider →
- * account → model cascade over the sidecar's /auth/models catalog (only
- * providers with configured auth appear) and /auth/status accounts. Changes
- * go through /auth/selection; the sidecar applies them to the next chat
- * turn. The catalog refetches whenever the account set changes (login,
- * removal), so the picker always reflects the configured auth.
- */
-
 export function AgentModelPicker() {
   const auth = useAgentAuthSnapshot()
   usePickerCatalog()

@@ -6,12 +6,6 @@ import { refreshAgentAuth } from '../src/lib/agent-auth'
 import { setAgentAuthState } from '../src/lib/agent-auth/state'
 import { Chat } from '../src/routes/chat'
 
-/**
- * GUI (#93): creation dialog from a Standalone chat requires an explicit
- * include choice; sidebar-global create does not. Fetch-boundary coverage for
- * Start Project → includeChatId on POST /projects.
- */
-
 const PROJECT_A = '660e8400-e29b-41d4-a716-446655440010'
 const CHAT_STANDALONE = '550e8400-e29b-41d4-a716-446655440000'
 const CREATED_AT = 1_700_000_000_000

@@ -1,21 +1,3 @@
-/**
- * Project sources store (#94, #95, #98): passages in learning SQLite by project +
- * order. Text/file import is client-side text; PDF/url imports use
- * {@link ProjectSources.createImported} after sidecar extraction/fetch.
- *
- * Wire via {@link createProjectSources} on the shared db; call
- * {@link migrateProjectSources} (v4) then {@link migrateProjectSourceImports}
- * (v5) from the learning schema ladder.
- *
- * Passages: blank-line paragraphs (CRLF / whitespace-only lines count);
- * separators stay on the preceding passage so join('') restores the original.
- * PDF imports supply explicit per-page passages instead.
- *
- * Learner detail omits passages cited on unfinished (active/left) problems via
- * practice_solution_passages and sets passagesWithheld. Internal passage ids
- * stay off the wire. Replace/refresh reuses exact text(+page) row ids so a
- * no-op rewrite cannot unmask a withheld answer.
- */
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 
@@ -85,7 +67,6 @@ interface ProjectSources {
     sourceId: string,
     input: RefreshUrlInput,
   ): ProjectSourceDetail | undefined
-  /** Deterministic source then passage order; physical delete cascades. */
   passages(projectId: string): StoredSourcePassage[] | undefined
   update(
     projectId: string,
@@ -95,11 +76,6 @@ interface ProjectSources {
   remove(projectId: string, sourceId: string): boolean
 }
 
-/**
- * Creates project_sources + project_source_passages with PDF/url/page/origin
- * columns. Fresh installs get the full shape at v4; {@link migrateProjectSourceImports}
- * upgrades older v4 rows that only had text/file.
- */
 function migrateProjectSources(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE project_sources (
@@ -126,11 +102,6 @@ function migrateProjectSources(db: DatabaseSync): void {
   `)
 }
 
-/**
- * v5: PDF/url kinds, origin/fetch metadata, per-page passages, coverage.
- * No-op when the full shape is already present (fresh v4+). Copies every
- * legacy text/file row without dropping learner data.
- */
 function migrateProjectSourceImports(db: DatabaseSync): void {
   const columns = db.prepare('PRAGMA table_info(project_sources)').all() as { name: string }[]
   if (columns.some((column) => column.name === 'origin_url')) {
@@ -555,7 +526,6 @@ function createProjectSources(db: DatabaseSync): ProjectSources {
     },
 
     remove(projectId, sourceId) {
-      // CASCADE drops passages; does not touch chats or feedback.
       return (
         db
           .prepare('DELETE FROM project_sources WHERE id = ? AND project_id = ?')

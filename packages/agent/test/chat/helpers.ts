@@ -4,13 +4,6 @@ import type { AgentApp } from '../../src/index'
 import { readSse } from '../sse'
 import type { SseEvent } from '../sse'
 
-/**
- * Driving helpers for the agent chat tests: a fetch mock for the Anthropic
- * messages endpoint (plus the token endpoint used by the 401-refresh path),
- * canned SSE reply frames, and chat stream openers over sidecar-owned chats.
- * pi internals are never touched.
- */
-
 const MESSAGES_URL = 'https://api.anthropic.com/v1/messages'
 const TOKEN_URL = 'https://platform.claude.com/v1/oauth/token'
 

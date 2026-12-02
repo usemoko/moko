@@ -49,15 +49,6 @@ function insertCredentialRow(
   )
 }
 
-/**
- * Updates one row in place, skipping the write entirely when no column
- * would change (unchanged refreshes never touch `updated_at`).
- *
- * @param {DatabaseSync} db - the credential store database.
- * @param {AuthRow} row - the stored row to update.
- * @param {SerializedCredentialRecord} serialized - the new payload columns.
- * @returns {void}
- */
 function updateCredentialRow(
   db: DatabaseSync,
   row: AuthRow,
@@ -104,14 +95,6 @@ function listDisabledCredentialRows(db: DatabaseSync, provider?: string): AuthRo
     .all() as unknown as AuthRow[]
 }
 
-/**
- * Hard-deletes one credential row by id (used to drop resolved re-login
- * entries so a stale in-flight refresh cannot re-surface them).
- *
- * @param {DatabaseSync} db - the credential store database.
- * @param {number} id - the credential row id.
- * @returns {void}
- */
 function hardDeleteCredential(db: DatabaseSync, id: number): void {
   db.prepare('DELETE FROM auth_credentials WHERE id = ?').run(id)
 }

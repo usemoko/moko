@@ -27,8 +27,6 @@ installCodexStoreCleanup()
 
 const CODEX_OAUTH_ACCOUNT = { ...CODEX_ACCOUNT, groundingEligible: false }
 
-// pi's browser flow binds loopback port 1455, shared with the openai
-// Sign in with ChatGPT tests in another worker.
 let releaseLoopback: (() => Promise<void>) | undefined
 beforeAll(async () => {
   releaseLoopback = await holdLoopbackPort(1455)
@@ -61,8 +59,6 @@ describe('POST /auth/login (openai-codex browser)', () => {
       grant_type: 'authorization_code',
       code: 'codex-authorization-code',
     })
-    // Public account fields are provider/type/identity plus groundingEligible —
-    // no store row id, no tokens.
     expect(account).toEqual(CODEX_OAUTH_ACCOUNT)
     await expectAccounts(app, [account], CODEX_DEFAULT_SELECTION)
   })
@@ -78,9 +74,6 @@ describe('POST /auth/login (openai-codex browser)', () => {
     const url = await expectBrowserAuthUrl(stream.events)
     await expectEvent(stream.events, 'paste')
     await completeCodexLoopbackRedirect(url, 'codex-authorization-code')
-    // pi's Codex flow names the failing operation: "OpenAI Codex token
-    // exchange failed (500): ..." (unlike Anthropic's "Token exchange
-    // request failed").
     await expectError(stream.events, 'token exchange failed')
   })
 })
@@ -129,8 +122,6 @@ describe('POST /auth/login (openai-codex device code)', () => {
 
 describe('openai-codex multi-account (one workspace, distinct member emails)', () => {
   it('keeps both members signed in and replaces a same-member re-login in place', async () => {
-    // The workspace id is the shared org scope, so the per-user identity
-    // is the email — two members must coexist as distinct accounts.
     const { app } = await appWithMockedCodex({ token: codexMembersToken })
 
     const adaAccount = CODEX_MEMBERS['code-ada']!.account

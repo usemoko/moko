@@ -43,8 +43,6 @@ function checked<S extends Type>(schema: S, data: unknown): S['infer'] {
   return out
 }
 
-// A 204 carries no body; built directly because Hono's c.body types require
-// a null body argument. Wire-identical to c.body(null, 204): empty headers.
 const noContent = (): Response => new Response(undefined, { status: 204 })
 
 export { checked, factory, failOnInvalid, noContent, normalizeJsonBody }

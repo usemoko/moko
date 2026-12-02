@@ -18,23 +18,6 @@ import type { AgentSession } from '../session.js'
 import { modelsForCredential } from '../session/turn.js'
 import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from './shared.js'
 
-/**
- * Projects HTTP surface (spec #92).
- *
- *   GET    /projects                     list Projects
- *   POST   /projects/draft               provider-drafted plan (no side effects)
- *   POST   /projects                     confirm reviewed plan (+ optional includeChatId) → create
- *   PATCH  /projects/:projectId          replace reviewed plan (goal history)
- *   DELETE /projects/:projectId          cascade chats + records
- *   POST   /projects/:projectId/chats    new chat under the Project
- *
- * Draft is a single completeSimple call with only the `draft_project` tool
- * declaration — no Agent loop, no tool execution, no follow-up provider
- * request. The terminal assistant toolCall is parsed against
- * ProjectDraftResult. Learner save (POST/PATCH) keeps permissive ProjectPlan
- * (empty path / null nextStep allowed).
- */
-
 const DRAFT_SYSTEM_PROMPT = [
   'You draft a learning Project plan for an adult learner.',
   'Call draft_project exactly once with a concise non-blank title, a clear goal,',
@@ -42,7 +25,6 @@ const DRAFT_SYSTEM_PROMPT = [
   'Do not browse files, run commands, or use any other tool.',
 ].join(' ')
 
-/** JSON Schema for the draft_project tool declaration (stricter than save). */
 const DRAFT_PROJECT_PARAMETERS = {
   type: 'object',
   properties: {
@@ -66,14 +48,6 @@ const DRAFT_PROJECT_PARAMETERS = {
 
 type DraftTurnResult = { ok: true; plan: ProjectDraftResultShape } | { ok: false; error: string }
 
-/**
- * One provider completion with only draft_project declared. Parses the
- * terminal toolCall; never executes tools or issues a second request.
- *
- * @param session - credential session (auth already prepared).
- * @param model - resolved chat model from prepareTurn.
- * @param body - validated draft request.
- */
 async function runDraftTurn(
   session: AgentSession,
   model: Model<Api>,

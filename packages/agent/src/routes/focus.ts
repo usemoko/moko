@@ -331,8 +331,6 @@ function createFocusHandlers(session: AgentSession, learning: LearningStore) {
       arktypeValidator('param', ProjectIdParams, failOnInvalid),
       async (c) => {
         const { projectId } = c.req.valid('param')
-        // Resolve account/model before reading evidence so a long prepare
-        // cannot widen the window before the goal snapshot is taken.
         const prepared = await prepareFocusRefresh(c, session)
         if (prepared instanceof Response) {
           return prepared

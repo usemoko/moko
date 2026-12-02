@@ -12,10 +12,6 @@ import type { DatabaseSync } from 'node:sqlite'
 const AUTH_SCHEMA_VERSION = 1
 const SQLITE_NOW_EPOCH = "CAST(strftime('%s','now') AS INTEGER)"
 
-/**
- * The migration ladder: index `n` migrates the schema from version `n` to
- * `n + 1`, so a fresh database runs every step in order.
- */
 const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   (db) => {
     db.exec(`

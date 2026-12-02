@@ -38,8 +38,6 @@ describe('fetchAnthropicBootstrapIdentity', () => {
 
     expect(identity).toEqual({
       accountId: 'b3d4...uuid',
-      // The hook stores the provider-verbatim value; the store's identity key
-      // normalization (trim + lower-case) applies at key time, not here.
       email: 'Ada@Example.com ',
       orgId: '7c9e...uuid',
       orgName: 'Example Org',
@@ -102,12 +100,9 @@ async function fillsAccountButNotOrgAtRefresh(): Promise<void> {
   const stored = oauth()
   const refreshed = await applyAnthropicIdentity(stored, 'refresh', stubFetch(calls))
 
-  // Identity-less stored credential: refresh recovers account/email but
-  // deliberately does not capture org (re-keying on refresh is avoided).
   expect(calls).toHaveLength(1)
   expect(refreshed).toMatchObject({
     accountId: 'b3d4...uuid',
-    // The applied email is trimmed; the raw fetch stays provider-verbatim.
     email: 'Ada@Example.com',
   })
   expect(refreshed.orgId).toBeUndefined()

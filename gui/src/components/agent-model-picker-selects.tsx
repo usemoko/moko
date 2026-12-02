@@ -11,19 +11,6 @@ import {
   uniqueProviders,
 } from '../lib/picker/selection'
 
-/**
- * The provider → account → model cascade selects of the active model
- * picker (spec #21, tickets #26/#100). Each select computes the next selection
- * triple and applies it through the sidecar; rejections surface via
- * `onError` and leave the confirmed triple (and the selects' values)
- * unchanged.
- *
- * OAuth accounts bind only to account-scoped catalog rows; API-key accounts
- * use provider-wide static rows. When a cascade move has no default model
- * (SIWC empty or only `chat-latest`), a local unconfirmed provider/account
- * draft keeps the model select usable for an explicit pick.
- */
-
 interface PickerSelectsProps {
   auth: AgentAuthState
   onError: (message: string) => void
@@ -137,8 +124,6 @@ function PickerSelects({ auth, onError }: PickerSelectsProps) {
   const accountKey = draft?.account ?? selection?.account ?? accounts[0]?.key ?? ''
   const account = accounts.find((candidate) => candidate.key === accountKey)
   const models = modelsForAccount(auth.models, provider, account)
-  // While a draft is open, the model is unconfirmed (empty) so the learner
-  // must pick explicitly — including singleton `chat-latest` on SIWC.
   const modelValue = draft ? '' : (selection?.model ?? '')
 
   const chooseProvider = (nextProvider: string): void => {
@@ -166,8 +151,6 @@ function PickerSelects({ auth, onError }: PickerSelectsProps) {
       void applySelection(next, onError)
       return
     }
-    // No default (e.g. SIWC only lists chat-latest): keep provider/account
-    // unconfirmed so the model select can still take an explicit pick.
     setDraft({ provider, account: key })
   }
 

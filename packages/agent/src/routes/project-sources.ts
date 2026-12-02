@@ -121,7 +121,6 @@ async function extractPdfPassages(pdfBytes: Uint8Array): Promise<PdfExtraction> 
         }
         if (ocrWorker === undefined) {
           ocrWorker = await createWorker('eng', 1, {
-            // Filesystem path (not file://) so the Node adapter reads local data.
             langPath: engLangPath,
             gzip: true,
             cacheMethod: 'none',

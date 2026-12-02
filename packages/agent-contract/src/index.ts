@@ -110,7 +110,6 @@ type ChatSummary = typeof ChatSummary.infer
 const ChatListResponse = type({ chats: ChatSummary.array() })
 type ChatListResponse = typeof ChatListResponse.infer
 
-/** Teaching counters on a chat detail when a check is pending or was skipped. */
 const ChatLearningState = type({
   pendingCheck: 'boolean',
   skippedChecks: 'number.integer >= 0',
@@ -357,7 +356,6 @@ const ChatHintOfferedPayload = type({
 })
 type ChatHintOfferedPayload = typeof ChatHintOfferedPayload.infer
 
-/** Chat `solution-seen` payload: problem moved to revealed. */
 const ChatSolutionSeenPayload = type({
   '+': 'reject',
   problemId: PracticeId,
@@ -383,10 +381,6 @@ const ChatConfirmationRequiredPayload = ConfirmationRecipient.merge({
 )
 type ChatConfirmationRequiredPayload = typeof ChatConfirmationRequiredPayload.infer
 
-/**
- * Chat `grounding-unavailable` payload: the selected account cannot receive
- * excerpts; names every currently eligible connected account.
- */
 const ChatGroundingUnavailablePayload = type({
   projectId: ProjectId,
   provider: 'string',
@@ -405,17 +399,12 @@ const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'grounding-unavailable'", data: ChatGroundingUnavailablePayload })
 type ChatEvent = typeof ChatEvent.infer
 
-/** Ordered suggested path: non-blank steps, at most five (empty allowed on save). */
 const ProjectPath = NonBlankString.array().narrow(
   (path, ctx) =>
     path.length <= 5 ||
     ctx.reject({ expected: 'at most 5 path steps', actual: `${path.length} steps` }),
 )
 
-/**
- * Editable plan a learner reviews before create/update. Path may be empty and
- * nextStep null when the learner skips suggestions.
- */
 const ProjectPlan = type({
   title: NonBlankString,
   goal: NonBlankString,
@@ -429,11 +418,6 @@ const ProjectCreateRequest = ProjectPlan.and({
 })
 type ProjectCreateRequest = typeof ProjectCreateRequest.infer
 
-/**
- * Provider draft result: same fields as {@link ProjectPlan}, but must include
- * at least one path step and a non-blank nextStep. Incomplete drafts are a
- * recoverable provider error, not a learner-facing empty plan.
- */
 const ProjectDraftResult = type({
   title: NonBlankString,
   goal: NonBlankString,

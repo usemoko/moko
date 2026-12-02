@@ -1,16 +1,6 @@
 import { KIMI_CLI_VERSION } from '@moko/agent-auth'
 import { expect, vi } from 'vite-plus/test'
 
-/**
- * Driving helpers for the Kimi provider tests (spec #21, ticket #28):
- * fetch mocks for the Kimi device-authorization/token endpoints and the
- * coding chat-completions API, fingerprint-header and API-key-boundary
- * assertions, JWT access
- * token fixtures, and canned OpenAI-compatible streaming replies. All
- * behavior is asserted at the sidecar HTTP seam with Kimi's endpoints
- * mocked; pi internals are never touched.
- */
-
 const KIMI_OAUTH_BASE = 'https://auth.kimi.com'
 const DEVICE_AUTHORIZATION_URL = `${KIMI_OAUTH_BASE}/api/oauth/device_authorization`
 const TOKEN_URL = `${KIMI_OAUTH_BASE}/api/oauth/token`
@@ -19,7 +9,6 @@ const CHAT_COMPLETIONS_URL = 'https://api.kimi.com/coding/v1/chat/completions'
 /** pi-ai/upstream's Kimi OAuth client id (vendored constant, not invented). */
 const KIMI_CLIENT_ID = '17e5f671-d194-4dfb-9706-5516cb48c098'
 
-/** The persisted device id is 32 lowercase hex chars (UUID, dashes stripped). */
 const KIMI_DEVICE_ID_PATTERN = /^[0-9a-f]{32}$/u
 
 interface KimiRequestRecord {
@@ -126,14 +115,6 @@ function jwtSegment(value: Record<string, unknown>): string {
   return Buffer.from(JSON.stringify(value), 'utf8').toString('base64url')
 }
 
-/**
- * Builds an unsigned JWT-shaped access token fixture: pi-ai's Kimi flow
- * treats the access token opaquely, while moko's identity capture decodes
- * its `user_id`/`sub` claims.
- *
- * @param {Record<string, unknown>} payload - the JWT claim payload.
- * @returns {string} the JWT string.
- */
 function kimiJwt(payload: Record<string, unknown>): string {
   return `${jwtSegment({ alg: 'none', typ: 'JWT' })}.${jwtSegment(payload)}.test-signature`
 }
@@ -175,17 +156,7 @@ function expectKimiFingerprintHeaders(record: KimiRequestRecord): string {
   return record.headers['x-msh-device-id'] ?? ''
 }
 
-/**
- * Asserts a recorded Kimi request went out under the API-key boundary
- * (tickets #78/#82): no `X-Msh-*` fingerprint headers, and the User-Agent
- * is always moko's own identity — never KimiCLI's, and never the
- * underlying library's `pi/<version>` UA, even though pi supplies one.
- *
- * @param {KimiRequestRecord} record - the recorded request.
- * @returns {void}
- */
 function expectKimiKeyRequestHeaders(record: KimiRequestRecord): void {
-  // Pinned literally: the exact identity ticket #82 requires on the wire.
   expect(record.headers['user-agent']).toBe('Moko/0.1.0')
   for (const name of Object.keys(record.headers)) {
     expect(name.startsWith('x-msh-')).toBe(false)

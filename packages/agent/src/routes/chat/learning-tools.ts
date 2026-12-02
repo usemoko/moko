@@ -1,43 +1,23 @@
-/**
- * Moko-owned learning tools for chat turns (specs #86–#88, #98).
- *
- * Tools always terminate the agent loop after the batch so hidden arguments
- * (especially prepared solutions and unaccepted hints) never ride a second
- * provider request. Parameter objects are intentionally loose JSON Schema;
- * strict non-blank checks and mode gates live in execute so validation errors
- * never echo secrets into tool-result text.
- */
-
 import { randomUUID } from 'node:crypto'
 
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 import type { LearningEffect } from '@moko/learning'
 import type { TeachingTurnMode } from '@moko/learning/teaching'
 
-/** Hardcoded model-facing errors — never include raw args or solutions. */
 const ERR_MALFORMED = 'Invalid tool arguments.'
 const ERR_WRONG_MODE = 'That tool is not available on this turn.'
 const ERR_DUPLICATE_SOLUTION = 'The prepared solution must not appear in the statement.'
 const ERR_UNKNOWN_ATTEMPT = 'Unknown or ineligible attempt.'
 const ERR_NO_PROBLEM = 'No unfinished practice problem for this turn.'
 
-/** Mutable outcomes collected for one provider attempt (reset on OAuth retry). */
 interface LearningRunState {
   mode: TeachingTurnMode
   effects: LearningEffect[]
   replyText: string | undefined
-  /** Successful practice proposal to emit after commit. */
   practice: { id: string; statement: string } | undefined
-  /** True once any tool call was attempted (including rejected). */
   sawToolCall: boolean
-  /** Feedback turn may only bind this attempt. */
   expectedAttemptId: string | undefined
-  /** Help turn binds tools to this unfinished problem. */
   problemId: string | undefined
-  /**
-   * Passage ids offered as Project source excerpts this turn. Solution refs
-   * must be a subset; empty means no solution-passage citations allowed.
-   */
   offeredPassageIds: ReadonlySet<string>
   allowFocusRevise: boolean
 }
@@ -104,7 +84,6 @@ function readPassageIds(value: unknown): string[] | undefined {
   return out
 }
 
-/** Loose object schema so pi validation never stringifies secret args on failure. */
 const looseObject = {
   type: 'object',
   additionalProperties: true,
@@ -244,7 +223,6 @@ function offerHintTool(state: LearningRunState): AgentTool {
       }
       const id = randomUUID()
       state.effects.push({ kind: 'hint-offered', problemId, id, text })
-      // Intentionally no replyText: hint body must not become durable chat text.
       return textResult('Hint offer recorded for Focus acceptance.')
     },
   }

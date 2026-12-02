@@ -11,11 +11,6 @@ import type { SSEStreamingApi } from 'hono/streaming'
 
 import { checked } from '../shared.js'
 
-/**
- * The in-flight login's pending-prompt state. The SSE stream registers the
- * resolvers while awaiting pi's prompt; the matching answer endpoint feeds
- * the value in, and the cancel endpoint aborts the whole login.
- */
 interface LoginState {
   controller: AbortController
   resolvePaste: ((input: string) => void) | undefined
@@ -33,8 +28,6 @@ function notifyLoginEvent(stream: SSEStreamingApi, event: unknown): void {
   if (authEvent.type === 'auth_url') {
     const payload = checked(LoginAuthUrlPayload, {
       url: authEvent.url,
-      // Optional keys arrive undefined from pi and are omitted, not
-      // serialized as null — the contract's optional keys match.
       ...(authEvent.instructions === undefined ? {} : { instructions: authEvent.instructions }),
     })
     void stream.writeSSE({ event: 'auth_url', data: JSON.stringify(payload) })
@@ -45,9 +38,6 @@ function notifyLoginEvent(stream: SSEStreamingApi, event: unknown): void {
       data: JSON.stringify(payload),
     })
   } else if (authEvent.type === 'device_code') {
-    // pi's device flow: the gui shows the user code and where to enter it.
-    // The verification URI is opened from here like auth_url (the event is
-    // the flow's browser instruction); the payload keeps the gui display-only.
     const payload = checked(LoginDeviceCodePayload, {
       userCode: authEvent.userCode,
       verificationUri: authEvent.verificationUri,
@@ -65,10 +55,6 @@ function notifyLoginEvent(stream: SSEStreamingApi, event: unknown): void {
   }
 }
 
-// Awaits the user's answer to a pending prompt, rejecting when the login is
-// cancelled underneath it. The same wire carries the OAuth manual-code
-// fallback and the API-key prompt — both are a single pasted string fed
-// through POST /auth/login/paste — and the forwarded login-method `select`.
 function pendingAnswer(
   prompt: AuthPrompt,
   register: (resolve: (value: string) => void, reject: (error: Error) => void) => void,
@@ -86,16 +72,8 @@ function answerPrompt(
   state: LoginState,
   prompt: AuthPrompt,
 ): Promise<string> {
-  // Read the tag before narrowing: the variant checks below exhaust
-  // AuthPrompt, so by the final line `prompt` has narrowed to never and its
-  // properties are inaccessible. Capturing the tag up front lets the
-  // rejection still name the offending type.
   const promptType = prompt.type
   if (prompt.type === 'select') {
-    // pi's OAuth flows open with a mandatory login-method select (Anthropic:
-    // browser vs copy-code; OpenAI Codex: browser vs device code). It is
-    // forwarded to the gui as a `select` event instead of being hardcoded:
-    // POST /auth/login/select feeds the picked option id back.
     const options: LoginSelectOption[] = prompt.options.map((option) => ({
       id: option.id,
       label: option.label,
@@ -112,8 +90,6 @@ function answerPrompt(
     })
   }
   if (prompt.type === 'manual_code' || prompt.type === 'secret' || prompt.type === 'text') {
-    // Surfaces availability; the gui decides when to show the input UI (e.g.
-    // only on "use paste instead").
     const payload = checked(LoginPastePayload, {
       message: prompt.message,
       ...(prompt.placeholder === undefined ? {} : { placeholder: prompt.placeholder }),

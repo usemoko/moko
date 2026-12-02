@@ -13,16 +13,8 @@ import { useId, useState } from 'react'
 
 import type { Project, ProjectDraftRequest, ProjectPlan } from '../lib/chat'
 
-/**
- * Centred Project create / Goal & path dialog (tickets #92, #93). Mounted only
- * while open. Create: goal → draft review → save; optional includeFromChat
- * requires an explicit include/exclude before Create. Edit: goal and path stay
- * editable; path suggestion always uses the learner's current goal text.
- */
-
 interface ProjectDialogProps {
   project?: Project
-  /** When creating from a Standalone chat, require include/exclude choice (#93). */
   includeFromChat?: { id: string; title: string }
   onClose: () => void
   onDraft: (input: ProjectDraftRequest) => Promise<ProjectPlan>
@@ -49,13 +41,11 @@ function ProjectDialog({ project, includeFromChat, onClose, onDraft, onSave }: P
   const [goal, setGoal] = useState(project?.goal ?? '')
   const [pathText, setPathText] = useState(project ? pathToText(project.path) : '')
   const [nextStep, setNextStep] = useState(project?.nextStep ?? '')
-  // Snapshot before a path suggestion so Skip restores path + next step together.
   const [beforeSuggestion, setBeforeSuggestion] = useState<
     { path: string; nextStep: string } | undefined
   >(undefined)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>(undefined)
-  // undefined until the learner picks; required when includeFromChat is set.
   const [includeChoice, setIncludeChoice] = useState<'include' | 'exclude' | undefined>(undefined)
 
   const goalTrimmed = goal.trim()
@@ -77,8 +67,6 @@ function ProjectDialog({ project, includeFromChat, onClose, onDraft, onSave }: P
         titleTrimmed.length > 0 ? { goal: goalTrimmed, title: titleTrimmed } : { goal: goalTrimmed }
       const plan = await onDraft(input)
       if (fromReview) {
-        // Learner's edited goal is the source; keep their goal/title, apply
-        // suggested path/nextStep as editable starting points.
         setBeforeSuggestion({ path: pathText, nextStep })
         setPathText(pathToText(plan.path))
         setNextStep(plan.nextStep ?? '')
@@ -130,7 +118,6 @@ function ProjectDialog({ project, includeFromChat, onClose, onDraft, onSave }: P
       setBeforeSuggestion(undefined)
       return
     }
-    // Create review: skip leaves an empty path so chatting is unblocked.
     setPathText('')
   }
 

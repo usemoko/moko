@@ -1,12 +1,3 @@
-/**
- * Invalid-input boundary tests (spec #22, ticket #31): malformed JSON,
- * malformed or missing fields on every route that accepts input. Error
- * responses must carry a useful `{error}` string, malformed input must never
- * trigger side effects (notably a malformed `/auth/logout` must not sign out
- * seeded accounts nor cancel a pending login), and absent vs null bodies keep
- * their day-one default meanings.
- */
-
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 
 import { createAgentServer } from '../src/index'

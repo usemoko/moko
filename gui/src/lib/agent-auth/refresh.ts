@@ -5,13 +5,6 @@ interface RefreshAgentAuthOptions {
   strict?: boolean
 }
 
-/**
- * Fetches /auth/status, /auth/providers, and /auth/models and publishes
- * them as auth state. Failures are swallowed (the caller's prior state
- * stands); the login flow surfaces its own errors when the user acts.
- *
- * @returns {Promise<void>}
- */
 async function refreshAgentAuth(options: RefreshAgentAuthOptions = {}): Promise<void> {
   try {
     const status = await readJson(agentClient.auth.status.$get())

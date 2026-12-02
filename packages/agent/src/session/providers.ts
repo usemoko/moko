@@ -8,15 +8,6 @@ function registerProviders(models: MutableModels): void {
   }
 }
 
-/**
- * The addable providers exposed to the gui: id, display name, and the auth
- * types their pi-ai `ProviderAuth` supports (driving the add-account UI's
- * OAuth vs API-key choice). Derived from the registered providers so it
- * stays truthful as the set grows.
- *
- * @param {Models} models - the pi Models collection.
- * @returns {{ id: string; name: string; authTypes: ('oauth' | 'api_key')[] }[]} the provider list.
- */
 function listProviderOptions(
   models: Models,
 ): { id: string; name: string; authTypes: ('oauth' | 'api_key')[] }[] {

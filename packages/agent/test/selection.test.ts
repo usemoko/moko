@@ -2,17 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { createSelectionHarness } from './selection/harness'
 
-/**
- * Seam tests for the active model selection (spec #21, ticket #26): the
- * persisted (provider, account, model) triple is owned by the sidecar and
- * exposed through /auth/status; selection persistence survives a sidecar
- * restart over the same credential store. Accounts are seeded through the
- * agent-auth store's public API (the same write path login uses); pi
- * internals and store tables are never touched directly. Selection
- * mutation, the picker catalog, and chat behavior live in
- * selection-routes.test.ts.
- */
-
 const selection = createSelectionHarness()
 
 afterEach(async () => {
@@ -35,8 +24,6 @@ describe('GET /auth/status default selection', () => {
     const { app } = await appWithAccounts([accountCredential('ada@example.com')])
 
     const status = await authStatus(app)
-    // The selection references the account by its public key — the same key
-    // the status payload exposes, never a credential-store row id.
     expect(status.selection).toEqual({
       provider: 'anthropic',
       account: status.accounts[0]?.key,

@@ -84,10 +84,6 @@ interface ProjectDiscussion {
 interface FocusStore {
   readonly read: (chatId: string) => FocusResponse | undefined
   readonly modelInput: (chatId: string) => string | undefined
-  /**
-   * Parse and persist model JSON. Returns undefined on success; a safe error
-   * string when output is unusable (store unchanged).
-   */
   readonly saveModelOutput: (
     chatId: string,
     rawJson: string,
@@ -161,14 +157,6 @@ function migrateProjectFocus(db: DatabaseSync): void {
   `)
 }
 
-/**
- * Drop stale fresh-problem suggestions after practice skip without self-report.
- *
- * @param {ChatScopeRow} chat - chat row
- * @param {MessageEvidenceRow[]} messages - messages
- * @param {FocusNextStep | null} nextStep - stored step
- * @returns {FocusNextStep | null} scrubbed step
- */
 function scrubStoredNextStep(
   chat: ChatScopeRow,
   messages: MessageEvidenceRow[],
