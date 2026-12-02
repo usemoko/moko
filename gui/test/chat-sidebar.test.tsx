@@ -508,10 +508,10 @@ describe('Chat auth re-login prompt', () => {
 
     renderApp()
 
-    const section = await screen.findByRole('region', {
-      name: 'Accounts that need sign-in',
-    })
-    expect(within(section).getByRole('button', { name: 'Sign in again to Claude' })).toBeTruthy()
+    const alert = await screen.findByText('Your account needs to sign in again.')
+    expect(
+      within(alert.parentElement as HTMLElement).getByRole('button', { name: 'Reconnect' }),
+    ).toBeTruthy()
 
     const sidebar = await findSidebar()
     expect(await within(sidebar).findByRole('button', { name: 'Planning notes' })).toBeTruthy()
