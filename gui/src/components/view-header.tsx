@@ -1,0 +1,73 @@
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@moko/ui/components/breadcrumb'
+import { SidebarTrigger } from '@moko/ui/components/sidebar'
+import { Tabs, TabsList, TabsTrigger } from '@moko/ui/components/tabs'
+import { useEffect } from 'react'
+import type { ReactNode } from 'react'
+
+export interface ViewHeaderProps {
+  crumbs?: { label: string; onClick?: () => void }[]
+  title: string
+  actions?: ReactNode
+  tabs?: { value: string; label: string }[]
+  activeTab?: string
+  onTabChange?: (value: string) => void
+}
+
+export function ViewHeader({
+  crumbs = [],
+  title,
+  actions,
+  tabs,
+  activeTab,
+  onTabChange,
+}: ViewHeaderProps) {
+  useEffect(() => {
+    document.title = `${title} — Moko`
+  }, [title])
+
+  return (
+    <header className="sticky top-0 z-10 flex h-12 items-center gap-2 border-b border-border bg-background px-3">
+      <SidebarTrigger />
+      <Breadcrumb>
+        <BreadcrumbList>
+          {crumbs.map((crumb, index) => (
+            <BreadcrumbItem key={`${index}-${crumb.label}`}>
+              {crumb.onClick ? (
+                <BreadcrumbLink render={<button type="button" onClick={crumb.onClick} />}>
+                  {crumb.label}
+                </BreadcrumbLink>
+              ) : (
+                <span>{crumb.label}</span>
+              )}
+              <BreadcrumbSeparator />
+            </BreadcrumbItem>
+          ))}
+          <BreadcrumbItem>
+            <BreadcrumbPage className="text-heading">{title}</BreadcrumbPage>
+          </BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>
+      <h1 className="sr-only">{title}</h1>
+      <div className="flex-1" />
+      {tabs && tabs.length > 0 ? (
+        <Tabs value={activeTab} onValueChange={(value) => onTabChange?.(String(value))}>
+          <TabsList>
+            {tabs.map((tab) => (
+              <TabsTrigger key={tab.value} value={tab.value}>
+                {tab.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      ) : null}
+      {actions}
+    </header>
+  )
+}
