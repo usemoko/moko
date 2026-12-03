@@ -418,7 +418,7 @@ describe('Projects sidebar and dialog', () => {
     renderApp()
 
     const sidebar = await findSidebar()
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'New Project' }))
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'New Workspace' }))
 
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByRole('heading', { name: 'Create Project' })).toBeTruthy()

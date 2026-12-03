@@ -237,7 +237,7 @@ describe('Chat sidebar', () => {
     renderApp()
 
     const sidebar = await findSidebar()
-    expect(within(sidebar).getByRole('button', { name: 'New chat' })).toBeTruthy()
+    expect(within(sidebar).getByRole('button', { name: 'New Chat' })).toBeTruthy()
     expect(await within(sidebar).findByRole('button', { name: 'Planning notes' })).toBeTruthy()
 
     fireEvent.click(await within(sidebar).findByRole('button', { name: 'Planning notes' }))
@@ -256,7 +256,7 @@ describe('Chat sidebar', () => {
     renderApp()
 
     const sidebar = await findSidebar()
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'New chat' }))
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'New Chat' }))
 
     await waitFor(() => {
       expect(stub.posts.some((entry) => entry.method === 'POST' && entry.path === '/chats')).toBe(
