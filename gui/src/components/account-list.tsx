@@ -28,7 +28,7 @@ import { AccountActions } from './account-actions'
 import { ProviderList } from './provider-list'
 import { useAgentAuthSnapshot } from './use-agent-auth/snapshot'
 
-function ReLoginRow({ entry }: { entry: ReLoginAccount }) {
+function ReLoginRow({ entry, busy }: { entry: ReLoginAccount; busy: boolean }) {
   const { provider, email, orgName } = entry
   const label = PROVIDER_LABELS[provider] ?? provider
   const identity = [email, orgName].filter(Boolean).join(' · ')
@@ -45,6 +45,7 @@ function ReLoginRow({ entry }: { entry: ReLoginAccount }) {
         <Button
           type="button"
           variant="outline"
+          disabled={busy}
           onClick={() => void startAgentLogin(provider, 'oauth')}
         >
           Reconnect
@@ -127,6 +128,7 @@ export function AccountList() {
           <ReLoginRow
             key={`relogin:${entry.provider}:${entry.email ?? ''}:${entry.orgName ?? ''}`}
             entry={entry}
+            busy={auth.login !== undefined}
           />
         ))}
         {auth.accounts.map((account) => (

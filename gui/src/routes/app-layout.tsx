@@ -34,7 +34,7 @@ function AppLayout() {
     onSettings: handleSettings,
   })
 
-  if (auth.status === 'logged-out' && auth.reLogin.length === 0) {
+  if ((auth.status === 'logged-out' || auth.status === 'error') && auth.reLogin.length === 0) {
     return <Navigate to="/welcome" replace />
   }
 

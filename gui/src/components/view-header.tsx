@@ -8,7 +8,7 @@ import {
 } from '@moko/ui/components/breadcrumb'
 import { SidebarTrigger } from '@moko/ui/components/sidebar'
 import { Tabs, TabsList, TabsTrigger } from '@moko/ui/components/tabs'
-import { Fragment, useEffect } from 'react'
+import { Fragment, useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 
 export interface ViewHeaderProps {
@@ -18,6 +18,7 @@ export interface ViewHeaderProps {
   tabs?: { value: string; label: string }[]
   activeTab?: string
   onTabChange?: (value: string) => void
+  focusOnEntry?: boolean
 }
 
 export function ViewHeader({
@@ -27,7 +28,13 @@ export function ViewHeader({
   tabs,
   activeTab,
   onTabChange,
+  focusOnEntry = false,
 }: ViewHeaderProps) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (focusOnEntry) heading.current?.focus()
+  }, [focusOnEntry])
+
   useEffect(() => {
     document.title = `${title} — Moko`
   }, [title])
@@ -56,7 +63,9 @@ export function ViewHeader({
           </BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>
-      <h1 className="sr-only">{title}</h1>
+      <h1 ref={heading} tabIndex={focusOnEntry ? -1 : undefined} className="sr-only">
+        {title}
+      </h1>
       <div className="flex-1" />
       {tabs && tabs.length > 0 ? (
         <Tabs value={activeTab} onValueChange={(value) => onTabChange?.(String(value))}>
