@@ -3,22 +3,18 @@ import { Badge } from '@moko/ui/components/badge'
 import { Button } from '@moko/ui/components/button'
 import { Input } from '@moko/ui/components/input'
 import { Item, ItemContent, ItemDescription, ItemTitle } from '@moko/ui/components/item'
-import { Spinner } from '@moko/ui/components/spinner'
-import { ToggleGroup, ToggleGroupItem } from '@moko/ui/components/toggle-group'
-import { ChevronDown, ChevronRight, Eye, EyeOff, Search } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { ChevronDown, ChevronRight, Search } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
 
-import type { AgentAuthState, ProviderDescriptor } from '../lib/agent-auth'
+import type { ProviderDescriptor } from '../lib/agent-auth'
 import {
-  cancelAgentLogin,
   PROVIDER_LABELS,
+  refreshAgentAuth,
+  refreshAgentProviders,
   startAgentLogin,
-  submitAgentLoginSelect,
-  submitAgentPaste,
 } from '../lib/agent-auth'
+import { ProviderLogin } from './provider-login'
 import { useAgentAuthSnapshot } from './use-agent-auth/snapshot'
-
-const COPIED_RESET_MS = 1500
 
 function providerDescription(provider: ProviderDescriptor): string {
   const oauth = provider.authTypes.includes('oauth')
@@ -29,147 +25,24 @@ function providerDescription(provider: ProviderDescriptor): string {
   return oauth ? 'Sign in with your subscription' : 'Use an API key'
 }
 
-function DeviceCode({ code, uri }: { code: string; uri: string }) {
-  const [copied, setCopied] = useState(false)
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
-  return (
-    <div className="flex flex-col gap-2">
-      <p className="font-mono text-2xl tracking-widest">{code}</p>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => {
-            void navigator.clipboard.writeText(code)
-            setCopied(true)
-            clearTimeout(timer.current)
-            timer.current = setTimeout(() => setCopied(false), COPIED_RESET_MS)
-          }}
-        >
-          {copied ? 'Copied' : 'Copy code'}
-        </Button>
-        <Button
-          nativeButton={false}
-          render={
-            <a href={uri} target="_blank" rel="noreferrer" aria-label="Open verification page" />
-          }
-        >
-          Open verification page
-        </Button>
-      </div>
-      <p className="text-meta text-muted-foreground">
-        This screen updates by itself once you finish.
-      </p>
-    </div>
-  )
-}
-
-function PasteForm({ auth }: { auth: AgentAuthState }) {
-  const [value, setValue] = useState('')
-  const [shown, setShown] = useState(false)
-  return (
-    <form
-      className="flex flex-col gap-2"
-      onSubmit={(event) => {
-        event.preventDefault()
-        void submitAgentPaste(value)
-        setValue('')
-      }}
-    >
-      <p className="text-meta text-muted-foreground">{auth.pastePending?.message}</p>
-      <div className="flex gap-2">
-        <Input
-          aria-label="Pasted authorization code, redirect URL, or API key"
-          placeholder={auth.pastePending?.placeholder ?? ''}
-          type={shown ? 'text' : 'password'}
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-        />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={shown ? 'Hide value' : 'Show value'}
-          onClick={() => setShown((current) => !current)}
-        >
-          {shown ? (
-            <EyeOff size={16} strokeWidth={1.5} aria-hidden="true" />
-          ) : (
-            <Eye size={16} strokeWidth={1.5} aria-hidden="true" />
-          )}
-        </Button>
-        <Button type="submit">Connect</Button>
-      </div>
-    </form>
-  )
-}
-
-function LoggingIn({ auth }: { auth: AgentAuthState }) {
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2">
-        <Spinner />
-        <span className="text-ui">{auth.progress ?? ''}</span>
-        <Button type="button" variant="ghost" onClick={() => void cancelAgentLogin()}>
-          Cancel
-        </Button>
-      </div>
-      {auth.deviceCodePending ? (
-        <DeviceCode
-          code={auth.deviceCodePending.userCode}
-          uri={auth.deviceCodePending.verificationUri}
-        />
-      ) : undefined}
-      {auth.selectPrompt ? (
-        <div className="flex flex-col gap-2">
-          <p className="text-ui">{auth.selectPrompt.message}</p>
-          <ToggleGroup
-            variant="outline"
-            onValueChange={(values) => {
-              const [id] = values
-              if (typeof id === 'string') {
-                void submitAgentLoginSelect(id)
-              }
-            }}
-          >
-            {auth.selectPrompt.options.map((option) => (
-              <ToggleGroupItem key={option.id} value={option.id}>
-                {option.label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </div>
-      ) : undefined}
-      {auth.pastePending ? <PasteForm auth={auth} /> : undefined}
-    </div>
-  )
-}
-
-function ProviderActions({
-  provider,
-  loggingIn,
-  auth,
-}: {
-  provider: ProviderDescriptor
-  loggingIn: boolean
-  auth: AgentAuthState
-}) {
+function ProviderActions({ provider, busy }: { provider: ProviderDescriptor; busy: boolean }) {
   const oauth = provider.authTypes.includes('oauth')
   const apiKey = provider.authTypes.includes('api_key')
-  if (loggingIn) {
-    return <LoggingIn auth={auth} />
-  }
   return (
     <div className="flex flex-wrap gap-2 px-2 pb-2">
       {oauth ? (
-        <Button type="button" onClick={() => void startAgentLogin(provider.id, 'oauth')}>
+        <Button
+          type="button"
+          disabled={busy}
+          onClick={() => void startAgentLogin(provider.id, 'oauth')}
+        >
           Continue in browser
         </Button>
       ) : undefined}
       {apiKey ? (
         <Button
           type="button"
+          disabled={busy}
           variant={oauth ? 'outline' : 'default'}
           onClick={() => void startAgentLogin(provider.id, 'api_key')}
         >
@@ -183,45 +56,50 @@ function ProviderActions({
 interface ProviderRowProps {
   provider: ProviderDescriptor
   expanded: boolean
-  loggingIn: boolean
-  auth: AgentAuthState
+  busy: boolean
   onToggle: () => void
 }
 
-function ProviderRow({ provider, expanded, loggingIn, auth, onToggle }: ProviderRowProps) {
+function ProviderRow({ provider, expanded, busy, onToggle }: ProviderRowProps) {
   const label = PROVIDER_LABELS[provider.id] ?? provider.name
   const Chevron = expanded ? ChevronDown : ChevronRight
   const actionsId = `provider-actions-${provider.id}`
+  const rowId = `provider-${provider.id}`
   return (
     <Item variant="outline" className="flex-col items-stretch">
       <Button
         type="button"
         variant="ghost"
-        className="h-auto w-full justify-start py-3 text-left hover:bg-muted/50"
+        id={rowId}
+        className="h-auto w-full items-start justify-start py-3 text-start whitespace-normal hover:bg-muted/50"
         aria-expanded={expanded}
         aria-controls={actionsId}
         onClick={onToggle}
       >
-        <Chevron size={16} strokeWidth={1.5} aria-hidden="true" />
+        <Chevron size={16} strokeWidth={1.5} className="mt-2" aria-hidden="true" />
         <span
           aria-hidden="true"
           className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-xs font-semibold text-muted-foreground"
         >
           {label.slice(0, 1).toUpperCase()}
         </span>
-        <ItemContent>
-          <ItemTitle className="text-ui">{label}</ItemTitle>
-          <ItemDescription className="text-meta">{providerDescription(provider)}</ItemDescription>
+        <ItemContent className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <ItemTitle className="line-clamp-none text-ui wrap-anywhere">{label}</ItemTitle>
+            {provider.authTypes.includes('oauth') ? (
+              <Badge variant="outline">Subscription</Badge>
+            ) : null}
+            {provider.authTypes.includes('api_key') ? (
+              <Badge variant="outline">API key</Badge>
+            ) : null}
+          </div>
+          <ItemDescription className="line-clamp-none text-start text-meta wrap-anywhere">
+            {providerDescription(provider)}
+          </ItemDescription>
         </ItemContent>
-        <span className="flex shrink-0 flex-wrap gap-1">
-          {provider.authTypes.includes('oauth') ? (
-            <Badge variant="outline">Subscription</Badge>
-          ) : null}
-          {provider.authTypes.includes('api_key') ? <Badge variant="outline">API key</Badge> : null}
-        </span>
       </Button>
       <div id={actionsId} hidden={!expanded}>
-        <ProviderActions provider={provider} loggingIn={loggingIn} auth={auth} />
+        {expanded ? <ProviderActions provider={provider} busy={busy} /> : null}
       </div>
     </Item>
   )
@@ -231,10 +109,35 @@ export function ProviderList() {
   const auth = useAgentAuthSnapshot()
   const [expandedId, setExpandedId] = useState<string>()
   const [query, setQuery] = useState('')
-  const loggingIn = auth.status === 'logging-in'
-  const failed = auth.status === 'error' || auth.error !== undefined
-  const rowOwnsLogin = loggingIn && expandedId !== undefined
+  const [retrying, setRetrying] = useState(false)
+  const searchId = useId()
+  const search = useRef<HTMLInputElement>(null)
+  const activeProvider = auth.login?.provider
+  const previousProvider = useRef<string | undefined>(undefined)
   const providers = auth.providers ?? []
+  const sessionFailed = auth.status === 'error'
+  const catalogFailed = auth.providersError === true
+  const loading = !sessionFailed && !catalogFailed && auth.providers === undefined
+
+  useEffect(() => {
+    const previous = previousProvider.current
+    previousProvider.current = activeProvider
+    if (previous && !activeProvider && document.activeElement === document.body) {
+      const target = document.getElementById(`provider-${previous}`) ?? search.current
+      target?.focus()
+    }
+  }, [activeProvider])
+
+  async function retry() {
+    if (retrying) return
+    setRetrying(true)
+    try {
+      if (sessionFailed) await refreshAgentAuth()
+      else await refreshAgentProviders()
+    } finally {
+      setRetrying(false)
+    }
+  }
   const normalizedQuery = query.trim().toLocaleLowerCase()
   const filteredProviders = providers.filter((provider) => {
     if (normalizedQuery.length === 0) return true
@@ -249,8 +152,18 @@ export function ProviderList() {
     return searchable.some((value) => value.toLocaleLowerCase().includes(normalizedQuery))
   })
   return (
-    <div className="flex flex-col gap-3">
-      {loggingIn && !rowOwnsLogin ? <LoggingIn auth={auth} /> : undefined}
+    <div className="flex min-w-0 flex-col gap-3">
+      {auth.login ? (
+        <ProviderLogin
+          key={auth.login.provider}
+          login={auth.login}
+          provider={
+            PROVIDER_LABELS[auth.login.provider] ??
+            providers.find(({ id }) => id === auth.login?.provider)?.name ??
+            auth.login.provider
+          }
+        />
+      ) : null}
       {providers.length > 0 ? (
         <>
           <p className="text-meta text-muted-foreground">
@@ -258,18 +171,22 @@ export function ProviderList() {
             key when you have one.
           </p>
           <div className="relative">
+            <label htmlFor={searchId} className="sr-only">
+              Search providers
+            </label>
             <Search
               size={16}
               strokeWidth={1.5}
               aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+              className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 text-muted-foreground"
             />
             <Input
-              aria-label="Search providers"
+              id={searchId}
+              ref={search}
               placeholder="Search providers…"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              className="pl-9"
+              className="ps-9"
             />
           </div>
         </>
@@ -279,26 +196,49 @@ export function ProviderList() {
           key={provider.id}
           provider={provider}
           expanded={expandedId === provider.id}
-          loggingIn={loggingIn}
-          auth={auth}
+          busy={auth.login !== undefined}
           onToggle={() =>
             setExpandedId((current) => (current === provider.id ? undefined : provider.id))
           }
         />
       ))}
-      {providers.length > 0 && filteredProviders.length === 0 ? (
-        <p className="px-1 py-3 text-meta text-muted-foreground" role="status">
-          No providers match “{query.trim()}”.
-        </p>
+      <p role="status" className="px-1 text-meta wrap-anywhere empty:sr-only">
+        {loading ? 'Loading providers…' : null}
+        {providers.length > 0 && filteredProviders.length === 0
+          ? `No providers match “${query.trim()}”. Clear the search to see all providers.`
+          : null}
+      </p>
+      {sessionFailed || catalogFailed || auth.providers?.length === 0 ? (
+        <Alert variant={sessionFailed || catalogFailed ? 'destructive' : 'default'}>
+          <AlertTitle>
+            {sessionFailed
+              ? 'Couldn’t connect to Moko’s local agent.'
+              : catalogFailed
+                ? 'Couldn’t load providers.'
+                : 'No providers are available.'}
+          </AlertTitle>
+          <AlertDescription>
+            {sessionFailed
+              ? 'Retry the connection. If it still fails, quit and reopen Moko.'
+              : 'Retry to check for providers again.'}
+          </AlertDescription>
+          <Button
+            type="button"
+            variant="outline"
+            className="mt-2 w-fit"
+            aria-disabled={retrying || undefined}
+            onClick={() => void retry()}
+          >
+            {retrying ? 'Retrying…' : 'Retry'}
+          </Button>
+        </Alert>
       ) : null}
-      {failed ? (
+      {auth.error ? (
         <Alert variant="destructive">
           <AlertTitle>Couldn&apos;t connect. Try again.</AlertTitle>
-          {auth.error ? (
-            <AlertDescription className="text-meta">{auth.error}</AlertDescription>
-          ) : undefined}
+          <AlertDescription className="wrap-anywhere">{auth.error}</AlertDescription>
         </Alert>
-      ) : undefined}
+      ) : null}
     </div>
   )
 }

@@ -1,5 +1,6 @@
 import type {
   ActiveModelSelection,
+  LoginEvent,
   ModelOption,
   ProviderAccount,
   ProviderDescriptor,
@@ -16,8 +17,6 @@ interface AgentConnection {
 const loopbackAgentUrl = 'http://127.0.0.1:8788'
 
 const loopbackConnection: AgentConnection = { url: loopbackAgentUrl, token: null }
-
-let connectionError: string | undefined
 
 function validatedConnection(discovered: AgentConnection): AgentConnection {
   if (typeof discovered.token !== 'string' || discovered.token.trim() === '') {
@@ -44,37 +43,32 @@ async function resolveAgentConnection(): Promise<AgentConnection> {
     try {
       const discovered = await invoke<AgentConnection>('agent_connection')
       const connection = validatedConnection(discovered)
-      connectionError = undefined
       return connection
     } catch (cause) {
-      connectionError = cause instanceof Error ? cause.message : String(cause)
-      throw new Error(`could not discover the local agent connection: ${connectionError}`)
+      const message = cause instanceof Error ? cause.message : String(cause)
+      throw new Error(`could not discover the local agent connection: ${message}`)
     }
   }
   if (import.meta.env.MODE === 'test') {
     return loopbackConnection
   }
-  connectionError = 'agent connection discovery requires the desktop shell'
-  throw new Error(`could not discover the local agent connection: ${connectionError}`)
-}
-
-function getAgentConnectionError(): string | undefined {
-  return connectionError
+  throw new Error('agent connection discovery requires the desktop shell')
 }
 
 interface AgentAuthState {
-  status: 'unknown' | 'logged-out' | 'logging-in' | 'logged-in' | 'error'
+  status: 'unknown' | 'logged-out' | 'logged-in' | 'error'
   accounts: ProviderAccount[]
   reLogin: ReLoginAccount[]
   selection?: ActiveModelSelection | null
   models?: ProviderModels[]
   providers?: ProviderDescriptor[]
-  progress?: string
-  deviceCodePending?: { userCode: string; verificationUri: string }
-  pastePending?: { message: string; placeholder?: string }
-  selectPrompt?: {
-    message: string
-    options: { id: string; label: string; description?: string }[]
+  providersError?: boolean
+  login?: {
+    provider: string
+    progress?: string
+    prompt?: Extract<LoginEvent, { event: 'device_code' | 'paste' | 'select' }> & { id: number }
+    cancelling?: boolean
+    cancelFailed?: boolean
   }
   error?: string
 }
@@ -129,7 +123,6 @@ function accountLabel(account: ProviderAccount): string {
 export {
   accountLabel,
   getAgentAuthState,
-  getAgentConnectionError,
   loopbackAgentUrl,
   PROVIDER_LABELS,
   resolveAgentConnection,
