@@ -6,17 +6,22 @@ import { sanitizeMermaidSvg } from '../lib/sanitize-mermaid-svg'
 import { MarkdownCodeBlock } from './markdown-code-block'
 
 let renderQueue: Promise<void> = Promise.resolve()
+let mermaidInitialized = false
 
 function renderMermaid(source: string, id: string) {
   const task = renderQueue.then(async () => {
     const { default: mermaid } = await import('mermaid')
+    if (!mermaidInitialized) {
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: 'strict',
+        htmlLabels: false,
+        theme: 'base',
+      })
+      mermaidInitialized = true
+    }
     const styles = getComputedStyle(document.documentElement)
-    const fontFamily = getComputedStyle(document.body).fontFamily
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: 'strict',
-      htmlLabels: false,
-      theme: 'base',
+    mermaid.mermaidAPI.updateSiteConfig({
       themeVariables: {
         background: styles.getPropertyValue('--background').trim(),
         primaryTextColor: styles.getPropertyValue('--foreground').trim(),
@@ -26,7 +31,7 @@ function renderMermaid(source: string, id: string) {
         primaryColor: styles.getPropertyValue('--muted').trim(),
         secondaryColor: styles.getPropertyValue('--card').trim(),
         tertiaryColor: styles.getPropertyValue('--background').trim(),
-        fontFamily,
+        fontFamily: getComputedStyle(document.body).fontFamily,
       },
     })
     await mermaid.parse(source)
@@ -72,8 +77,8 @@ function MermaidDiagram({ source }: { source: string }) {
 
   const dark =
     typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
-  const visible = result?.dark === dark && result.source === source ? result.svg : undefined
-  if (failed && visible === undefined) {
+  const currentSvg = result?.dark === dark && result.source === source ? result.svg : undefined
+  if (failed && currentSvg === undefined) {
     return (
       <>
         <MarkdownCodeBlock code={source} language="mermaid" />
@@ -84,8 +89,8 @@ function MermaidDiagram({ source }: { source: string }) {
 
   return (
     <figure className="not-prose my-4 min-w-0 overflow-x-auto rounded-md border border-border bg-card p-4">
-      {visible ? (
-        <div aria-hidden="true" dangerouslySetInnerHTML={{ __html: visible }} />
+      {currentSvg ? (
+        <div aria-hidden="true" dangerouslySetInnerHTML={{ __html: currentSvg }} />
       ) : (
         <p role="status" className="text-meta">
           Rendering diagram…
