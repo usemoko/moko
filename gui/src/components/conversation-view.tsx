@@ -124,14 +124,24 @@ function AssistantMeta({
       {message.grounding ? (
         <GroundingFooter grounding={message.grounding} onOpenSource={onOpenSource} />
       ) : undefined}
-      <AttributionLine
-        attribution={{
-          provider: message.provider,
-          account: message.account,
-          model: message.model,
-        }}
-        accounts={accounts}
-      />
+      <div className="flex items-center gap-1">
+        <CopyButton
+          label="Copy message as Markdown"
+          copiedLabel="Copied"
+          className="cursor-pointer opacity-0 group-hover/message:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+          size="icon-xs"
+          value={message.text}
+          variant="ghost"
+        />
+        <AttributionLine
+          attribution={{
+            provider: message.provider,
+            account: message.account,
+            model: message.model,
+          }}
+          accounts={accounts}
+        />
+      </div>
     </>
   )
 }
@@ -171,15 +181,7 @@ function ConversationView({
                 {message.text}
               </p>
             ) : (
-              <div className="relative w-full py-1">
-                <CopyButton
-                  label="Copy message as Markdown"
-                  copiedLabel="Copied"
-                  className="absolute right-0 top-0 z-10 cursor-pointer opacity-0 group-hover/message:opacity-100 group-focus-within/message:opacity-100 pointer-coarse:opacity-100"
-                  size="icon-xs"
-                  value={message.text}
-                  variant="ghost"
-                />
+              <div className="w-full py-1">
                 <Markdown text={message.text} linkCallbacks={markdownLinks} />
               </div>
             )}

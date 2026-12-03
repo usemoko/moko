@@ -38,6 +38,6 @@ describe('ConversationView', () => {
     const message = copy.closest('[data-slot="message"]')
     expect(message?.querySelector('.markdown-prose')).toBeTruthy()
     expect(copy.className).toContain('group-hover/message:opacity-100')
-    expect(copy.className).toContain('group-focus-within/message:opacity-100')
+    expect(copy.className).toContain('focus-visible:opacity-100')
   })
 })
