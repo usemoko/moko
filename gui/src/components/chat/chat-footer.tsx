@@ -3,10 +3,11 @@ import { Button } from '@moko/ui/components/button'
 import { useNavigate } from '@tanstack/react-router'
 
 import type { ChatDiscussionReference } from '../../lib/chat'
+import { useAppNavigation } from '../../lib/navigation'
 import { useWorkspace } from '../../lib/workspace'
-import { Composer } from '../composer'
+import type { ComposerCommand } from '../composer/composer-suggestions'
+import { DockComposer } from '../dock-composer'
 import { InlineError } from '../inline-error'
-import { ModelChip } from '../model-chip'
 import { needsFeedback } from './grounding'
 import { GroundingDecision } from './grounding-decision'
 import { HintOffer } from './hint-offer'
@@ -82,11 +83,34 @@ function PracticeNotices({ session }: { session: ChatSession }) {
 
 function ComposerArea({ session }: { session: ChatSession }) {
   const { discussion, setDiscussion } = useWorkspace()
+  const navigation = useAppNavigation()
   const { state } = session
   const handleRemove = (): void => setDiscussion(undefined)
   const disabledReason = composerDisabledReason(session)
+  const projectId = session.ownerProjectId ?? undefined
+  const chat = state.selected?.chat
+  const commands: ComposerCommand[] = []
+  if (chat) {
+    commands.push({
+      name: 'practice',
+      description: 'Open Practice for this chat.',
+      run: () => void navigation.practice(chat.id, projectId),
+    })
+  }
+  if (projectId) {
+    commands.push({
+      name: 'sources',
+      description: 'Open the Project’s Sources screen.',
+      run: () => void navigation.sources(projectId),
+    })
+  }
+  const sourceSelection =
+    discussion?.scope === 'project-focus'
+      ? undefined
+      : { ids: state.sourceIds, setIds: state.setSourceIds }
+
   return (
-    <Composer
+    <DockComposer
       value={state.draft}
       onChange={state.setDraft}
       onSubmit={session.sendMessage}
@@ -96,7 +120,9 @@ function ComposerArea({ session }: { session: ChatSession }) {
       streaming={state.streaming}
       onStop={session.stop}
       attachment={discussionAttachment(discussion, handleRemove)}
-      footerEnd={<ModelChip />}
+      projectId={projectId}
+      sourceSelection={sourceSelection}
+      commands={commands}
     />
   )
 }

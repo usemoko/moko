@@ -36,6 +36,13 @@ const CREATED_AT = 1_700_000_000_000
 describe('chat request', () => {
   it('round-trips a chatId plus non-blank text', () => {
     expectRoundTrip(ChatRequest, { chatId: CHAT_ID, text: 'Hi' })
+    expectRoundTrip(ChatRequest, { chatId: CHAT_ID, text: 'Hi', sourceIds: [CHAT_ID] })
+    expectRoundTrip(ChatRequest, { chatId: CHAT_ID, text: 'Hi', sourceIds: [] })
+    expectRejected(ChatRequest, { chatId: CHAT_ID, text: 'Hi', sourceIds: ['bad'] })
+    expectRejected(ChatRequest, { chatId: CHAT_ID, action: 'practice', sourceIds: [CHAT_ID] })
+    expectRoundTrip(ChatRequest, { chatId: CHAT_ID, text: 'Hi', reasoning: 'xhigh' })
+    expectRejected(ChatRequest, { chatId: CHAT_ID, text: 'Hi', reasoning: 'ultra' })
+    expectRejected(ChatRequest, { chatId: CHAT_ID, action: 'practice', reasoning: 'high' })
   })
 
   it('round-trips optional Focus discussion reference; rejects empty attempt lists', () => {

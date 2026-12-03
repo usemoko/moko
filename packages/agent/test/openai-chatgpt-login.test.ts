@@ -587,6 +587,9 @@ describe('openai Sign in with ChatGPT account catalog (#100)', () => {
     expect(scoped).toBeDefined()
     const ids = scoped?.models.map((model) => model.id) ?? []
     expect(ids).toEqual(expect.arrayContaining(['chat-latest', ACCOUNT_ONLY_MODEL, 'gpt-4.1']))
+    expect(scoped?.models.find((model) => model.id === ACCOUNT_ONLY_MODEL)).not.toHaveProperty(
+      'reasoningLevels',
+    )
     expect(catalog.filter((entry) => entry.provider === 'openai')).toHaveLength(1)
 
     const status = await authStatus(app)
@@ -607,6 +610,13 @@ describe('openai Sign in with ChatGPT account catalog (#100)', () => {
     expect(calls.responses).toHaveLength(1)
     expect(calls.responses[0]?.authorization).toBe('Bearer chatgpt-access-1')
     expect(calls.responses[0]?.body).toMatchObject({ model: ACCOUNT_ONLY_MODEL })
+    const unsupported = await postJson(app, '/chat', {
+      chatId: chat.chatId,
+      text: 'Try reasoning',
+      reasoning: 'high',
+    })
+    expect(unsupported.status).toBe(400)
+    expect(calls.responses).toHaveLength(1)
   })
 
   it('rejects selecting a model outside the account catalog', async () => {

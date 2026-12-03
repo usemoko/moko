@@ -1,0 +1,114 @@
+.dock-composer {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  max-width: var(--measure);
+  margin-inline: auto;
+}
+
+:is(.dock-composer, [data-composer-model-menu]) button[data-slot] {
+  scale: none;
+  transition-property: color, background-color, border-color;
+  transition-duration: var(--duration-fast);
+  transition-timing-function: var(--ease-out);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.dock-composer, [data-composer-model-menu]) button[data-pointer-feedback] {
+    transition-property: color, background-color, border-color, scale;
+  }
+
+  :is(.dock-composer, [data-composer-model-menu]) button[data-pointer-feedback]:active {
+    scale: 0.97;
+  }
+}
+
+.composer-suggestion-dock {
+  position: absolute;
+  z-index: 10;
+  inset-inline: clamp(4px, 2vw, 18px);
+  bottom: 100%;
+  display: flex;
+  max-height: var(--composer-dock-height, 285px);
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 1.8) calc(var(--radius) * 1.8) 0 0;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--shadow-md);
+}
+
+.composer-suggestion-list {
+  min-height: 0;
+  max-height: min(288px, 36dvh);
+  overflow: auto;
+}
+
+.composer-suggestion-list:has([role='option']) {
+  min-height: min(36px, 100%);
+}
+
+.composer-suggestion-option {
+  position: absolute;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 8px;
+  border-radius: calc(var(--radius) - 2px);
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.composer-suggestion-option[aria-selected='true'] {
+  background: color-mix(in oklab, var(--accent) 20%, var(--popover));
+}
+
+.composer-name {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  font-weight: 500;
+}
+
+.composer-name-start,
+.composer-name-end {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.composer-name-end {
+  max-width: 100%;
+  flex: none;
+}
+
+.composer-suggestion-detail {
+  min-height: 0;
+  max-height: min(144px, 20dvh);
+  padding: 4px 10px;
+  overflow: auto;
+  border-block-start: 1px solid var(--border);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.composer-suggestion-detail:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: -2px;
+}
+
+.composer-message-input {
+  max-height: min(180px, 25dvh);
+}
+
+@media (max-height: 590px) {
+  .composer-message-input {
+    max-height: min(120px, 22dvh);
+  }
+}

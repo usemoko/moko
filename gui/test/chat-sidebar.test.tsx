@@ -525,6 +525,6 @@ describe('Chat auth re-login prompt', () => {
 
     const box = screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
     expect(box.disabled).toBe(true)
-    expect(box.placeholder).toBe('Reconnect your account to continue')
+    expect(screen.getByRole('status').textContent).toBe('Reconnect your account to continue')
   })
 })

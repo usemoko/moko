@@ -32,10 +32,11 @@ describe('Composer', () => {
     expect(screen.getByLabelText('Send')).toHaveProperty('disabled', true)
   })
 
-  it('shows disabledReason as placeholder and disables the textarea', () => {
+  it('shows disabledReason as a status and disables the textarea', () => {
     render(<Composer value="" onChange={() => {}} onSubmit={() => {}} disabledReason="Sign in" />)
     const box = screen.getByLabelText('Message') as HTMLTextAreaElement
-    expect(box.placeholder).toBe('Sign in')
+    expect(screen.getByRole('status').textContent).toBe('Sign in')
+    expect(box.placeholder).toBe('Ask anything…')
     expect(box.disabled).toBe(true)
   })
 
@@ -43,7 +44,8 @@ describe('Composer', () => {
     const onStop = vi.fn()
     render(<Composer value="x" onChange={() => {}} onSubmit={() => {}} streaming onStop={onStop} />)
     fireEvent.click(screen.getByLabelText('Stop'))
-    fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Escape' })
+    const box = screen.getByRole('textbox', { name: 'Message', description: /Escape to stop/u })
+    fireEvent.keyDown(box, { key: 'Escape' })
     expect(onStop).toHaveBeenCalledTimes(2)
   })
 
@@ -142,7 +144,9 @@ describe('ModelChip', () => {
     })
     render(<ModelChip />)
     fireEvent.click(screen.getByLabelText('Model: Model One'))
-    fireEvent.click(await screen.findByText('Model Two'))
+    const option = await screen.findByRole('menuitemradio', { name: /Model Two/u })
+    expect(option.dataset.slot).toBe('button')
+    fireEvent.click(option)
     await waitFor(() =>
       expect(spy).toHaveBeenCalledWith({ provider: 'anthropic', account: 'acct-1', model: 'm2' }),
     )
