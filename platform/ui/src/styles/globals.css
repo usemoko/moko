@@ -35,6 +35,7 @@
   --destructive-foreground: oklch(1 0 0);
   --border: oklch(0.9193 0.0099 87.474);
   --input: oklch(0.9193 0.0099 87.474);
+  --input-border: var(--muted-foreground);
   --ring: oklch(0.8778 0.1383 86.192);
   --chart-1: oklch(0.8778 0.1383 86.192);
   --chart-2: oklch(0.641 0.0117 106.7247);
@@ -148,6 +149,7 @@
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
+  --color-input-border: var(--input-border);
   --color-ring: var(--ring);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);

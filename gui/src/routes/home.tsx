@@ -50,7 +50,7 @@ function HomeScreen() {
   const auth = useAgentAuthSnapshot()
   return (
     <>
-      <ScreenHeader title="Home" />
+      <ScreenHeader title="Home" focusOnEntry={auth.status === 'logged-in'} />
       <div className="flex flex-col gap-6">
         <p className="text-display">{greeting(new Date().getHours())}</p>
         {auth.reLogin.length > 0 ? <ReconnectAlert /> : undefined}

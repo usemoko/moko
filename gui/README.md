@@ -8,6 +8,10 @@ production agent dependencies and build the desktop bundle. Cross-target builds
 are not supported. The build downloads the official Node distribution and
 verifies it against the Node release checksum.
 
+On first launch, choose a provider and a sign-in method. The active prompt stays
+under the provider’s name while you search the list. Cancel to switch providers.
+If the provider list fails to load, select Retry.
+
 Use the sidebar to start a Standalone chat or create a Project. Review the
 draft goal, path, and next step before creating a Project. Use its folder
 menu to edit the plan, open Sources, or delete the Project and its chats.
