@@ -1,3 +1,4 @@
+import { getSupportedThinkingLevels } from '@earendil-works/pi-ai'
 import type { Api, Credential, Model } from '@earendil-works/pi-ai'
 import { arktypeValidator } from '@hono/arktype-validator'
 import type {
@@ -6,6 +7,7 @@ import type {
   ChatGroundingUnavailablePayload,
   ChatMessage,
   ChatRequest as ChatRequestBody,
+  ReasoningLevel,
 } from '@moko/agent-contract'
 import {
   ChatDetail,
@@ -19,7 +21,7 @@ import {
   PracticeResponse,
 } from '@moko/agent-contract'
 import type { LearningEffect, LearningStore } from '@moko/learning'
-import { selectGroundingExcerpts } from '@moko/learning/grounding'
+import { selectExplicitGroundingExcerpts, selectGroundingExcerpts } from '@moko/learning/grounding'
 import type { StoredSourcePassage } from '@moko/learning/grounding'
 import {
   buildTeachingSystemPrompt,
@@ -60,6 +62,7 @@ interface PreparedChat {
   groundingGate?: GroundingGate
   grounding?: ChatDoneGrounding
   offeredPassageIds?: ReadonlySet<string>
+  reasoning?: ReasoningLevel
 }
 
 function resolveMode(
@@ -197,6 +200,7 @@ async function resolveGrounding(input: {
   gate?: GroundingGate
   excerpts?: StoredSourcePassage[]
   grounding?: ChatDoneGrounding
+  invalidSources?: boolean
 }> {
   const { learning, session, selection, projectId, query, body, required = false } = input
   if (projectId === undefined) return {}
@@ -205,10 +209,14 @@ async function resolveGrounding(input: {
   }
 
   const passages = learning.sources.passages(projectId)
+  const sourceIds = 'text' in body ? body.sourceIds : undefined
   if (!required && (passages === undefined || passages.length === 0)) return {}
 
   const excludeIds = new Set(learning.withheldSolutionPassageIds(projectId))
-  const excerpts = selectGroundingExcerpts(passages ?? [], query, undefined, { excludeIds })
+  const excerpts = sourceIds?.length
+    ? selectExplicitGroundingExcerpts(passages ?? [], query, sourceIds, excludeIds)
+    : selectGroundingExcerpts(passages ?? [], query, undefined, { excludeIds })
+  if (excerpts === undefined) return { invalidSources: true }
   if (!required && excerpts.length === 0) return {}
 
   const accounts = await session.listAccounts()
@@ -319,6 +327,18 @@ async function resolveTurn(
   if (preparation.status === 'catalog-unavailable') {
     return c.json({ error: 'model catalog temporarily unavailable' }, 502)
   }
+  const reasoning = 'text' in body ? body.reasoning : undefined
+  if (reasoning !== undefined) {
+    const known = session.models.getModel(
+      preparation.selection.provider,
+      preparation.selection.model,
+    )
+    const levels =
+      known && preparation.model.reasoning ? getSupportedThinkingLevels(preparation.model) : []
+    if (!levels.some((level) => level !== 'off') || !levels.includes(reasoning)) {
+      return c.json({ error: 'The selected model does not support this reasoning level.' }, 400)
+    }
+  }
   const detail = learning.readChat(chatId, { forProvider: true })
   if (detail === undefined) {
     return c.json({ error: `unknown chat: ${chatId}` }, 404)
@@ -365,6 +385,16 @@ async function resolveTurn(
   const reference = 'text' in body ? body.discussion : undefined
   const projectChallenge = reference?.scope === 'project-focus'
   const generalHelp = body.grounding === 'general-help'
+  const explicitSources = 'text' in body && (body.sourceIds?.length ?? 0) > 0
+  if (explicitSources && (project === null || generalHelp || projectChallenge)) {
+    return c.json(
+      {
+        error:
+          'Project source references require a Project and cannot be combined with general help or Project discussion.',
+      },
+      400,
+    )
+  }
   const grounding =
     projectChallenge && !generalHelp
       ? {}
@@ -377,8 +407,18 @@ async function resolveTurn(
           body,
           required: sourceBackedFeedback,
         })
+  if (
+    grounding.invalidSources ||
+    (explicitSources && grounding.excerpts === undefined && grounding.gate === undefined)
+  ) {
+    return c.json(
+      { error: 'One or more Project source references are unavailable or unusable.' },
+      400,
+    )
+  }
   const omitGrounded =
     projectChallenge ||
+    explicitSources ||
     (detail.messages.some(
       (message) => message.role === 'assistant' && message.grounding?.kind === 'grounded',
     ) &&
@@ -487,6 +527,7 @@ async function resolveTurn(
     credential: preparation.credential,
     mode: modeResult.mode,
     systemPrompt,
+    ...(reasoning !== undefined ? { reasoning } : {}),
     expectedAttemptId: modeResult.expectedAttemptId,
     problemId: modeResult.problemId,
     ...(includeDiscussion && modeResult.mode === 'normal' ? { allowFocusRevise: true } : {}),
@@ -622,6 +663,7 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
                 persistCompletedTurn: prepared.persistCompletedTurn,
                 mode: prepared.mode,
                 systemPrompt: prepared.systemPrompt,
+                ...(prepared.reasoning !== undefined ? { reasoning: prepared.reasoning } : {}),
                 expectedAttemptId: prepared.expectedAttemptId,
                 problemId: prepared.problemId,
                 allowFocusRevise: prepared.allowFocusRevise,

@@ -68,12 +68,17 @@ const ChatDiscussionReference = type({
 )
 type ChatDiscussionReference = typeof ChatDiscussionReference.infer
 
+const ReasoningLevel = type("'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'")
+type ReasoningLevel = typeof ReasoningLevel.infer
+
 const ChatRequest = type({
   '+': 'reject',
   chatId: ChatId,
   text: NonBlankString,
   'grounding?': "'general-help'",
   'discussion?': ChatDiscussionReference,
+  'sourceIds?': ChatId.array(),
+  'reasoning?': ReasoningLevel,
 })
   .or({
     '+': 'reject',
@@ -186,7 +191,11 @@ const ProviderDescriptor = type({
 })
 type ProviderDescriptor = typeof ProviderDescriptor.infer
 
-const ModelOption = type({ id: 'string', name: 'string' })
+const ModelOption = type({
+  id: 'string',
+  name: 'string',
+  'reasoningLevels?': ReasoningLevel.array(),
+})
 type ModelOption = typeof ModelOption.infer
 
 const ProviderModels = type({
@@ -558,6 +567,7 @@ export {
   ProviderAccount,
   ProviderDescriptor,
   ProviderModels,
+  ReasoningLevel,
   ReLoginAccount,
   SelectionBody,
   SelectBody,

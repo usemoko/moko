@@ -202,6 +202,29 @@ function selectGroundingExcerpts(
   return packExcerpts(scored, budget, queryTokens)
 }
 
+function selectExplicitGroundingExcerpts(
+  passages: readonly StoredSourcePassage[],
+  query: string,
+  sourceIds: readonly string[],
+  excludeIds: ReadonlySet<string>,
+): StoredSourcePassage[] | undefined {
+  const ids = [...new Set(sourceIds)]
+  const budget = Math.floor(DEFAULT_GROUNDING_BUDGET / ids.length)
+  if (budget < 1) return undefined
+  const excerpts: StoredSourcePassage[] = []
+  for (const id of ids) {
+    const eligible = passages.filter(
+      (passage) =>
+        passage.sourceId === id && !excludeIds.has(passage.id) && passage.text.trim() !== '',
+    )
+    if (eligible.length === 0) return undefined
+    const matches = selectGroundingExcerpts(eligible, query, budget)
+    if (matches.length > 0) excerpts.push(...matches)
+    else excerpts.push({ ...eligible[0]!, text: eligible[0]!.text.slice(0, budget) })
+  }
+  return excerpts
+}
+
 function createGroundingStore(db: DatabaseSync): GroundingStore {
   const projectExists = (projectId: string): boolean =>
     db.prepare('SELECT 1 FROM projects WHERE id = ?').get(projectId) !== undefined
@@ -230,5 +253,10 @@ function createGroundingStore(db: DatabaseSync): GroundingStore {
   }
 }
 
-export { createGroundingStore, migrateGrounding, selectGroundingExcerpts }
+export {
+  createGroundingStore,
+  migrateGrounding,
+  selectExplicitGroundingExcerpts,
+  selectGroundingExcerpts,
+}
 export type { GroundingStore, StoredSourcePassage }

@@ -30,6 +30,7 @@ export interface TurnActions {
   setGroundingPrompt: (value: GroundingPrompt | undefined) => void
   setPendingTurn: (value: ChatRequest | undefined) => void
   setDraft: (value: string) => void
+  setSourceIds: (value: string[]) => void
   setDiscussion: (value: ChatDiscussionReference | undefined) => void
   setPractice: Dispatch<SetStateAction<PracticeProblem | null>>
   loadPractice: (chatId: string, generation: number) => Promise<PracticeProblem | null | undefined>
@@ -72,6 +73,7 @@ function beginTurn({ refs, actions, body, optimisticText }: TurnState): void {
     return
   }
   actions.setDraft('')
+  actions.setSourceIds([])
   actions.setDiscussion(undefined)
   const optimisticUser: ChatMessage = { role: 'user', text: optimisticText, createdAt: Date.now() }
   actions.setSelected((prev) =>
@@ -89,6 +91,7 @@ function rollBack({ actions, body, optimisticText }: TurnState): void {
     prev?.chat.id === body.chatId ? { ...prev, messages: dropTrailingUser(prev.messages) } : prev,
   )
   actions.setDraft(optimisticText)
+  actions.setSourceIds('sourceIds' in body ? (body.sourceIds ?? []) : [])
   actions.setDiscussion('discussion' in body ? body.discussion : undefined)
 }
 

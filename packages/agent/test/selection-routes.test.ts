@@ -88,7 +88,7 @@ describe('GET /auth/models picker catalog', () => {
     const [entry] = providers
     expect(entry?.provider).toBe('anthropic')
     expect(entry?.models.length).toBeGreaterThan(0)
-    expect(entry?.models[0]).toEqual({ id: expect.any(String), name: expect.any(String) })
+    expect(entry?.models[0]).toMatchObject({ id: expect.any(String), name: expect.any(String) })
   })
 
   it('drops a provider’s models when its last account is removed', async () => {

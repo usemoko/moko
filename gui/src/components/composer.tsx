@@ -1,8 +1,28 @@
 import { Button } from '@moko/ui/components/button'
+import { Input } from '@moko/ui/components/input'
+import { Spinner } from '@moko/ui/components/spinner'
 import { Textarea } from '@moko/ui/components/textarea'
-import { ArrowUp, Square, X } from 'lucide-react'
+import { ArrowUp, Paperclip, Plus, Square, X } from 'lucide-react'
 import { useRef } from 'react'
-import type { KeyboardEvent, ReactNode, SyntheticEvent } from 'react'
+import type { ReactNode, SyntheticEvent } from 'react'
+
+import { ComposerName } from './composer/composer-name'
+import { studySkills, suggestionLabels } from './composer/composer-suggestions'
+import type { ComposerCommand, ComposerSuggestion } from './composer/composer-suggestions'
+import { SuggestionList } from './composer/suggestion-list'
+import { useDockHeight, useSuggestions } from './composer/use-suggestions'
+import { textFileAccept, useTextFiles } from './composer/use-text-files'
+
+import './composer/composer.css'
+
+export interface ComposerSources {
+  items: { id: string; name: string; description: string }[]
+  selected: string[]
+  change: (ids: string[]) => void
+  add: () => void
+  busy: boolean
+  status?: { message: string; retry?: () => void }
+}
 
 export interface ComposerProps {
   value: string
@@ -13,11 +33,12 @@ export interface ComposerProps {
   streaming?: boolean
   onStop?: () => void
   attachment?: { label: string; text: string; onRemove: () => void }
+  commands?: ComposerCommand[]
+  sources?: ComposerSources
+  textFiles?: boolean
   footerStart?: ReactNode
   footerEnd?: ReactNode
 }
-
-const MAX_HEIGHT = 240
 
 function AttachmentRow({ attachment }: { attachment: NonNullable<ComposerProps['attachment']> }) {
   const handleRemove = (): void => attachment.onRemove()
@@ -52,88 +73,271 @@ function ActionButton({
   const handleStop = (): void => onStop?.()
   if (streaming) {
     return (
-      <Button type="button" size="icon-sm" aria-label="Stop" onClick={handleStop}>
-        <Square size={16} strokeWidth={1.5} aria-hidden="true" />
+      <Button
+        type="button"
+        size="icon-lg"
+        className="rounded-full"
+        aria-label="Stop"
+        onClick={handleStop}
+      >
+        <Square className="size-3.5 fill-current" aria-hidden="true" />
       </Button>
     )
   }
   return (
-    <Button type="submit" size="icon-sm" aria-label="Send" disabled={!canSend}>
-      <ArrowUp size={16} strokeWidth={1.5} aria-hidden="true" />
+    <Button
+      type="submit"
+      size="icon-lg"
+      className="rounded-full disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
+      aria-label="Send"
+      disabled={!canSend}
+    >
+      <ArrowUp className="size-5" strokeWidth={2} aria-hidden="true" />
     </Button>
   )
 }
 
-function useAutoGrow(onChange: (value: string) => void) {
-  const ref = useRef<HTMLTextAreaElement>(null)
-  const handleChange = (event: { target: { value: string } }): void => {
-    const el = ref.current
-    if (el) {
-      el.style.height = 'auto'
-      el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT)}px`
-    }
-    onChange(event.target.value)
-  }
-  return { ref, handleChange }
-}
-
-function MessageInput({ props, submit }: { props: ComposerProps; submit: () => void }) {
-  const { ref, handleChange } = useAutoGrow(props.onChange)
-  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (event.nativeEvent.isComposing) {
-      return
-    }
-    if (event.key === 'Enter' && !event.shiftKey) {
-      event.preventDefault()
-      submit()
-    } else if (event.key === 'Escape' && props.streaming) {
-      props.onStop?.()
-    }
-  }
+function SourceAttachments({ items, selected, change }: ComposerSources) {
+  if (!selected.length) return null
   return (
-    <Textarea
-      ref={ref}
-      aria-label="Message"
-      rows={1}
-      value={props.value}
-      disabled={Boolean(props.disabledReason)}
-      placeholder={props.disabledReason || props.placeholder || 'Type a message…'}
-      className="min-h-0 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0"
-      onChange={handleChange}
-      onKeyDown={handleKeyDown}
-    />
+    <ul
+      className="flex max-h-14 flex-wrap gap-1 overflow-auto sm:max-h-20"
+      aria-label="Project sources"
+    >
+      {selected.map((id) => {
+        const name = items.find((source) => source.id === id)?.name ?? 'Project source'
+        return (
+          <li
+            key={id}
+            className="flex min-w-0 max-w-full items-center gap-1 rounded-md border bg-secondary ps-2 pe-0.5 text-xs"
+          >
+            <Paperclip size={13} className="shrink-0" aria-hidden="true" />
+            <ComposerName name={name} />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label={`Remove ${name}`}
+              onClick={() => change(selected.filter((sourceId) => sourceId !== id))}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
-export function Composer(props: ComposerProps) {
-  const { value, onSubmit, streaming = false } = props
-  const canSend = !props.disabledReason && value.trim() !== ''
+function AttachButton({
+  sources,
+  attachText,
+  disabled,
+  busy,
+}: {
+  sources: ComposerSources | undefined
+  attachText?: () => void
+  disabled: boolean
+  busy: boolean
+}) {
+  const attach = sources?.add ?? attachText
+  if (!attach) return null
+  const actionLabel = sources ? 'Add a Project source' : 'Insert text from files'
+  const label = busy ? 'Reading text files…' : actionLabel
+  return (
+    <Button
+      type="button"
+      size="icon-lg"
+      variant="ghost"
+      className="rounded-full"
+      aria-label={label}
+      aria-busy={busy}
+      title={label}
+      disabled={disabled || busy}
+      onClick={attach}
+    >
+      {busy ? (
+        <Spinner aria-hidden="true" className="motion-reduce:animate-none" />
+      ) : (
+        <Plus className="size-5" strokeWidth={1.5} aria-hidden="true" />
+      )}
+    </Button>
+  )
+}
 
+function FeedbackTarget({
+  children,
+  container,
+}: {
+  children: ReactNode
+  container: React.RefObject<HTMLDivElement | null>
+}) {
+  return (
+    <div
+      ref={container}
+      className="dock-composer"
+      onPointerDownCapture={(event) => {
+        if (event.isPrimary && event.button === 0 && event.target instanceof Element) {
+          event.target.closest('button[data-slot]')?.setAttribute('data-pointer-feedback', '')
+        }
+      }}
+      onKeyDownCapture={(event) => {
+        if (event.target instanceof Element) {
+          event.target.closest('button[data-slot]')?.removeAttribute('data-pointer-feedback')
+        }
+      }}
+    >
+      {children}
+    </div>
+  )
+}
+
+function useComposer(props: ComposerProps) {
+  const { value, onChange, sources, streaming = false } = props
+  const files = useTextFiles((text) =>
+    onChange(value.trimEnd() ? `${value.trimEnd()}\n\n${text}` : text),
+  )
+  const disabled = Boolean(props.disabledReason)
+  const canSend = !disabled && !files.busy && value.trim() !== ''
   const submit = (): void => {
-    if (canSend && !streaming) {
-      onSubmit(value.trim())
-    }
+    if (canSend && !streaming) props.onSubmit(value.trim())
   }
-
+  const suggestions = useSuggestions({
+    value,
+    enabled: !disabled,
+    items: {
+      '@': sources?.items
+        .filter(({ id }) => !sources.selected.includes(id))
+        .map((source): ComposerSuggestion => ({ kind: 'source', ...source })),
+      $: studySkills,
+      '/': props.commands?.map((command): ComposerSuggestion => ({
+        kind: 'command',
+        id: command.name,
+        name: `/${command.name}`,
+        description: command.description,
+        run: command.run,
+      })),
+    },
+    onChange,
+    onSubmit: submit,
+    onStop: streaming ? props.onStop : undefined,
+    onSource: (id) => sources?.change([...sources.selected, id]),
+  })
+  const wrapper = useRef<HTMLDivElement>(null)
+  useDockHeight(wrapper, Boolean(suggestions.menu))
+  const fileInput = useRef<HTMLInputElement>(null)
   const handleSubmit = (event: SyntheticEvent): void => {
     event.preventDefault()
     submit()
   }
+  return { files, disabled, canSend, suggestions, wrapper, fileInput, handleSubmit }
+}
+
+export function Composer(props: ComposerProps) {
+  const { value, sources, streaming = false } = props
+  const { files, disabled, canSend, suggestions, wrapper, fileInput, handleSubmit } =
+    useComposer(props)
+  const { menu } = suggestions
+  const helpId = `${suggestions.id}-help`
+  const enterAction = menu ? 'dismiss results' : 'send'
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="flex flex-col gap-2 rounded-2xl border border-input bg-card p-2 focus-within:ring-2 focus-within:ring-ring/50"
-    >
-      {props.attachment && <AttachmentRow attachment={props.attachment} />}
-      <MessageInput props={props} submit={submit} />
-      <div className="flex items-center gap-2">
-        {props.footerStart}
-        <div className="flex-1" />
-        {props.footerEnd}
-        {!streaming && <span className="text-meta">Enter to send</span>}
-        <ActionButton streaming={streaming} canSend={canSend} onStop={props.onStop} />
-      </div>
-    </form>
+    <FeedbackTarget container={wrapper}>
+      <form
+        ref={suggestions.form}
+        onSubmit={handleSubmit}
+        onBlur={suggestions.blur}
+        className="grid grid-cols-[minmax(0,1fr)] gap-1 rounded-2xl border border-border bg-card p-2 shadow-sm focus-within:border-muted-foreground/60"
+      >
+        {props.attachment && <AttachmentRow attachment={props.attachment} />}
+        {sources && <SourceAttachments {...sources} />}
+        {files.error && (
+          <p role="alert" className="px-2 text-ui text-destructive">
+            {files.error}
+          </p>
+        )}
+        {props.disabledReason && (
+          <output className="block px-2 pt-1 text-ui text-muted-foreground">
+            {props.disabledReason}
+          </output>
+        )}
+        <Textarea
+          ref={suggestions.input}
+          aria-label="Message"
+          aria-describedby={disabled ? undefined : helpId}
+          aria-autocomplete="list"
+          aria-controls={menu ? suggestions.id : undefined}
+          aria-activedescendant={suggestions.option}
+          rows={2}
+          value={value}
+          disabled={disabled}
+          placeholder={props.placeholder ?? 'Ask anything…'}
+          className="composer-message-input min-h-14 resize-none border-0 bg-transparent px-2 text-base shadow-none focus-visible:ring-0 disabled:bg-transparent md:text-base dark:bg-transparent dark:disabled:bg-transparent"
+          onFocus={suggestions.focus}
+          onSelect={(event) => suggestions.updateSelection(event.currentTarget)}
+          onChange={(event) => suggestions.updateValue(event.currentTarget)}
+          onKeyDown={suggestions.handleKeyDown}
+        />
+        <div className="flex min-w-0 items-center gap-1.5">
+          {props.textFiles && (
+            <Input
+              ref={fileInput}
+              type="file"
+              accept={textFileAccept}
+              multiple
+              hidden
+              onChange={(event) => {
+                void files.read(Array.from(event.currentTarget.files ?? []))
+                event.currentTarget.value = ''
+              }}
+            />
+          )}
+          <AttachButton
+            sources={sources}
+            attachText={props.textFiles ? () => fileInput.current?.click() : undefined}
+            disabled={disabled || Boolean(sources?.busy)}
+            busy={files.busy}
+          />
+          {props.footerStart}
+          <div className="min-w-0 flex-1" />
+          {props.footerEnd}
+          <ActionButton streaming={streaming} canSend={canSend} onStop={props.onStop} />
+        </div>
+      </form>
+      <p id={helpId} className="sr-only">
+        {streaming && !menu
+          ? 'Escape to stop.'
+          : `Enter to ${suggestions.option ? 'select' : enterAction}.`}
+        {suggestions.option && ' Tab for details.'} Shift+Enter for a new line.
+        {sources && ' Type @ for sources.'} Type $ for skills.
+        {props.commands?.length ? ' Type / for commands.' : undefined}
+      </p>
+      {menu && (
+        <div
+          ref={suggestions.dock}
+          className="composer-suggestion-dock"
+          onBlur={suggestions.blur}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              suggestions.dismiss()
+            }
+          }}
+        >
+          <SuggestionList
+            key={suggestions.key}
+            id={suggestions.id}
+            label={suggestionLabels[menu.kind]}
+            status={menu.kind === '@' ? sources?.status : undefined}
+            items={suggestions.matches}
+            index={suggestions.index}
+            reveal={suggestions.reveal}
+            detailsButton={suggestions.detailsButton}
+            onHighlight={suggestions.onHighlight}
+            onChoose={suggestions.choose}
+          />
+        </div>
+      )}
+    </FeedbackTarget>
   )
 }

@@ -6,6 +6,7 @@ import { renderApp } from './render-app'
 
 const CHAT_A = '550e8400-e29b-41d4-a716-446655440000'
 const PROJECT_A = '660e8400-e29b-41d4-a716-446655440010'
+const SOURCE_A = '770e8400-e29b-41d4-a716-446655440020'
 const CREATED_AT = 1_700_000_000_000
 
 const PROJECT = {
@@ -31,6 +32,8 @@ function json(data: unknown, status = 200): Response {
 
 function install(options: { chats: boolean; projects: boolean }) {
   const posts: string[] = []
+  const turns: unknown[] = []
+  let createdInProject = false
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -47,7 +50,11 @@ function install(options: { chats: boolean; projects: boolean }) {
         })
       }
       if (path === '/auth/providers') return json({ providers: [] })
-      if (path === '/auth/models') return json({ providers: [] })
+      if (path === '/auth/models') {
+        return json({
+          providers: [{ provider: 'anthropic', models: [{ id: 'm', name: 'Claude' }] }],
+        })
+      }
       if (path === '/projects' && method === 'GET') {
         return json({ projects: options.projects ? [PROJECT] : [] })
       }
@@ -59,12 +66,43 @@ function install(options: { chats: boolean; projects: boolean }) {
       }
       if (method === 'POST' && path.endsWith('/chats')) {
         posts.push(path)
-        return json({ id: CHAT_A, title: '', createdAt: CREATED_AT }, 201)
+        createdInProject = path.startsWith('/projects/')
+        return json(
+          {
+            id: CHAT_A,
+            title: '',
+            createdAt: CREATED_AT,
+            ...(createdInProject ? { projectId: PROJECT_A } : {}),
+          },
+          201,
+        )
+      }
+      if (path === `/chats/${CHAT_A}`) {
+        return json({
+          chat: {
+            id: CHAT_A,
+            title: '',
+            createdAt: CREATED_AT,
+            ...(createdInProject ? { projectId: PROJECT_A } : {}),
+          },
+          messages: [],
+        })
+      }
+      if (path === `/chats/${CHAT_A}/practice`) return json({ problem: null })
+      if (path === `/projects/${PROJECT_A}/sources`) {
+        return json({ sources: [{ id: SOURCE_A, name: 'Révision Notes.pdf', kind: 'pdf' }] })
+      }
+      if (path === '/chat' && method === 'POST') {
+        turns.push(JSON.parse(String(init?.body)))
+        return new Response(
+          'event: done\ndata: {"text":"Got it.","provider":"anthropic","account":"a","model":"m"}\n\n',
+          { headers: { 'Content-Type': 'text/event-stream' } },
+        )
       }
       return json({ error: 'unhandled' }, 404)
     }),
   )
-  return { posts }
+  return { posts, turns }
 }
 
 afterEach(() => {
@@ -116,5 +154,25 @@ describe('home screen', () => {
     fireEvent.change(box, { target: { value: 'hello' } })
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     await waitFor(() => expect(stub.posts).toContain(`/projects/${PROJECT_A}/chats`))
+  })
+
+  it('sends the new chat draft and selected Project source without putting them in the URL', async () => {
+    const stub = install({ chats: false, projects: true })
+    const { router } = renderApp('/')
+    await refreshAgentAuth()
+    fireEvent.click(await screen.findByRole('button', { name: 'Standalone' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: PROJECT.title }))
+    const box = screen.getByRole('textbox', { name: 'Message' })
+    fireEvent.focus(box)
+    fireEvent.change(box, { target: { value: 'Summarize @"re\u0301vision' } })
+    const option = await screen.findByRole('option', { name: /Révision Notes/u })
+    expect(option.dataset.slot).toBe('button')
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(screen.getByRole('button', { name: 'Remove Révision Notes.pdf' })).toBeTruthy()
+    fireEvent.keyDown(box, { key: 'Enter' })
+    await waitFor(() =>
+      expect(stub.turns).toEqual([{ chatId: CHAT_A, text: 'Summarize', sourceIds: [SOURCE_A] }]),
+    )
+    expect(router.state.location.search).toEqual({})
   })
 })

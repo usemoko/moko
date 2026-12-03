@@ -12,6 +12,7 @@ export function useChatState() {
   const [turnError, setTurnError] = useState<string | undefined>(undefined)
   const [crudError, setCrudError] = useState<string | undefined>(undefined)
   const [draft, setDraft] = useState('')
+  const [sourceIds, setSourceIds] = useState<string[]>([])
   const [practice, setPractice] = useState<PracticeProblem | null>(null)
   const [practiceBusy, setPracticeBusy] = useState(false)
   const [practiceLoadError, setPracticeLoadError] = useState<string | undefined>(undefined)
@@ -38,6 +39,8 @@ export function useChatState() {
     setCrudError,
     draft,
     setDraft,
+    sourceIds,
+    setSourceIds,
     practice,
     setPractice,
     practiceBusy,

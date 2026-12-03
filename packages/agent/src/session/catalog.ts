@@ -1,3 +1,4 @@
+import { getSupportedThinkingLevels } from '@earendil-works/pi-ai'
 import type { Api, Credential, Model } from '@earendil-works/pi-ai'
 import { credentialAccountKey } from '@moko/agent-auth'
 import type { StoredAuthCredential } from '@moko/agent-auth'
@@ -26,6 +27,15 @@ function modelDisplayName(ctx: SessionContext, id: string): string {
   return ctx.models.getModel(OPENAI, id)?.name ?? id
 }
 
+function modelOption(model: Model<Api>): ModelOption {
+  const levels = getSupportedThinkingLevels(model)
+  return {
+    id: model.id,
+    name: model.name,
+    ...(levels.some((level) => level !== 'off') ? { reasoningLevels: levels } : {}),
+  }
+}
+
 function parseOfficialModels(ctx: SessionContext, body: unknown): ModelOption[] {
   const parsed = OfficialModelsResponse(body)
   if (parsed instanceof type.errors) {
@@ -39,7 +49,8 @@ function parseOfficialModels(ctx: SessionContext, body: unknown): ModelOption[] 
       continue
     }
     seen.add(id)
-    models.push({ id, name: modelDisplayName(ctx, id) })
+    const known = ctx.models.getModel(OPENAI, id)
+    models.push(known ? modelOption(known) : { id, name: id })
   }
   return models
 }
@@ -116,7 +127,7 @@ async function modelsForAccount(
   if (isSiwcRow(row)) {
     return fetchSiwcModels(ctx, row)
   }
-  return ctx.models.getModels(row.provider).map((model) => ({ id: model.id, name: model.name }))
+  return ctx.models.getModels(row.provider).map(modelOption)
 }
 
 function defaultModelId(
@@ -137,14 +148,14 @@ async function staticCatalogEntry(
   if (provider === OPENAI) {
     return {
       provider,
-      models: ctx.models.getModels(OPENAI).map((model) => ({ id: model.id, name: model.name })),
+      models: ctx.models.getModels(OPENAI).map(modelOption),
     }
   }
   await ctx.slot.modify(provider, () => Promise.resolve(row.credential as Credential))
   const models = await ctx.models.getAvailable(provider)
   return {
     provider,
-    models: models.map((model) => ({ id: model.id, name: model.name })),
+    models: models.map(modelOption),
   }
 }
 

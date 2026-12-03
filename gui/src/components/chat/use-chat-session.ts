@@ -1,11 +1,12 @@
+import type { ReasoningLevel } from '@moko/agent-contract'
 import { useNavigate } from '@tanstack/react-router'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 
 import { getAgentAuthState } from '../../lib/agent-auth'
 import { applyPracticeAction, getChat, getPractice } from '../../lib/chat'
 import type { ChatRequest, PracticeAction, PracticeProblem } from '../../lib/chat'
 import { useAppNavigation } from '../../lib/navigation'
-import type { ChatStart } from '../../lib/navigation'
+import type { ChatStart, ComposerStart } from '../../lib/navigation'
 import { useWorkspace } from '../../lib/workspace'
 import { useAgentAuthSnapshot } from '../use-agent-auth/snapshot'
 import { isSelectedAccount, needsFeedback, runGroundingConfirm } from './grounding'
@@ -68,6 +69,7 @@ function useChatLoader(
 ) {
   const { setSelected, setLoading, setCrudError, setPractice, setPracticeLoadError } = state
   const { setDraft, setTurnError, setPendingTurn, setGroundingPrompt } = state
+  const { setSourceIds } = state
   const { setDiscussion } = useWorkspace()
   const previousChatId = useRef<string | undefined>(undefined)
   useEffect(() => {
@@ -81,6 +83,7 @@ function useChatLoader(
     setPractice(null)
     setPracticeLoadError(undefined)
     setDraft('')
+    setSourceIds([])
     setTurnError(undefined)
     setPendingTurn(undefined)
     setGroundingPrompt(undefined)
@@ -119,7 +122,7 @@ function useTurnActions(
 ): TurnActions {
   const workspace = useWorkspace()
   const { setSelected, setStreaming, setStreamText, appendStreamText, setTurnError } = state
-  const { setGroundingPrompt, setPendingTurn, setDraft, setPractice } = state
+  const { setGroundingPrompt, setPendingTurn, setDraft, setSourceIds, setPractice } = state
   const { setDiscussion, reload } = workspace
   return useMemo(
     () => ({
@@ -131,6 +134,7 @@ function useTurnActions(
       setGroundingPrompt,
       setPendingTurn,
       setDraft,
+      setSourceIds,
       setDiscussion,
       setPractice,
       loadPractice,
@@ -146,6 +150,7 @@ function useTurnActions(
       setGroundingPrompt,
       setPendingTurn,
       setDraft,
+      setSourceIds,
       setDiscussion,
       setPractice,
       loadPractice,
@@ -159,9 +164,10 @@ interface SessionArgs {
   chatId: string
   projectId?: string
   search: ChatStart & { message?: string }
+  composerStart?: ComposerStart
 }
 
-export function useChatSession({ chatId, projectId, search }: SessionArgs) {
+export function useChatSession({ chatId, projectId, search, composerStart }: SessionArgs) {
   const auth = useAgentAuthSnapshot()
   const workspace = useWorkspace()
   const navigation = useAppNavigation()
@@ -196,40 +202,60 @@ export function useChatSession({ chatId, projectId, search }: SessionArgs) {
     [refs, actions],
   )
 
-  const [startedFromSearch, setStartedFromSearch] = useState(false)
+  const startedChat = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (startedFromSearch || selected === undefined || loading || !canUseProvider) {
+    if (
+      startedChat.current === chatId ||
+      selected?.chat.id !== chatId ||
+      loading ||
+      !canUseProvider
+    ) {
       return
     }
-    const body = bodyFromSearch(chatId, search, practice)
+    const body =
+      composerStart?.chatId === chatId
+        ? {
+            chatId,
+            text: composerStart.text,
+            ...(composerStart.sourceIds.length ? { sourceIds: composerStart.sourceIds } : {}),
+            ...(composerStart.reasoning ? { reasoning: composerStart.reasoning } : {}),
+          }
+        : bodyFromSearch(chatId, search, practice)
     if (body === undefined) {
       return
     }
-    setStartedFromSearch(true)
-    void navigate({ search: {}, replace: true } as never)
+    startedChat.current = chatId
+    void navigate({ search: {}, state: { composerStart: undefined }, replace: true } as never)
     startTurn(body, bumpGeneration())
   }, [
     bumpGeneration,
     canUseProvider,
     chatId,
+    composerStart,
     loading,
     navigate,
     practice,
     search,
     selected,
     startTurn,
-    startedFromSearch,
   ])
 
   const sendMessage = useCallback(
-    (text: string) => {
+    (text: string, reasoning?: ReasoningLevel) => {
       if (busy || confirming || !canUseProvider) {
         return
       }
       state.setCrudError(undefined)
       const discussion = workspace.discussion
+      const sourceIds = discussion?.scope === 'project-focus' ? [] : state.sourceIds
       startTurn(
-        { chatId, text, ...(discussion === undefined ? {} : { discussion }) },
+        {
+          chatId,
+          text,
+          ...(discussion === undefined ? {} : { discussion }),
+          ...(sourceIds.length ? { sourceIds } : {}),
+          ...(reasoning ? { reasoning } : {}),
+        },
         bumpGeneration(),
       )
     },
@@ -292,10 +318,9 @@ export function useChatSession({ chatId, projectId, search }: SessionArgs) {
       return
     }
     state.setCrudError(undefined)
-    startTurn(
-      { ...groundingPrompt.body, grounding: 'general-help' } as ChatRequest,
-      bumpGeneration(),
-    )
+    const body = { ...groundingPrompt.body, grounding: 'general-help' as const }
+    if ('sourceIds' in body) delete body.sourceIds
+    startTurn(body, bumpGeneration())
   }, [
     bumpGeneration,
     busy,

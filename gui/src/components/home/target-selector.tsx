@@ -22,8 +22,10 @@ export function TargetSelector({
   const handleStandalone = (): void => onSelect(undefined)
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="sm" />}>
-        {current ? `In ${current.title}` : 'Standalone'}
+      <DropdownMenuTrigger
+        render={<Button variant="ghost" size="sm" className="min-w-0 max-w-[45%]" />}
+      >
+        <span className="truncate">{current ? `In ${current.title}` : 'Standalone'}</span>
         <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">

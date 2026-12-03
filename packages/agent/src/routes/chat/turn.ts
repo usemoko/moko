@@ -1,7 +1,12 @@
 import { Agent } from '@earendil-works/pi-agent-core'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { Api, Credential, Message, Model } from '@earendil-works/pi-ai'
-import type { ChatDoneGrounding, ChatDonePayload, ChatMessage } from '@moko/agent-contract'
+import type {
+  ChatDoneGrounding,
+  ChatDonePayload,
+  ChatMessage,
+  ReasoningLevel,
+} from '@moko/agent-contract'
 import {
   ChatDeltaPayload,
   ChatDonePayload as ChatDoneSchema,
@@ -43,6 +48,7 @@ interface TurnContext {
   allowFocusRevise?: boolean
   grounding?: ChatDoneGrounding
   offeredPassageIds?: ReadonlySet<string>
+  reasoning?: ReasoningLevel
 }
 
 type TurnResult =
@@ -283,6 +289,7 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
       model: ctx.model,
       systemPrompt: ctx.systemPrompt,
       tools: toolsForMode(run),
+      ...(ctx.reasoning !== undefined ? { thinkingLevel: ctx.reasoning } : {}),
     },
     streamFn: (model, context, options) => {
       if (lockFurtherProviderCalls && providerCalls >= 1) {

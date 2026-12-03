@@ -1,5 +1,5 @@
 import { Button } from '@moko/ui/components/button'
-import { createRoute, useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { createRoute, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 
 import { ChatFooter } from '../components/chat/chat-footer'
@@ -9,7 +9,7 @@ import { ContextPanel } from '../components/context-panel'
 import { ConversationView } from '../components/conversation-view'
 import type { CitedSource } from '../components/conversation-view'
 import { ShellSlot } from '../components/shell-slots'
-import { useAppNavigation } from '../lib/navigation'
+import { readComposerStart, useAppNavigation } from '../lib/navigation'
 import type { ChatStart } from '../lib/navigation'
 import { Route as appRoute } from './app-layout'
 
@@ -77,11 +77,13 @@ function useProjectRedirect(
 function ChatScreen() {
   const params = useParams({ strict: false })
   const search = useSearch({ strict: false }) as ChatStart
+  const composerStart = useLocation({ select: (location) => readComposerStart(location.state) })
   const chatId = params.chatId ?? ''
   const session = useChatSession({
     chatId,
     ...(params.projectId === undefined ? {} : { projectId: params.projectId }),
     search,
+    composerStart,
   })
   const [source, setSource] = useState<CitedSource | undefined>(undefined)
   const { state } = session
