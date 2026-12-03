@@ -48,6 +48,16 @@ catalog:
   recharts: 3.8.0
   shiki: ^4.6.0
   node-html-parser: ^9.0.7
+  '@tailwindcss/typography': ^0.5.20
+  dompurify: ^3.5.1
+  katex: ^0.19.1
+  mermaid: ^12.4.1
+  react-markdown: ^10.1.0
+  rehype-katex: ^7.0.1
+  rehype-raw: ^7.0.0
+  rehype-sanitize: ^6.0.0
+  remark-gfm: ^4.0.1
+  remark-math: ^6.0.0
 
 overrides:
   vite@*: npm:@voidzero-dev/vite-plus-core@1.6.0
@@ -78,6 +88,7 @@ minimumReleaseAgeExclude:
   - '@voidzero-dev/vite-plus-win32-x64-msvc@1.6.0'
   - vite-plus@1.6.0
   - '@hono/node-server@2.1.7'
+  - dompurify@3.5.1
 
 permissions:
   '@google/genai':
