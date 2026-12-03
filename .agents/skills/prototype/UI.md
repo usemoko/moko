@@ -1,112 +1,37 @@
 # UI Prototype
 
-Generate **several radically different UI variations** on a single route, switchable from a floating bottom bar. The user flips between variants in the browser, picks one (or steals bits from each), then throws the rest away.
+Build several genuinely different answers to the same UI question. The user tries each at full size, then chooses a direction, combines pieces, or asks for another round.
 
-If the question is about logic/state rather than what something looks like, this is the wrong branch. Use [LOGIC.md](LOGIC.md).
+## 1. Scope and choose directions
 
-## When this is the right shape
+Write a one-sentence brief: what you're comparing, where it lives, and what it must do. Keep it to one surface or one coherent flow. Inspect the project's stack, tokens, components, and the UI around the target. Reuse the project's design system and realistic content; give every direction the same job and comparable data.
 
-- "What should this page look like?"
-- "I want to see a few options for this dashboard before committing."
-- "Try a different layout for the settings screen."
-- Any time the user would otherwise spend a day picking between three vague mockups in their head.
+Default to **three variants**; respect an explicit count from two to five. Name each direction and the axis it explores: layout, hierarchy, density, interaction model, or motion. Each should be a plausible answer on its own. If two differ only in color or copy, replace one.
 
-## Two sub-shapes: strongly prefer sub-shape A
+## 2. Build the preview
 
-A UI prototype is much easier to judge when it's **butting up against the rest of the app**: real header, real sidebar, real data, real density. A throwaway route on its own is a vacuum: every variant looks fine in isolation. Default to sub-shape A whenever there's a plausible existing page to host the variants. Only reach for sub-shape B if the prototype genuinely has no nearby home.
+Choose where to mount it:
 
-### Sub-shape A: adjustment to an existing page (preferred)
+- **Isolated route (default):** Add a development-only throwaway route using the project's routing conventions, e.g. `/prototypes/<slug>`. Reuse the project's shell or representative neighbors so the UI can be judged at real density and scale. Keep prototype files separate from production imports.
+- **In place:** Use an existing route when the user asks to compare there or when its live shell, data, or surrounding interaction is essential to the decision. Keep the normal route, loaders, and auth; swap only the previewed subtree. Require both development mode and explicit opt-in (e.g. `?prototype=<slug>&v=2`). With no opt-in or in production, render the normal page with no picker or prototype keyboard listeners.
+- **Standalone:** If there's no runnable app to host the preview, build one self-contained HTML file with inline CSS and JS.
 
-The route already exists. Variants are rendered **on the same route**, gated by a `?variant=` URL search param. The existing data fetching, params, and auth all stay. Only the rendering swaps. This is the default; pick it unless there's a specific reason not to.
+Render one variant at a time at its intended size. Make the interactions needed for the comparison work end to end with realistic copy and in-memory fixtures or stubs for writes. Reuse shared primitives without forcing the variants into the same layout. For UI craft, consult [Design Engineering](../emil-design-eng/SKILL.md) if available. When motion serves the brief, use responsive timing, appropriate origins, and reduced-motion behavior in each variant.
 
-If the prototype is for something that doesn't yet have a page but _would naturally live inside one_ (a new section of the dashboard, a new card on the settings screen, a new step in an existing flow), it's still sub-shape A. Mount the variants inside the host page.
+## 3. Add the picker
 
-### Sub-shape B: a new page (last resort)
+Use [Emil's picker](PICKER.md) as the spec for appearance and behavior, and adapt its wiring to the app's router. Keep the picker separate from the previewed UI. Switching is instant, selection is shareable and reload-stable via `?v=2`, and the picker provides click, number, and arrow controls plus replay when there is motion worth replaying. Preserve unrelated URL parameters.
 
-Only use this when the thing being prototyped genuinely has no existing page to live inside (e.g. an entirely new top-level surface, or a flow that can't be embedded anywhere sensible).
+## 4. Verify and hand it over
 
-Create a **throwaway route** following whatever routing convention the project already uses. Don't invent a new top-level structure. Name it so it's obviously a prototype (e.g. include the word `prototype` in the path or filename). Same `?variant=` pattern.
+Run the preview. Try every variant and its interactions; check the picker controls, reload a selected variant, and check the console. For app previews, verify production doesn't expose the preview; for an in-place preview, also verify the route without opt-in. If browser tooling is available, capture a screenshot of each variant.
 
-Before committing to sub-shape B, sanity-check: is there really no existing page this could be embedded in? An empty route hides design problems that a populated one would expose.
+Give the user the live URL or file path, the run command if needed, and the picker shortcuts. Use a short comparison with one row per variant: number, name, what it explores, when it fits, and what it costs. Stop here for the user's choice.
 
-In both sub-shapes the floating bottom bar is identical.
+## 5. Iterate or promote
 
-## Process
+- **`riff <variant>`**: Reuse the preview and picker; generate fresh directions around the named variant.
+- **`keep <variant>`**: Integrate the chosen direction (or requested combination) into the real surface using production conventions. Run the relevant project checks. Capture the decision and prototype per [SKILL.md](SKILL.md), then remove the throwaway route or in-place gate, variants, and picker.
+- **`keep <variant>, leave the picker`**: Promote the selected direction and retain the development-only preview.
 
-### 1. State the question and pick N
-
-Default to **3 variants**. More than 5 stops being radically different and starts being noise, so cap there.
-
-Write down the plan in one line, in the prototype's location or a top-of-file comment:
-
-> "Three variants of the settings page, switchable via `?variant=`, on the existing `/settings` route."
-
-This works whether the user is here to push back or not.
-
-### 2. Generate radically different variants
-
-Draft each variant. Hold each one to:
-
-- The page's purpose and the data it has access to.
-- The project's component library / styling system (TailwindCSS, shadcn, MUI, plain CSS, whatever).
-- A clear exported component name, e.g. `VariantA`, `VariantB`, `VariantC`.
-
-Variants must be **structurally different**: different layout, different information hierarchy, different primary affordance, not just different colours. Three slightly-tweaked card grids isn't a UI prototype, it's wallpaper. If two drafts come out too similar, redo one with explicit "do not use a card grid" guidance.
-
-### 3. Wire them together
-
-Create a single switcher component on the route:
-
-```tsx
-// pseudo-code, adapt to the project's framework
-const variant = searchParams.get('variant') ?? 'A'
-return (
-  <>
-    {variant === 'A' && <VariantA {...data} />}
-    {variant === 'B' && <VariantB {...data} />}
-    {variant === 'C' && <VariantC {...data} />}
-    <PrototypeSwitcher variants={['A', 'B', 'C']} current={variant} />
-  </>
-)
-```
-
-For sub-shape A (existing page): keep all the existing data fetching above the switcher; only the rendered subtree changes per variant.
-
-For sub-shape B (new page): the throwaway route under `/prototype/<name>` mounts the same switcher.
-
-### 4. Build the floating switcher
-
-A small fixed-position bar at the bottom-centre of the screen with three pieces:
-
-- **Left arrow**: cycles to the previous variant (wraps around).
-- **Variant label**: shows the current variant key and, if the variant exports a name, that name too. e.g. `B (Sidebar layout)`.
-- **Right arrow**: cycles forward (wraps around).
-
-Behaviour:
-
-- Clicking an arrow updates the URL search param (use the framework's router, e.g. `router.replace` on Next, `navigate` on React Router, etc) so the variant is shareable and reload-stable.
-- Keyboard: `←` and `→` arrow keys also cycle. Don't intercept arrow keys when an `<input>`, `<textarea>`, or `[contenteditable]` is focused.
-- Visually distinct from the page (e.g. high-contrast pill, subtle shadow) so it's obviously not part of the design being evaluated.
-- Hidden in production builds: gate on `process.env.NODE_ENV !== 'production'` or an equivalent check, so a stray prototype merge can't ship the bar to users.
-
-Put the switcher in a single shared component so both sub-shapes can reuse it. Locate it wherever shared UI lives in the project.
-
-### 5. Hand it over
-
-Surface the URL (and the `?variant=` keys). The user will flip through whenever they get to it. The interesting feedback is usually **"I want the header from B with the sidebar from C"**, which is the actual design they want.
-
-### 6. Capture the answer and clean up
-
-Once a variant has won, capture the answer (which variant and why), then capture the prototype the way the [SKILL](SKILL.md) describes. Fold the winner into the real code and move the rest onto the throwaway branch, not into main:
-
-- **Sub-shape A**: fold the winner into the existing page; drop the losing variants and the switcher from main.
-- **Sub-shape B**: promote the winning variant to a real route; drop the throwaway route and the switcher from main.
-
-The full set of variants is the primary source, so it lands on the throwaway branch, not the bin, since variant components and the switcher left in the main branch rot fast and confuse the next reader.
-
-## Anti-patterns
-
-- **Variants that differ only in colour or copy.** That's a tweak, not a prototype. Real variants disagree about structure.
-- **Sharing too much code between variants.** A shared `<Header>` is fine; a shared `<Layout>` defeats the point. Each variant should be free to throw out the layout.
-- **Wiring variants to real mutations.** Read-only prototypes are fine. If a variant needs to mutate, point it at a stub: the question is "what should this look like", not "does the backend work".
-- **Promoting the prototype directly to production.** The variant code was written under prototype constraints (no tests, minimal error handling). Rewrite it properly when you fold it in.
+Example: `/prototype compare three ways to add an account` or `/prototype try different layouts for settings x5`.
