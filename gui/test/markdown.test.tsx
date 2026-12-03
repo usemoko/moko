@@ -55,8 +55,7 @@ describe('Markdown', () => {
     render(
       <Markdown
         text={'[Project](/p/project-1?tab=sources#files) and [Docs](https://example.com)'}
-        onNavigate={navigate}
-        onOpenExternal={openExternal}
+        linkCallbacks={{ navigate, openExternal }}
       />,
     )
 
@@ -102,11 +101,26 @@ describe('Markdown', () => {
 
   it('removes active content and foreignObject from Mermaid SVG', () => {
     const svg = sanitizeMermaidSvg(
-      '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><foreignObject><p>HTML</p></foreignObject><circle onclick="alert(1)" /></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><style>.x{fill:red}</style><foreignObject><p>HTML</p></foreignObject><image href="https://evil.test/x.png" /><circle onclick="alert(1)" /></svg>',
     )
     expect(svg).toContain('<circle')
     expect(svg).not.toContain('<script')
     expect(svg).not.toContain('foreignObject')
     expect(svg).not.toContain('onclick')
+    expect(svg).not.toContain('<style')
+    expect(svg).not.toContain('href=')
+  })
+
+  it('strips disallowed raw HTML elements and style attributes', () => {
+    const { container } = render(
+      <Markdown
+        text={
+          '<iframe src="https://evil.test"></iframe><style>p{color:red}</style><form><input></form><p style="color:red">safe text</p>'
+        }
+      />,
+    )
+    expect(container.querySelector('iframe, style, form')).toBeNull()
+    expect(container.querySelector('[style]')).toBeNull()
+    expect(screen.getByText('safe text')).toBeTruthy()
   })
 })

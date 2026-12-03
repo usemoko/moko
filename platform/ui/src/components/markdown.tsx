@@ -19,8 +19,10 @@ interface MarkdownProps {
   text: string
   streaming?: boolean
   className?: string
-  onOpenExternal?: (url: string) => void | Promise<void>
-  onNavigate?: (path: string) => void | Promise<void>
+  linkCallbacks?: {
+    openExternal?: (url: string) => void | Promise<void>
+    navigate?: (path: string) => void | Promise<void>
+  }
 }
 
 const markdownSchema = {
@@ -108,19 +110,14 @@ function MarkdownLink({
   )
 }
 
-function Markdown({
-  text,
-  streaming = false,
-  className,
-  onOpenExternal,
-  onNavigate,
-}: MarkdownProps) {
+function Markdown({ text, streaming = false, className, linkCallbacks }: MarkdownProps) {
   const components = React.useMemo<Components>(
     () => ({
       a({ href, children }) {
         if (!href) return <span>{children}</span>
         const resolved = resolveMarkdownLink(href)
-        const callback = resolved?.kind === 'internal' ? onNavigate : onOpenExternal
+        const callback =
+          resolved?.kind === 'internal' ? linkCallbacks?.navigate : linkCallbacks?.openExternal
         if (!resolved || !callback) return <span>{children}</span>
         const target = resolved.kind === 'internal' ? resolved.path : resolved.href
         return (
@@ -130,11 +127,7 @@ function Markdown({
         )
       },
       code({ className: codeClass, children }) {
-        return (
-          <code className={cn('rounded bg-muted px-1 py-0.5 font-mono text-sm', codeClass)}>
-            {children}
-          </code>
-        )
+        return <code className={codeClass}>{children}</code>
       },
       img({ src, alt }) {
         return <MarkdownImage src={src} alt={alt} />
@@ -183,7 +176,7 @@ function Markdown({
         )
       },
     }),
-    [onNavigate, onOpenExternal, streaming],
+    [linkCallbacks, streaming],
   )
 
   return (

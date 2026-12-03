@@ -15,7 +15,7 @@ afterEach(() => {
 })
 
 describe('ConversationView', () => {
-  it('keeps the Markdown copy button beside model details', () => {
+  it('places the Markdown copy button at the assistant message corner', () => {
     render(
       <ConversationView
         messages={[
@@ -35,8 +35,9 @@ describe('ConversationView', () => {
     )
 
     const copy = screen.getByRole('button', { name: 'Copy message as Markdown' })
-    const details = screen.getByRole('button', { name: /Model details:/ })
-    const row = copy.closest('.justify-end')
-    expect(row?.contains(details)).toBe(true)
+    const message = copy.closest('[data-slot="message"]')
+    expect(message?.querySelector('.markdown-prose')).toBeTruthy()
+    expect(copy.className).toContain('group-hover/message:opacity-100')
+    expect(copy.className).toContain('focus-visible:opacity-100')
   })
 })

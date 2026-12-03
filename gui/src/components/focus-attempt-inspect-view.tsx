@@ -39,10 +39,13 @@ function HelpList({ help }: { help: FocusAttemptInspect['help'] }) {
 
 function CorrectionList({
   corrections,
-  onNavigate,
+  linkCallbacks,
 }: {
   corrections: FocusAttemptInspect['corrections']
-  onNavigate: (path: string) => void | Promise<void>
+  linkCallbacks: {
+    navigate: (path: string) => void | Promise<void>
+    openExternal: typeof openExternal
+  }
 }) {
   if (corrections.length === 0) {
     return
@@ -55,8 +58,7 @@ function CorrectionList({
             <Markdown
               className="[&_p:first-child]:mt-0 [&_p:last-child]:mb-0"
               text={correction.text}
-              onNavigate={onNavigate}
-              onOpenExternal={openExternal}
+              linkCallbacks={linkCallbacks}
             />
           </li>
         ))}
@@ -67,6 +69,7 @@ function CorrectionList({
 
 function FocusAttemptInspectView({ attempt, originProjectLabel }: FocusAttemptInspectViewProps) {
   const navigation = useAppNavigation()
+  const markdownLinks = { navigate: navigation.path, openExternal }
   return (
     <div className="flex flex-col gap-4" data-testid="focus-attempt-inspect">
       {originProjectLabel ? <p className="text-meta">From project: {originProjectLabel}</p> : null}
@@ -79,14 +82,10 @@ function FocusAttemptInspectView({ attempt, originProjectLabel }: FocusAttemptIn
       <HelpList help={attempt.help} />
       {attempt.feedback ? (
         <Block heading="Feedback">
-          <Markdown
-            text={attempt.feedback.text}
-            onNavigate={navigation.path}
-            onOpenExternal={openExternal}
-          />
+          <Markdown text={attempt.feedback.text} linkCallbacks={markdownLinks} />
         </Block>
       ) : null}
-      <CorrectionList corrections={attempt.corrections} onNavigate={navigation.path} />
+      <CorrectionList corrections={attempt.corrections} linkCallbacks={markdownLinks} />
     </div>
   )
 }
