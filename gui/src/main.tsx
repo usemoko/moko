@@ -4,14 +4,13 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 
 import { restoreAgentSession } from './lib/agent-auth'
+import { applyTheme, readThemePreference } from './lib/theme'
 import { router } from './router'
 
-const colorScheme = window.matchMedia('(prefers-color-scheme: dark)')
-const applyColorScheme = ({ matches }: MediaQueryList | MediaQueryListEvent) => {
-  document.documentElement.classList.toggle('dark', matches)
-}
-applyColorScheme(colorScheme)
-colorScheme.addEventListener('change', applyColorScheme)
+applyTheme(readThemePreference())
+window
+  .matchMedia('(prefers-color-scheme: dark)')
+  .addEventListener('change', () => applyTheme(readThemePreference()))
 
 void restoreAgentSession()
 

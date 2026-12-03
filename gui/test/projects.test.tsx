@@ -1,9 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { refreshAgentAuth } from '../src/lib/agent-auth'
 import { setAgentAuthState } from '../src/lib/agent-auth/state'
-import { Chat } from '../src/routes/chat'
+import { chooseRowAction, findSidebar, renderApp } from './render-app'
 
 const PROJECT_A = '660e8400-e29b-41d4-a716-446655440010'
 const PROJECT_B = '660e8400-e29b-41d4-a716-446655440011'
@@ -367,31 +367,35 @@ describe('Projects sidebar and dialog', () => {
   it('lists project folders with nested chats and standalone separately', async () => {
     installSidecar({ chats: seedChats, projects: seedProjects })
     await bootstrapAuth()
-    render(<Chat />)
+    renderApp()
 
-    const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
-    const projects = within(sidebar).getByRole('region', { name: 'Projects' })
-    expect(within(projects).getByText('Stale reads')).toBeTruthy()
-    const nested = within(projects).getByRole('list', { name: 'Chats in Stale reads' })
-    expect(within(nested).getByRole('button', { name: 'Diagnose replica lag' })).toBeTruthy()
-    expect(within(nested).getByRole('button', { name: 'Compare read guarantees' })).toBeTruthy()
-
-    const standalone = within(sidebar).getByRole('region', { name: 'Standalone chats' })
+    const sidebar = await findSidebar()
+    expect(await within(sidebar).findByText('Stale reads')).toBeTruthy()
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Toggle Stale reads' }))
     expect(
-      within(standalone).getByRole('button', {
+      await within(sidebar).findByRole('button', { name: 'Diagnose replica lag' }),
+    ).toBeTruthy()
+    expect(within(sidebar).getByRole('button', { name: 'Compare read guarantees' })).toBeTruthy()
+
+    const standalone = within(sidebar).getByText('Chats').closest('[data-slot="sidebar-group"]')
+    expect(standalone).toBeTruthy()
+    expect(
+      within(standalone as HTMLElement).getByRole('button', {
         name: 'Why did the replica return stale data?',
       }),
     ).toBeTruthy()
-    expect(within(standalone).queryByRole('button', { name: 'Diagnose replica lag' })).toBeNull()
+    expect(
+      within(standalone as HTMLElement).queryByRole('button', { name: 'Diagnose replica lag' }),
+    ).toBeNull()
   })
 
   it('project new-chat shortcut posts under the project', async () => {
     const stub = installSidecar({ chats: seedChats, projects: seedProjects })
     await bootstrapAuth()
-    render(<Chat />)
+    renderApp()
 
-    const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'New chat in Stale reads' }))
+    const sidebar = await findSidebar()
+    await chooseRowAction(sidebar, 'Stale reads', 'New chat')
 
     await waitFor(() => {
       expect(
@@ -402,20 +406,19 @@ describe('Projects sidebar and dialog', () => {
     })
 
     await waitFor(() => {
-      const nested = within(sidebar).getByRole('list', { name: 'Chats in Stale reads' })
       expect(
-        within(nested).getByRole('button', { name: 'Untitled chat' }).getAttribute('aria-current'),
-      ).toBe('true')
+        within(sidebar).getByRole('button', { name: 'Untitled chat' }).getAttribute('aria-current'),
+      ).toBe('page')
     })
   })
 
   it('create project drafts a plan then posts the reviewed plan on confirm', async () => {
     const stub = installSidecar({ chats: seedChats, projects: seedProjects })
     await bootstrapAuth()
-    render(<Chat />)
+    renderApp()
 
-    const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Create Project' }))
+    const sidebar = await findSidebar()
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'New Project' }))
 
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByRole('heading', { name: 'Create Project' })).toBeTruthy()
@@ -467,11 +470,10 @@ describe('Projects sidebar and dialog', () => {
   it('Goal & path edits patch the project; skip suggestion keeps prior path and next step', async () => {
     const stub = installSidecar({ chats: seedChats, projects: seedProjects })
     await bootstrapAuth()
-    render(<Chat />)
+    renderApp()
 
-    const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Actions for Stale reads' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Goal & path' }))
+    const sidebar = await findSidebar()
+    await chooseRowAction(sidebar, 'Stale reads', 'Edit goal')
 
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByRole('heading', { name: 'Goal & path' })).toBeTruthy()
@@ -531,11 +533,10 @@ describe('Projects sidebar and dialog', () => {
   it('confirmed project delete removes the folder and nested chats', async () => {
     const stub = installSidecar({ chats: seedChats, projects: seedProjects })
     await bootstrapAuth()
-    render(<Chat />)
+    renderApp()
 
-    const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Actions for Stale reads' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    const sidebar = await findSidebar()
+    await chooseRowAction(sidebar, 'Stale reads', 'Delete')
 
     const confirm = await screen.findByRole('alertdialog')
     expect(within(confirm).getByRole('button', { name: 'Delete project' })).toBeTruthy()
@@ -551,8 +552,7 @@ describe('Projects sidebar and dialog', () => {
       ),
     ).toBe(false)
 
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Actions for Stale reads' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    await chooseRowAction(sidebar, 'Stale reads', 'Delete')
     fireEvent.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', {
         name: 'Delete project',

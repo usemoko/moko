@@ -1,0 +1,189 @@
+import { createRoute, useParams } from '@tanstack/react-router'
+import { useState } from 'react'
+
+import { isSelectedAccount, runGroundingConfirm } from '../components/chat/grounding'
+import { usePracticeProblem } from '../components/chat/use-practice-problem'
+import { DeleteConfirm } from '../components/delete-confirm'
+import type { DeleteTarget } from '../components/delete-confirm'
+import { runProjectFocusRefresh } from '../components/focus-recap-lib'
+import { PracticeBanner } from '../components/focus/practice-banner'
+import { ProjectChats } from '../components/focus/project-chats'
+import { ProjectHeaderActions } from '../components/focus/project-header-actions'
+import { InlineError } from '../components/inline-error'
+import { ProjectFocusRecap } from '../components/project-focus-recap'
+import { ProjectReuseDecision } from '../components/project-reuse-decision'
+import { ScreenHeader } from '../components/screen-header'
+import type { ProjectFocusReuseConfirmation } from '../components/use-project-focus-recap'
+import { getAgentAuthState } from '../lib/agent-auth'
+import type { ChatDiscussionReference, Project } from '../lib/chat'
+import { useAppNavigation } from '../lib/navigation'
+import { useWorkspace } from '../lib/workspace'
+import { Route as appRoute } from './app-layout'
+
+function useReuseFlow(projectId: string) {
+  const [prompt, setPrompt] = useState<ProjectFocusReuseConfirmation | undefined>(undefined)
+  const [confirming, setConfirming] = useState(false)
+  const [error, setError] = useState<string | undefined>(undefined)
+  const [recapKey, setRecapKey] = useState(0)
+
+  const handleConfirm = (): void => {
+    if (prompt === undefined || confirming || !isSelectedAccount(getAgentAuthState(), prompt)) {
+      return
+    }
+    setConfirming(true)
+    setError(undefined)
+    void runGroundingConfirm({
+      payload: prompt,
+      isStale: () => false,
+      proceed: async (stillCurrent) => {
+        const next = await runProjectFocusRefresh(projectId)
+        if (!stillCurrent()) {
+          return
+        }
+        setPrompt(next)
+        if (next === undefined) {
+          setRecapKey((key) => key + 1)
+        }
+      },
+      onError: setError,
+    }).finally(() => setConfirming(false))
+  }
+  const handleCancel = (): void => {
+    setPrompt(undefined)
+    setError(undefined)
+    setRecapKey((key) => key + 1)
+  }
+  return { prompt, setPrompt, confirming, error, recapKey, handleConfirm, handleCancel }
+}
+
+function useDeleteProject(projectId: string | undefined) {
+  const { deleteProject } = useWorkspace()
+  const navigation = useAppNavigation()
+  const [target, setTarget] = useState<DeleteTarget | undefined>(undefined)
+  const handleCancel = (): void => setTarget(undefined)
+  const handleConfirm = (confirmed: DeleteTarget): void => {
+    setTarget(undefined)
+    void deleteProject(confirmed.id).then(() => {
+      if (confirmed.id === projectId) void navigation.home()
+    })
+  }
+  return { target, setTarget, handleCancel, handleConfirm }
+}
+
+function ProjectScreen() {
+  const { projectId } = useParams({ strict: false })
+  const { projects } = useWorkspace()
+  const project = projects.find((candidate) => candidate.id === projectId)
+  const remove = useDeleteProject(projectId)
+
+  if (projectId === undefined) {
+    return
+  }
+
+  return (
+    <>
+      <ProjectHeader project={project} projectId={projectId} onDelete={remove.setTarget} />
+      <ProjectBody projectId={projectId} project={project} />
+      <DeleteConfirm
+        target={remove.target}
+        onCancel={remove.handleCancel}
+        onConfirm={remove.handleConfirm}
+      />
+    </>
+  )
+}
+
+function ProjectHeader({
+  project,
+  projectId,
+  onDelete,
+}: {
+  project: Project | undefined
+  projectId: string
+  onDelete: (target: DeleteTarget) => void
+}) {
+  const navigation = useAppNavigation()
+  const { openProjectDialog } = useWorkspace()
+  const title = project?.title ?? 'Project'
+  const handleSources = (): void => void navigation.sources(projectId)
+  const handleEditGoal = (): void => {
+    if (project) openProjectDialog(project)
+  }
+  const handleDelete = (): void => onDelete({ kind: 'project', id: projectId, title })
+  return (
+    <ScreenHeader
+      title={title}
+      actions={
+        <ProjectHeaderActions
+          onSources={handleSources}
+          onEditGoal={handleEditGoal}
+          onDelete={handleDelete}
+        />
+      }
+    />
+  )
+}
+
+function ProjectBody({ projectId, project }: { projectId: string; project: Project | undefined }) {
+  const navigation = useAppNavigation()
+  const { chats, setDiscussion, createChat, openProjectDialog } = useWorkspace()
+  const projectChats = chats.filter((chat) => chat.projectId === projectId)
+  const projectChat = projectChats[0]
+  const { problem } = usePracticeProblem(projectChat?.id)
+  const reuse = useReuseFlow(projectId)
+  const blocked = problem?.status === 'active'
+
+  const handleDiscuss = async (payload: ChatDiscussionReference): Promise<void> => {
+    const chatId = projectChat?.id ?? (await createChat(projectId)).id
+    setDiscussion(payload)
+    void navigation.chat(chatId, projectId)
+  }
+  const handleResume = (chatId: string): void => void navigation.chat(chatId, projectId)
+  const handlePractice = async (): Promise<void> => {
+    const chatId = projectChat?.id ?? (await createChat(projectId)).id
+    void navigation.chat(chatId, projectId, { start: 'practice' })
+  }
+  const handleReturn = (): void => {
+    if (projectChat) void navigation.practice(projectChat.id, projectId)
+  }
+  const handleOpenChat = (chatId: string): void => void navigation.chat(chatId, projectId)
+  const handleNewChat = (): void => void createChat(projectId).then((c) => handleOpenChat(c.id))
+  const handleEditGoal = (): void => {
+    if (project) openProjectDialog(project)
+  }
+
+  return (
+    <>
+      {blocked ? <PracticeBanner onReturn={handleReturn} /> : undefined}
+      {reuse.error ? <InlineError message={reuse.error} /> : undefined}
+      {reuse.prompt ? (
+        <ProjectReuseDecision
+          payload={reuse.prompt}
+          confirming={reuse.confirming}
+          onConfirm={reuse.handleConfirm}
+          onCancel={reuse.handleCancel}
+        />
+      ) : (
+        <ProjectFocusRecap
+          key={`${projectId}:${reuse.recapKey}`}
+          projectId={projectId}
+          onDiscussClaim={(payload) => void handleDiscuss(payload)}
+          onReuseConfirmation={reuse.setPrompt}
+          onResume={handleResume}
+          onPractice={() => void handlePractice()}
+          onEditGoal={project ? handleEditGoal : undefined}
+          blockedByPractice={blocked}
+        />
+      )}
+      <ProjectChats chats={projectChats} onOpen={handleOpenChat} onNew={handleNewChat} />
+    </>
+  )
+}
+
+export const Route = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/p/$projectId',
+  component: ProjectScreen,
+})
+
+export { ProjectScreen }

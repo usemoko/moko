@@ -1,21 +1,19 @@
 import type {
   FocusActivity,
-  FocusAttemptInspect,
   FocusClaim,
-  FocusNextStep,
   FocusRecap as FocusRecapData,
 } from '@moko/agent-contract/focus'
-import { Button } from '@moko/ui/components/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@moko/ui/components/card'
-import { useId, useState } from 'react'
+import { Card } from '@moko/ui/components/card'
 
-import { FocusAttemptInspectView } from './focus-attempt-inspect-view'
-import {
-  activityKindLabel,
-  formatWhen,
-  loadFocusAttempt,
-  nextStepKindLabel,
-} from './focus-recap-lib'
+import { activityKindLabel, formatWhen, loadFocusAttempt } from './focus-recap-lib'
+import { AttemptInspectPanel } from './focus/attempt-inspect-panel'
+import { ClaimItem } from './focus/claim-item'
+import { claimKind } from './focus/claim-kind'
+import { FocusSkeleton } from './focus/focus-skeleton'
+import { ProgressHeader } from './focus/progress-header'
+import { useAttemptInspection } from './focus/use-attempt-inspection'
+import { InlineError } from './inline-error'
+import { NextStepCard } from './next-step-card'
 import { useFocusRecap } from './use-focus-recap'
 
 interface FocusDiscussPayload {
@@ -26,243 +24,132 @@ interface FocusDiscussPayload {
 interface FocusRecapProps {
   chatId: string
   onDiscussClaim?: (payload: FocusDiscussPayload) => void
+  onPractice?: () => void
 }
 
-function ActivityBlock({ activity }: { activity: FocusActivity }) {
+type Inspect = ReturnType<typeof useAttemptInspection>
+
+function ActivityCard({ activity }: { activity: FocusActivity }) {
   return (
-    <section aria-label="Activity" className="flex flex-col gap-1">
-      <h3 className="text-sm font-medium">{activityKindLabel(activity.kind)}</h3>
-      <p className="text-sm text-muted-foreground">{formatWhen(activity.createdAt)}</p>
-      <p className="text-sm whitespace-pre-wrap">{activity.text}</p>
+    <section aria-label="Activity" className="flex flex-col gap-3">
+      <p className="text-overline text-muted-foreground">Where you left off</p>
+      <Card className="gap-1 p-4">
+        <h3 className="text-ui">{activityKindLabel(activity.kind)}</h3>
+        <p className="text-meta">{formatWhen(activity.createdAt)}</p>
+        <p className="text-body whitespace-pre-wrap">{activity.text}</p>
+      </Card>
     </section>
   )
 }
 
-function ClaimRow({
-  chatId,
-  claim,
-  onDiscussClaim,
-}: {
-  chatId: string
-  claim: FocusClaim
-  onDiscussClaim?: (payload: FocusDiscussPayload) => void
-}) {
-  const [open, setOpen] = useState(false)
-  const [attempt, setAttempt] = useState<FocusAttemptInspect | undefined>(undefined)
-  const [inspectError, setInspectError] = useState<string | undefined>(undefined)
-  const [inspectBusy, setInspectBusy] = useState(false)
-  const primaryAttemptId = claim.attemptIds[0]
-
-  async function toggleInspect(): Promise<void> {
-    if (open) {
-      setOpen(false)
-      return
-    }
-    if (primaryAttemptId === undefined) {
-      return
-    }
-    setInspectBusy(true)
-    setInspectError(undefined)
-    try {
-      const loaded = await loadFocusAttempt(chatId, primaryAttemptId)
-      setAttempt(loaded)
-      setOpen(true)
-    } catch (error_) {
-      setInspectError(error_ instanceof Error ? error_.message : String(error_))
-      setOpen(true)
-    } finally {
-      setInspectBusy(false)
-    }
-  }
-
-  return (
-    <li className="flex flex-col gap-2 text-sm">
-      <div className="flex flex-col gap-1">
-        <p className="whitespace-pre-wrap">
-          {claim.text}
-          {claim.uncertain === true ? (
-            <span className="text-muted-foreground"> · uncertain</span>
-          ) : undefined}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            disabled={inspectBusy || primaryAttemptId === undefined}
-            onClick={() => void toggleInspect()}
-          >
-            {open ? 'Hide attempt' : 'Inspect'}
-          </Button>
-          {onDiscussClaim ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              onClick={() =>
-                onDiscussClaim({ claimText: claim.text, attemptIds: claim.attemptIds })
-              }
-            >
-              Discuss in chat
-            </Button>
-          ) : undefined}
-        </div>
-      </div>
-      {open && inspectError ? (
-        <p role="alert" className="text-destructive">
-          {inspectError}
-        </p>
-      ) : undefined}
-      {open && attempt ? <FocusAttemptInspectView attempt={attempt} /> : undefined}
-    </li>
-  )
-}
-
-function ClaimsBlock({
-  chatId,
+function ClaimList({
   claims,
+  inspect,
   onDiscussClaim,
 }: {
-  chatId: string
   claims: FocusClaim[]
+  inspect: Inspect
   onDiscussClaim?: (payload: FocusDiscussPayload) => void
 }) {
-  if (claims.length === 0) {
-    return false
-  }
   return (
-    <section aria-label="Claims" className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">Claims</h3>
-      <ul className="flex flex-col gap-2">
-        {claims.map((claim) => (
-          <ClaimRow
+    <ul className="flex flex-col gap-3">
+      {claims.map((claim) => {
+        const handleDiscuss = (): void =>
+          onDiscussClaim?.({ claimText: claim.text, attemptIds: claim.attemptIds })
+        return (
+          <ClaimItem
             key={`${claim.text}:${claim.attemptIds.join(',')}`}
-            chatId={chatId}
-            claim={claim}
-            onDiscussClaim={onDiscussClaim}
+            text={claim.text}
+            kind={claimKind(claim)}
+            attemptIds={claim.attemptIds}
+            loadingId={inspect.loadingId}
+            onOpen={(id, ordinal, origin) => void inspect.handleOpen(id, ordinal, origin)}
+            onDiscuss={onDiscussClaim ? handleDiscuss : undefined}
           />
-        ))}
-      </ul>
-    </section>
+        )
+      })}
+    </ul>
   )
 }
 
-function NextStepBlock({ nextStep }: { nextStep: FocusNextStep }) {
-  return (
-    <section aria-label="Next step" className="flex flex-col gap-1 rounded-md border p-3">
-      <h3 className="text-sm font-medium">Next step · {nextStepKindLabel(nextStep.kind)}</h3>
-      <p className="text-sm whitespace-pre-wrap">{nextStep.text}</p>
-    </section>
-  )
-}
-
-function FocusUpdatedDescription({ generatedAt }: { generatedAt: number | undefined }) {
-  if (typeof generatedAt === 'number') {
-    return <>Where you left off · updated {formatWhen(generatedAt)}</>
-  }
-  return <>Where you left off</>
-}
-
-function FocusBody({
-  chatId,
-  error,
-  recap,
-  busy,
-  onDiscussClaim,
-}: {
-  chatId: string
-  error: string | undefined
+interface ProgressProps {
   recap: FocusRecapData | undefined
   busy: boolean
-  onDiscussClaim?: (payload: FocusDiscussPayload) => void
-}) {
-  const alert = error ? (
-    <p role="alert" className="text-destructive">
-      {error}
-    </p>
-  ) : undefined
-  if (recap) {
-    return (
-      <>
-        {alert}
-        <ActivityBlock activity={recap.activity} />
-        <ClaimsBlock chatId={chatId} claims={recap.claims} onDiscussClaim={onDiscussClaim} />
-        {recap.nextStep ? <NextStepBlock nextStep={recap.nextStep} /> : undefined}
-      </>
-    )
-  }
-  if (alert) {
-    return alert
-  }
-  if (busy) {
-    return <p className="text-sm text-muted-foreground">Loading Focus…</p>
-  }
-  return false
-}
-
-function FocusCard({
-  chatId,
-  titleId,
-  busy,
-  error,
-  visibleRecap,
-  generatedAt,
-  onRefresh,
-  onDiscussClaim,
-}: {
-  chatId: string
-  titleId: string
-  busy: boolean
-  error: string | undefined
-  visibleRecap: FocusRecapData | undefined
   generatedAt: number | undefined
+  inspect: Inspect
   onRefresh: () => void
   onDiscussClaim?: (payload: FocusDiscussPayload) => void
-}) {
+}
+
+function ProgressSection({
+  recap,
+  busy,
+  generatedAt,
+  inspect,
+  onRefresh,
+  onDiscussClaim,
+}: ProgressProps) {
+  const refreshing = busy && recap !== undefined
   return (
-    <Card aria-labelledby={titleId} data-testid="focus-recap">
-      <CardHeader>
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="flex min-w-0 flex-col gap-1">
-            <CardTitle>
-              <h2 id={titleId}>Focus</h2>
-            </CardTitle>
-            <CardDescription>
-              <FocusUpdatedDescription generatedAt={generatedAt} />
-            </CardDescription>
-          </div>
-          <Button type="button" variant="secondary" disabled={busy} onClick={onRefresh}>
-            Refresh
-          </Button>
+    <section aria-label="Claims" className="flex flex-col gap-3">
+      <ProgressHeader
+        generatedAt={generatedAt}
+        refreshing={refreshing}
+        disabled={busy}
+        onRefresh={onRefresh}
+      />
+      {recap === undefined ? (
+        busy ? (
+          <FocusSkeleton />
+        ) : undefined
+      ) : (
+        <div className={refreshing ? 'opacity-60' : undefined}>
+          {recap.claims.length === 0 ? (
+            <p className="text-meta">
+              Claims appear here as Moko records what you learn. Continue discussing this topic or
+              try a practice problem.
+            </p>
+          ) : (
+            <ClaimList claims={recap.claims} inspect={inspect} onDiscussClaim={onDiscussClaim} />
+          )}
         </div>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <FocusBody
-          chatId={chatId}
-          error={error}
-          recap={visibleRecap}
-          busy={busy}
-          onDiscussClaim={onDiscussClaim}
-        />
-      </CardContent>
-    </Card>
+      )}
+    </section>
   )
 }
 
-function FocusRecap({ chatId, onDiscussClaim }: FocusRecapProps) {
-  const titleId = useId()
+function FocusRecap({ chatId, onDiscussClaim, onPractice }: FocusRecapProps) {
   const { busy, error, visibleRecap, generatedAt, onRefresh } = useFocusRecap(chatId)
+  const inspect = useAttemptInspection((attemptId) => loadFocusAttempt(chatId, attemptId))
+  const nextStep = visibleRecap?.nextStep
+
   return (
-    <FocusCard
-      chatId={chatId}
-      titleId={titleId}
-      busy={busy}
-      error={error}
-      visibleRecap={visibleRecap}
-      generatedAt={generatedAt}
-      onRefresh={() => void onRefresh()}
-      onDiscussClaim={onDiscussClaim}
-    />
+    <div className="flex flex-col gap-8" data-testid="focus-recap">
+      {error ? <InlineError message={error} /> : undefined}
+      {visibleRecap ? <ActivityCard activity={visibleRecap.activity} /> : undefined}
+      <ProgressSection
+        recap={visibleRecap}
+        busy={busy}
+        generatedAt={generatedAt}
+        inspect={inspect}
+        onRefresh={() => void onRefresh()}
+        onDiscussClaim={onDiscussClaim}
+      />
+      {nextStep ? (
+        <NextStepCard
+          text={nextStep.text}
+          actionLabel={onPractice ? 'Start a problem' : undefined}
+          onAction={onPractice}
+        />
+      ) : visibleRecap?.claims.length === 0 && onPractice ? (
+        <NextStepCard
+          text="Try a problem based on this chat to start building your progress recap."
+          actionLabel="Start a problem"
+          onAction={onPractice}
+        />
+      ) : undefined}
+      <AttemptInspectPanel inspection={inspect.inspection} onClose={inspect.handleClose} />
+    </div>
   )
 }
 

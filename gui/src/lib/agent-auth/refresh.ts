@@ -1,5 +1,5 @@
 import { agentClient, readJson } from '../agent-client'
-import { getAgentAuthState, getAgentConnectionError, setAgentAuthState } from './state'
+import { getAgentAuthState, setAgentAuthState } from './state'
 
 interface RefreshAgentAuthOptions {
   strict?: boolean
@@ -9,21 +9,15 @@ async function refreshAgentAuth(options: RefreshAgentAuthOptions = {}): Promise<
   try {
     const status = await readJson(agentClient.auth.status.$get())
     setAgentAuthState({
+      ...getAgentAuthState(),
       status: status.accounts.length > 0 ? 'logged-in' : 'logged-out',
       accounts: status.accounts,
       reLogin: status.reLogin,
       selection: status.selection,
-      models: getAgentAuthState().models,
-      providers: getAgentAuthState().providers,
     })
   } catch (error) {
-    const discovery = getAgentConnectionError()
-    if (discovery !== undefined) {
-      setAgentAuthState({
-        ...getAgentAuthState(),
-        status: 'error',
-        error: `could not discover the local agent connection: ${discovery}`,
-      })
+    if (getAgentAuthState().status === 'unknown') {
+      setAgentAuthState({ ...getAgentAuthState(), status: 'error' })
     }
     if (options.strict === true) {
       throw error
@@ -37,15 +31,19 @@ async function refreshAgentAuth(options: RefreshAgentAuthOptions = {}): Promise<
 async function refreshAgentProviders(): Promise<void> {
   try {
     const body = await readJson(agentClient.auth.providers.$get())
-    setAgentAuthState({ ...getAgentAuthState(), providers: body.providers })
-  } catch {}
+    setAgentAuthState({ ...getAgentAuthState(), providers: body.providers, providersError: false })
+  } catch {
+    setAgentAuthState({ ...getAgentAuthState(), providersError: true })
+  }
 }
 
 async function refreshAgentModels(): Promise<void> {
   try {
     const body = await readJson(agentClient.auth.models.$get())
     setAgentAuthState({ ...getAgentAuthState(), models: body.providers })
-  } catch {}
+  } catch {
+    return
+  }
 }
 
 export { refreshAgentAuth, refreshAgentModels, refreshAgentProviders }

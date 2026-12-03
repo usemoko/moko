@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { ProjectDialog } from '../src/components/project-dialog'
 import { refreshAgentAuth } from '../src/lib/agent-auth'
 import { setAgentAuthState } from '../src/lib/agent-auth/state'
-import { Chat } from '../src/routes/chat'
+import { findSidebar, renderApp, startProjectFromChat } from './render-app'
 
 const PROJECT_A = '660e8400-e29b-41d4-a716-446655440010'
 const CHAT_STANDALONE = '550e8400-e29b-41d4-a716-446655440000'
@@ -288,13 +288,13 @@ describe('Chat Start Project include at fetch boundary', () => {
   it('sidebar Create Project omits include UI even with a Standalone chat selected', async () => {
     installIncludeSidecar()
     await bootstrapAuth()
-    render(<Chat />)
+    renderApp()
 
-    const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Quorum chat' }))
-    await screen.findByRole('button', { name: 'Start Project' })
+    const sidebar = await findSidebar()
+    fireEvent.click(await within(sidebar).findByRole('button', { name: 'Quorum chat' }))
+    await screen.findByRole('button', { name: 'Chat actions' })
 
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Create Project' }))
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'New Project' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).queryByLabelText('Include this chat')).toBeNull()
   })
@@ -302,11 +302,11 @@ describe('Chat Start Project include at fetch boundary', () => {
   it('Start Project posts includeChatId when the learner includes the chat', async () => {
     const stub = installIncludeSidecar()
     await bootstrapAuth()
-    render(<Chat />)
+    renderApp()
 
-    const sidebar = await screen.findByRole('complementary', { name: 'Chats' })
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Quorum chat' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Start Project' }))
+    const sidebar = await findSidebar()
+    fireEvent.click(await within(sidebar).findByRole('button', { name: 'Quorum chat' }))
+    await startProjectFromChat()
 
     const dialog = await screen.findByRole('dialog')
     fireEvent.change(within(dialog).getByLabelText('Learning goal'), {

@@ -5,49 +5,69 @@ import { agentClient, ensureOk, sidecarError } from '../agent-client'
 import { readSse } from '../sse'
 import type { SseEvent } from '../sse'
 import { refreshAgentAuth } from './refresh'
+import type { AgentAuthState } from './state'
 import { getAgentAuthState, setAgentAuthState } from './state'
-import type { ProviderAccount } from './state'
 
-let loginAbort = undefined as AbortController | undefined
+let loginAbort: AbortController | undefined
 
 function abortPendingLogin(): void {
-  loginAbort?.abort()
+  const abort = loginAbort
+  if (abort === undefined) return
+  loginAbort = undefined
+  abort.abort()
+  setAgentAuthState({ ...getAgentAuthState(), login: undefined })
 }
 
-interface LoginSink {
-  resolve: (account: ProviderAccount) => void
-  reject: (error: Error) => void
-}
-
-function startAgentLogin(
-  provider: string,
-  authType: 'oauth' | 'api_key',
-): Promise<ProviderAccount> {
-  abortPendingLogin()
+async function startAgentLogin(provider: string, authType: 'oauth' | 'api_key'): Promise<void> {
+  if (loginAbort !== undefined) return
   const abort = new AbortController()
   loginAbort = abort
-  setAgentAuthState({ ...getAgentAuthState(), status: 'logging-in', progress: undefined })
-
-  const { promise, resolve, reject } = Promise.withResolvers<ProviderAccount>()
-  void persistLoginResult(promise)
-  void runLogin({ abort, provider, authType, sink: { resolve, reject } })
-  return promise
-}
-
-interface RunLoginOptions {
-  abort: AbortController
-  provider: string
-  authType: 'oauth' | 'api_key'
-  sink: LoginSink
-}
-
-async function runLogin(options: RunLoginOptions): Promise<void> {
+  setAgentAuthState({ ...getAgentAuthState(), login: { provider }, error: undefined })
   try {
-    const body = await openLoginStream(options.abort.signal, options.provider, options.authType)
-    await consumeLoginStream(body, options.sink)
+    const body = await openLoginStream(abort.signal, provider, authType)
+    let eventId = 0
+    for await (const event of readSse(body)) {
+      if (loginAbort !== abort) return
+      // oxlint-disable-next-line no-await-in-loop -- login SSE events must be handled strictly in order
+      if (await handleLoginEvent(event, ++eventId)) return
+    }
+    throw new Error('The provider closed the sign-in connection.')
   } catch (error) {
-    options.sink.reject(error instanceof Error ? error : new Error(String(error)))
+    if (loginAbort === abort && !getAgentAuthState().login?.cancelling) {
+      setAgentAuthState({
+        ...getAgentAuthState(),
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  } finally {
+    if (loginAbort === abort && !getAgentAuthState().login?.cancelling) abortPendingLogin()
   }
+}
+
+async function handleLoginEvent(event: SseEvent, id: number): Promise<boolean> {
+  const decoded = LoginEvent.assert({ event: event.event, data: JSON.parse(event.data) })
+  switch (decoded.event) {
+    case 'auth_url':
+      await openUrl(decoded.data.url)
+      break
+    case 'device_code':
+      updateLogin({ prompt: { ...decoded, id } })
+      await openUrl(decoded.data.verificationUri).catch(() => undefined)
+      break
+    case 'select':
+    case 'paste':
+      updateLogin({ prompt: { ...decoded, id } })
+      break
+    case 'progress':
+      updateLogin({ progress: decoded.data.message })
+      break
+    case 'done':
+      await refreshAgentAuth({ strict: true })
+      return true
+    case 'error':
+      throw new Error(decoded.data.message)
+  }
+  return false
 }
 
 async function openLoginStream(
@@ -68,106 +88,47 @@ async function openLoginStream(
   return response.body
 }
 
-async function persistLoginResult(promise: Promise<ProviderAccount>): Promise<void> {
-  try {
-    await promise
-    await refreshAgentAuth()
-  } catch (error) {
-    setAgentAuthState({
-      ...getAgentAuthState(),
-      status: 'error',
-      error: error instanceof Error ? error.message : String(error),
-    })
-  }
-}
+type Login = NonNullable<AgentAuthState['login']>
 
-async function consumeLoginStream(stream: ReadableStream, sink: LoginSink): Promise<void> {
-  try {
-    for await (const event of readSse(stream)) {
-      // oxlint-disable-next-line no-await-in-loop -- login SSE events must be handled strictly in order
-      await handleLoginEvent(event, sink)
-    }
-    sink.reject(new Error('login stream closed before completion'))
-  } catch (error) {
-    sink.reject(error instanceof Error ? error : new Error(String(error)))
-  }
-}
-
-async function handleLoginEvent(event: SseEvent, sink: LoginSink): Promise<void> {
-  const decoded = LoginEvent.assert({ event: event.event, data: JSON.parse(event.data) })
-  switch (decoded.event) {
-    case 'auth_url':
-      await openUrl(decoded.data.url)
-      break
-    case 'device_code':
-      await showDeviceCode(decoded.data)
-      break
-    case 'select':
-      showSelectPrompt(decoded.data)
-      break
-    case 'progress':
-      reportProgress(decoded.data.message)
-      break
-    case 'paste':
-      reportPastePrompt(decoded.data)
-      break
-    case 'done':
-      sink.resolve(decoded.data.account)
-      break
-    case 'error':
-      sink.reject(new Error(decoded.data.message))
-      break
-    default: {
-      const exhaustive: never = decoded
-      sink.reject(new Error(`unknown login event: ${JSON.stringify(exhaustive)}`))
-    }
-  }
-}
-
-type DeviceCodeData = Extract<LoginEvent, { event: 'device_code' }>['data']
-type SelectPromptData = Extract<LoginEvent, { event: 'select' }>['data']
-type PastePromptData = Extract<LoginEvent, { event: 'paste' }>['data']
-
-async function showDeviceCode(data: DeviceCodeData): Promise<void> {
-  setAgentAuthState({
-    ...getAgentAuthState(),
-    status: 'logging-in',
-    deviceCodePending: { userCode: data.userCode, verificationUri: data.verificationUri },
-  })
-  await openUrl(data.verificationUri).catch(() => {})
-}
-
-function showSelectPrompt(data: SelectPromptData): void {
-  setAgentAuthState({
-    ...getAgentAuthState(),
-    status: 'logging-in',
-    selectPrompt: { message: data.message, options: data.options },
-  })
-}
-
-function reportProgress(message: string): void {
-  setAgentAuthState({ ...getAgentAuthState(), status: 'logging-in', progress: message })
-}
-
-function reportPastePrompt(data: PastePromptData): void {
-  setAgentAuthState({
-    ...getAgentAuthState(),
-    status: 'logging-in',
-    pastePending: { message: data.message, placeholder: data.placeholder },
-  })
+function updateLogin(patch: Partial<Login>) {
+  const state = getAgentAuthState()
+  if (state.login) setAgentAuthState({ ...state, login: { ...state.login, ...patch } })
 }
 
 async function submitAgentPaste(input: string): Promise<void> {
-  await ensureOk(agentClient.auth.login.paste.$post({ json: { input } }))
+  const abort = loginAbort
+  const prompt = getAgentAuthState().login?.prompt
+  if (!abort || prompt?.event !== 'paste') return
+  await ensureOk(
+    agentClient.auth.login.paste.$post({ json: { input } }, { init: { signal: abort.signal } }),
+  )
+  if (loginAbort === abort && getAgentAuthState().login?.prompt === prompt) {
+    updateLogin({ prompt: undefined })
+  }
 }
 
 async function submitAgentLoginSelect(option: string): Promise<void> {
-  await ensureOk(agentClient.auth.login.select.$post({ json: { option } }))
+  const abort = loginAbort
+  const prompt = getAgentAuthState().login?.prompt
+  if (!abort || prompt?.event !== 'select') return
+  await ensureOk(
+    agentClient.auth.login.select.$post({ json: { option } }, { init: { signal: abort.signal } }),
+  )
+  if (loginAbort === abort && getAgentAuthState().login?.prompt === prompt) {
+    updateLogin({ prompt: undefined })
+  }
 }
 
 async function cancelAgentLogin(): Promise<void> {
-  abortPendingLogin()
-  await ensureOk(agentClient.auth.login.cancel.$post({ json: null })).catch(() => {})
+  const abort = loginAbort
+  if (!abort || getAgentAuthState().login?.cancelling) return
+  updateLogin({ cancelling: true, cancelFailed: false })
+  try {
+    await ensureOk(agentClient.auth.login.cancel.$post({ json: null }))
+    if (loginAbort === abort) abortPendingLogin()
+  } catch {
+    if (loginAbort === abort) updateLogin({ cancelling: false, cancelFailed: true })
+  }
 }
 
 export {
