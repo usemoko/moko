@@ -8,3 +8,5 @@ pre-commit:
       run: pnpm run lint:filenames
     - name: comments
       run: pnpm run lint:comments
+    - name: ui-theme
+      run: pnpm run lint:ui:theme

@@ -1,5 +1,7 @@
 # AGENTS.md
 
+Before building or changing UI, read [DESIGN.md](DESIGN.md).
+
 ## Agent skills
 
 ### Issue tracker

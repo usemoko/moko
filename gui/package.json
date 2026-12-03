@@ -9,7 +9,8 @@
     "check-types": "tsc --noEmit",
     "preview": "vp preview",
     "tauri": "tauri",
-    "test": "vp test run"
+    "test": "vp test run",
+    "test:browser": "playwright test"
   },
   "dependencies": {
     "@moko/agent-contract": "workspace:*",
@@ -24,6 +25,7 @@
   },
   "devDependencies": {
     "@moko/agent": "workspace:*",
+    "@playwright/test": "1.65.1",
     "@tailwindcss/vite": "catalog:",
     "@tauri-apps/cli": "^2",
     "@testing-library/react": "^16.3.3",
