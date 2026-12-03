@@ -1,13 +1,18 @@
 import type { ChatDoneGrounding } from '@moko/agent-contract'
 import { Button } from '@moko/ui/components/button'
+import { CopyButton } from '@moko/ui/components/copy-button'
+import { Markdown } from '@moko/ui/components/markdown'
 import { Message, MessageContent, MessageGroup } from '@moko/ui/components/message'
 import { Popover, PopoverContent, PopoverTrigger } from '@moko/ui/components/popover'
 import { Spinner } from '@moko/ui/components/spinner'
 import { Info } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 
 import type { ActiveModelSelection, ProviderAccount } from '../lib/agent-auth'
 import { accountLabel, PROVIDER_LABELS } from '../lib/agent-auth'
 import type { ChatMessage } from '../lib/chat'
+import { useAppNavigation } from '../lib/navigation'
+import { openExternal } from '../lib/open-external'
 import { CitationChip } from './citation-chip'
 
 export interface CitedSource {
@@ -119,14 +124,24 @@ function AssistantMeta({
       {message.grounding ? (
         <GroundingFooter grounding={message.grounding} onOpenSource={onOpenSource} />
       ) : undefined}
-      <AttributionLine
-        attribution={{
-          provider: message.provider,
-          account: message.account,
-          model: message.model,
-        }}
-        accounts={accounts}
-      />
+      <div className="flex items-center justify-end gap-1">
+        <CopyButton
+          label="Copy message as Markdown"
+          copiedLabel="Copied"
+          className="cursor-pointer opacity-0 group-hover/message:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+          size="icon-xs"
+          value={message.text}
+          variant="ghost"
+        />
+        <AttributionLine
+          attribution={{
+            provider: message.provider,
+            account: message.account,
+            model: message.model,
+          }}
+          accounts={accounts}
+        />
+      </div>
     </>
   )
 }
@@ -138,24 +153,41 @@ function ConversationView({
   accounts,
   onOpenSource,
 }: ConversationViewProps) {
+  const navigation = useAppNavigation()
+  const wasStreaming = useRef(false)
+  const [streamAnnouncement, setStreamAnnouncement] = useState('')
+
+  useEffect(() => {
+    if (streaming && !wasStreaming.current) setStreamAnnouncement('Assistant is responding')
+    if (!streaming && wasStreaming.current) setStreamAnnouncement('Assistant response complete')
+    wasStreaming.current = streaming
+  }, [streaming])
+
   return (
     <MessageGroup className="gap-5" role="group" aria-label="Conversation">
+      <span aria-live="polite" className="sr-only">
+        {streamAnnouncement}
+      </span>
       {messages.map((message, index) => (
         <Message
           key={`${message.role}-${message.createdAt}-${index}`}
           align={message.role === 'user' ? 'end' : 'start'}
-          className={message.role === 'assistant' ? 'cursor-pointer' : undefined}
+          className={message.role === 'assistant' ? 'group/message' : undefined}
         >
           <MessageContent className="gap-2 text-body">
-            <p
-              className={
-                message.role === 'user'
-                  ? 'max-w-[85%] self-end rounded-2xl bg-muted px-4 py-3 whitespace-pre-wrap'
-                  : 'max-w-full self-start py-1 whitespace-pre-wrap'
-              }
-            >
-              {message.text}
-            </p>
+            {message.role === 'user' ? (
+              <p className="max-w-[85%] self-end rounded-2xl bg-muted px-4 py-3 whitespace-pre-wrap">
+                {message.text}
+              </p>
+            ) : (
+              <div className="relative max-w-full self-start py-1">
+                <Markdown
+                  text={message.text}
+                  onNavigate={navigation.path}
+                  onOpenExternal={openExternal}
+                />
+              </div>
+            )}
             {message.role === 'assistant' ? (
               <div className="max-w-full pt-1">
                 <AssistantMeta message={message} accounts={accounts} onOpenSource={onOpenSource} />
@@ -168,7 +200,12 @@ function ConversationView({
         <Message align="start">
           <MessageContent aria-label="Assistant is typing">
             {streamText && streamText.length > 0 ? (
-              streamText
+              <Markdown
+                text={streamText}
+                streaming
+                onNavigate={navigation.path}
+                onOpenExternal={openExternal}
+              />
             ) : (
               <>
                 <Spinner /> Thinking…
