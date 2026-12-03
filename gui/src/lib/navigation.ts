@@ -7,12 +7,65 @@ export interface ChatStart {
   message?: string
 }
 
+function routePath(path: string) {
+  const url = new URL(path, window.location.origin)
+  let parts: string[]
+  try {
+    parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent)
+  } catch {
+    return undefined
+  }
+  if (url.pathname === '/') return { to: '/' as const }
+  if (url.pathname === '/welcome') return { to: '/welcome' as const }
+  if (url.pathname === '/settings') return { to: '/settings' as const }
+  if (parts.length === 2 && parts[0] === 'chat')
+    return { to: '/chat/$chatId' as const, params: { chatId: parts[1] } }
+  if (parts.length === 3 && parts[0] === 'chat' && parts[2] === 'focus')
+    return { to: '/chat/$chatId/focus' as const, params: { chatId: parts[1] } }
+  if (parts.length === 3 && parts[0] === 'chat' && parts[2] === 'practice')
+    return { to: '/chat/$chatId/practice' as const, params: { chatId: parts[1] } }
+  if (parts.length === 2 && parts[0] === 'p')
+    return { to: '/p/$projectId' as const, params: { projectId: parts[1] } }
+  if (parts.length === 3 && parts[0] === 'p' && parts[2] === 'sources')
+    return { to: '/p/$projectId/sources' as const, params: { projectId: parts[1] } }
+  if (parts.length === 3 && parts[0] === 'p' && parts[2] === 'practice')
+    return { to: '/p/$projectId/practice' as const, params: { projectId: parts[1] } }
+  if (parts.length === 4 && parts[0] === 'p' && parts[2] === 'chat')
+    return {
+      to: '/p/$projectId/chat/$chatId' as const,
+      params: { projectId: parts[1], chatId: parts[3] },
+    }
+  return undefined
+}
+
 export function useAppNavigation() {
   const navigate = useNavigate()
   return useMemo(
     () => ({
       home: () => navigate({ to: '/' }),
-      path: (path: string) => navigate({ to: path as never }),
+      path: (path: string) => {
+        const target = routePath(path)
+        if (target) {
+          const url = new URL(path, window.location.origin)
+          const hash = url.hash.slice(1)
+          const search = Object.fromEntries(url.searchParams)
+          if (target.to === '/chat/$chatId' || target.to === '/p/$projectId/chat/$chatId') {
+            return navigate({
+              ...target,
+              search: {
+                ...(search.start === 'practice' || search.start === 'feedback'
+                  ? { start: search.start }
+                  : {}),
+                ...(typeof search.problemId === 'string' ? { problemId: search.problemId } : {}),
+                ...(typeof search.message === 'string' ? { message: search.message } : {}),
+              },
+              hash,
+            })
+          }
+          return navigate({ ...target, search, hash })
+        }
+        return navigate({ to: '/not-found' })
+      },
       welcome: () => navigate({ to: '/welcome' }),
       settings: () => navigate({ to: '/settings' }),
       chat: (chatId: string, projectId?: string, search: ChatStart = {}) =>

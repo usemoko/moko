@@ -248,9 +248,9 @@ Header:  Linear Algebra › Eigenvectors                [Practice] [Focus] [⋯]
                          ┌──────────────────────────────┐
                          │ user message (right, tinted) │
                          └──────────────────────────────┘
-  Assistant message (left, no bubble, full measure, prose styling)
+  Assistant message (left, no bubble, full measure, prose styling)       ⧉ copy
   [▤ Lecture 3.pdf · p.12] [▤ Notes] ← citation chips
-  Sonnet 4 · 2m ago   ⧉ copy        ← meta row, visible on hover / last msg
+  Sonnet 4 · 2m ago                  ← meta row, visible on hover / last msg
 ─────────────────────────────────────────────────────────────────────────────
 ┌─ Composer ─────────────────────────────────────────────────────────────┐
 │ ┌ Discussing claim: "You can compute eigenvalues of 2×2…"        ✕ ┐  │
@@ -573,7 +573,7 @@ Each step can ship on its own, and each improves the app even if later steps sli
 
 1. **Shell and routing:** routes per surface, full-bleed shell, header with breadcrumb, removal of the global `h1`. (This unblocks everything else.)
 2. **Sidebar:** icons, hover actions, collapse, status dots, the account chip, no global disabling.
-3. **Chat view and composer:** prose messages, meta row, citation chips, docked composer with the model chip and grounding pill, Stop button, inline turn errors.
+3. **Chat view and composer:** prose messages, top-right copy action, meta row, citation chips, docked composer with the model chip and grounding pill, Stop button, inline turn errors.
 4. **Decision card:** grounding, reuse and unavailable variants.
 5. **Project home and Focus:** goal block, next-step card, claim rows with evidence, inline goal editing.
 6. **Practice focus mode:** split layout, reduced action bar, classification pill, feedback view.

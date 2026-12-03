@@ -73,7 +73,7 @@ Non-goals: markdown authoring or preview in the composer, footnotes styling beyo
 | 19  | Bundle             | Mermaid lazy; KaTeX eager                                                        |
 | 20  | Copy placement     | Hover/focus toolbar at the assistant message corner                              |
 | 21  | Render failures    | Visible source fallback                                                          |
-| 22  | Tests              | Manual verification only                                                         |
+| 22  | Tests              | Automated renderer/security tests plus manual Tauri verification                 |
 | 23  | Internal links     | Any root-relative path goes to the router                                        |
 
 ---

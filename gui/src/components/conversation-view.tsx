@@ -124,24 +124,14 @@ function AssistantMeta({
       {message.grounding ? (
         <GroundingFooter grounding={message.grounding} onOpenSource={onOpenSource} />
       ) : undefined}
-      <div className="flex items-center justify-end gap-1">
-        <CopyButton
-          label="Copy message as Markdown"
-          copiedLabel="Copied"
-          className="cursor-pointer opacity-0 group-hover/message:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-          size="icon-xs"
-          value={message.text}
-          variant="ghost"
-        />
-        <AttributionLine
-          attribution={{
-            provider: message.provider,
-            account: message.account,
-            model: message.model,
-          }}
-          accounts={accounts}
-        />
-      </div>
+      <AttributionLine
+        attribution={{
+          provider: message.provider,
+          account: message.account,
+          model: message.model,
+        }}
+        accounts={accounts}
+      />
     </>
   )
 }
@@ -154,6 +144,7 @@ function ConversationView({
   onOpenSource,
 }: ConversationViewProps) {
   const navigation = useAppNavigation()
+  const markdownLinks = { navigate: navigation.path, openExternal }
   const wasStreaming = useRef(false)
   const [streamAnnouncement, setStreamAnnouncement] = useState('')
 
@@ -180,12 +171,16 @@ function ConversationView({
                 {message.text}
               </p>
             ) : (
-              <div className="relative max-w-full self-start py-1">
-                <Markdown
-                  text={message.text}
-                  onNavigate={navigation.path}
-                  onOpenExternal={openExternal}
+              <div className="relative w-full py-1">
+                <CopyButton
+                  label="Copy message as Markdown"
+                  copiedLabel="Copied"
+                  className="absolute right-0 top-0 z-10 cursor-pointer opacity-0 group-hover/message:opacity-100 group-focus-within/message:opacity-100 pointer-coarse:opacity-100"
+                  size="icon-xs"
+                  value={message.text}
+                  variant="ghost"
                 />
+                <Markdown text={message.text} linkCallbacks={markdownLinks} />
               </div>
             )}
             {message.role === 'assistant' ? (
@@ -200,12 +195,7 @@ function ConversationView({
         <Message align="start">
           <MessageContent aria-label="Assistant is typing">
             {streamText && streamText.length > 0 ? (
-              <Markdown
-                text={streamText}
-                streaming
-                onNavigate={navigation.path}
-                onOpenExternal={openExternal}
-              />
+              <Markdown text={streamText} streaming linkCallbacks={markdownLinks} />
             ) : (
               <>
                 <Spinner /> Thinking…
