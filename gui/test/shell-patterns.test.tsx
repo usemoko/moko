@@ -128,7 +128,7 @@ describe('AppSidebar', () => {
     fireEvent.click(loose)
     expect(props.onOpenChat).toHaveBeenCalledWith('c2')
     expect(screen.getByRole('button', { name: 'Toggle Spanish' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'New chat' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New Chat' }))
     expect(props.onNewChat).toHaveBeenCalledWith()
   })
 

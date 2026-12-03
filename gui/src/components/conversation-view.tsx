@@ -124,7 +124,7 @@ function AssistantMeta({
       {message.grounding ? (
         <GroundingFooter grounding={message.grounding} onOpenSource={onOpenSource} />
       ) : undefined}
-      <div className="flex items-center justify-end gap-1">
+      <div className="flex items-center gap-1">
         <CopyButton
           label="Copy message as Markdown"
           copiedLabel="Copied"
@@ -154,6 +154,7 @@ function ConversationView({
   onOpenSource,
 }: ConversationViewProps) {
   const navigation = useAppNavigation()
+  const markdownLinks = { navigate: navigation.path, openExternal }
   const wasStreaming = useRef(false)
   const [streamAnnouncement, setStreamAnnouncement] = useState('')
 
@@ -180,12 +181,8 @@ function ConversationView({
                 {message.text}
               </p>
             ) : (
-              <div className="relative max-w-full self-start py-1">
-                <Markdown
-                  text={message.text}
-                  onNavigate={navigation.path}
-                  onOpenExternal={openExternal}
-                />
+              <div className="w-full py-1">
+                <Markdown text={message.text} linkCallbacks={markdownLinks} />
               </div>
             )}
             {message.role === 'assistant' ? (
@@ -200,12 +197,7 @@ function ConversationView({
         <Message align="start">
           <MessageContent aria-label="Assistant is typing">
             {streamText && streamText.length > 0 ? (
-              <Markdown
-                text={streamText}
-                streaming
-                onNavigate={navigation.path}
-                onOpenExternal={openExternal}
-              />
+              <Markdown text={streamText} streaming linkCallbacks={markdownLinks} />
             ) : (
               <>
                 <Spinner /> Thinking…

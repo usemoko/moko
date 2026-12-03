@@ -31,8 +31,9 @@ import {
   SidebarMenuItem,
   SidebarMenuSub,
   SidebarMenuSubItem,
+  SidebarSeparator,
 } from '@moko/ui/components/sidebar'
-import { ChevronRight, Ellipsis, Folder, House, Plus, Search, SquarePen } from 'lucide-react'
+import { ChevronRight, Ellipsis, Folder, House, Plus, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { ComponentType, ReactNode } from 'react'
 
@@ -73,7 +74,7 @@ interface MenuEntry {
   separatorBefore?: boolean
 }
 
-const ICON = { size: 16, strokeWidth: 1.5, 'aria-hidden': true } as const
+const ICON = { size: 12, strokeWidth: 1.5, 'aria-hidden': true } as const
 
 function RowMenus({
   entries,
@@ -91,7 +92,11 @@ function RowMenus({
       <ContextMenuTrigger render={<Row />}>
         {children}
         <DropdownMenu>
-          <DropdownMenuTrigger render={<SidebarMenuAction showOnHover aria-label={actionLabel} />}>
+          <DropdownMenuTrigger
+            render={
+              <SidebarMenuAction className="rounded-md" showOnHover aria-label={actionLabel} />
+            }
+          >
             <Ellipsis {...ICON} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
@@ -157,6 +162,7 @@ function ChatRow({
       ]}
     >
       <SidebarMenuButton
+        className="rounded-md"
         isActive={active}
         aria-current={active ? 'page' : undefined}
         onClick={() => props.onOpenChat(chat.id)}
@@ -223,6 +229,7 @@ function ProjectRow({
           />
         </CollapsibleTrigger>
         <SidebarMenuButton
+          className="rounded-md"
           isActive={isActive}
           aria-current={isActive ? 'page' : undefined}
           onClick={() => props.onOpenProject(project.id)}
@@ -255,37 +262,35 @@ export function AppSidebar(props: AppSidebarProps) {
     <>
       <SidebarHeader>
         <div className="flex items-center justify-between gap-2">
-          <span className="text-heading">Moko</span>
+          <span className="ps-2 text-heading">Moko</span>
           <div className="flex items-center gap-1">
             <Button variant="ghost" size="icon-sm" aria-label="Search" onClick={props.onSearch}>
               <Search {...ICON} />
             </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="New chat"
-              onClick={() => props.onNewChat()}
-            >
-              <SquarePen {...ICON} />
-            </Button>
           </div>
         </div>
       </SidebarHeader>
-      <SidebarContent>
+      <SidebarContent className="gap-2">
         <SidebarGroup>
           <SidebarMenu>
             <SidebarMenuItem>
-              <SidebarMenuButton onClick={props.onHome}>
+              <SidebarMenuButton className="rounded-md" onClick={props.onHome}>
                 <House {...ICON} />
                 <span className="text-ui">Home</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarGroup>
+        <SidebarSeparator className="max-w-[90%] mx-auto bg-sidebar-border/50" />
         <SidebarGroup>
-          <SidebarGroupLabel className="text-meta">Projects</SidebarGroupLabel>
-          <SidebarGroupAction aria-label="New Project" onClick={props.onNewProject}>
+          <SidebarGroupLabel className="mb-1">Workspaces</SidebarGroupLabel>
+          <SidebarGroupAction
+            className="aspect-auto w-auto gap-1 rounded-md bg-sidebar-accent/50 px-2 py-1"
+            aria-label="New Workspace"
+            onClick={props.onNewProject}
+          >
             <Plus {...ICON} />
+            <span className="text-meta">New</span>
           </SidebarGroupAction>
           <SidebarMenu>
             {props.projects.map((project) => (
@@ -298,8 +303,17 @@ export function AppSidebar(props: AppSidebarProps) {
             ))}
           </SidebarMenu>
         </SidebarGroup>
+        <SidebarSeparator className="max-w-[90%] mx-auto bg-sidebar-border/50" />
         <SidebarGroup>
-          <SidebarGroupLabel className="text-meta">Chats</SidebarGroupLabel>
+          <SidebarGroupLabel className="mb-1">Chats</SidebarGroupLabel>
+          <SidebarGroupAction
+            className="aspect-auto w-auto gap-1 rounded-md bg-sidebar-accent/50 px-2 py-1"
+            aria-label="New Chat"
+            onClick={() => props.onNewChat()}
+          >
+            <Plus {...ICON} />
+            <span className="text-meta">New</span>
+          </SidebarGroupAction>
           <SidebarMenu>
             {standalone.map((chat) => (
               <ChatRow

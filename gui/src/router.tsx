@@ -6,6 +6,7 @@ import { Route as appRoute } from './routes/app-layout'
 import { ProjectChatRoute, Route as chatRoute } from './routes/chat'
 import { Route as focusRoute } from './routes/focus'
 import { Route as homeRoute } from './routes/home'
+import { Route as notFoundRoute } from './routes/not-found'
 import { ProjectPracticeRoute, Route as practiceRoute } from './routes/practice'
 import { Route as projectRoute } from './routes/project'
 import { Route as projectSourcesRoute } from './routes/project-sources'
@@ -16,6 +17,7 @@ const routeTree = rootRoute.addChildren([
   welcomeRoute,
   appRoute.addChildren([
     homeRoute,
+    notFoundRoute,
     chatRoute,
     ProjectChatRoute,
     projectRoute,
