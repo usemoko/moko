@@ -1,12 +1,15 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
+@import 'katex/dist/katex.min.css';
 @import '@fontsource/dm-sans';
 @import '@fontsource/dm-sans/500.css';
 @import '@fontsource/dm-sans/600.css';
 @import '@fontsource/dm-sans/700.css';
 @import '@fontsource/dm-serif-text';
 @import '@fontsource/dm-mono';
+
+@plugin '@tailwindcss/typography';
 
 @custom-variant dark (&:is(.dark *));
 @source "../../../**/*.{ts,tsx}";
@@ -246,6 +249,47 @@
 }
 @utility max-w-measure {
   max-width: var(--measure);
+}
+
+@layer components {
+  .markdown-prose {
+    line-height: 1.6;
+  }
+
+  .markdown-prose h1 {
+    font-size: 1.375rem;
+    line-height: 1.3;
+  }
+
+  .markdown-prose h2 {
+    font-size: 1.125rem;
+    line-height: 1.4;
+  }
+
+  .markdown-prose h3 {
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+
+  .markdown-prose h4,
+  .markdown-prose h5,
+  .markdown-prose h6 {
+    font-size: 0.9375rem;
+    line-height: 1.6;
+  }
+
+  .markdown-prose a {
+    text-decoration-color: var(--accent);
+    text-underline-offset: 0.2em;
+  }
+
+  .markdown-prose :not(pre) > code {
+    border: 1px solid var(--border);
+    border-radius: 0.25rem;
+    background: var(--muted);
+    padding: 0.1em 0.3em;
+    font-weight: 400;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

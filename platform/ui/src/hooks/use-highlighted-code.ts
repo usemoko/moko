@@ -1,5 +1,6 @@
-import { loadHighlighter } from '@moko/ui/lib/highlighter'
 import * as React from 'react'
+
+import { loadHighlighter } from '../lib/highlighter'
 
 export function useHighlightedCode(value: string, language: string) {
   const code = value.endsWith('\n') ? value.slice(0, -1) : value

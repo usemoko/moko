@@ -12,6 +12,7 @@ export function useAppNavigation() {
   return useMemo(
     () => ({
       home: () => navigate({ to: '/' }),
+      path: (path: string) => navigate({ to: path as never }),
       welcome: () => navigate({ to: '/welcome' }),
       settings: () => navigate({ to: '/settings' }),
       chat: (chatId: string, projectId?: string, search: ChatStart = {}) =>

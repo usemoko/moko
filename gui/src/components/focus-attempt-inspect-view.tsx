@@ -1,5 +1,9 @@
 import type { FocusAttemptInspect } from '@moko/agent-contract/focus'
+import { Markdown } from '@moko/ui/components/markdown'
 import type { ReactNode } from 'react'
+
+import { useAppNavigation } from '../lib/navigation'
+import { openExternal } from '../lib/open-external'
 
 interface FocusAttemptInspectViewProps {
   attempt: FocusAttemptInspect
@@ -33,7 +37,13 @@ function HelpList({ help }: { help: FocusAttemptInspect['help'] }) {
   )
 }
 
-function CorrectionList({ corrections }: { corrections: FocusAttemptInspect['corrections'] }) {
+function CorrectionList({
+  corrections,
+  onNavigate,
+}: {
+  corrections: FocusAttemptInspect['corrections']
+  onNavigate: (path: string) => void | Promise<void>
+}) {
   if (corrections.length === 0) {
     return
   }
@@ -41,8 +51,13 @@ function CorrectionList({ corrections }: { corrections: FocusAttemptInspect['cor
     <Block heading="Corrections">
       <ul className="flex flex-col gap-1">
         {corrections.map((correction) => (
-          <li key={correction.id} className="text-body whitespace-pre-wrap">
-            {correction.text}
+          <li key={correction.id} className="text-body">
+            <Markdown
+              className="[&_p:first-child]:mt-0 [&_p:last-child]:mb-0"
+              text={correction.text}
+              onNavigate={onNavigate}
+              onOpenExternal={openExternal}
+            />
           </li>
         ))}
       </ul>
@@ -51,6 +66,7 @@ function CorrectionList({ corrections }: { corrections: FocusAttemptInspect['cor
 }
 
 function FocusAttemptInspectView({ attempt, originProjectLabel }: FocusAttemptInspectViewProps) {
+  const navigation = useAppNavigation()
   return (
     <div className="flex flex-col gap-4" data-testid="focus-attempt-inspect">
       {originProjectLabel ? <p className="text-meta">From project: {originProjectLabel}</p> : null}
@@ -63,10 +79,14 @@ function FocusAttemptInspectView({ attempt, originProjectLabel }: FocusAttemptIn
       <HelpList help={attempt.help} />
       {attempt.feedback ? (
         <Block heading="Feedback">
-          <p className="text-body whitespace-pre-wrap">{attempt.feedback.text}</p>
+          <Markdown
+            text={attempt.feedback.text}
+            onNavigate={navigation.path}
+            onOpenExternal={openExternal}
+          />
         </Block>
       ) : null}
-      <CorrectionList corrections={attempt.corrections} />
+      <CorrectionList corrections={attempt.corrections} onNavigate={navigation.path} />
     </div>
   )
 }

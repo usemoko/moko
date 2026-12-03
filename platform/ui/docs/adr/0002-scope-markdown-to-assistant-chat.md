@@ -1,0 +1,7 @@
+# Scope markdown rendering to assistant chat text
+
+Render markdown for assistant-authored text only: committed assistant messages, the in-progress stream, and the Feedback/Corrections bodies of the Focus attempt inspect panel. Those inspect bodies print the same model-authored string as a chat reply, so rendering one and not the other would show identical feedback two different ways. User messages stay literal because the composer is plain text; Focus claims, next steps and activity text stay plain because their prompts return structured data or forbid markdown; project goals are user-entered fields.
+
+Practice statements, solutions and help entries are a deliberate follow-up. They are model prose, but they render in a serif `text-title` scale and need their own prose and math treatment. Source previews stay plain because passages are blank-line chunks of mixed markdown, extracted PDF text and converted web text, and chunk boundaries can split fences or lists; rendering them requires un-chunking and source-kind detection first. Render markdown where the model's chat prose is delivered, not wherever text happens to be stored.
+
+The renderer lives in `@moko/ui` so a future surface can adopt it without moving code. This is a rendering boundary, not a trust boundary: every model-authored surface that opts in must use the same sanitizing renderer. Keep the surface inventory in the implementation plan current when new model-authored text is added.
