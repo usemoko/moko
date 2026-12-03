@@ -4,14 +4,22 @@ import { createJavaScriptRegexEngine } from 'shiki/engine/javascript'
 
 const languages = {
   bash: () => import('shiki/langs/shellscript.mjs'),
+  c: () => import('shiki/langs/c.mjs'),
+  cpp: () => import('shiki/langs/cpp.mjs'),
   css: () => import('shiki/langs/css.mjs'),
+  dockerfile: () => import('shiki/langs/dockerfile.mjs'),
   diff: () => import('shiki/langs/diff.mjs'),
   html: () => import('shiki/langs/html.mjs'),
+  go: () => import('shiki/langs/go.mjs'),
+  java: () => import('shiki/langs/java.mjs'),
   javascript: () => import('shiki/langs/javascript.mjs'),
   json: () => import('shiki/langs/json.mjs'),
   jsx: () => import('shiki/langs/jsx.mjs'),
   markdown: () => import('shiki/langs/markdown.mjs'),
   python: () => import('shiki/langs/python.mjs'),
+  php: () => import('shiki/langs/php.mjs'),
+  ruby: () => import('shiki/langs/ruby.mjs'),
+  rust: () => import('shiki/langs/rust.mjs'),
   sql: () => import('shiki/langs/sql.mjs'),
   tsx: () => import('shiki/langs/tsx.mjs'),
   typescript: () => import('shiki/langs/typescript.mjs'),
@@ -19,9 +27,15 @@ const languages = {
 }
 
 const aliases: Record<string, keyof typeof languages> = {
+  cxx: 'cpp',
+  'c++': 'cpp',
+  cc: 'cpp',
+  golang: 'go',
   js: 'javascript',
   md: 'markdown',
   py: 'python',
+  rb: 'ruby',
+  rs: 'rust',
   sh: 'bash',
   shell: 'bash',
   shellscript: 'bash',

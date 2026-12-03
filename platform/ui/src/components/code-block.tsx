@@ -3,8 +3,9 @@
 import { Button } from '@moko/ui/components/button'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from 'cn'
-import { CheckIcon, CopyIcon } from 'lucide-react'
 import * as React from 'react'
+
+import { CopyButton } from './copy-button'
 
 const codeBlockVariants = cva(
   'group/code-block relative flex w-full min-w-0 flex-col overflow-hidden rounded-none text-sm has-[>[data-slot=code-block-content]:focus-visible]:ring-1 has-[>[data-slot=code-block-content]:focus-visible]:ring-ring/50 data-[size=sm]:text-xs',
@@ -87,41 +88,16 @@ function CodeBlockCopyButton({
   onClick,
   ...props
 }: React.ComponentProps<typeof Button> & { value: string }) {
-  const [copied, setCopied] = React.useState(false)
-
-  React.useEffect(() => {
-    if (!copied) {
-      return
-    }
-
-    const timeout = setTimeout(() => setCopied(false), 2000)
-    return () => clearTimeout(timeout)
-  }, [copied])
-
   return (
-    <>
-      <Button
-        data-slot="code-block-copy-button"
-        data-copied={copied || undefined}
-        variant={variant}
-        size={size}
-        aria-label={copied ? 'Copied' : 'Copy'}
-        className={cn(className)}
-        onClick={(event) => {
-          onClick?.(event)
-          navigator.clipboard
-            .writeText(value)
-            .then(() => setCopied(true))
-            .catch(() => {})
-        }}
-        {...props}
-      >
-        {copied ? <CheckIcon /> : <CopyIcon />}
-      </Button>
-      <span aria-live="polite" className="sr-only">
-        {copied ? 'Copied' : ''}
-      </span>
-    </>
+    <CopyButton
+      data-slot="code-block-copy-button"
+      value={value}
+      variant={variant}
+      size={size}
+      className={cn(className)}
+      onClick={onClick}
+      {...props}
+    />
   )
 }
 
