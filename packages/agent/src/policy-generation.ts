@@ -1,6 +1,7 @@
 import type { Api, Credential, Model } from '@earendil-works/pi-ai'
 import type {
   GenerationInputs,
+  GenerationProfileEntry,
   GenerationTrigger,
   LearningStore,
   PolicyScope,
@@ -126,12 +127,21 @@ function createPolicyGenerator(session: AgentSession, learning: LearningStore): 
   const inflight = new Set<string>()
   const keyOf = (scope: PolicyScope): string => `${scope.kind}:${scope.id}`
 
+  const profileEntries = (): GenerationProfileEntry[] =>
+    learning.profile.isPaused()
+      ? []
+      : learning.profile.activeEntries().map((entry) => ({
+          id: entry.id,
+          text: entry.text,
+          citable: entry.kind === 'observed' || entry.dialLink === undefined,
+        }))
+
   const gather = (scope: PolicyScope, selection: ActiveModelSelection) => {
     const confirmed =
       scope.kind === 'project' &&
       learning.reuse.isConfirmed(scope.id, selection.provider, selection.account)
     const reused = confirmed ? learning.reuse.select(scope.id, '') : []
-    return learning.generation.inputs(scope, reused)
+    return learning.generation.inputs(scope, reused, profileEntries())
   }
 
   const call = async (inputs: GenerationInputs, prepared: Prepared, runId: string) => {
@@ -229,10 +239,15 @@ function createPolicyGenerator(session: AgentSession, learning: LearningStore): 
       const scope = learning.policy.scopeForChat(chatId)
       if (scope === undefined || inflight.has(keyOf(scope))) return
       const inputs = gather(scope, prepared.selection)
-      if (inputs === undefined || inputs.attempts.length === 0) return
+      if (inputs === undefined) return
       const seen = learning.generation.seenAttemptIds(scope)
-      if (inputs.attempts.every(({ attemptId }) => seen.has(attemptId))) return
-      launch(scope, 'reuse', prepared, inputs)
+      if (inputs.attempts.some(({ attemptId }) => !seen.has(attemptId))) {
+        launch(scope, 'reuse', prepared, inputs)
+        return
+      }
+      if (inputs.profile.some((entry) => entry.citable) && !learning.generation.hasReplies(scope)) {
+        launch(scope, 'profile', prepared, inputs)
+      }
     },
     afterReuseConsent: (projectId) => triggerLater({ kind: 'project', id: projectId }, 'reuse'),
     afterGoalEdit: (projectId) => triggerLater({ kind: 'project', id: projectId }, 'goal'),

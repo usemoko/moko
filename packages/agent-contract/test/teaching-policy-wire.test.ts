@@ -54,6 +54,28 @@ describe('teaching policy wire shapes', () => {
     })
   })
 
+  it('round-trips the generated policy reasons and failure time, rejecting unknown triggers', () => {
+    const generation = {
+      snapshotId: '22222222-2222-4222-8222-222222222222',
+      at: 2,
+      trigger: 'reuse',
+      model: 'claude-sonnet-5-5',
+      analysis: 'Two partial attempts on log replication.',
+      reasons: [
+        { dial: 'depth', tag: null, level: 'standard', citedIds: ['a1'], reason: 'Partial work.' },
+      ],
+    }
+    expectRoundTrip(TeachingPolicyView, { ...VIEW, generation, generationFailedAt: 3 })
+    expectRejected(TeachingPolicyView, {
+      ...VIEW,
+      generation: { ...generation, trigger: 'created' },
+    })
+    expectRejected(TeachingPolicyView, {
+      ...VIEW,
+      generation: { ...generation, reasons: [{ ...generation.reasons[0], dial: 'tone' }] },
+    })
+  })
+
   it('rejects unknown dials, sources and extra fields', () => {
     expectRejected(TeachingPolicyView, { ...VIEW, analysis: 'secret' })
     expectRejected(TeachingPolicyView, {

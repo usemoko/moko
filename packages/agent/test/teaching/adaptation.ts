@@ -5,6 +5,7 @@ import { assistantReply, mockAnthropicApi, sseResponse } from '../chat/helpers'
 import type { AnthropicCalls } from '../chat/helpers'
 import { postJson } from '../helpers'
 import { readSse } from '../sse'
+import { isGeneration } from './generation'
 import { oneTool, practiceProblemId } from './helpers'
 
 interface ScriptedProvider {
@@ -15,7 +16,8 @@ interface ScriptedProvider {
 function scriptedProvider(): ScriptedProvider {
   const queue: (() => string)[] = []
   const api = mockAnthropicApi({
-    messages: () => {
+    messages: (request) => {
+      if (isGeneration(request)) return sseResponse(assistantReply('No policy.'))
       const next = queue.shift()
       if (next === undefined) throw new Error('unexpected provider call')
       return sseResponse(next())

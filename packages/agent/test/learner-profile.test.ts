@@ -4,6 +4,7 @@ import type { AgentApp } from '../src/index'
 import { assistantReply, createChat, mockAnthropicApi, sseResponse } from './chat/helpers'
 import type { AnthropicCalls } from './chat/helpers'
 import { drainRefresh, refreshFocus, seedSubmittedAttempt } from './focus-helpers'
+import { isGeneration } from './teaching/generation'
 import { chatMessages, postTurn, teachingHarness, teachingPrompt } from './teaching/helpers'
 import { getPolicy, removeOverride, setOverride } from './teaching/policy'
 import {
@@ -34,11 +35,19 @@ async function harness() {
 const DAY = 86_400_000
 const START = Date.parse('2026-01-01T00:00:00Z')
 
-function replies(): AnthropicCalls {
-  return mockAnthropicApi({ messages: () => sseResponse(assistantReply('Sure.')) })
+function replies(): Pick<AnthropicCalls, 'messages'> {
+  const api = mockAnthropicApi({ messages: () => sseResponse(assistantReply('Sure.')) })
+  return {
+    get messages() {
+      return api.messages.filter((request) => !isGeneration(request))
+    },
+  }
 }
 
-async function promptAfterTurn(app: AgentApp, api: AnthropicCalls): Promise<string> {
+async function promptAfterTurn(
+  app: AgentApp,
+  api: Pick<AnthropicCalls, 'messages'>,
+): Promise<string> {
   const chat = await createChat(app)
   await postTurn(app, { chatId: chat.id, text: 'Explain quorums' })
   return teachingPrompt(api.messages.at(-1)!)

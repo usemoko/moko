@@ -69,6 +69,7 @@ interface PolicyGenerationRuns {
     profile?: readonly GenerationProfileEntry[],
   ) => GenerationInputs | undefined
   seenAttemptIds: (scope: PolicyScope) => Set<string>
+  hasReplies: (scope: PolicyScope) => boolean
   begin: (scope: PolicyScope, trigger: GenerationTrigger, attemptIds: readonly string[]) => string
   fail: (runId: string, error: string) => void
   apply: (
@@ -404,6 +405,14 @@ function createPolicyGenerationRuns(
     inputs,
     seenAttemptIds: (scope) =>
       new Set(runsOf(scope).flatMap((run) => JSON.parse(run.attempt_ids) as string[])),
+    hasReplies: (scope) =>
+      db
+        .prepare(
+          `SELECT 1 FROM messages m JOIN chats c ON c.id = m.chat_id
+           WHERE m.role = 'assistant' AND ${scope.kind === 'project' ? 'c.project_id' : 'c.id'} = ?
+           LIMIT 1`,
+        )
+        .get(scope.id) !== undefined,
     begin: (scope, trigger, attemptIds) => {
       const id = randomUUID()
       db.prepare(

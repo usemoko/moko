@@ -25,6 +25,7 @@ import {
 } from './teaching/generation'
 import { chatMessages, teachingHarness } from './teaching/helpers'
 import { effectiveLevels, getPolicy, setOverride } from './teaching/policy'
+import { addStated, send } from './teaching/profile'
 
 const generationScope = scopeByTitle({
   'Raft again': 'project:raft',
@@ -380,5 +381,94 @@ describe('generation cue (#141)', () => {
     ])
     const other = await chatMessages(app, otherChatId)
     expect(other.some((message) => message.generatedPolicy !== undefined)).toBe(false)
+  })
+})
+
+const anyGeneration = (request: Parameters<typeof isGeneration>[0]): string | null =>
+  isGeneration(request) ? 'scope' : null
+
+describe('generation from the Learner profile at the first turn (#141)', () => {
+  it('generates once at the first turn when the profile holds background, citing the entry', async () => {
+    const provider = generationProvider()
+    const { app } = await harness()
+    const background = await addStated(app, '5 years writing Go services, new to consensus')
+    const chat = await createChat(app)
+    const chatPath = `/chats/${chat.id}`
+    provider.generate(() =>
+      proposal([
+        { dial: 'depth', level: 'standard', citedIds: [background.id] },
+        { dial: 'sequence', level: 'predict_then_explain', citedIds: [background.id] },
+      ]),
+    )
+
+    const first = await requestsDuring(provider.api, async () => {
+      await textTurn(app, provider, chat.id, 'Explain Raft leader election')
+      await vi.waitFor(() => expect(provider.generationRequests()).toHaveLength(1))
+    })
+    expectAtMostOneGenerationCallPerScope(first, anyGeneration)
+    expect(generationText(provider.generationRequests()[0]!)).toContain(
+      '5 years writing Go services, new to consensus',
+    )
+    const view = await settledPolicy(app, chatPath, (v) => v.generation !== undefined)
+    expect(view.generation!.trigger).toBe('profile')
+    expect(dialOf(view, 'depth')).toMatchObject({
+      level: 'standard',
+      source: 'generated',
+      citedIds: [background.id],
+    })
+    expect(dialOf(view, 'sequence').source).toBe('default')
+
+    const later = await requestsDuring(provider.api, async () => {
+      await textTurn(app, provider, chat.id, 'And log replication?')
+      await backgroundTick()
+    })
+    expectNoGenerationCall(later, anyGeneration)
+  })
+
+  it('makes no generation call when the profile is paused', async () => {
+    const provider = generationProvider()
+    const { app } = await harness()
+    await addStated(app, '5 years writing Go services, new to consensus')
+    const paused = await send(app, 'PATCH', '/profile', { paused: true })
+    expect(paused.status).toBe(200)
+    const chat = await createChat(app)
+
+    const requests = await requestsDuring(provider.api, async () => {
+      await textTurn(app, provider, chat.id, 'Explain Raft leader election')
+      await backgroundTick()
+    })
+    expectNoGenerationCall(requests, anyGeneration)
+  })
+
+  it('does not generate from a dial-linked Stated entry alone', async () => {
+    const provider = generationProvider()
+    const { app } = await harness()
+    await addStated(app, 'Show me worked steps first', { dial: 'hint_start', level: 'worked_step' })
+    const chat = await createChat(app)
+
+    const requests = await requestsDuring(provider.api, async () => {
+      await textTurn(app, provider, chat.id, 'Explain Raft leader election')
+      await backgroundTick()
+    })
+    expectNoGenerationCall(requests, anyGeneration)
+  })
+
+  it('leaves profile entries out of a Reused-attempt generation while paused', async () => {
+    const provider = generationProvider()
+    const { app, learning } = await harness()
+    await addStated(app, 'Teaches high-school physics')
+    await send(app, 'PATCH', '/profile', { paused: true })
+    const scope = await reuseScope(app, learning, [
+      { statement: 'Raft log replication order', outcome: 'partial' },
+    ])
+    provider.generate(() =>
+      proposal([{ dial: 'depth', level: 'standard', citedIds: scope.attemptIds }]),
+    )
+
+    await grantReuse(app, scope)
+    await settledPolicy(app, scope.scopePath, (v) => v.generation !== undefined)
+    expect(generationText(provider.generationRequests()[0]!)).not.toContain(
+      'Teaches high-school physics',
+    )
   })
 })

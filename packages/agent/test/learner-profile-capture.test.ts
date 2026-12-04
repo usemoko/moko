@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import type { AgentApp } from '../src/index'
 import { assistantReply, createChat, mockAnthropicApi, sseResponse } from './chat/helpers'
 import type { MessagesRequest } from './chat/helpers'
+import { isGeneration } from './teaching/generation'
 import { chatMessages, teachingHarness, teachingPrompt } from './teaching/helpers'
 import {
   entryByText,
@@ -29,7 +30,19 @@ async function harness() {
 }
 
 function scripted(replies: ((request: MessagesRequest) => Response)[]) {
-  return mockAnthropicApi({ messages: (request, index) => replies[index]!(request) })
+  let turn = 0
+  const api = mockAnthropicApi({
+    messages: (request) => {
+      if (isGeneration(request)) return sseResponse(assistantReply('No policy.'))
+      turn += 1
+      return replies[turn - 1]!(request)
+    },
+  })
+  return {
+    get messages() {
+      return api.messages.filter((request) => !isGeneration(request))
+    },
+  }
 }
 
 const stated = (text: string, quotes: string[], extra: Record<string, unknown> = {}) => ({

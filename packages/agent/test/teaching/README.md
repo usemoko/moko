@@ -10,6 +10,16 @@ the HTTP seam with a mocked provider (`mockAnthropicApi` in `../chat/helpers.ts`
 - `adaptation.ts`: Tier A replays (`Replay` scripts practice attempts with tags, outcomes, help
   kind and hints, plus Corrections, and collects `adaptation` frames; `undoAdaptation`). Their
   tests live in `../teaching-adaptation.test.ts`.
+- `generation.ts`: Teaching policy generation (#141). `generationProvider` routes requests that
+  offer the `propose_teaching_policy` tool to a scripted proposal and queues teaching turns
+  separately; `reuseScope`, `grantReuse`, `editGoal` and `textTurn` drive the triggers;
+  `settledPolicy` waits for the background call to land in the policy view. Tests live in
+  `../policy-generation.test.ts`.
+
+Generation runs in the background on its own provider call. A test that counts or indexes provider
+requests in a scenario that can trigger generation (Reused-attempt consent, a goal edit, a first
+turn with a Stated or Observed profile entry) must leave generation requests out, using
+`isGeneration(request)`.
 
 ## L0 gates
 
@@ -53,13 +63,14 @@ leaves the section empty can't pass silently.
 Tokens are estimated as `ceil(characters / 3)` (`estimateTokens`). This overestimates English
 prose, so passing the gate leaves headroom against the real tokenizer.
 
-### Wiring the generation gate (#141)
+### The generation gate (#141)
 
-Pass a `scopeOf(request)` that returns the scope key (for example `project:<id>` or `chat:<id>`)
-for a generation request and `null` for a teaching turn. Then, for each trigger (goal edit, new
-Reused attempts), slice its requests with `requestsDuring` and call
-`expectAtMostOneGenerationCallPerScope`. For triggers that must not generate (nothing citable,
-profile paused), call `expectNoGenerationCall`.
+The gate runs against live triggers in `../teaching-gates.test.ts` and `../policy-generation.test.ts`.
+`scopeByTitle({ title: key })` builds the `scopeOf(request)` that maps a generation request to its
+scope by the Project title it carries and returns `null` for teaching turns. For each trigger
+(consent, goal edit, new Reused attempts, first turn with a profile), slice its requests with
+`requestsDuring` and call `expectAtMostOneGenerationCallPerScope`. For triggers that must not
+generate (nothing citable, profile paused, later turns), call `expectNoGenerationCall`.
 
 ### Prepared-solution replays
 

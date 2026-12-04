@@ -2,6 +2,7 @@ import type { TeachingDialId } from '@moko/agent-contract'
 import type {
   PolicyChange,
   PolicyDial,
+  PolicyGeneration,
   PolicyValueSource,
   TagMergeConflict,
   TeachingPolicyView as PolicyView,
@@ -207,6 +208,42 @@ function TagTools({
   )
 }
 
+function generationLead(generation: PolicyGeneration, scope: 'project' | 'chat'): string {
+  const where = scope === 'project' ? 'Project' : 'chat'
+  return generation.trigger === 'goal'
+    ? 'Updated after the goal changed because'
+    : `Set when this ${where} started because`
+}
+
+function GenerationReasons({
+  generation,
+  scope,
+}: {
+  generation: PolicyGeneration
+  scope: 'project' | 'chat'
+}) {
+  return (
+    <section
+      aria-label="Why teaching starts here"
+      className="flex flex-col gap-1.5 rounded-lg border border-border p-3"
+    >
+      <h3 className="text-ui">Why teaching starts here</h3>
+      <p className="text-meta text-muted-foreground">
+        {generationLead(generation, scope)}: {generation.analysis}
+      </p>
+      <ul className="flex flex-col gap-1">
+        {generation.reasons.map((reason) => (
+          <li key={`${reason.dial}-${reason.tag ?? ''}`} className="text-meta">
+            {DIAL_LABELS[reason.dial]}
+            {reason.tag === null ? '' : ` (${reason.tag})`}: {levelLabel(reason.level)} ·{' '}
+            {reason.reason}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 function TeachingPolicyView({
   view,
   conflicts,
@@ -241,6 +278,9 @@ function TeachingPolicyView({
           </ul>
         </div>
       ) : undefined}
+      {view.generation === undefined ? undefined : (
+        <GenerationReasons generation={view.generation} scope={view.scope.kind} />
+      )}
       {view.dials.map((dial) => (
         <DialRow
           key={dial.dial}

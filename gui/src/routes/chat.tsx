@@ -125,6 +125,7 @@ function ChatScreen() {
           accounts={session.auth.accounts}
           onOpenSource={handleOpenSource}
           onUndoNote={handleUndoNote}
+          onOpenPolicy={handleOpenPolicy}
         />
       ) : undefined}
       <ShellSlot name="footer">

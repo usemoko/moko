@@ -14,6 +14,7 @@ import type { ChatMessage } from '../lib/chat'
 import { useAppNavigation } from '../lib/navigation'
 import { openExternal } from '../lib/open-external'
 import { AdaptationNoteView } from './chat/adaptation-note'
+import { GeneratedPolicyCue } from './chat/generated-policy-cue'
 import { NotedCue } from './chat/noted-cue'
 import { CitationChip } from './citation-chip'
 
@@ -112,6 +113,7 @@ interface ConversationViewProps {
   accounts: ProviderAccount[]
   onOpenSource?: (source: CitedSource) => void
   onUndoNote?: (noteId: string) => void
+  onOpenPolicy?: () => void
 }
 
 function AssistantMeta({
@@ -119,14 +121,19 @@ function AssistantMeta({
   accounts,
   onOpenSource,
   onUndoNote,
+  onOpenPolicy,
 }: {
   message: Extract<ChatMessage, { role: 'assistant' }>
   accounts: ProviderAccount[]
   onOpenSource?: (source: CitedSource) => void
   onUndoNote?: (noteId: string) => void
+  onOpenPolicy?: () => void
 }) {
   return (
     <>
+      {message.generatedPolicy === undefined ? undefined : (
+        <GeneratedPolicyCue {...(onOpenPolicy ? { onOpenPolicy } : {})} />
+      )}
       {message.notes?.map((note) => (
         <NotedCue key={note.id} note={note} {...(onUndoNote ? { onUndo: onUndoNote } : {})} />
       ))}
@@ -163,6 +170,7 @@ function ConversationView({
   accounts,
   onOpenSource,
   onUndoNote,
+  onOpenPolicy,
 }: ConversationViewProps) {
   const navigation = useAppNavigation()
   const markdownLinks = { navigate: navigation.path, openExternal }
@@ -206,6 +214,7 @@ function ConversationView({
                   accounts={accounts}
                   onOpenSource={onOpenSource}
                   onUndoNote={onUndoNote}
+                  onOpenPolicy={onOpenPolicy}
                 />
               </div>
             ) : undefined}
