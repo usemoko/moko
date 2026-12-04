@@ -3,7 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import type { AgentApp } from '../src/index'
 import { assistantReply, createChat, mockAnthropicApi, sseResponse } from './chat/helpers'
 import type { MessagesRequest } from './chat/helpers'
-import { chatMessages, teachingHarness, teachingPrompt } from './teaching/helpers'
+import {
+  chatMessages,
+  oneTool,
+  practiceProblemId,
+  teachingHarness,
+  teachingPrompt,
+  toolUseReply,
+} from './teaching/helpers'
 import {
   entryByText,
   notedFrame,
@@ -145,13 +152,50 @@ describe('Learner profile capture via the teaching note (#140)', () => {
     expect((await readProfile(app)).entries.map(({ text }) => text)).toEqual(['Writes Go services'])
   })
 
-  it('offers the teaching note in every chat turn mode but not in Focus refresh', async () => {
-    const api = scripted([() => sseResponse(assistantReply('Hi.'))])
+  it('offers the teaching note on every chat turn mode alongside the mode tools', async () => {
+    let attemptId = ''
+    const api = scripted([
+      () => sseResponse(assistantReply('Hi.')),
+      () =>
+        sseResponse(
+          toolUseReply([
+            {
+              name: 'propose_practice_problem',
+              input: { statement: 'What is 2+2?', solution: 'four-x' },
+            },
+            {
+              name: 'teaching_note',
+              input: {
+                kind: 'profile-entry',
+                entryKind: 'stated',
+                text: 'Wants harder problems',
+                quotes: ['practice problem'],
+              },
+            },
+          ]),
+        ),
+      () => sseResponse(oneTool('record_clarification', { text: 'Whole numbers only.' })),
+      () => sseResponse(oneTool('give_attempt_feedback', { attemptId, text: 'Right.' })),
+    ])
     const { app } = await harness()
     const chat = await createChat(app)
     await turnEvents(app, { chatId: chat.id, text: 'Hello' })
-    const tools = (api.messages[0]!.body.tools as { name: string }[]).map(({ name }) => name)
-    expect(tools).toContain('teaching_note')
+    await turnEvents(app, { chatId: chat.id, action: 'practice' })
+    const problemId = await practiceProblemId(app, chat.id)
+    await turnEvents(app, { chatId: chat.id, text: 'What counts as a number here?' })
+    const submitted = await send(app, 'POST', `/chats/${chat.id}/practice/${problemId}`, {
+      action: 'submit',
+      response: 'Four.',
+    })
+    attemptId = ((await submitted.json()) as { attempt: { id: string } }).attempt.id
+    await turnEvents(app, { chatId: chat.id, action: 'feedback', problemId })
+
+    expect(api.messages).toHaveLength(4)
+    expect(entryByText(await readProfile(app), 'Wants harder problems')).toBeDefined()
+    for (const request of api.messages) {
+      const tools = (request.body.tools as { name: string }[]).map(({ name }) => name)
+      expect(tools).toContain('teaching_note')
+    }
   })
 })
 

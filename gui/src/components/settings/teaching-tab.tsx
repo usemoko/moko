@@ -4,6 +4,7 @@ import { Spinner } from '@moko/ui/components/spinner'
 import { useEffect, useState } from 'react'
 
 import { agentClient, readJson } from '../../lib/agent-client'
+import { ProfileSection } from './profile-section'
 
 type SummaryState =
   | { status: 'loading' }
@@ -31,6 +32,15 @@ export function TeachingTab() {
     }
   }, [])
 
+  return (
+    <div className="flex flex-col gap-8">
+      <ProfileSection />
+      <ConstitutionSummary state={state} />
+    </div>
+  )
+}
+
+function ConstitutionSummary({ state }: { state: SummaryState }) {
   return (
     <section className="flex flex-col gap-3" aria-labelledby="constitution-label">
       <h3 id="constitution-label" className="text-heading">

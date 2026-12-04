@@ -13,6 +13,7 @@ import { accountLabel, PROVIDER_LABELS } from '../lib/agent-auth'
 import type { ChatMessage } from '../lib/chat'
 import { useAppNavigation } from '../lib/navigation'
 import { openExternal } from '../lib/open-external'
+import { NotedCue } from './chat/noted-cue'
 import { CitationChip } from './citation-chip'
 
 export interface CitedSource {
@@ -121,6 +122,7 @@ function AssistantMeta({
 }) {
   return (
     <>
+      {message.noted ? <NotedCue noted={message.noted} /> : undefined}
       {message.grounding ? (
         <GroundingFooter grounding={message.grounding} onOpenSource={onOpenSource} />
       ) : undefined}
