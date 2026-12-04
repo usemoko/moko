@@ -1,0 +1,105 @@
+import type { TeachingDialId } from '@moko/agent-contract'
+import type {
+  TagChangeResult,
+  TagMergeConflict,
+  TeachingPolicyView as PolicyView,
+} from '@moko/agent-contract/teaching-policy'
+import { Spinner } from '@moko/ui/components/spinner'
+import { useCallback, useEffect, useState } from 'react'
+
+import {
+  getTeachingPolicy,
+  mergePolicyTags,
+  removePolicyOverride,
+  renamePolicyTag,
+  setPolicyOverride,
+} from '../../lib/teaching-policy'
+import { ContextPanel } from '../context-panel'
+import { TeachingPolicyView } from './teaching-policy-view'
+
+interface TeachingPolicyPanelProps {
+  chatId: string
+  open: boolean
+  onClose: () => void
+  refreshKey?: number
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function TeachingPolicyPanel({ chatId, open, onClose, refreshKey = 0 }: TeachingPolicyPanelProps) {
+  const [view, setView] = useState<PolicyView | undefined>(undefined)
+  const [conflicts, setConflicts] = useState<TagMergeConflict[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | undefined>(undefined)
+
+  useEffect(() => {
+    if (!open) return
+    let current = true
+    getTeachingPolicy(chatId)
+      .then((next) => {
+        if (current) setView(next)
+      })
+      .catch((err: unknown) => {
+        if (current) setError(messageOf(err))
+      })
+    return () => {
+      current = false
+    }
+  }, [chatId, open, refreshKey])
+
+  const run = useCallback((action: () => Promise<PolicyView | TagChangeResult>) => {
+    setBusy(true)
+    setError(undefined)
+    action()
+      .then((result) => {
+        if ('policy' in result) {
+          setView(result.policy)
+          setConflicts(result.conflicts)
+        } else {
+          setView(result)
+          setConflicts([])
+        }
+      })
+      .catch((err: unknown) => setError(messageOf(err)))
+      .finally(() => setBusy(false))
+  }, [])
+
+  const handleSet = (dial: TeachingDialId, level: string): void =>
+    run(() => setPolicyOverride(chatId, { dial, level }))
+  const handleRemove = (dial: TeachingDialId): void => run(() => removePolicyOverride(chatId, dial))
+  const handleRename = (from: string, to: string): void =>
+    run(() => renamePolicyTag(chatId, from, to))
+  const handleMerge = (from: string, into: string): void =>
+    run(() => mergePolicyTags(chatId, from, into))
+
+  return (
+    <ContextPanel open={open} title="Teaching policy" onClose={onClose}>
+      {view === undefined ? (
+        error === undefined ? (
+          <p className="flex items-center gap-2 text-meta" aria-busy="true">
+            <Spinner /> Loading teaching policy…
+          </p>
+        ) : (
+          <p role="alert" className="text-meta text-destructive">
+            {error}
+          </p>
+        )
+      ) : (
+        <TeachingPolicyView
+          view={view}
+          conflicts={conflicts}
+          busy={busy}
+          error={error}
+          onSetOverride={handleSet}
+          onRemoveOverride={handleRemove}
+          onRenameTag={handleRename}
+          onMergeTags={handleMerge}
+        />
+      )}
+    </ContextPanel>
+  )
+}
+
+export { TeachingPolicyPanel }

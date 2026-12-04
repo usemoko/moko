@@ -5,6 +5,7 @@ import { assistantReply, createChat, mockAnthropicApi, sseResponse } from './cha
 import type { AnthropicCalls } from './chat/helpers'
 import { drainRefresh, refreshFocus, seedSubmittedAttempt } from './focus-helpers'
 import { chatMessages, postTurn, teachingHarness, teachingPrompt } from './teaching/helpers'
+import { getPolicy, removeOverride, setOverride } from './teaching/policy'
 import {
   addStated,
   entryByText,
@@ -316,6 +317,64 @@ describe('Learner profile is never learning evidence (#140)', () => {
     const body = JSON.stringify(api.messages[0]!.body)
     expect(body).not.toContain('Already knows Raft inside out')
     expect(body).not.toContain('Learner profile')
-    expect(body).not.toContain('teaching_note')
+    expect(body).not.toContain('record_teaching_note')
+  })
+})
+
+interface DialView {
+  dial: string
+  level: string
+  source: string
+  citedIds: string[]
+  locked: boolean
+}
+
+function questioning(view: { dials: DialView[] }): DialView {
+  return view.dials.find(({ dial }) => dial === 'questioning')!
+}
+
+describe('Learner profile: dial link precedence (#140)', () => {
+  it('applies an active Stated dial link in every scope below Learner overrides', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(START)
+    const api = replies()
+    const { app } = await harness()
+    const entry = await addStated(app, 'Quiz me a lot', { dial: 'questioning', level: 'high' })
+    const chat = await createChat(app)
+    const scope = `/chats/${chat.id}`
+
+    expect(questioning((await getPolicy(app, scope)).body)).toMatchObject({
+      level: 'high',
+      source: 'profile',
+      citedIds: [entry.id],
+      locked: true,
+    })
+    await postTurn(app, { chatId: chat.id, text: 'Explain quorums' })
+    expect(teachingPrompt(api.messages.at(-1)!)).toContain(
+      'Ask a focused check question before explaining and another after each key point.',
+    )
+
+    await setOverride(app, scope, { dial: 'questioning', level: 'none' })
+    expect(questioning((await getPolicy(app, scope)).body)).toMatchObject({
+      level: 'none',
+      source: 'learner',
+    })
+    await removeOverride(app, scope, 'questioning')
+    expect(questioning((await getPolicy(app, scope)).body)).toMatchObject({ source: 'profile' })
+
+    await send(app, 'PATCH', '/profile', { paused: true })
+    expect(questioning((await getPolicy(app, scope)).body)).toMatchObject({
+      level: 'low',
+      source: 'default',
+    })
+    await send(app, 'PATCH', '/profile', { paused: false })
+
+    vi.setSystemTime(START + 181 * DAY)
+    expect(questioning((await getPolicy(app, scope)).body)).toMatchObject({ source: 'default' })
+    await send(app, 'POST', `/profile/entries/${entry.id}/confirm`)
+    expect(questioning((await getPolicy(app, scope)).body)).toMatchObject({ source: 'profile' })
+
+    await send(app, 'PATCH', `/profile/entries/${entry.id}`, { dialLink: null })
+    expect(questioning((await getPolicy(app, scope)).body)).toMatchObject({ source: 'default' })
   })
 })

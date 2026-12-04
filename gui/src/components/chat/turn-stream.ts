@@ -1,4 +1,4 @@
-import type { ChatNotedPayload } from '@moko/agent-contract'
+import type { TeachingNote } from '@moko/agent-contract'
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 
 import { refreshAgentAuth } from '../../lib/agent-auth'
@@ -159,11 +159,11 @@ function followUp(state: TurnState): void {
 function buildHandlers(state: TurnState): ChatHandlers {
   const { refs, actions, body, generation } = state
   const current = (): boolean => generation === refs.generation.current
-  let noted: ChatNotedPayload | undefined
+  const notes: TeachingNote[] = []
   return {
     onNoted: (payload) => {
       if (current()) {
-        noted = payload
+        notes.push(payload)
       }
     },
     onDelta: (delta) => {
@@ -215,7 +215,7 @@ function buildHandlers(state: TurnState): ChatHandlers {
         account: attribution.account,
         model: attribution.model,
         ...(grounding === undefined ? {} : { grounding }),
-        ...(noted === undefined ? {} : { noted }),
+        ...(notes.length === 0 ? {} : { notes }),
       } as ChatMessage
       finishTurn(state, reply, assistant)
       followUp(state)

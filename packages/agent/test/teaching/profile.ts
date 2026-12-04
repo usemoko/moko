@@ -107,7 +107,7 @@ function replyWithNotes(text: string, notes: Record<string, unknown>[]): string 
         content_block: {
           type: 'tool_use',
           id: `toolu_note_${index}`,
-          name: 'teaching_note',
+          name: 'record_teaching_note',
           input: {},
         },
       }),

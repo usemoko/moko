@@ -129,6 +129,24 @@ describe('chat SSE events', () => {
     })
   })
 
+  it('round-trips a noted frame without the quoted learner text', () => {
+    const sample = {
+      event: 'noted',
+      data: {
+        id: '11111111-1111-4111-8111-111111111111',
+        kind: 'override',
+        scope: 'project',
+        dial: 'hint_start',
+        level: 'worked_step',
+        tag: 'log-replication',
+        undone: false,
+      },
+    } as const
+    expectRoundTrip(ChatEvent, sample)
+    expectRejected(ChatEvent, { event: 'noted', data: { ...sample.data, quote: 'from now on' } })
+    expectRejected(ChatEvent, { event: 'noted', data: { ...sample.data, dial: 'tone' } })
+  })
+
   it('round-trips confirmation-required for source-excerpts and reused-attempts', () => {
     const destination = {
       projectId: '550e8400-e29b-41d4-a716-446655440010',

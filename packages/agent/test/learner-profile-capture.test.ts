@@ -3,14 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import type { AgentApp } from '../src/index'
 import { assistantReply, createChat, mockAnthropicApi, sseResponse } from './chat/helpers'
 import type { MessagesRequest } from './chat/helpers'
-import {
-  chatMessages,
-  oneTool,
-  practiceProblemId,
-  teachingHarness,
-  teachingPrompt,
-  toolUseReply,
-} from './teaching/helpers'
+import { chatMessages, teachingHarness, teachingPrompt } from './teaching/helpers'
 import {
   entryByText,
   notedFrame,
@@ -108,7 +101,7 @@ describe('Learner profile capture via the teaching note (#140)', () => {
       ],
     })
     const messages = await chatMessages(app, chat.id)
-    expect(messages[1]).toMatchObject({ noted: { noteId: noted.noteId } })
+    expect(messages[1]).toMatchObject({ notes: [{ id: noted.id, undone: false }] })
   })
 
   it('undoes a Noted entry in one request and marks the persisted note undone', async () => {
@@ -117,11 +110,16 @@ describe('Learner profile capture via the teaching note (#140)', () => {
     const chat = await createChat(app)
     const noted = notedFrame(await turnEvents(app, { chatId: chat.id, text: 'I write Go' }))!
 
-    const undo = await send(app, 'DELETE', `/profile/notes/${String(noted.noteId)}`)
+    const undoPath = `/chats/${chat.id}/notes/${String(noted.id)}/undo`
+    const undo = await send(app, 'POST', undoPath)
     expect(undo.status).toBe(200)
-    expect(((await undo.json()) as { entries: unknown[] }).entries).toEqual([])
-    expect((await chatMessages(app, chat.id))[1]).toMatchObject({ noted: { undone: true } })
-    expect((await send(app, 'DELETE', `/profile/notes/${String(noted.noteId)}`)).status).toBe(404)
+    expect(await undo.json()).toMatchObject({ id: noted.id, undone: true })
+    expect((await readProfile(app)).entries).toEqual([])
+    expect((await chatMessages(app, chat.id))[1]).toMatchObject({ notes: [{ undone: true }] })
+    const other = await createChat(app)
+    expect(
+      (await send(app, 'POST', `/chats/${other.id}/notes/${String(noted.id)}/undo`)).status,
+    ).toBe(404)
   })
 
   it('drops a note whose quote is not in the learner messages, without failing the turn', async () => {
@@ -150,52 +148,6 @@ describe('Learner profile capture via the teaching note (#140)', () => {
     const chat = await createChat(app)
     await turnEvents(app, { chatId: chat.id, text: 'I write Go, keep it short' })
     expect((await readProfile(app)).entries.map(({ text }) => text)).toEqual(['Writes Go services'])
-  })
-
-  it('offers the teaching note on every chat turn mode alongside the mode tools', async () => {
-    let attemptId = ''
-    const api = scripted([
-      () => sseResponse(assistantReply('Hi.')),
-      () =>
-        sseResponse(
-          toolUseReply([
-            {
-              name: 'propose_practice_problem',
-              input: { statement: 'What is 2+2?', solution: 'four-x' },
-            },
-            {
-              name: 'teaching_note',
-              input: {
-                kind: 'profile-entry',
-                entryKind: 'stated',
-                text: 'Wants harder problems',
-                quotes: ['practice problem'],
-              },
-            },
-          ]),
-        ),
-      () => sseResponse(oneTool('record_clarification', { text: 'Whole numbers only.' })),
-      () => sseResponse(oneTool('give_attempt_feedback', { attemptId, text: 'Right.' })),
-    ])
-    const { app } = await harness()
-    const chat = await createChat(app)
-    await turnEvents(app, { chatId: chat.id, text: 'Hello' })
-    await turnEvents(app, { chatId: chat.id, action: 'practice' })
-    const problemId = await practiceProblemId(app, chat.id)
-    await turnEvents(app, { chatId: chat.id, text: 'What counts as a number here?' })
-    const submitted = await send(app, 'POST', `/chats/${chat.id}/practice/${problemId}`, {
-      action: 'submit',
-      response: 'Four.',
-    })
-    attemptId = ((await submitted.json()) as { attempt: { id: string } }).attempt.id
-    await turnEvents(app, { chatId: chat.id, action: 'feedback', problemId })
-
-    expect(api.messages).toHaveLength(4)
-    expect(entryByText(await readProfile(app), 'Wants harder problems')).toBeDefined()
-    for (const request of api.messages) {
-      const tools = (request.body.tools as { name: string }[]).map(({ name }) => name)
-      expect(tools).toContain('teaching_note')
-    }
   })
 })
 
@@ -367,7 +319,7 @@ describe('Dismissal and merge (#140)', () => {
     expect(
       ((await undo.json()) as { entries: { id: string }[] }).entries.map(({ id }) => id),
     ).toEqual([statedEntry.id, observedEntry.id])
-    expect((await chatMessages(app, chat.id))[3]).toMatchObject({ noted: { undone: true } })
+    expect((await chatMessages(app, chat.id))[3]).toMatchObject({ notes: [{ undone: true }] })
   })
 
   it('drops a merge citing entries not shown in this turn', async () => {

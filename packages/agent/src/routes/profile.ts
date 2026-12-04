@@ -5,7 +5,6 @@ import {
   ProfileEntryCreate,
   ProfileEntryParams,
   ProfileEntryUpdate,
-  ProfileNoteParams,
   ProfileSettingsUpdate,
 } from '@moko/agent-contract/learner-profile'
 import type { LearningStore } from '@moko/learning'
@@ -85,17 +84,6 @@ function createProfileHandlers(learning: LearningStore) {
       (c) => {
         const { entryId } = c.req.valid('param')
         if (!profile.unmerge(entryId)) return c.json(unknownEntry(entryId), 404)
-        return c.json(checked(LearnerProfile, profile.read()))
-      },
-    ),
-
-    undoNote: factory.createHandlers(
-      arktypeValidator('param', ProfileNoteParams, failOnInvalid),
-      (c) => {
-        const { noteId } = c.req.valid('param')
-        if (!profile.undoNote(noteId)) {
-          return c.json({ error: `unknown or already undone note: ${noteId}` }, 404)
-        }
         return c.json(checked(LearnerProfile, profile.read()))
       },
     ),

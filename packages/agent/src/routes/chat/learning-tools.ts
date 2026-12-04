@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 import type { AttemptOutcome } from '@moko/agent-contract'
 import type { LearningEffect } from '@moko/learning'
+import { DIAL_ORDER, TEACHING_DIALS } from '@moko/learning/policy-renderer'
 import {
   isAttemptOutcome,
   normalizeConceptTags,
@@ -23,8 +24,8 @@ const ERR_WRONG_MODE = 'That tool is not available on this turn.'
 const ERR_DUPLICATE_SOLUTION = 'The prepared solution must not appear in the statement.'
 const ERR_UNKNOWN_ATTEMPT = 'Unknown or ineligible attempt.'
 const ERR_NO_PROBLEM = 'No unfinished practice problem for this turn.'
-const ERR_NOTE_TAKEN = 'Only one teaching note is allowed per turn.'
-const TEACHING_NOTE_TOOL = 'teaching_note'
+const ERR_ONE_NOTE = 'Only one teaching note per turn.'
+const TEACHING_NOTE_TOOL = 'record_teaching_note'
 
 interface LearningRunState {
   mode: TeachingTurnMode
@@ -36,9 +37,8 @@ interface LearningRunState {
   problemId: string | undefined
   offeredPassageIds: ReadonlySet<string>
   allowFocusRevise: boolean
-  allowTeachingNote: boolean
-  noteTaken: boolean
   pendingCheck: boolean
+  allowTeachingNote: boolean
 }
 
 function textResult(
@@ -438,15 +438,26 @@ function reviseFocusTool(state: LearningRunState): AgentTool {
   }
 }
 
+function dialCatalog(): string {
+  return DIAL_ORDER.map((dial) => {
+    const spec = TEACHING_DIALS[dial]
+    return `${dial}: ${spec.levels.join(' | ')}`
+  }).join('; ')
+}
+
 function teachingNoteTool(state: LearningRunState): AgentTool {
   return {
     name: TEACHING_NOTE_TOOL,
-    label: 'Teaching note',
-    description: `At most one per turn, alongside your normal reply or tool call. The learner sees a "Noted" cue with undo; invalid notes are dropped. ${PROFILE_NOTE_GUIDANCE}`,
+    label: 'Record teaching note',
+    description: `At most one per turn; still reply to the learner in text. The learner sees a "Noted" cue with undo; invalid notes are dropped. kind "override": only when the learner explicitly asks for a lasting change to how you teach in this Project or chat ("from now on…", "always…", "in this Project…"); quote the learner's own words exactly in quote; never for a one-off request about this turn. Dials and levels: ${dialCatalog()}. ${PROFILE_NOTE_GUIDANCE}`,
     parameters: {
       ...looseObject,
       properties: {
-        kind: { type: 'string', enum: [...PROFILE_NOTE_KINDS] },
+        kind: { type: 'string', enum: ['override', ...PROFILE_NOTE_KINDS] },
+        dial: { type: 'string', enum: [...DIAL_ORDER] },
+        level: { type: 'string' },
+        tag: { type: 'string' },
+        quote: { type: 'string' },
         ...PROFILE_NOTE_PROPERTIES,
       },
     },
@@ -454,22 +465,44 @@ function teachingNoteTool(state: LearningRunState): AgentTool {
       if (!state.allowTeachingNote) {
         return textResult(ERR_WRONG_MODE, { isError: true })
       }
-      if (state.noteTaken) {
-        return textResult(ERR_NOTE_TAKEN, { isError: true })
+      if (state.effects.some((effect) => effect.kind === 'teaching-note')) {
+        return textResult(ERR_ONE_NOTE, { isError: true })
       }
-      const kind = readParam(params, 'kind')
-      const note = isProfileNoteKind(kind) ? parseProfileNote(params) : undefined
-      if (note === undefined) {
+      const kind = nonBlank(readParam(params, 'kind'))
+      if (isProfileNoteKind(kind)) {
+        const note = parseProfileNote(params, randomUUID())
+        if (note === undefined) return textResult(ERR_MALFORMED, { isError: true })
+        state.effects.push({ kind: 'teaching-note', note })
+        return textResult('Noted.')
+      }
+      const dial = nonBlank(readParam(params, 'dial'))
+      const level = nonBlank(readParam(params, 'level'))
+      const quote = nonBlank(readParam(params, 'quote'))
+      const tag = nonBlank(readParam(params, 'tag'))
+      if (kind !== 'override' || dial === undefined || level === undefined || quote === undefined) {
         return textResult(ERR_MALFORMED, { isError: true })
       }
-      state.noteTaken = true
-      state.effects.push({ kind: 'profile-note', note })
-      return textResult('Teaching note received.')
+      state.effects.push({
+        kind: 'teaching-note',
+        note: {
+          kind: 'override',
+          id: randomUUID(),
+          dial,
+          level,
+          quote,
+          ...(tag !== undefined ? { tag } : {}),
+        },
+      })
+      return textResult('Noted.')
     },
   }
 }
 
-function modeTools(state: LearningRunState): AgentTool[] {
+function withTeachingNote(state: LearningRunState, tools: AgentTool[]): AgentTool[] {
+  return state.allowTeachingNote ? [...tools, teachingNoteTool(state)] : tools
+}
+
+function toolsForMode(state: LearningRunState): AgentTool[] {
   switch (state.mode) {
     case 'normal': {
       const tools = [askCheckQuestionTool(state), correctFeedbackTool(state)]
@@ -479,20 +512,19 @@ function modeTools(state: LearningRunState): AgentTool[] {
       if (state.allowFocusRevise) {
         tools.push(reviseFocusTool(state))
       }
-      return tools
+      return withTeachingNote(state, tools)
     }
     case 'problem':
       return [proposePracticeProblemTool(state)]
     case 'feedback':
       return [giveAttemptFeedbackTool(state)]
     case 'help':
-      return [offerHintTool(state), recordClarificationTool(state), markSolutionSeenTool(state)]
+      return withTeachingNote(state, [
+        offerHintTool(state),
+        recordClarificationTool(state),
+        markSolutionSeenTool(state),
+      ])
   }
-}
-
-function toolsForMode(state: LearningRunState): AgentTool[] {
-  const tools = modeTools(state)
-  return state.allowTeachingNote ? [...tools, teachingNoteTool(state)] : tools
 }
 
 function createLearningRunState(
@@ -501,8 +533,8 @@ function createLearningRunState(
   problemId?: string,
   offeredPassageIds?: ReadonlySet<string>,
   allowFocusRevise = false,
-  allowTeachingNote = false,
   pendingCheck = false,
+  allowTeachingNote = false,
 ): LearningRunState {
   return {
     mode,
@@ -514,9 +546,8 @@ function createLearningRunState(
     problemId,
     offeredPassageIds: offeredPassageIds ?? new Set(),
     allowFocusRevise,
-    allowTeachingNote,
-    noteTaken: false,
     pendingCheck,
+    allowTeachingNote,
   }
 }
 

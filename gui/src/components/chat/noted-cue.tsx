@@ -1,62 +1,33 @@
-import type { ChatNotedPayload } from '@moko/agent-contract'
+import type { TeachingNote } from '@moko/agent-contract'
 import { Button } from '@moko/ui/components/button'
-import { useState } from 'react'
 
-import { undoProfileNote } from '../../lib/learner-profile'
+import { noteText } from '../../lib/teaching-policy'
 
-const LEAD: Record<ChatNotedPayload['kind'], string> = {
-  'profile-entry': 'Noted',
-  'profile-evidence': 'Noted again',
-  'profile-merge': 'Merged profile entries',
-}
-
-export function NotedCue({ noted }: { noted: ChatNotedPayload }) {
-  const [undone, setUndone] = useState(noted.undone === true)
-  const [error, setError] = useState<string | undefined>()
-  const [busy, setBusy] = useState(false)
-  const undo = async () => {
-    setBusy(true)
-    try {
-      await undoProfileNote(noted.noteId)
-      setUndone(true)
-      setError(undefined)
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught))
-    } finally {
-      setBusy(false)
-    }
-  }
+function NotedCue({ note, onUndo }: { note: TeachingNote; onUndo?: (noteId: string) => void }) {
+  const handleUndo = (): void => onUndo?.(note.id)
+  const disclose = note.kind !== 'override' && note.disclosure && !note.undone
   return (
-    <div className="flex flex-col gap-1 text-meta text-muted-foreground" data-testid="noted-cue">
-      <div className="flex flex-wrap items-center gap-2">
-        <span>
-          {LEAD[noted.kind]}: {noted.text}
-          {undone ? ' · Undone' : ''}
-        </span>
-        {!undone && (
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            disabled={busy}
-            aria-busy={busy}
-            onClick={() => void undo()}
-          >
-            Undo
-          </Button>
-        )}
-      </div>
-      {noted.disclosure && !undone && (
-        <p>
+    <div
+      role="status"
+      aria-label="Noted"
+      className="flex flex-wrap items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-meta text-muted-foreground"
+    >
+      <span>Noted · {noteText(note)}</span>
+      {note.undone ? (
+        <span>· Undone</span>
+      ) : onUndo === undefined ? undefined : (
+        <Button type="button" variant="ghost" size="xs" onClick={handleUndo}>
+          Undo
+        </Button>
+      )}
+      {disclose ? (
+        <span className="basis-full">
           Your Learner profile goes to your selected provider account with every turn. Review or
           pause it in Settings › Teaching.
-        </p>
-      )}
-      {error !== undefined && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
+        </span>
+      ) : undefined}
     </div>
   )
 }
+
+export { NotedCue }

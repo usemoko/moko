@@ -1,6 +1,6 @@
 import { type } from 'arktype'
 
-import { ChatProfileNotedPayload } from './learner-profile.js'
+import { ProfileTeachingNote } from './learner-profile.js'
 
 const AuthType = type("'oauth' | 'api_key'")
 type AuthType = typeof AuthType.infer
@@ -55,15 +55,33 @@ const MessageTrace = type({
 })
 type MessageTrace = typeof MessageTrace.infer
 
+const TeachingDialId = type("'guidance' | 'sequence' | 'hint_start' | 'questioning' | 'depth'")
+type TeachingDialId = typeof TeachingDialId.infer
+
+const PolicyScopeKind = type("'project' | 'chat'")
+type PolicyScopeKind = typeof PolicyScopeKind.infer
+
+const OverrideTeachingNote = type({
+  '+': 'reject',
+  id: 'string.uuid',
+  kind: "'override'",
+  scope: PolicyScopeKind,
+  dial: TeachingDialId,
+  level: 'string > 0',
+  'tag?': 'string > 0',
+  undone: 'boolean',
+})
+type OverrideTeachingNote = typeof OverrideTeachingNote.infer
+
+const TeachingNote = OverrideTeachingNote.or(ProfileTeachingNote)
+type TeachingNote = typeof TeachingNote.infer
+
 const TeachingConstitutionSummary = type({
   '+': 'reject',
   version: 'string > 0',
   principles: type({ '+': 'reject', text: 'string > 0', waivable: 'boolean' }).array(),
 })
 type TeachingConstitutionSummary = typeof TeachingConstitutionSummary.infer
-
-const ChatNotedPayload = ChatProfileNotedPayload
-type ChatNotedPayload = typeof ChatNotedPayload.infer
 
 const ChatMessage = type({
   role: "'user'",
@@ -78,7 +96,7 @@ const ChatMessage = type({
   model: 'string > 0',
   'grounding?': ChatDoneGrounding,
   'trace?': MessageTrace,
-  'noted?': ChatNotedPayload,
+  'notes?': TeachingNote.array(),
 })
 type ChatMessage = typeof ChatMessage.infer
 
@@ -436,6 +454,9 @@ const ChatGroundingUnavailablePayload = type({
 })
 type ChatGroundingUnavailablePayload = typeof ChatGroundingUnavailablePayload.infer
 
+const ChatNotedPayload = TeachingNote
+type ChatNotedPayload = typeof ChatNotedPayload.infer
+
 const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'done'", data: ChatDonePayload })
   .or({ event: "'error'", data: ChatErrorPayload })
@@ -561,8 +582,8 @@ export {
   ChatIdParams,
   ChatLearningState,
   ChatListResponse,
-  ChatNotedPayload,
   ChatMessage,
+  ChatNotedPayload,
   ChatPracticePayload,
   ChatRequest,
   ChatSolutionSeenPayload,
@@ -587,6 +608,7 @@ export {
   ModelOption,
   NonBlankString,
   PasteBody,
+  PolicyScopeKind,
   FeedbackCorrection,
   PracticeAction,
   PracticeAttempt,
@@ -614,5 +636,8 @@ export {
   SelectionBody,
   SelectBody,
   TeachingConstitutionSummary,
+  TeachingDialId,
+  OverrideTeachingNote,
+  TeachingNote,
   TeachingTurnMode,
 }

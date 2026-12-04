@@ -7,7 +7,7 @@ import {
   PROFILE_STATED_CAP,
 } from '@moko/agent-contract/learner-profile'
 import type {
-  ChatProfileNotedPayload,
+  ProfileTeachingNote,
   LearnerProfile,
   ProfileDialLink,
   ProfileEntry,
@@ -31,6 +31,7 @@ const WORD = /[\p{L}\p{N}]+/gu
 type ProfileNoteProposal =
   | {
       kind: 'profile-entry'
+      id: string
       entryKind: ProfileEntryKind
       text: string
       quotes: string[]
@@ -38,7 +39,7 @@ type ProfileNoteProposal =
       entryId?: string
       dialLink?: ProfileDialLink
     }
-  | { kind: 'profile-merge'; entryIds: [string, string]; text: string }
+  | { kind: 'profile-merge'; id: string; entryIds: [string, string]; text: string }
 
 interface ProfileNoteContext {
   chatId: string
@@ -88,10 +89,13 @@ interface LearnerProfileStore {
   dismiss: (entryId: string) => boolean | 'not-observed'
   unmerge: (entryId: string) => boolean
   undoNote: (noteId: string) => boolean
+  readNote: (noteId: string) => ProfileTeachingNote | undefined
+  notesForChat: (chatId: string) => Map<number, ProfileTeachingNote[]>
+  notesForChatNote: (chatId: string, noteId: string) => ProfileTeachingNote | undefined
   applyNote: (
     note: ProfileNoteProposal,
     context: ProfileNoteContext,
-  ) => ChatProfileNotedPayload | undefined
+  ) => ProfileTeachingNote | undefined
 }
 
 interface EntryRow {
@@ -103,6 +107,17 @@ interface EntryRow {
   merged_into: string | null
   created_at: number
   fresh_at: number
+}
+
+interface NoteRow {
+  id: string
+  kind: ProfileTeachingNote['kind']
+  entry_id: string
+  entry_kind: ProfileEntryKind
+  text: string
+  disclosure: number
+  message_id: number | null
+  undone_at: number | null
 }
 
 interface EvidenceRow {
@@ -144,6 +159,9 @@ function migrateLearnerProfile(db: DatabaseSync): void {
       id TEXT PRIMARY KEY NOT NULL,
       kind TEXT NOT NULL CHECK (kind IN ('profile-entry', 'profile-evidence', 'profile-merge')),
       entry_id TEXT NOT NULL,
+      entry_kind TEXT NOT NULL CHECK (entry_kind IN ('stated', 'observed')),
+      text TEXT NOT NULL,
+      disclosure INTEGER NOT NULL,
       message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
       created_at INTEGER NOT NULL,
       undone_at INTEGER
@@ -160,8 +178,6 @@ function migrateLearnerProfile(db: DatabaseSync): void {
       disclosed INTEGER NOT NULL DEFAULT 0
     );
     INSERT INTO profile_settings (id) VALUES (1);
-
-    ALTER TABLE messages ADD COLUMN noted TEXT;
   `)
 }
 
@@ -522,24 +538,43 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
   }
 
   function markNotesUndone(where: string, value: string): void {
-    const notes = db
-      .prepare(`SELECT id, message_id FROM profile_notes WHERE ${where} AND undone_at IS NULL`)
-      .all(value) as { id: string; message_id: number | null }[]
-    const now = Date.now()
-    for (const note of notes) {
-      db.prepare('UPDATE profile_notes SET undone_at = ? WHERE id = ?').run(now, note.id)
-      if (note.message_id === null) continue
-      const message = db.prepare('SELECT noted FROM messages WHERE id = ?').get(note.message_id) as
-        | { noted: string | null }
-        | undefined
-      if (message?.noted == null) continue
-      const noted = JSON.parse(message.noted) as ChatProfileNotedPayload
-      if (noted.noteId !== note.id) continue
-      db.prepare('UPDATE messages SET noted = ? WHERE id = ?').run(
-        JSON.stringify({ ...noted, undone: true }),
-        note.message_id,
-      )
+    db.prepare(`UPDATE profile_notes SET undone_at = ? WHERE ${where} AND undone_at IS NULL`).run(
+      Date.now(),
+      value,
+    )
+  }
+
+  function toNote(row: NoteRow): ProfileTeachingNote {
+    return {
+      id: row.id,
+      kind: row.kind,
+      entryId: row.entry_id,
+      entryKind: row.entry_kind,
+      text: row.text,
+      disclosure: row.disclosure === 1,
+      undone: row.undone_at !== null,
     }
+  }
+
+  function readNote(noteId: string): ProfileTeachingNote | undefined {
+    const row = db.prepare('SELECT * FROM profile_notes WHERE id = ?').get(noteId) as
+      | NoteRow
+      | undefined
+    return row === undefined ? undefined : toNote(row)
+  }
+
+  function notesForChat(chatId: string): Map<number, ProfileTeachingNote[]> {
+    const rows = db
+      .prepare(
+        `SELECT n.* FROM profile_notes n JOIN messages m ON m.id = n.message_id
+         WHERE m.chat_id = ? ORDER BY n.created_at ASC, n.rowid ASC`,
+      )
+      .all(chatId) as unknown as NoteRow[]
+    const byMessage = new Map<number, ProfileTeachingNote[]>()
+    for (const row of rows) {
+      byMessage.set(row.message_id!, [...(byMessage.get(row.message_id!) ?? []), toNote(row)])
+    }
+    return byMessage
   }
 
   function unmergeRow(entryId: string): boolean {
@@ -562,7 +597,7 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
       .get(noteId) as
       | {
           id: string
-          kind: ChatProfileNotedPayload['kind']
+          kind: ProfileTeachingNote['kind']
           entry_id: string
           undone_at: number | null
         }
@@ -651,26 +686,30 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
   }
 
   function recordNote(
-    kind: ChatProfileNotedPayload['kind'],
+    noteId: string,
+    kind: ProfileTeachingNote['kind'],
     entryId: string,
     context: ProfileNoteContext,
     now: number,
-  ): ChatProfileNotedPayload {
-    const noteId = newId()
-    db.prepare(
-      'INSERT INTO profile_notes (id, kind, entry_id, message_id, created_at, undone_at) VALUES (?, ?, ?, ?, ?, NULL)',
-    ).run(noteId, kind, entryId, context.assistantMessageId, now)
+  ): ProfileTeachingNote {
     const disclosure = !settings().disclosed
     if (disclosure) db.prepare('UPDATE profile_settings SET disclosed = 1 WHERE id = 1').run()
     const row = entryRow(entryId)!
-    return {
-      kind,
+    db.prepare(
+      `INSERT INTO profile_notes
+         (id, kind, entry_id, entry_kind, text, disclosure, message_id, created_at, undone_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+    ).run(
       noteId,
+      kind,
       entryId,
-      entryKind: row.kind,
-      text: row.text,
-      disclosure,
-    }
+      row.kind,
+      row.text,
+      disclosure ? 1 : 0,
+      context.assistantMessageId,
+      now,
+    )
+    return readNote(noteId)!
   }
 
   function addEvidence(
@@ -689,7 +728,7 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
   function applyEntryNote(
     note: Extract<ProfileNoteProposal, { kind: 'profile-entry' }>,
     context: ProfileNoteContext,
-  ): ChatProfileNotedPayload | undefined {
+  ): ProfileTeachingNote | undefined {
     const text = validEntryText(note.text)
     if (text === undefined) return undefined
     const messageIds: number[] = []
@@ -733,8 +772,8 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
       return undefined
     }
     if (existing !== undefined) {
-      const payload = recordNote('profile-evidence', existing.id, context, now)
-      addEvidence(existing.id, payload.noteId, evidence, now)
+      const payload = recordNote(note.id, 'profile-evidence', existing.id, context, now)
+      addEvidence(existing.id, payload.id, evidence, now)
       db.prepare('UPDATE profile_entries SET fresh_at = ? WHERE id = ?').run(now, existing.id)
       return payload
     }
@@ -748,8 +787,8 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
     if (leaksWording(text, [...messageTexts, ...attemptTexts])) return undefined
 
     const entryId = insertEntry(note.entryKind, text, note.dialLink, now)
-    const payload = recordNote('profile-entry', entryId, context, now)
-    addEvidence(entryId, payload.noteId, evidence, now)
+    const payload = recordNote(note.id, 'profile-entry', entryId, context, now)
+    addEvidence(entryId, payload.id, evidence, now)
     if (note.entryKind === 'observed') enforceObservedCap(entryId)
     return payload
   }
@@ -757,7 +796,7 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
   function applyMergeNote(
     note: Extract<ProfileNoteProposal, { kind: 'profile-merge' }>,
     context: ProfileNoteContext,
-  ): ChatProfileNotedPayload | undefined {
+  ): ProfileTeachingNote | undefined {
     const text = validEntryText(note.text)
     const [first, second] = note.entryIds
     if (text === undefined || first === second) return undefined
@@ -772,7 +811,7 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
     const entryId = insertEntry('observed', text, undefined, now)
     const update = db.prepare('UPDATE profile_entries SET merged_into = ? WHERE id = ?')
     for (const id of note.entryIds) update.run(entryId, id)
-    const payload = recordNote('profile-merge', entryId, context, now)
+    const payload = recordNote(note.id, 'profile-merge', entryId, context, now)
     enforceObservedCap(entryId)
     return payload
   }
@@ -780,16 +819,11 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
   function applyNote(
     note: ProfileNoteProposal,
     context: ProfileNoteContext,
-  ): ChatProfileNotedPayload | undefined {
-    const payload =
-      note.kind === 'profile-entry' ? applyEntryNote(note, context) : applyMergeNote(note, context)
-    if (payload !== undefined) {
-      db.prepare('UPDATE messages SET noted = ? WHERE id = ?').run(
-        JSON.stringify(payload),
-        context.assistantMessageId,
-      )
-    }
-    return payload
+  ): ProfileTeachingNote | undefined {
+    if (readNote(note.id) !== undefined) return undefined
+    return note.kind === 'profile-entry'
+      ? applyEntryNote(note, context)
+      : applyMergeNote(note, context)
   }
 
   return {
@@ -806,6 +840,10 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
     dismiss,
     unmerge,
     undoNote,
+    readNote,
+    notesForChat,
+    notesForChatNote: (chatId, noteId) =>
+      [...notesForChat(chatId).values()].flat().find((note) => note.id === noteId),
     applyNote,
   }
 }

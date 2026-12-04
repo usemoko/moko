@@ -10,12 +10,13 @@ import {
 import { expectRejected, expectRoundTrip } from './roundtrip'
 
 const noted = {
+  id: '11111111-1111-4111-8111-111111111111',
   kind: 'profile-entry',
-  noteId: 'n0te1234abcd',
   entryId: 'abc123def456',
   entryKind: 'stated',
   text: 'Writes Go services for a living',
   disclosure: true,
+  undone: false,
 } as const
 
 describe('learner profile wire shapes (#140)', () => {
@@ -75,7 +76,7 @@ describe('learner profile wire shapes (#140)', () => {
       provider: 'anthropic',
       account: 'me',
       model: 'm',
-      noted: { ...noted, undone: true },
+      notes: [{ ...noted, undone: true }],
     })
   })
 

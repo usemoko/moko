@@ -101,23 +101,19 @@ type ProfileSettingsUpdate = typeof ProfileSettingsUpdate.infer
 const ProfileEntryParams = type({ entryId: ProfileEntryId })
 type ProfileEntryParams = typeof ProfileEntryParams.infer
 
-const ProfileNoteParams = type({ noteId: ProfileEntryId })
-type ProfileNoteParams = typeof ProfileNoteParams.infer
-
-const ChatProfileNotedPayload = type({
+const ProfileTeachingNote = type({
   '+': 'reject',
+  id: 'string.uuid',
   kind: "'profile-entry' | 'profile-evidence' | 'profile-merge'",
-  noteId: ProfileEntryId,
   entryId: ProfileEntryId,
   entryKind: ProfileEntryKind,
   text: 'string',
   disclosure: 'boolean',
-  'undone?': 'true',
+  undone: 'boolean',
 })
-type ChatProfileNotedPayload = typeof ChatProfileNotedPayload.infer
+type ProfileTeachingNote = typeof ProfileTeachingNote.infer
 
 export {
-  ChatProfileNotedPayload,
   LearnerProfile,
   PROFILE_ENTRY_MAX_LENGTH,
   PROFILE_OBSERVED_CAP,
@@ -132,6 +128,6 @@ export {
   ProfileEntryUpdate,
   ProfileEvidence,
   ProfileMergeSource,
-  ProfileNoteParams,
   ProfileSettingsUpdate,
+  ProfileTeachingNote,
 }

@@ -1,93 +1,136 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
+const navigation = vi.hoisted(() => ({ path: vi.fn() }))
+
 vi.mock('../src/lib/navigation', () => ({
-  useAppNavigation: () => ({ path: vi.fn() }),
+  useAppNavigation: () => ({ path: navigation.path }),
 }))
 
 import { ConversationView } from '../src/components/conversation-view'
-import { handleChatEvent } from '../src/lib/chat'
+
+const NOTE_ID = '11111111-1111-4111-8111-111111111111'
+
+function assistant(undone: boolean) {
+  return {
+    role: 'assistant' as const,
+    text: 'Got it — I will quiz you first from now on.',
+    createdAt: 2,
+    provider: 'anthropic',
+    account: 'account',
+    model: 'model',
+    notes: [
+      {
+        id: NOTE_ID,
+        kind: 'override' as const,
+        scope: 'project' as const,
+        dial: 'questioning' as const,
+        level: 'medium',
+        undone,
+      },
+    ],
+  }
+}
 
 afterEach(() => {
   cleanup()
-  vi.unstubAllGlobals()
+  vi.clearAllMocks()
 })
 
-const NOTED = {
-  kind: 'profile-entry',
-  noteId: 'note1234',
-  entryId: 'entry123',
-  entryKind: 'stated',
-  text: 'Writes Go services',
-  disclosure: true,
-} as const
+describe('Noted cue (#136)', () => {
+  it('shows what was noted and undoes it in one click', () => {
+    const onUndoNote = vi.fn()
+    render(
+      <ConversationView
+        messages={[
+          { role: 'user', text: 'From now on, quiz me first.', createdAt: 1 },
+          assistant(false),
+        ]}
+        streamText={undefined}
+        streaming={false}
+        accounts={[]}
+        onUndoNote={onUndoNote}
+      />,
+    )
 
-function renderNoted(noted: Record<string, unknown>) {
-  render(
-    <ConversationView
-      messages={[
-        {
-          role: 'assistant',
-          text: 'Got it.',
-          createdAt: 1,
-          provider: 'anthropic',
-          account: 'a1',
-          model: 'm',
-          noted: noted as typeof NOTED,
-        },
-      ]}
-      streamText={undefined}
-      streaming={false}
-      accounts={[]}
-    />,
-  )
+    const cue = screen.getByRole('status', { name: 'Noted' })
+    expect(cue.textContent).toContain('Noted · Check questions: Medium in this Project')
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(onUndoNote).toHaveBeenCalledWith(NOTE_ID)
+  })
+
+  it('shows an undone note without an undo button', () => {
+    render(
+      <ConversationView
+        messages={[assistant(true)]}
+        streamText={undefined}
+        streaming={false}
+        accounts={[]}
+        onUndoNote={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('status', { name: 'Noted' }).textContent).toContain('Undone')
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+  })
+})
+
+function profileAssistant(note: Record<string, unknown>) {
+  return {
+    role: 'assistant' as const,
+    text: 'Got it.',
+    createdAt: 2,
+    provider: 'anthropic',
+    account: 'account',
+    model: 'model',
+    notes: [
+      {
+        id: NOTE_ID,
+        kind: 'profile-entry' as const,
+        entryId: 'abcd1234',
+        entryKind: 'stated' as const,
+        text: 'Writes Go services',
+        disclosure: true,
+        undone: false,
+        ...note,
+      },
+    ],
+  }
 }
 
-describe('Noted cue (#140)', () => {
-  it('shows the recorded entry with the first-entry disclosure and undoes it in one request', async () => {
-    const requests: { method: string; path: string }[] = []
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const raw =
-          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-        requests.push({ method: init?.method ?? 'GET', path: new URL(raw).pathname })
-        return new Response(
-          JSON.stringify({
-            paused: false,
-            entries: [],
-            statedCap: 12,
-            observedCap: 8,
-            pruneRequired: false,
-          }),
-          { headers: { 'Content-Type': 'application/json' } },
-        )
-      }),
+describe('Noted cue for Learner profile notes (#140)', () => {
+  it('shows the captured entry with the first-entry disclosure and undoes it in one click', () => {
+    const onUndoNote = vi.fn()
+    render(
+      <ConversationView
+        messages={[profileAssistant({})]}
+        streamText={undefined}
+        streaming={false}
+        accounts={[]}
+        onUndoNote={onUndoNote}
+      />,
     )
-    renderNoted(NOTED)
-    expect(screen.getByText('Noted: Writes Go services')).toBeTruthy()
-    expect(screen.getByText(/goes to your selected provider account with every turn/)).toBeTruthy()
-
+    const cue = screen.getByRole('status', { name: 'Noted' })
+    expect(cue.textContent).toContain('Noted · Added to your profile: Writes Go services')
+    expect(cue.textContent).toContain('goes to your selected provider account with every turn')
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
-    await waitFor(() => expect(screen.getByText(/Undone/)).toBeTruthy())
-    expect(requests).toEqual([{ method: 'DELETE', path: '/profile/notes/note1234' }])
-    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    expect(onUndoNote).toHaveBeenCalledWith(NOTE_ID)
   })
 
-  it('renders a merge note and hides Undo once the note was undone', () => {
-    renderNoted({ ...NOTED, kind: 'profile-merge', disclosure: false, undone: true })
-    expect(screen.getByText('Merged profile entries: Writes Go services · Undone')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
-    expect(screen.queryByText(/with every turn/)).toBeNull()
-  })
-
-  it('passes a noted frame from the chat stream to its handler without ending the turn', () => {
-    const onNoted = vi.fn()
-    const ended = handleChatEvent(
-      { event: 'noted', data: JSON.stringify(NOTED) },
-      { onDelta: vi.fn(), onDone: vi.fn(), onError: vi.fn(), onNoted },
+  it('describes a merge without repeating the disclosure', () => {
+    render(
+      <ConversationView
+        messages={[
+          profileAssistant({ kind: 'profile-merge', entryKind: 'observed', disclosure: false }),
+        ]}
+        streamText={undefined}
+        streaming={false}
+        accounts={[]}
+        onUndoNote={vi.fn()}
+      />,
     )
-    expect(ended).toBe(false)
-    expect(onNoted).toHaveBeenCalledWith(NOTED)
+    const cue = screen.getByRole('status', { name: 'Noted' })
+    expect(cue.textContent).toContain('Merged profile entries into: Writes Go services')
+    expect(cue.textContent).not.toContain('every turn')
   })
 })

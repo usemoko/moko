@@ -58,10 +58,6 @@ async function unmergeProfileEntry(entryId: string): Promise<void> {
   await expectOk(agentClient.profile.entries[':entryId'].unmerge.$post({ param: { entryId } }))
 }
 
-async function undoProfileNote(noteId: string): Promise<void> {
-  await expectOk(agentClient.profile.notes[':noteId'].$delete({ param: { noteId } }))
-}
-
 export {
   addProfileEntry,
   deleteProfileEntry,
@@ -69,7 +65,6 @@ export {
   getProfile,
   reconfirmProfileEntry,
   setProfilePaused,
-  undoProfileNote,
   unmergeProfileEntry,
   updateProfileEntry,
 }

@@ -5,15 +5,15 @@ import type {
   ChatDoneGrounding,
   ChatDonePayload,
   ChatMessage,
-  ChatNotedPayload,
   ReasoningLevel,
+  TeachingNote,
 } from '@moko/agent-contract'
 import {
   ChatDeltaPayload,
   ChatDonePayload as ChatDoneSchema,
   ChatErrorPayload,
   ChatHintOfferedPayload,
-  ChatNotedPayload as ChatNotedSchema,
+  ChatNotedPayload,
   ChatPracticePayload,
   ChatSolutionSeenPayload,
 } from '@moko/agent-contract'
@@ -48,12 +48,12 @@ interface TurnContext {
   expectedAttemptId?: string
   problemId?: string
   allowFocusRevise?: boolean
-  allowTeachingNote?: boolean
-  takeNoted?: () => ChatNotedPayload | undefined
   pendingCheck?: boolean
   grounding?: ChatDoneGrounding
   offeredPassageIds?: ReadonlySet<string>
   reasoning?: ReasoningLevel
+  allowTeachingNote?: boolean
+  recordedNotes?: (effects: readonly LearningEffect[]) => TeachingNote[]
 }
 
 type TurnResult =
@@ -160,13 +160,6 @@ async function writeDone(
       data: JSON.stringify(frame),
     })
   }
-  const noted = ctx.takeNoted?.()
-  if (noted !== undefined) {
-    await ctx.stream.writeSSE({
-      event: 'noted',
-      data: JSON.stringify(checked(ChatNotedSchema, noted)),
-    })
-  }
   for (const effect of effects) {
     if (effect.kind === 'hint-offered') {
       const frame = checked(ChatHintOfferedPayload, {
@@ -184,6 +177,10 @@ async function writeDone(
         data: JSON.stringify(frame),
       })
     }
+  }
+  for (const note of ctx.recordedNotes?.(effects) ?? []) {
+    const frame = checked(ChatNotedPayload, note)
+    await ctx.stream.writeSSE({ event: 'noted', data: JSON.stringify(frame) })
   }
   await ctx.stream.writeSSE({
     event: 'done',
@@ -289,8 +286,8 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
     ctx.problemId,
     ctx.offeredPassageIds,
     ctx.allowFocusRevise === true,
-    ctx.allowTeachingNote === true,
     ctx.pendingCheck === true,
+    ctx.allowTeachingNote === true,
   )
   const siwc = ctx.selection.provider === 'openai' && ctx.credential.type === 'oauth'
 

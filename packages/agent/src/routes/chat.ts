@@ -6,7 +6,6 @@ import type {
   ChatDoneGrounding,
   ChatGroundingUnavailablePayload,
   ChatMessage,
-  ChatNotedPayload,
   ChatRequest as ChatRequestBody,
   ReasoningLevel,
 } from '@moko/agent-contract'
@@ -60,7 +59,6 @@ interface PreparedChat {
   expectedAttemptId?: string
   problemId?: string
   allowFocusRevise?: boolean
-  takeNoted: NonNullable<TurnContext['takeNoted']>
   pendingCheck?: boolean
   groundingGate?: GroundingGate
   grounding?: ChatDoneGrounding
@@ -503,8 +501,13 @@ async function resolveTurn(
   ])
   const scopeState = learning.scopeState(chatId, reusedAttempts)
 
+  const policyScope =
+    project !== null
+      ? { kind: 'project' as const, id: project.id }
+      : { kind: 'chat' as const, id: chatId }
   const { prompt: systemPrompt, trace } = buildTeachingPrompt({
     mode: modeResult.mode,
+    policy: learning.policy.forTurn(policyScope, activeTags),
     profile: learning.profile.promptEntries(),
     activeTags,
     scopeState,
@@ -533,9 +536,7 @@ async function resolveTurn(
   ]
 
   const prelude = modeResult.effectsPrelude
-  let noted: ChatNotedPayload | undefined
   return {
-    takeNoted: () => noted,
     history,
     model: preparation.model,
     selection: preparation.selection,
@@ -567,8 +568,6 @@ async function resolveTurn(
           ? 'The reply could not be saved.'
           : 'Chat was deleted before the reply could be saved.'
       }
-      const saved = learning.readChat(chatId)?.messages.at(-1)
-      noted = saved?.role === 'assistant' ? saved.noted : undefined
       return undefined
     },
   }
@@ -689,9 +688,14 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
                 expectedAttemptId: prepared.expectedAttemptId,
                 problemId: prepared.problemId,
                 allowFocusRevise: prepared.allowFocusRevise,
-                allowTeachingNote: true,
-                takeNoted: prepared.takeNoted,
                 pendingCheck: prepared.pendingCheck,
+                allowTeachingNote: prepared.mode === 'normal' || prepared.mode === 'help',
+                recordedNotes: (effects) =>
+                  effects.flatMap((effect) => {
+                    if (effect.kind !== 'teaching-note') return []
+                    const note = learning.notes.read(chatId, effect.note.id)
+                    return note === undefined ? [] : [note]
+                  }),
                 ...(prepared.grounding !== undefined ? { grounding: prepared.grounding } : {}),
                 ...(prepared.offeredPassageIds !== undefined
                   ? { offeredPassageIds: prepared.offeredPassageIds }

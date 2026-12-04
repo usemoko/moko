@@ -55,7 +55,7 @@ function isProfileNoteKind(kind: unknown): kind is (typeof PROFILE_NOTE_KINDS)[n
   return PROFILE_NOTE_KINDS.some((known) => known === kind)
 }
 
-function parseProfileNote(params: unknown): ProfileNoteProposal | undefined {
+function parseProfileNote(params: unknown, id: string): ProfileNoteProposal | undefined {
   if (params === null || typeof params !== 'object') return undefined
   const record: Record<string, unknown> = { ...params }
   const text = readString(record, 'text')
@@ -63,7 +63,7 @@ function parseProfileNote(params: unknown): ProfileNoteProposal | undefined {
   if (record.kind === 'profile-merge') {
     const entryIds = readStrings(record, 'entryIds')
     if (entryIds?.length !== 2) return undefined
-    return { kind: 'profile-merge', entryIds: [entryIds[0]!, entryIds[1]!], text }
+    return { kind: 'profile-merge', id, entryIds: [entryIds[0]!, entryIds[1]!], text }
   }
   if (record.kind !== 'profile-entry') return undefined
   const entryKind = record.entryKind
@@ -75,6 +75,7 @@ function parseProfileNote(params: unknown): ProfileNoteProposal | undefined {
   const entryId = readString(record, 'entryId')
   return {
     kind: 'profile-entry',
+    id,
     entryKind,
     text,
     quotes,

@@ -7,7 +7,6 @@ import {
   type ChatConfirmationRequiredPayload,
   type ChatDoneGrounding,
   type ChatGroundingUnavailablePayload,
-  type ChatNotedPayload,
 } from '@moko/agent-contract'
 import type {
   ChatDetail,
@@ -17,6 +16,7 @@ import type {
   ChatSummary,
   PracticeAction,
   ProjectDraftRequest,
+  TeachingNote,
 } from '@moko/agent-contract'
 
 import type { ActiveModelSelection } from './agent-auth/state'
@@ -29,7 +29,7 @@ interface ChatHandlers {
   onPractice?: (problem: { id: string; statement: string }) => void
   onHintOffered?: (offer: { problemId: string; id: string }) => void
   onSolutionSeen?: (payload: { problemId: string }) => void
-  onNoted?: (payload: ChatNotedPayload) => void
+  onNoted?: (note: TeachingNote) => void
   onConfirmationRequired?: (payload: ChatConfirmationRequiredPayload) => void
   onGroundingUnavailable?: (payload: ChatGroundingUnavailablePayload) => void
   onDone: (text: string, attribution: ActiveModelSelection, grounding?: ChatDoneGrounding) => void
@@ -239,7 +239,6 @@ export {
   draftProject,
   getChat,
   getPractice,
-  handleChatEvent,
   listChats,
   listProjects,
   streamChat,
