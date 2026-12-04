@@ -1,3 +1,5 @@
+import { arktypeValidator } from '@hono/arktype-validator'
+import { ChatIdParams } from '@moko/agent-contract'
 import { type } from 'arktype'
 import type { ArkErrors, Type } from 'arktype'
 import type { Context, Next } from 'hono'
@@ -45,4 +47,19 @@ function checked<S extends Type>(schema: S, data: unknown): S['infer'] {
 
 const noContent = (): Response => new Response(undefined, { status: 204 })
 
-export { checked, factory, failOnInvalid, noContent, normalizeJsonBody }
+const ChatNoteParams = ChatIdParams.merge({ noteId: type('string.uuid') })
+
+function undoNoteHandlers<S extends Type>(
+  schema: S,
+  label: string,
+  undo: (chatId: string, noteId: string) => S['infer'] | undefined,
+) {
+  return factory.createHandlers(arktypeValidator('param', ChatNoteParams, failOnInvalid), (c) => {
+    const { chatId, noteId } = c.req.valid('param')
+    const note = undo(chatId, noteId)
+    if (note === undefined) return c.json({ error: `unknown ${label}: ${noteId}` }, 404)
+    return c.json(checked(schema, note) as S['infer'] & object, 200)
+  })
+}
+
+export { checked, factory, failOnInvalid, noContent, normalizeJsonBody, undoNoteHandlers }

@@ -9,14 +9,12 @@ import {
   TeachingPolicyView,
 } from '@moko/agent-contract/teaching-policy'
 import type { LearningStore, PolicyScope } from '@moko/learning'
-import { type } from 'arktype'
 import type { Context } from 'hono'
 
-import { checked, factory, failOnInvalid, normalizeJsonBody } from './shared.js'
+import { checked, factory, failOnInvalid, normalizeJsonBody, undoNoteHandlers } from './shared.js'
 
 const ChatDialParams = ChatIdParams.merge({ dial: TeachingDialId })
 const ProjectDialParams = ProjectIdParams.merge({ dial: TeachingDialId })
-const NoteParams = ChatIdParams.merge({ noteId: type('string.uuid') })
 
 type ScopeOf = (c: Context) => PolicyScope | undefined
 
@@ -111,12 +109,7 @@ function createPolicyHandlers(learning: LearningStore) {
   return {
     chat: handlersFor(ChatIdParams, ChatDialParams, chatScope),
     project: handlersFor(ProjectIdParams, ProjectDialParams, projectScope),
-    undoNote: factory.createHandlers(arktypeValidator('param', NoteParams, failOnInvalid), (c) => {
-      const { chatId, noteId } = c.req.valid('param')
-      const note = learning.notes.undo(chatId, noteId)
-      if (note === undefined) return c.json({ error: `unknown note: ${noteId}` }, 404)
-      return c.json(checked(TeachingNote, note), 200)
-    }),
+    undoNote: undoNoteHandlers(TeachingNote, 'note', learning.notes.undo),
   }
 }
 
