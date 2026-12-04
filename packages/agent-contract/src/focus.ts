@@ -1,7 +1,7 @@
 /* oxlint-disable no-redeclare -- arktype schema const + inferred type share export names */
 import { type } from 'arktype'
 
-import { ChatId, EpochMs, NonBlankString, ProjectId } from './index.js'
+import { AttemptOutcome, ChatId, EpochMs, NonBlankString, ProjectId } from './index.js'
 
 const FocusActivityKind = type(
   "'empty' | 'explanation' | 'unfinished-problem' | 'skip' | 'reveal' | 'attempt'",
@@ -148,6 +148,8 @@ const FocusFeedbackCorrection = type({
   account: NonBlankString,
   model: NonBlankString,
   createdAt: EpochMs,
+  'outcome?': AttemptOutcome,
+  'misconception?': NonBlankString,
 })
 type FocusFeedbackCorrection = typeof FocusFeedbackCorrection.infer
 
@@ -168,6 +170,8 @@ const FocusAttemptInspect = type({
     provider: NonBlankString,
     account: NonBlankString,
     model: NonBlankString,
+    'outcome?': AttemptOutcome,
+    'misconception?': NonBlankString,
   }).or(type.null),
   corrections: FocusFeedbackCorrection.array(),
 })

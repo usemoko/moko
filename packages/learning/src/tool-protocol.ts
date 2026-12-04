@@ -1,6 +1,6 @@
 import type { TeachingTurnMode } from '@moko/agent-contract'
 
-const TOOL_PROTOCOL_VERSION = 'tool-protocol-v1'
+const TOOL_PROTOCOL_VERSION = 'tool-protocol-v2'
 
 const SHARED_PROTOCOL = [
   '- You have only the learning tools listed for this turn. No filesystem, shell, browser, or app-control tools exist.',
@@ -11,15 +11,15 @@ const SHARED_PROTOCOL = [
 
 const MODE_PROTOCOL: Record<TeachingTurnMode, readonly string[]> = {
   normal: [
-    '- Ask a check question with ask_check_question so Moko can record skips correctly.',
-    '- When earlier feedback was wrong, call correct_feedback with the attempt id and a correction; the original feedback stays and the correction is shown alongside it.',
+    '- Ask a check question with ask_check_question so Moko can record skips correctly; pass one concept tag from the scope list when the question exercises it. When a check is pending and the learner answered it, record_check_outcome records whether the answer was right.',
+    '- When earlier feedback was wrong, call correct_feedback with the attempt id and a correction; the original feedback stays and the correction is shown alongside it. Pass outcome or misconception only to amend the recorded ones.',
     '- After a successful challenge of a Focus claim, call revise_focus to remove or narrow claims (use uncertain: true for ambiguous evidence) and set nextStep null to withdraw a dependent recommendation. Never rewrite attempts, help, or original feedback.',
   ],
   problem: [
-    '- Use propose_practice_problem with a clear statement and a separate prepared solution the learner must not see yet.',
+    '- Use propose_practice_problem with a clear statement, a separate prepared solution the learner must not see yet, and 1–2 concept tags. Reuse a tag from the scope list when it fits; add a new one only for a new concept.',
   ],
   feedback: [
-    '- Give attempt feedback via give_attempt_feedback bound to the provided attempt id. Address what they actually wrote.',
+    '- Give attempt feedback via give_attempt_feedback bound to the provided attempt id. Address what they actually wrote. Record the outcome as solved, partial or not_yet, and a one-line misconception note only when the attempt showed one.',
   ],
   help: [
     '- Clarify assumptions with record_clarification, offer a method hint with offer_hint (learner sees it only after accepting in Focus — never write hint text in prose), or mark_solution_seen if the solution was given away. Do not freeform the answer or a new problem.',
