@@ -1,5 +1,6 @@
 import { describe, it } from 'vite-plus/test'
 
+import { FocusAttemptInspect } from '../src/focus'
 import {
   ActiveModelSelection,
   AuthModelsResponse,
@@ -594,6 +595,57 @@ describe('JSON responses', () => {
   it('rejects model entries missing a name', () => {
     expectRejected(AuthModelsResponse, {
       providers: [{ provider: 'anthropic', models: [{ id: 'm' }] }],
+    })
+  })
+})
+
+describe('Attempt outcomes and Concept tags (#138)', () => {
+  const ATTRIBUTION = { provider: 'anthropic', account: 'oauth', model: 'claude-sonnet-5-5' }
+  const inspect = {
+    attemptId: CHAT_ID,
+    problemId: CHAT_ID,
+    statement: 'Count a quorum of 5.',
+    response: 'Two nodes.',
+    classification: 'independent',
+    help: [],
+    feedback: {
+      text: 'Not quite.',
+      ...ATTRIBUTION,
+      outcome: 'not_yet',
+      misconception: 'Counts the leader twice.',
+    },
+    corrections: [
+      {
+        id: CHAT_ID,
+        text: 'It was right.',
+        ...ATTRIBUTION,
+        createdAt: CREATED_AT,
+        outcome: 'solved',
+      },
+    ],
+  }
+
+  it('round-trips an inspected attempt with outcomes and amendments', () => {
+    expectRoundTrip(FocusAttemptInspect, inspect)
+  })
+
+  it('rejects outcomes outside solved, partial and not yet', () => {
+    expectRejected(FocusAttemptInspect, {
+      ...inspect,
+      feedback: { ...inspect.feedback, outcome: 'mastered' },
+    })
+  })
+
+  it('round-trips a practice problem with concept tags and an attempt outcome', () => {
+    expectRoundTrip(PracticeProblem, {
+      id: CHAT_ID,
+      chatId: CHAT_ID,
+      statement: 'Count a quorum of 5.',
+      draft: '',
+      status: 'submitted',
+      solution: 'Three.',
+      tags: ['quorum'],
+      attempt: { id: CHAT_ID, response: 'Two.', classification: 'independent', outcome: 'partial' },
     })
   })
 })

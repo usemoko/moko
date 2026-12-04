@@ -186,7 +186,7 @@ describe('Observed entries: confidence and activation (#140)', () => {
 
     await turnEvents(app, { chatId: a.id, text: 'Next topic' })
     expect(profileSection(teachingPrompt(api.messages[1]!))).toMatch(
-      /Observed \(tentative; do not adapt teaching to it yet\): Asks for code after prose/u,
+      /observed, tentative \(do not adapt yet\): Asks for code after prose/u,
     )
 
     const b = await createChat(app)
@@ -198,7 +198,7 @@ describe('Observed entries: confidence and activation (#140)', () => {
 
     await turnEvents(app, { chatId: b.id, text: 'Go on' })
     expect(profileSection(teachingPrompt(api.messages[3]!))).toContain(
-      'Observed (supported): Asks for code after prose',
+      'observed: Asks for code after prose',
     )
   })
 

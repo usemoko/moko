@@ -1,6 +1,14 @@
 import type { TeachingTurnMode } from '@moko/agent-contract'
+import {
+  PROFILE_ENTRY_MAX_LENGTH,
+  PROFILE_OBSERVED_CAP,
+  PROFILE_STATED_CAP,
+} from '@moko/agent-contract/learner-profile'
+import type { PromptProfileEntry } from '@moko/learning/learner-profile'
 import { DIAL_SENTENCES } from '@moko/learning/policy-renderer'
 import type { DialLevels, TeachingDial } from '@moko/learning/policy-renderer'
+import { CONCEPT_TAG_SOFT_CAP } from '@moko/learning/scope-state'
+import type { ScopeAttempt, ScopeState } from '@moko/learning/scope-state'
 import { buildTeachingPrompt } from '@moko/learning/teaching'
 import type { PromptSectionId, TeachingPromptInput } from '@moko/learning/teaching'
 import { expect } from 'vite-plus/test'
@@ -29,10 +37,63 @@ function longestDialLevels(): DialLevels {
   ) as unknown as DialLevels
 }
 
+function scopeAttemptAtCap(id: string, reused: boolean): ScopeAttempt {
+  return {
+    attemptId: `00000000-0000-4000-8000-${id.padStart(12, '0')}`,
+    problemId: `00000000-0000-4000-9000-${id.padStart(12, '0')}`,
+    help: 'independent',
+    outcome: 'not_yet',
+    misconception: 'm'.repeat(160),
+    corrected: true,
+    reused,
+  }
+}
+
+function scopeStateAtCap(): ScopeState {
+  const tags = Array.from({ length: CONCEPT_TAG_SOFT_CAP }, (_, index) =>
+    `${index}`.padStart(40, 't'),
+  )
+  return {
+    tags,
+    byTag: tags.map((tag, index) => ({
+      tag,
+      attempts: [0, 1, 2].map((n) => scopeAttemptAtCap(`${index}${n}`, false)),
+      checks: ['answered', 'missed', 'skipped'],
+    })),
+    priorKnowledge: [0, 1, 2].map((n) => ({
+      ...scopeAttemptAtCap(`9${n}`, true),
+      originProject: 'o'.repeat(72),
+      tags: tags.slice(0, 2),
+    })),
+    untagged: [],
+  }
+}
+
+function profileAtCap(): PromptProfileEntry[] {
+  const entry = (n: number, kind: 'stated' | 'observed'): PromptProfileEntry => ({
+    id: `${n}`.padStart(8, 'p'),
+    kind,
+    text: 'w'.repeat(PROFILE_ENTRY_MAX_LENGTH),
+    ...(kind === 'observed' ? { confidence: 'tentative' as const } : {}),
+  })
+  return [
+    ...Array.from({ length: PROFILE_STATED_CAP }, (_, n) => entry(n, 'stated')),
+    ...Array.from({ length: PROFILE_OBSERVED_CAP }, (_, n) => entry(100 + n, 'observed')),
+  ]
+}
+
 const BUDGETED_SECTIONS: BudgetedSection[] = [
   {
     id: 'policy',
     atCap: () => ({ policy: { snapshotId: null, levels: longestDialLevels() } }),
+  },
+  {
+    id: 'scope-state',
+    atCap: () => ({ activeTags: scopeStateAtCap().tags, scopeState: scopeStateAtCap() }),
+  },
+  {
+    id: 'profile',
+    atCap: () => ({ profile: profileAtCap() }),
   },
 ]
 

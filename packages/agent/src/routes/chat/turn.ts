@@ -50,6 +50,7 @@ interface TurnContext {
   allowFocusRevise?: boolean
   allowTeachingNote?: boolean
   takeNoted?: () => ChatNotedPayload | undefined
+  pendingCheck?: boolean
   grounding?: ChatDoneGrounding
   offeredPassageIds?: ReadonlySet<string>
   reasoning?: ReasoningLevel
@@ -289,6 +290,7 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
     ctx.offeredPassageIds,
     ctx.allowFocusRevise === true,
     ctx.allowTeachingNote === true,
+    ctx.pendingCheck === true,
   )
   const siwc = ctx.selection.provider === 'openai' && ctx.credential.type === 'oauth'
 

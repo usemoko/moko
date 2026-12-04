@@ -166,7 +166,7 @@ function migrateLearnerProfile(db: DatabaseSync): void {
 }
 
 function newId(): string {
-  return randomUUID().replace(/-/gu, '').slice(0, 12)
+  return randomUUID().replace(/-/gu, '').slice(0, 8)
 }
 
 function words(text: string): string[] {

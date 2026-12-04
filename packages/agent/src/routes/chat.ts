@@ -61,6 +61,7 @@ interface PreparedChat {
   problemId?: string
   allowFocusRevise?: boolean
   takeNoted: NonNullable<TurnContext['takeNoted']>
+  pendingCheck?: boolean
   groundingGate?: GroundingGate
   grounding?: ChatDoneGrounding
   offeredPassageIds?: ReadonlySet<string>
@@ -493,10 +494,20 @@ async function resolveTurn(
       }
 
   const topic = project === null && detail.chat.title !== '' ? detail.chat.title : undefined
+  const activeTags = learning.conceptTags([
+    ...(feedbackProblem !== null ? [feedbackProblem.id] : []),
+    ...(practice !== null && practice.status !== 'revealed' && practice.status !== 'skipped'
+      ? [practice.id]
+      : []),
+    ...(discussionContext?.attempts.map(({ problemId }) => problemId) ?? []),
+  ])
+  const scopeState = learning.scopeState(chatId, reusedAttempts)
 
   const { prompt: systemPrompt, trace } = buildTeachingPrompt({
     mode: modeResult.mode,
     profile: learning.profile.promptEntries(),
+    activeTags,
+    scopeState,
     project,
     topic,
     practice,
@@ -536,6 +547,9 @@ async function resolveTurn(
     expectedAttemptId: modeResult.expectedAttemptId,
     problemId: modeResult.problemId,
     ...(includeDiscussion && modeResult.mode === 'normal' ? { allowFocusRevise: true } : {}),
+    ...(teaching.pendingCheck && modeResult.mode === 'normal' && !modeResult.skipThisTurn
+      ? { pendingCheck: true }
+      : {}),
     ...(groundingGate !== undefined ? { groundingGate } : {}),
     ...(grounding.grounding !== undefined ? { grounding: grounding.grounding } : {}),
     ...(grounding.excerpts !== undefined && grounding.excerpts.length > 0
@@ -677,6 +691,7 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
                 allowFocusRevise: prepared.allowFocusRevise,
                 allowTeachingNote: true,
                 takeNoted: prepared.takeNoted,
+                pendingCheck: prepared.pendingCheck,
                 ...(prepared.grounding !== undefined ? { grounding: prepared.grounding } : {}),
                 ...(prepared.offeredPassageIds !== undefined
                   ? { offeredPassageIds: prepared.offeredPassageIds }
