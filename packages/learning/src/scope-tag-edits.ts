@@ -21,6 +21,9 @@ function moveTag(db: DatabaseSync, scope: Scope, from: string, to: string): void
     scope.id,
     from,
   )
+  db.prepare(
+    'UPDATE adaptations SET tag = ? WHERE scope_kind = ? AND scope_id = ? AND tag = ?',
+  ).run(to, scope.kind, scope.id, from)
 }
 
 function createScopeTagEdits(db: DatabaseSync): ScopeTags {

@@ -231,6 +231,69 @@ describe('Tier A: fresh window', () => {
   })
 })
 
+async function editTag(r: Replay, action: 'rename' | 'merge', body: Record<string, string>) {
+  const response = await postJson(r.app, `/chats/${r.chatId}/policy/tags/${action}`, body)
+  expect(response.status).toBe(200)
+}
+
+describe('Tier A: tag rename and merge carry the adaptation ledger', () => {
+  it('keeps the fresh window across a rename', async () => {
+    const r = await replay()
+    await r.attempt({ tags: ['log-replication'], outcome: 'partial', help: 'assisted' })
+    await r.attempt({ tags: ['log-replication'], outcome: 'partial', help: 'assisted' })
+    await r.say('Next?')
+    expect(r.log.adaptations.map(({ dial, to }) => [dial, to])).toEqual([
+      ['hint_start', 'worked_step'],
+    ])
+
+    await editTag(r, 'rename', { from: 'log-replication', to: 'replication' })
+    expect(await levels(r, 'replication')).toEqual({ ...DEFAULTS, hint_start: 'worked_step' })
+    await r.attempt({ tags: ['replication'], outcome: 'not_yet', help: 'assisted' })
+    await r.say('Next?')
+    expect(r.log.adaptations).toHaveLength(1)
+    expect(await levels(r, 'replication')).toEqual({ ...DEFAULTS, hint_start: 'worked_step' })
+  })
+
+  it('still reverts a move through a Correction after a rename', async () => {
+    const r = await replay()
+    const first = await r.attempt({
+      tags: ['log-replication'],
+      outcome: 'partial',
+      help: 'assisted',
+    })
+    await r.attempt({ tags: ['log-replication'], outcome: 'partial', help: 'assisted' })
+    await r.say('Next?')
+
+    await editTag(r, 'rename', { from: 'log-replication', to: 'replication' })
+    await r.correct(first, 'solved')
+    expect(await levels(r, 'replication')).toEqual(DEFAULTS)
+    const [note] = await r.say('Thanks.')
+    expect(note).toMatchObject({
+      tag: 'replication',
+      dial: 'hint_start',
+      from: 'worked_step',
+      to: 'method',
+      reason: 'correction',
+      attemptIds: [first],
+    })
+  })
+
+  it('keeps the fresh window of the merged tag after a merge', async () => {
+    const r = await replay()
+    await r.attempt({ tags: ['votes'], outcome: 'partial', help: 'assisted' })
+    await r.attempt({ tags: ['votes'], outcome: 'partial', help: 'assisted' })
+    await r.say('Next?')
+    expect(r.log.adaptations).toHaveLength(1)
+    await r.attempt({ tags: ['terms'], outcome: 'solved' })
+
+    await editTag(r, 'merge', { from: 'votes', into: 'terms' })
+    await r.attempt({ tags: ['terms'], outcome: 'not_yet', help: 'assisted' })
+    await r.say('Next?')
+    expect(r.log.adaptations).toHaveLength(1)
+    expect(await levels(r, 'terms')).toEqual(DEFAULTS)
+  })
+})
+
 describe('Tier A: Corrections', () => {
   it('restores the earlier level with a correction note when the evidence no longer holds', async () => {
     const r = await replay()
