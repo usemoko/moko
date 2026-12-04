@@ -1,4 +1,6 @@
 import type { TeachingTurnMode } from '@moko/agent-contract'
+import { TEACHING_DIAL_LEVELS } from '@moko/agent-contract/teaching-dials'
+import type { TeachingDialLevel } from '@moko/agent-contract/teaching-dials'
 
 const POLICY_RENDERER_VERSION = 'policy-renderer-v1'
 const POLICY_TAG_LINE_CAP = 3
@@ -7,31 +9,31 @@ const POLICY_TAG_MAX_LENGTH = 40
 const TEACHING_DIALS = {
   guidance: {
     modes: ['problem'],
-    levels: ['worked_example', 'completion', 'guided_problem', 'independent_problem'],
+    levels: TEACHING_DIAL_LEVELS.guidance,
     defaultLevel: 'independent_problem',
     learnerOnly: [],
   },
   sequence: {
     modes: ['normal'],
-    levels: ['explain_first', 'predict_then_explain', 'attempt_first'],
+    levels: TEACHING_DIAL_LEVELS.sequence,
     defaultLevel: 'explain_first',
     learnerOnly: [],
   },
   hint_start: {
     modes: ['help'],
-    levels: ['worked_step', 'method', 'nudge'],
+    levels: TEACHING_DIAL_LEVELS.hint_start,
     defaultLevel: 'method',
     learnerOnly: [],
   },
   questioning: {
     modes: ['normal'],
-    levels: ['high', 'medium', 'low', 'none'],
+    levels: TEACHING_DIAL_LEVELS.questioning,
     defaultLevel: 'low',
     learnerOnly: ['none'],
   },
   depth: {
     modes: ['normal', 'feedback'],
-    levels: ['stepwise', 'standard', 'brief'],
+    levels: TEACHING_DIAL_LEVELS.depth,
     defaultLevel: 'brief',
     learnerOnly: [],
   },
@@ -39,15 +41,16 @@ const TEACHING_DIALS = {
   string,
   {
     modes: readonly TeachingTurnMode[]
-    levels: readonly string[]
-    defaultLevel: string
-    learnerOnly: readonly string[]
+    levels: readonly TeachingDialLevel[]
+    defaultLevel: TeachingDialLevel
+    learnerOnly: readonly TeachingDialLevel[]
   }
 >
 
 type TeachingDial = keyof typeof TEACHING_DIALS
 type DialLevel<D extends TeachingDial> = (typeof TEACHING_DIALS)[D]['levels'][number]
 type DialLevels = { [D in TeachingDial]: DialLevel<D> }
+type AnyDialLevel = DialLevel<TeachingDial>
 
 const DIAL_ORDER: readonly TeachingDial[] = [
   'guidance',
@@ -147,4 +150,9 @@ export {
   TEACHING_DIALS,
   renderPolicy,
 }
-export type { DialLevel, DialLevels, TeachingDial }
+function isDialLevel(dial: TeachingDial, level: string): level is AnyDialLevel {
+  return (TEACHING_DIALS[dial].levels as readonly string[]).includes(level)
+}
+
+export { isDialLevel }
+export type { AnyDialLevel, DialLevel, DialLevels, TeachingDial }

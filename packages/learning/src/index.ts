@@ -32,7 +32,11 @@ import { createFocusStore, migrateFocus, migrateProjectFocus } from './focus.js'
 import type { FocusStore } from './focus.js'
 import { createGroundingStore, migrateGrounding } from './grounding.js'
 import type { GroundingStore } from './grounding.js'
-import { createLearnerProfileStore, migrateLearnerProfile } from './learner-profile.js'
+import {
+  createLearnerProfileStore,
+  migrateLearnerProfile,
+  migrateProfileCategories,
+} from './learner-profile.js'
 import type { LearnerProfileStore } from './learner-profile.js'
 import { createPolicyGenerationRuns, migratePolicyGeneration } from './policy-generation.js'
 import type { PolicyGenerationRuns } from './policy-generation.js'
@@ -64,7 +68,7 @@ import { createTeachingPolicy, migrateTeachingPolicy } from './teaching-policy.j
 import type { TeachingPolicyStore } from './teaching-policy.js'
 
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
-const LEARNING_SCHEMA_VERSION = 18
+const LEARNING_SCHEMA_VERSION = 19
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -337,6 +341,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   migrateAdaptation,
   migrateLearnerProfile,
   migratePolicyGeneration,
+  migrateProfileCategories,
 ]
 
 function migrateSchema(db: DatabaseSync): void {

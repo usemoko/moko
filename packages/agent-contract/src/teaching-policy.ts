@@ -1,6 +1,7 @@
 import { type } from 'arktype'
 
-import { EpochMs, NonBlankString, PolicyScopeKind, TeachingDialId } from './index.js'
+import { EpochMs, NonBlankString, PolicyScopeKind } from './index.js'
+import { TeachingDialId, TeachingDialLevel } from './teaching-dials.js'
 
 const PolicyValueSource = type("'default' | 'generated' | 'adapted' | 'learner' | 'profile'")
 type PolicyValueSource = typeof PolicyValueSource.infer
@@ -16,7 +17,7 @@ type PolicyTrigger = typeof PolicyTrigger.infer
 const PolicyTagValue = type({
   '+': 'reject',
   tag: 'string > 0',
-  level: 'string > 0',
+  level: TeachingDialLevel,
   source: PolicyValueSource,
   citedIds: 'string[]',
   locked: 'boolean',
@@ -26,14 +27,14 @@ type PolicyTagValue = typeof PolicyTagValue.infer
 const PolicyDial = type({
   '+': 'reject',
   dial: TeachingDialId,
-  levels: 'string[]',
-  learnerOnlyLevels: 'string[]',
-  defaultLevel: 'string > 0',
-  level: 'string > 0',
+  levels: TeachingDialLevel.array(),
+  learnerOnlyLevels: TeachingDialLevel.array(),
+  defaultLevel: TeachingDialLevel,
+  level: TeachingDialLevel,
   source: PolicyValueSource,
   citedIds: 'string[]',
   locked: 'boolean',
-  override: 'string > 0 | null',
+  override: TeachingDialLevel.or('null'),
   tags: PolicyTagValue.array(),
 })
 type PolicyDial = typeof PolicyDial.infer
@@ -46,8 +47,8 @@ const PolicyChange = type({
   dial: TeachingDialId,
   tag: 'string > 0 | null',
   source: PolicyLayerSource,
-  from: 'string > 0 | null',
-  to: 'string > 0 | null',
+  from: TeachingDialLevel.or('null'),
+  to: TeachingDialLevel.or('null'),
   citedIds: 'string[]',
 })
 type PolicyChange = typeof PolicyChange.infer
@@ -56,7 +57,7 @@ const PolicyGenerationReason = type({
   '+': 'reject',
   dial: TeachingDialId,
   tag: 'string > 0 | null',
-  level: 'string > 0',
+  level: TeachingDialLevel,
   citedIds: 'string[]',
   reason: 'string',
 })
@@ -89,7 +90,7 @@ type TeachingPolicyView = typeof TeachingPolicyView.infer
 const PolicyOverrideBody = type({
   '+': 'reject',
   dial: TeachingDialId,
-  level: NonBlankString,
+  level: TeachingDialLevel,
   'tag?': NonBlankString,
 })
 type PolicyOverrideBody = typeof PolicyOverrideBody.infer
@@ -106,8 +107,8 @@ type TagMergeBody = typeof TagMergeBody.infer
 const TagMergeConflict = type({
   '+': 'reject',
   dial: TeachingDialId,
-  kept: 'string > 0',
-  dropped: 'string > 0',
+  kept: TeachingDialLevel,
+  dropped: TeachingDialLevel,
 })
 type TagMergeConflict = typeof TagMergeConflict.infer
 

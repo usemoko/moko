@@ -1,6 +1,7 @@
 import { type } from 'arktype'
 
 import { ProfileTeachingNote } from './learner-profile.js'
+import { TeachingDialId, TeachingDialLevel } from './teaching-dials.js'
 
 const AuthType = type("'oauth' | 'api_key'")
 type AuthType = typeof AuthType.infer
@@ -60,15 +61,13 @@ const AdaptationNote = type({
   id: 'string.uuid',
   tag: 'string > 0',
   dial: "'guidance' | 'hint_start'",
-  from: 'string > 0',
-  to: 'string > 0',
+  from: TeachingDialLevel,
+  to: TeachingDialLevel,
   reason: "'sticking-point' | 'demonstrated' | 'correction'",
   attemptIds: 'string[]',
   undone: 'boolean',
 })
 type AdaptationNote = typeof AdaptationNote.infer
-const TeachingDialId = type("'guidance' | 'sequence' | 'hint_start' | 'questioning' | 'depth'")
-type TeachingDialId = typeof TeachingDialId.infer
 
 const PolicyScopeKind = type("'project' | 'chat'")
 type PolicyScopeKind = typeof PolicyScopeKind.infer
@@ -79,7 +78,7 @@ const OverrideTeachingNote = type({
   kind: "'override'",
   scope: PolicyScopeKind,
   dial: TeachingDialId,
-  level: 'string > 0',
+  level: TeachingDialLevel,
   'tag?': 'string > 0',
   undone: 'boolean',
 })
@@ -656,6 +655,7 @@ export {
   SelectBody,
   TeachingConstitutionSummary,
   TeachingDialId,
+  TeachingDialLevel,
   OverrideTeachingNote,
   TeachingNote,
   TeachingTurnMode,

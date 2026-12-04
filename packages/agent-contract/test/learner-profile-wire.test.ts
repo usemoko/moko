@@ -32,6 +32,7 @@ describe('learner profile wire shapes (#140)', () => {
           kind: 'stated',
           text: 'Writes Go services for a living',
           state: 'active',
+          category: 'background',
           dialLink: { dial: 'guidance', level: 'worked_example' },
           evidence: [],
           createdAt: 1,
@@ -59,6 +60,16 @@ describe('learner profile wire shapes (#140)', () => {
     expectRejected(ProfileEntryCreate, { text: '  ' })
     expectRejected(ProfileEntryCreate, { text: 'x'.repeat(91) })
     expectRoundTrip(ProfileEntryCreate, { text: 'New to consensus' })
+  })
+
+  it('carries a Stated entry category and a dial link with a known level', () => {
+    expectRoundTrip(ProfileEntryCreate, { text: 'New to consensus', category: 'background' })
+    expectRoundTrip(ProfileEntryUpdate, { category: 'interest' })
+    expectRejected(ProfileEntryCreate, { text: 'New to consensus', category: 'skill' })
+    expectRejected(ProfileEntryCreate, {
+      text: 'Worked steps first',
+      dialLink: { dial: 'hint_start', level: 'worked_example' },
+    })
   })
 
   it('accepts clearing a dial link and toggling the pause', () => {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { createChat, jsonError } from './chat/helpers'
+import { createChat, jsonError, sseResponse } from './chat/helpers'
 import { createProjectChat } from './grounded-turns-harness'
 import { postJson } from './helpers'
 import {
@@ -23,9 +23,9 @@ import {
   settledPolicy,
   textTurn,
 } from './teaching/generation'
-import { chatMessages, teachingHarness } from './teaching/helpers'
+import { chatMessages, postTurn, teachingHarness } from './teaching/helpers'
 import { effectiveLevels, getPolicy, setOverride } from './teaching/policy'
-import { addStated, send } from './teaching/profile'
+import { addStated, entryByText, readProfile, replyWithNote, send } from './teaching/profile'
 
 const generationScope = scopeByTitle({
   'Raft again': 'project:raft',
@@ -391,7 +391,12 @@ describe('generation from the Learner profile at the first turn (#141)', () => {
   it('generates once at the first turn when the profile holds background, citing the entry', async () => {
     const provider = generationProvider()
     const { app } = await harness()
-    const background = await addStated(app, '5 years writing Go services, new to consensus')
+    const background = await addStated(
+      app,
+      '5 years writing Go services, new to consensus',
+      undefined,
+      'background',
+    )
     const chat = await createChat(app)
     const chatPath = `/chats/${chat.id}`
     provider.generate(() =>
@@ -428,9 +433,23 @@ describe('generation from the Learner profile at the first turn (#141)', () => {
   it('makes no generation call when the profile is paused', async () => {
     const provider = generationProvider()
     const { app } = await harness()
-    await addStated(app, '5 years writing Go services, new to consensus')
+    await addStated(app, '5 years writing Go services, new to consensus', undefined, 'background')
     const paused = await send(app, 'PATCH', '/profile', { paused: true })
     expect(paused.status).toBe(200)
+    const chat = await createChat(app)
+
+    const requests = await requestsDuring(provider.api, async () => {
+      await textTurn(app, provider, chat.id, 'Explain Raft leader election')
+      await backgroundTick()
+    })
+    expectNoGenerationCall(requests, anyGeneration)
+  })
+
+  it('does not generate from Stated preference or interest entries alone', async () => {
+    const provider = generationProvider()
+    const { app } = await harness()
+    await addStated(app, 'Likes a short explanation before code', undefined, 'preference')
+    await addStated(app, 'Plays jazz piano', undefined, 'interest')
     const chat = await createChat(app)
 
     const requests = await requestsDuring(provider.api, async () => {
@@ -456,7 +475,7 @@ describe('generation from the Learner profile at the first turn (#141)', () => {
   it('leaves profile entries out of a Reused-attempt generation while paused', async () => {
     const provider = generationProvider()
     const { app, learning } = await harness()
-    await addStated(app, 'Teaches high-school physics')
+    await addStated(app, 'Teaches high-school physics', undefined, 'background')
     await send(app, 'PATCH', '/profile', { paused: true })
     const scope = await reuseScope(app, learning, [
       { statement: 'Raft log replication order', outcome: 'partial' },
@@ -470,5 +489,82 @@ describe('generation from the Learner profile at the first turn (#141)', () => {
     expect(generationText(provider.generationRequests()[0]!)).not.toContain(
       'Teaches high-school physics',
     )
+  })
+})
+
+describe('Worked example step 1 (#134)', () => {
+  it('writes a default snapshot at creation, then generates once citing only background and Observed entries', async () => {
+    const provider = generationProvider()
+    const { app } = await harness()
+    const background = await addStated(
+      app,
+      '5 years writing Go services, new to consensus',
+      undefined,
+      'background',
+    )
+    const preference = await addStated(
+      app,
+      'Likes a prose explanation before any code',
+      undefined,
+      'preference',
+    )
+    provider.generate(() => jsonError(500, 'api_error', 'not this scope'))
+    for (const text of ['Show me a code example', 'A code example please']) {
+      const chat = await createChat(app)
+      provider.turn(() =>
+        sseResponse(
+          replyWithNote('Here is code.', {
+            kind: 'profile-entry',
+            entryKind: 'observed',
+            text: 'Asks for a code example after prose',
+            quotes: ['code example'],
+          }),
+        ),
+      )
+      await postTurn(app, { chatId: chat.id, text })
+    }
+    const observed = entryByText(await readProfile(app), 'Asks for a code example after prose')!
+    expect(observed).toMatchObject({ state: 'active', confidence: 'supported' })
+    await backgroundTick()
+
+    const project = await createProjectChat(app, {
+      title: 'Understand Raft well enough to implement it',
+      goal: 'Implement Raft',
+    })
+    const scopePath = `/projects/${project.projectId}`
+    const created = (await getPolicy(app, scopePath)).body
+    expect(created.changes).toEqual([])
+    expect(created.dials.every((dial) => dial.source === 'default')).toBe(true)
+
+    provider.generate(() =>
+      proposal([
+        { dial: 'depth', level: 'standard', citedIds: [background.id] },
+        { dial: 'guidance', level: 'guided_problem', citedIds: [preference.id] },
+        { dial: 'hint_start', level: 'worked_step', citedIds: [observed.id] },
+        { dial: 'sequence', level: 'predict_then_explain', citedIds: [background.id] },
+      ]),
+    )
+    const first = await requestsDuring(provider.api, async () => {
+      await textTurn(app, provider, project.chatId, 'Where do I start with Raft?')
+      await vi.waitFor(() => expect(provider.generationRequests()).toHaveLength(3))
+    })
+    expect(first.filter(isGeneration)).toHaveLength(1)
+    const view = await settledPolicy(app, scopePath, (v) => v.generation !== undefined)
+    expect(created.snapshotId).not.toBe(view.snapshotId)
+    expect(dialOf(view, 'depth')).toMatchObject({
+      level: 'standard',
+      source: 'generated',
+      citedIds: [background.id],
+    })
+    expect(dialOf(view, 'hint_start')).toMatchObject({
+      level: 'worked_step',
+      source: 'generated',
+      citedIds: [observed.id],
+    })
+    expect(dialOf(view, 'guidance')).toMatchObject({
+      level: 'independent_problem',
+      source: 'default',
+    })
+    expect(dialOf(view, 'sequence').source).toBe('default')
   })
 })

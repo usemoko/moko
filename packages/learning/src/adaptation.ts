@@ -4,6 +4,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { AdaptationNote } from '@moko/agent-contract'
 
 import { TEACHING_DIALS } from './policy-renderer.js'
+import type { AnyDialLevel } from './policy-renderer.js'
 import { problemTags, projectScopeState, scopeOfChat } from './scope-state.js'
 import type { Scope, ScopeAttempt } from './scope-state.js'
 import type { DialSet, PolicyBody, PolicySnapshot, TeachingPolicyStore } from './teaching-policy.js'
@@ -13,12 +14,12 @@ type AdaptationReason = AdaptationNote['reason']
 type MoveReason = Exclude<AdaptationReason, 'correction'>
 
 interface DialPosition {
-  level: string
+  level: AnyDialLevel
   locked: boolean
 }
 
 interface AdaptedValue {
-  level: string
+  level: AnyDialLevel
   citedIds: string[]
 }
 
@@ -32,13 +33,13 @@ interface AdaptationPolicy {
     value: AdaptedValue | undefined,
     trigger: 'adapted' | 'correction',
   ) => boolean
-  lock: (scope: Scope, dial: AdaptiveDial, tag: string, level: string) => boolean
+  lock: (scope: Scope, dial: AdaptiveDial, tag: string, level: AnyDialLevel) => boolean
 }
 
 interface RuleMove {
   dial: AdaptiveDial
-  from: string
-  to: string
+  from: AnyDialLevel
+  to: AnyDialLevel
   reason: MoveReason
   citedIds: string[]
 }
@@ -59,8 +60,8 @@ interface AdaptationRow {
   scope_id: string
   tag: string
   dial: AdaptiveDial
-  from_level: string
-  to_level: string
+  from_level: AnyDialLevel
+  to_level: AnyDialLevel
   reason: AdaptationReason
   cited_ids: string
   previous: string | null
@@ -107,11 +108,15 @@ function isIndependentSolve(attempt: ScopeAttempt): boolean {
   return attempt.help === 'independent' && attempt.outcome === 'solved'
 }
 
-function step(dial: AdaptiveDial, position: DialPosition, direction: number): string | undefined {
+function step(
+  dial: AdaptiveDial,
+  position: DialPosition,
+  direction: number,
+): AnyDialLevel | undefined {
   if (position.locked) return undefined
   const spec = TEACHING_DIALS[dial]
-  const levels: readonly string[] = spec.levels
-  const learnerOnly: readonly string[] = spec.learnerOnly
+  const levels: readonly AnyDialLevel[] = spec.levels
+  const learnerOnly: readonly AnyDialLevel[] = spec.learnerOnly
   const index = levels.indexOf(position.level)
   if (index === -1) return undefined
   const next = levels[index + direction]
@@ -375,7 +380,7 @@ interface StabilitySignals {
 
 const ADAPTIVE_DIALS: readonly AdaptiveDial[] = ['guidance', 'hint_start']
 
-function automaticLevel(body: PolicyBody, dial: AdaptiveDial, tag: string): string {
+function automaticLevel(body: PolicyBody, dial: AdaptiveDial, tag: string): AnyDialLevel {
   const tagLayers = body.tags[tag]?.[dial]
   const scopeLayers = body.scope[dial]
   return (
@@ -387,8 +392,8 @@ function automaticLevel(body: PolicyBody, dial: AdaptiveDial, tag: string): stri
   )
 }
 
-function supportIndex(dial: AdaptiveDial, level: string): number {
-  return (TEACHING_DIALS[dial].levels as readonly string[]).indexOf(level)
+function supportIndex(dial: AdaptiveDial, level: AnyDialLevel): number {
+  return (TEACHING_DIALS[dial].levels as readonly AnyDialLevel[]).indexOf(level)
 }
 
 function stabilitySignals(snapshots: readonly PolicySnapshot[]): StabilitySignals {

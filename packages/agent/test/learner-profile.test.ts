@@ -101,6 +101,63 @@ describe('Learner profile: Stated entries from Settings (#140)', () => {
   })
 })
 
+describe('Learner profile: Stated entry categories', () => {
+  it('stores a category from Settings, defaults it to preference and lets the learner change it', async () => {
+    const { app } = await harness()
+    const background = await addStated(
+      app,
+      'Five years writing Go services',
+      undefined,
+      'background',
+    )
+    expect(background).toMatchObject({ kind: 'stated', category: 'background' })
+    const plain = await addStated(app, 'Likes short answers')
+    expect(plain.category).toBe('preference')
+
+    const edited = await send(app, 'PATCH', `/profile/entries/${plain.id}`, {
+      category: 'interest',
+    })
+    expect(await edited.json()).toMatchObject({ id: plain.id, category: 'interest' })
+    const bad = await send(app, 'POST', '/profile/entries', { text: 'x', category: 'skill' })
+    expect(bad.status).toBe(400)
+  })
+
+  it('captures the category from the teaching note and never puts one on an Observed entry', async () => {
+    mockAnthropicApi({
+      messages: (_request, index) =>
+        sseResponse(
+          replyWithNote(
+            'Ok.',
+            index === 0
+              ? {
+                  kind: 'profile-entry',
+                  entryKind: 'stated',
+                  category: 'background',
+                  text: 'Writes Go services at work',
+                  quotes: ['I write Go services'],
+                }
+              : {
+                  kind: 'profile-entry',
+                  entryKind: 'observed',
+                  category: 'background',
+                  text: 'Asks for code after prose',
+                  quotes: ['show code'],
+                },
+          ),
+        ),
+    })
+    const { app } = await harness()
+    const chat = await createChat(app)
+    await turnEvents(app, { chatId: chat.id, text: 'I write Go services' })
+    expect(
+      notedFrame(await turnEvents(app, { chatId: chat.id, text: 'show code' })),
+    ).toBeUndefined()
+    expect((await readProfile(app)).entries).toEqual([
+      expect.objectContaining({ text: 'Writes Go services at work', category: 'background' }),
+    ])
+  })
+})
+
 describe('Learner profile: dial link on Stated entries (#140)', () => {
   it('stores a dial link from Settings, including learner-only levels, and clears it', async () => {
     const { app } = await harness()

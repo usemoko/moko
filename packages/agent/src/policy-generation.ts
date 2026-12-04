@@ -7,6 +7,7 @@ import type {
   PolicyScope,
   ProposedValue,
 } from '@moko/learning'
+import { DEFAULT_DIAL_LEVELS, DIAL_ORDER, TEACHING_DIALS } from '@moko/learning/policy-renderer'
 import { type } from 'arktype'
 
 import type { ActiveModelSelection, AgentSession } from './session.js'
@@ -14,23 +15,24 @@ import { modelsForCredential } from './session/turn.js'
 
 const GENERATION_TOOL = 'propose_teaching_policy'
 
-const DIALS = {
-  guidance: 'worked_example | completion | guided_problem | independent_problem',
-  sequence: 'explain_first | predict_then_explain | attempt_first',
-  hint_start: 'worked_step | method | nudge',
-  questioning: 'high | medium | low (none is learner-only)',
-  depth: 'stepwise | standard | brief',
-} as const
+function dialLine(dial: (typeof DIAL_ORDER)[number]): string {
+  const { levels, learnerOnly } = TEACHING_DIALS[dial]
+  const open = (levels as readonly string[]).filter(
+    (level) => !(learnerOnly as readonly string[]).includes(level),
+  )
+  const only = learnerOnly.length > 0 ? ` (${learnerOnly.join(', ')} is learner-only)` : ''
+  return `- ${dial}: ${open.join(' | ')}${only}`
+}
 
 const GENERATION_SYSTEM_PROMPT = [
   'You set the starting Teaching policy for one learning Project or Standalone chat.',
   `Call ${GENERATION_TOOL} exactly once. Do not use any other tool.`,
   'Write a short objective analysis of what the cited evidence shows, then propose dial levels.',
   'Levels are listed from most support to least support:',
-  ...Object.entries(DIALS).map(([dial, levels]) => `- ${dial}: ${levels}`),
-  'Defaults: guidance independent_problem, sequence explain_first, hint_start method, questioning low, depth brief.',
+  ...DIAL_ORDER.map(dialLine),
+  `Defaults: ${DIAL_ORDER.map((dial) => `${dial} ${DEFAULT_DIAL_LEVELS[dial]}`).join(', ')}.`,
   'Rules: move each dial at most one step from its default.',
-  'Adding support must cite at least one partial or not-yet prior attempt, or a citable profile entry.',
+  'Adding support must cite at least one partial or not-yet prior attempt, a Stated background entry, or an Observed entry; entries marked framing only never count.',
   'Reducing support must cite at least two Independent solved prior attempts; profile entries never count.',
   'Never propose a learner-only level or a locked dial. Cite only ids listed in the input.',
   'Propose nothing for a dial the evidence does not speak to.',
@@ -45,7 +47,7 @@ const GENERATION_PARAMETERS = {
       items: {
         type: 'object',
         properties: {
-          dial: { type: 'string', enum: Object.keys(DIALS) },
+          dial: { type: 'string', enum: [...DIAL_ORDER] },
           level: { type: 'string' },
           tag: { type: 'string', description: 'Existing Concept tag, only on reruns' },
           citedIds: { type: 'array', items: { type: 'string' } },
@@ -133,7 +135,7 @@ function createPolicyGenerator(session: AgentSession, learning: LearningStore): 
       : learning.profile.activeEntries().map((entry) => ({
           id: entry.id,
           text: entry.text,
-          citable: entry.kind === 'observed' || entry.dialLink === undefined,
+          citable: entry.kind === 'observed' || entry.category === 'background',
         }))
 
   const gather = (scope: PolicyScope, selection: ActiveModelSelection) => {

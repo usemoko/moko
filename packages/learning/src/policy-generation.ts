@@ -3,8 +3,8 @@ import type { DatabaseSync } from 'node:sqlite'
 
 import type { PolicyGeneration, PolicyGenerationReason } from '@moko/agent-contract/teaching-policy'
 
-import { DIAL_ORDER, TEACHING_DIALS } from './policy-renderer.js'
-import type { TeachingDial } from './policy-renderer.js'
+import { DIAL_ORDER, isDialLevel, TEACHING_DIALS } from './policy-renderer.js'
+import type { AnyDialLevel, TeachingDial } from './policy-renderer.js'
 import type { ReuseAttempt } from './reuse.js'
 import { projectScopeState } from './scope-state.js'
 import type { PolicyBody, PolicyScope, TeachingPolicyStore } from './teaching-policy.js'
@@ -41,7 +41,7 @@ interface GenerationInputs {
   tags: string[]
   attempts: GenerationAttempt[]
   profile: GenerationProfileEntry[]
-  locked: { dial: TeachingDial; tag: string | null; level: string }[]
+  locked: { dial: TeachingDial; tag: string | null; level: AnyDialLevel }[]
   firstRun: boolean
 }
 
@@ -130,10 +130,6 @@ function isDial(value: string): value is TeachingDial {
   return Object.hasOwn(TEACHING_DIALS, value)
 }
 
-function levelsOf(dial: TeachingDial): readonly string[] {
-  return TEACHING_DIALS[dial].levels
-}
-
 function attemptSize(attempt: GenerationAttempt): number {
   return (
     attempt.statement.length +
@@ -161,13 +157,14 @@ function boundValues(
     }
     const dial = value.dial
     const spec = TEACHING_DIALS[dial]
-    const levels = levelsOf(dial)
+    const levels: readonly AnyDialLevel[] = spec.levels
     const tag = value.tag ?? null
-    if (!levels.includes(value.level)) {
+    const level = value.level
+    if (!isDialLevel(dial, level)) {
       drop(value, 'unknown level')
       continue
     }
-    if ((spec.learnerOnly as readonly string[]).includes(value.level)) {
+    if ((spec.learnerOnly as readonly AnyDialLevel[]).includes(level)) {
       drop(value, 'learner-only level')
       continue
     }
@@ -185,7 +182,7 @@ function boundValues(
       drop(value, 'duplicate value')
       continue
     }
-    const step = levels.indexOf(value.level) - levels.indexOf(spec.defaultLevel)
+    const step = levels.indexOf(level) - levels.indexOf(spec.defaultLevel)
     if (step === 0 || Math.abs(step) > 1) {
       drop(value, step === 0 ? 'same as default' : 'more than one step from default')
       continue
@@ -215,7 +212,7 @@ function boundValues(
     kept.push({
       dial,
       tag,
-      level: value.level,
+      level,
       citedIds,
       reason: capText(value.reason, GENERATION_REASON_CAP),
     })

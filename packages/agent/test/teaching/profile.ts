@@ -8,6 +8,7 @@ interface ProfileEntryJson {
   text: string
   state: 'active' | 'tentative' | 'stale'
   confidence?: 'tentative' | 'supported'
+  category?: 'background' | 'preference' | 'interest'
   dialLink?: { dial: string; level: string }
   evidence: Record<string, unknown>[]
   mergedFrom?: { id: string; kind: string; text: string }[]
@@ -47,9 +48,11 @@ async function addStated(
   app: AgentApp,
   text: string,
   dialLink?: { dial: string; level: string },
+  category?: ProfileEntryJson['category'],
 ): Promise<ProfileEntryJson> {
   const response = await send(app, 'POST', '/profile/entries', {
     text,
+    ...(category !== undefined ? { category } : {}),
     ...(dialLink !== undefined ? { dialLink } : {}),
   })
   if (response.status !== 201) {

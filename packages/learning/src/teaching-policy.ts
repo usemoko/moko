@@ -13,8 +13,8 @@ import type {
   TeachingPolicyView,
 } from '@moko/agent-contract/teaching-policy'
 
-import { DEFAULT_DIAL_LEVELS, DIAL_ORDER, TEACHING_DIALS } from './policy-renderer.js'
-import type { DialLevels, TeachingDial } from './policy-renderer.js'
+import { DEFAULT_DIAL_LEVELS, DIAL_ORDER, isDialLevel, TEACHING_DIALS } from './policy-renderer.js'
+import type { AnyDialLevel, DialLevels, TeachingDial } from './policy-renderer.js'
 import { TUTOR_CONSTITUTION_VERSION } from './tutor-constitution.js'
 
 const POLICY_SCHEMA_VERSION = 'policy-v1'
@@ -34,7 +34,7 @@ interface PolicyScope {
 }
 
 interface PolicyValue {
-  level: string
+  level: AnyDialLevel
   citedIds: string[]
 }
 
@@ -65,7 +65,7 @@ interface PolicySnapshot {
 }
 
 interface ResolvedValue {
-  level: string
+  level: AnyDialLevel
   source: PolicyValueSource
   citedIds: string[]
   locked: boolean
@@ -77,7 +77,7 @@ interface TurnPolicy {
   tagLevels: Record<string, Partial<DialLevels>>
 }
 
-type StatedDialLink = (dial: TeachingDial) => { level: string; entryId: string } | undefined
+type StatedDialLink = (dial: TeachingDial) => { level: AnyDialLevel; entryId: string } | undefined
 
 type WriteResult = { ok: true; snapshot: PolicySnapshot } | { ok: false; error: string }
 
@@ -112,7 +112,7 @@ interface TeachingPolicyStore {
     override: { dial: string; level: string; tag?: string },
   ) => WriteResult
   removeOverride: (scope: PolicyScope, override: { dial: string; tag?: string }) => WriteResult
-  learnerLevel: (scope: PolicyScope, dial: TeachingDial, tag?: string) => string | null
+  learnerLevel: (scope: PolicyScope, dial: TeachingDial, tag?: string) => AnyDialLevel | null
   tags: (scope: PolicyScope) => string[]
   normalizeTag: (raw: string | undefined) => string | undefined
   renameTag: (scope: PolicyScope, from: string, to: string) => TagChange
@@ -168,15 +168,11 @@ function isDial(value: string): value is TeachingDial {
 }
 
 function dialSpec(dial: TeachingDial): {
-  levels: readonly string[]
-  learnerOnly: readonly string[]
-  defaultLevel: string
+  levels: readonly AnyDialLevel[]
+  learnerOnly: readonly AnyDialLevel[]
+  defaultLevel: AnyDialLevel
 } {
   return TEACHING_DIALS[dial]
-}
-
-function isLevel(dial: TeachingDial, level: string): boolean {
-  return dialSpec(dial).levels.includes(level)
 }
 
 function emptyBody(): PolicyBody {
@@ -252,7 +248,7 @@ function validateSet(
       ) {
         return `${where}.${dial}.${source} is malformed`
       }
-      if (!isLevel(dial, candidate.level)) {
+      if (!isDialLevel(dial, candidate.level)) {
         return `${where}.${dial}: unknown level ${candidate.level}`
       }
       if (source !== 'learner' && dialSpec(dial).learnerOnly.includes(candidate.level)) {
@@ -403,7 +399,7 @@ function createTeachingPolicy(
       return { level: learner.level, source: 'learner', citedIds: learner.citedIds, locked: true }
     }
     const stated = statedDialLink(dial)
-    if (stated !== undefined && isLevel(dial, stated.level)) {
+    if (stated !== undefined && isDialLevel(dial, stated.level)) {
       return { level: stated.level, source: 'profile', citedIds: [stated.entryId], locked: true }
     }
     for (const source of ['adapted', 'generated'] as const) {
@@ -420,11 +416,11 @@ function createTeachingPolicy(
 
   const forTurn = (scope: PolicyScope, activeTags: readonly string[] = []): TurnPolicy => {
     const snapshot = current(scope)
-    const levels = { ...DEFAULT_DIAL_LEVELS } as Record<TeachingDial, string>
+    const levels: Record<TeachingDial, AnyDialLevel> = { ...DEFAULT_DIAL_LEVELS }
     for (const dial of DIAL_ORDER) levels[dial] = resolveIn(snapshot.body, dial).level
     const tagLevels: Record<string, Partial<DialLevels>> = {}
     for (const tag of activeTags) {
-      const differing: Partial<Record<TeachingDial, string>> = {}
+      const differing: Partial<Record<TeachingDial, AnyDialLevel>> = {}
       for (const dial of DIAL_ORDER) {
         const level = resolveIn(snapshot.body, dial, tag).level
         if (level !== levels[dial]) differing[dial] = level
@@ -485,7 +481,11 @@ function createTeachingPolicy(
     }
   }
 
-  const learnerLevel = (scope: PolicyScope, dial: TeachingDial, rawTag?: string): string | null => {
+  const learnerLevel = (
+    scope: PolicyScope,
+    dial: TeachingDial,
+    rawTag?: string,
+  ): AnyDialLevel | null => {
     const body = current(scope).body
     const tag = normalizeTag(rawTag)
     const set = tag === undefined ? body.scope : body.tags[tag]
@@ -497,13 +497,12 @@ function createTeachingPolicy(
     override: { dial: string; level: string; tag?: string },
   ): WriteResult => {
     if (!isDial(override.dial)) return { ok: false, error: `unknown dial ${override.dial}` }
+    const { dial, level } = override
+    if (!isDialLevel(dial, level)) return { ok: false, error: `${dial}: unknown level ${level}` }
     const tag = normalizeTag(override.tag)
     const body = cloneBody(current(scope).body)
     const set = tag === undefined ? body.scope : (body.tags[tag] ??= {} as DialSet)
-    set[override.dial] = {
-      ...set[override.dial],
-      learner: { level: override.level, citedIds: [] },
-    }
+    set[dial] = { ...set[dial], learner: { level, citedIds: [] } }
     return write(scope, body, { trigger: 'override' })
   }
 

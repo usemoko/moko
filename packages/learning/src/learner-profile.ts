@@ -13,10 +13,11 @@ import type {
   ProfileEntry,
   ProfileEntryKind,
   ProfileEvidence,
+  ProfileStatedCategory,
 } from '@moko/agent-contract/learner-profile'
 
-import { TEACHING_DIALS } from './policy-renderer.js'
-import type { TeachingDial } from './policy-renderer.js'
+import { isDialLevel } from './policy-renderer.js'
+import type { AnyDialLevel, TeachingDial } from './policy-renderer.js'
 
 const DAY_MS = 86_400_000
 const STALE_AFTER_MS: Record<ProfileEntryKind, number> = {
@@ -27,6 +28,7 @@ const OVERLAP_WORDS = 8
 const MIN_QUOTE_LENGTH = 3
 const EXCERPT_LENGTH = 160
 const WORD = /[\p{L}\p{N}]+/gu
+const DEFAULT_STATED_CATEGORY: ProfileStatedCategory = 'preference'
 
 type ProfileNoteProposal =
   | {
@@ -37,6 +39,7 @@ type ProfileNoteProposal =
       quotes: string[]
       attemptIds: string[]
       entryId?: string
+      category?: ProfileStatedCategory
       dialLink?: ProfileDialLink
     }
   | { kind: 'profile-merge'; id: string; entryIds: [string, string]; text: string }
@@ -60,13 +63,14 @@ interface ActiveProfileEntry {
   kind: ProfileEntryKind
   text: string
   confidence?: 'supported'
+  category?: ProfileStatedCategory
   dialLink?: ProfileDialLink
 }
 
 interface ProfileDialLinkEntry {
   entryId: string
   dial: TeachingDial
-  level: string
+  level: AnyDialLevel
 }
 
 type ProfileWriteResult = { ok: true; entry: ProfileEntry } | { ok: false; error: string }
@@ -78,10 +82,10 @@ interface LearnerProfileStore {
   activeEntries: () => ActiveProfileEntry[]
   promptEntries: () => PromptProfileEntry[]
   dialLinks: () => ProfileDialLinkEntry[]
-  create: (input: { text: string; dialLink?: ProfileDialLink }) => ProfileWriteResult
+  create: (input: StatedEntryInput) => ProfileWriteResult
   update: (
     entryId: string,
-    input: { text?: string; dialLink?: ProfileDialLink | null },
+    input: { text?: string; category?: ProfileStatedCategory; dialLink?: ProfileDialLink | null },
   ) => ProfileWriteResult | undefined
   reconfirm: (entryId: string) => ProfileEntry | undefined
   remove: (entryId: string) => boolean
@@ -97,10 +101,17 @@ interface LearnerProfileStore {
   ) => ProfileTeachingNote | undefined
 }
 
+interface StatedEntryInput {
+  text: string
+  category?: ProfileStatedCategory
+  dialLink?: ProfileDialLink
+}
+
 interface EntryRow {
   id: string
   kind: ProfileEntryKind
   text: string
+  category: ProfileStatedCategory | null
   dial: string | null
   level: string | null
   merged_into: string | null
@@ -180,6 +191,14 @@ function migrateLearnerProfile(db: DatabaseSync): void {
   `)
 }
 
+function migrateProfileCategories(db: DatabaseSync): void {
+  db.exec(`
+    ALTER TABLE profile_entries ADD COLUMN category TEXT
+      CHECK (category IS NULL OR category IN ('background', 'preference', 'interest'));
+    UPDATE profile_entries SET category = '${DEFAULT_STATED_CATEGORY}' WHERE kind = 'stated';
+  `)
+}
+
 function newId(): string {
   return randomUUID().replace(/-/gu, '').slice(0, 8)
 }
@@ -230,9 +249,7 @@ function validEntryText(text: string): string | undefined {
 }
 
 function validDialLink(link: ProfileDialLink): boolean {
-  if (!(link.dial in TEACHING_DIALS)) return false
-  const levels: readonly string[] = TEACHING_DIALS[link.dial].levels
-  return levels.includes(link.level)
+  return isDialLevel(link.dial, link.level)
 }
 
 function isStale(row: EntryRow, now: number): boolean {
@@ -240,7 +257,7 @@ function isStale(row: EntryRow, now: number): boolean {
 }
 
 function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
-  const entryColumns = 'id, kind, text, dial, level, merged_into, created_at, fresh_at'
+  const entryColumns = 'id, kind, text, category, dial, level, merged_into, created_at, fresh_at'
 
   function entryRow(id: string): EntryRow | undefined {
     return db.prepare(`SELECT ${entryColumns} FROM profile_entries WHERE id = ?`).get(id) as
@@ -334,7 +351,7 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
 
   function dialLinkOf(row: EntryRow): ProfileDialLink | undefined {
     if (row.dial === null || row.level === null) return undefined
-    return { dial: row.dial as ProfileDialLink['dial'], level: row.level }
+    return { dial: row.dial, level: row.level } as ProfileDialLink
   }
 
   function toEntry(row: EntryRow, now: number): ProfileEntry {
@@ -368,6 +385,7 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
       text: row.text,
       state,
       ...(confidence !== undefined ? { confidence } : {}),
+      ...(row.kind === 'stated' ? { category: row.category ?? DEFAULT_STATED_CATEGORY } : {}),
       ...(dialLink !== undefined ? { dialLink } : {}),
       evidence,
       ...(sources.length > 0
@@ -431,6 +449,7 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
         kind: entry.kind,
         text: entry.text,
         ...(entry.kind === 'observed' ? { confidence: 'supported' as const } : {}),
+        ...(entry.category !== undefined ? { category: entry.category } : {}),
         ...(entry.dialLink !== undefined ? { dialLink: entry.dialLink } : {}),
       }))
   }
@@ -447,14 +466,24 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
   function insertEntry(
     kind: ProfileEntryKind,
     text: string,
-    dialLink: ProfileDialLink | undefined,
+    stated: { category: ProfileStatedCategory; dialLink?: ProfileDialLink } | undefined,
     now: number,
   ): string {
     const id = newId()
     db.prepare(
-      `INSERT INTO profile_entries (id, kind, text, dial, level, merged_into, created_at, fresh_at)
-       VALUES (?, ?, ?, ?, ?, NULL, ?, ?)`,
-    ).run(id, kind, text, dialLink?.dial ?? null, dialLink?.level ?? null, now, now)
+      `INSERT INTO profile_entries
+         (id, kind, text, category, dial, level, merged_into, created_at, fresh_at)
+       VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+    ).run(
+      id,
+      kind,
+      text,
+      stated?.category ?? null,
+      stated?.dialLink?.dial ?? null,
+      stated?.dialLink?.level ?? null,
+      now,
+      now,
+    )
     return id
   }
 
@@ -472,24 +501,36 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
     }
   }
 
-  function create(input: { text: string; dialLink?: ProfileDialLink }): ProfileWriteResult {
+  function create(input: StatedEntryInput): ProfileWriteResult {
     const text = validEntryText(input.text)
     if (text === undefined) return { ok: false, error: 'Entry text is blank or too long.' }
     if (input.dialLink !== undefined && !validDialLink(input.dialLink)) {
       return { ok: false, error: 'Unknown teaching dial level.' }
     }
-    const id = insertEntry('stated', text, input.dialLink, Date.now())
+    const id = insertEntry(
+      'stated',
+      text,
+      {
+        category: input.category ?? DEFAULT_STATED_CATEGORY,
+        ...(input.dialLink !== undefined ? { dialLink: input.dialLink } : {}),
+      },
+      Date.now(),
+    )
     return { ok: true, entry: toEntry(entryRow(id)!, Date.now()) }
   }
 
   function update(
     entryId: string,
-    input: { text?: string; dialLink?: ProfileDialLink | null },
+    input: { text?: string; category?: ProfileStatedCategory; dialLink?: ProfileDialLink | null },
   ): ProfileWriteResult | undefined {
     const row = liveEntryRow(entryId)
     if (row === undefined) return undefined
     const text = input.text === undefined ? row.text : validEntryText(input.text)
     if (text === undefined) return { ok: false, error: 'Entry text is blank or too long.' }
+    if (input.category !== undefined && row.kind !== 'stated') {
+      return { ok: false, error: 'Only Stated entries have a category.' }
+    }
+    const category = input.category ?? row.category
     let dial = row.dial
     let level = row.level
     if (input.dialLink !== undefined) {
@@ -504,8 +545,8 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
     }
     const now = Date.now()
     db.prepare(
-      'UPDATE profile_entries SET text = ?, dial = ?, level = ?, fresh_at = ? WHERE id = ?',
-    ).run(text, dial, level, now, entryId)
+      'UPDATE profile_entries SET text = ?, category = ?, dial = ?, level = ?, fresh_at = ? WHERE id = ?',
+    ).run(text, category, dial, level, now, entryId)
     return { ok: true, entry: toEntry(entryRow(entryId)!, now) }
   }
 
@@ -743,7 +784,11 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
     if (note.entryKind === 'stated') {
       if (messageIds.length === 0 || attemptIds.length > 0) return undefined
     } else {
-      if (messageIds.length + attemptIds.length === 0 || note.dialLink !== undefined) {
+      if (
+        messageIds.length + attemptIds.length === 0 ||
+        note.dialLink !== undefined ||
+        note.category !== undefined
+      ) {
         return undefined
       }
     }
@@ -784,7 +829,17 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
     }
     if (leaksWording(text, [...messageTexts, ...attemptTexts])) return undefined
 
-    const entryId = insertEntry(note.entryKind, text, note.dialLink, now)
+    const entryId = insertEntry(
+      note.entryKind,
+      text,
+      note.entryKind === 'stated'
+        ? {
+            category: note.category ?? DEFAULT_STATED_CATEGORY,
+            ...(note.dialLink !== undefined ? { dialLink: note.dialLink } : {}),
+          }
+        : undefined,
+      now,
+    )
     const payload = recordNote(note.id, 'profile-entry', entryId, context, now)
     addEvidence(entryId, payload.id, evidence, now)
     if (note.entryKind === 'observed') enforceObservedCap(entryId)
@@ -846,7 +901,7 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
   }
 }
 
-export { createLearnerProfileStore, migrateLearnerProfile }
+export { createLearnerProfileStore, migrateLearnerProfile, migrateProfileCategories }
 export type {
   ActiveProfileEntry,
   LearnerProfileStore,
@@ -855,4 +910,5 @@ export type {
   ProfileNoteProposal,
   ProfileWriteResult,
   PromptProfileEntry,
+  StatedEntryInput,
 }

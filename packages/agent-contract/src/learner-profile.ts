@@ -1,5 +1,7 @@
 import { type } from 'arktype'
 
+import { TeachingDialSetting } from './teaching-dials.js'
+
 const PROFILE_ENTRY_MAX_LENGTH = 90
 const PROFILE_STATED_CAP = 12
 const PROFILE_OBSERVED_CAP = 8
@@ -16,12 +18,12 @@ const ProfileEntryText = type('string').narrow(
 const ProfileEntryId = type(/^[a-z0-9]{6,32}$/u)
 type ProfileEntryId = typeof ProfileEntryId.infer
 
-const ProfileDialLink = type({
-  '+': 'reject',
-  dial: "'guidance' | 'sequence' | 'hint_start' | 'questioning' | 'depth'",
-  level: 'string > 0',
-})
+const ProfileDialLink = TeachingDialSetting
 type ProfileDialLink = typeof ProfileDialLink.infer
+
+const PROFILE_STATED_CATEGORIES = ['background', 'preference', 'interest'] as const
+const ProfileStatedCategory = type.enumerated(...PROFILE_STATED_CATEGORIES)
+type ProfileStatedCategory = typeof ProfileStatedCategory.infer
 
 const ProfileEvidence = type({
   '+': 'reject',
@@ -60,6 +62,7 @@ const ProfileEntry = type({
   text: 'string',
   state: ProfileEntryState,
   'confidence?': "'tentative' | 'supported'",
+  'category?': ProfileStatedCategory,
   'dialLink?': ProfileDialLink,
   evidence: ProfileEvidence.array(),
   'mergedFrom?': ProfileMergeSource.array(),
@@ -81,6 +84,7 @@ type LearnerProfile = typeof LearnerProfile.infer
 const ProfileEntryCreate = type({
   '+': 'reject',
   text: ProfileEntryText,
+  'category?': ProfileStatedCategory,
   'dialLink?': ProfileDialLink,
 })
 type ProfileEntryCreate = typeof ProfileEntryCreate.infer
@@ -88,6 +92,7 @@ type ProfileEntryCreate = typeof ProfileEntryCreate.infer
 const ProfileEntryUpdate = type({
   '+': 'reject',
   'text?': ProfileEntryText,
+  'category?': ProfileStatedCategory,
   'dialLink?': ProfileDialLink.or(type.null),
 })
 type ProfileEntryUpdate = typeof ProfileEntryUpdate.infer
@@ -118,6 +123,7 @@ export {
   PROFILE_ENTRY_MAX_LENGTH,
   PROFILE_OBSERVED_CAP,
   PROFILE_STATED_CAP,
+  PROFILE_STATED_CATEGORIES,
   ProfileDialLink,
   ProfileEntry,
   ProfileEntryCreate,
@@ -129,5 +135,6 @@ export {
   ProfileEvidence,
   ProfileMergeSource,
   ProfileSettingsUpdate,
+  ProfileStatedCategory,
   ProfileTeachingNote,
 }

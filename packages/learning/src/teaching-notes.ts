@@ -7,7 +7,8 @@ import type {
   ProfileNoteContext,
   ProfileNoteProposal,
 } from './learner-profile.js'
-import type { TeachingDial } from './policy-renderer.js'
+import { isDialLevel } from './policy-renderer.js'
+import type { AnyDialLevel, TeachingDial } from './policy-renderer.js'
 import { isDial } from './teaching-policy.js'
 import type { PolicyScope, TeachingPolicyStore } from './teaching-policy.js'
 
@@ -27,9 +28,9 @@ type NoteTurnContext = Omit<ProfileNoteContext, 'chatId' | 'assistantMessageId'>
 interface OverridePayload {
   scope: PolicyScope
   dial: TeachingDial
-  level: string
+  level: AnyDialLevel
   tag?: string
-  previous: string | null
+  previous: AnyDialLevel | null
 }
 
 interface NoteRow {
@@ -111,19 +112,21 @@ function createTeachingNotes(
   ): TeachingNote | undefined => {
     const scope = policy.scopeForChat(chatId)
     if (scope === undefined || !isDial(proposal.dial)) return undefined
+    const { dial, level } = proposal
+    if (!isDialLevel(dial, level)) return undefined
     if (!quotesLearner(proposal.quote, learnerText)) return undefined
     const tag = policy.normalizeTag(proposal.tag)
-    const previous = policy.learnerLevel(scope, proposal.dial, tag)
+    const previous = policy.learnerLevel(scope, dial, tag)
     const written = policy.setOverride(scope, {
-      dial: proposal.dial,
-      level: proposal.level,
+      dial,
+      level,
       ...(tag !== undefined ? { tag } : {}),
     })
     if (!written.ok) return undefined
     const payload: OverridePayload = {
       scope,
-      dial: proposal.dial,
-      level: proposal.level,
+      dial,
+      level,
       ...(tag !== undefined ? { tag } : {}),
       previous,
     }
