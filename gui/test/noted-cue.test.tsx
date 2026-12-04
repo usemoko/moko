@@ -74,3 +74,63 @@ describe('Noted cue (#136)', () => {
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
   })
 })
+
+function profileAssistant(note: Record<string, unknown>) {
+  return {
+    role: 'assistant' as const,
+    text: 'Got it.',
+    createdAt: 2,
+    provider: 'anthropic',
+    account: 'account',
+    model: 'model',
+    notes: [
+      {
+        id: NOTE_ID,
+        kind: 'profile-entry' as const,
+        entryId: 'abcd1234',
+        entryKind: 'stated' as const,
+        text: 'Writes Go services',
+        disclosure: true,
+        undone: false,
+        ...note,
+      },
+    ],
+  }
+}
+
+describe('Noted cue for Learner profile notes (#140)', () => {
+  it('shows the captured entry with the first-entry disclosure and undoes it in one click', () => {
+    const onUndoNote = vi.fn()
+    render(
+      <ConversationView
+        messages={[profileAssistant({})]}
+        streamText={undefined}
+        streaming={false}
+        accounts={[]}
+        onUndoNote={onUndoNote}
+      />,
+    )
+    const cue = screen.getByRole('status', { name: 'Noted' })
+    expect(cue.textContent).toContain('Noted · Added to your profile: Writes Go services')
+    expect(cue.textContent).toContain('goes to your selected provider account with every turn')
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(onUndoNote).toHaveBeenCalledWith(NOTE_ID)
+  })
+
+  it('describes a merge without repeating the disclosure', () => {
+    render(
+      <ConversationView
+        messages={[
+          profileAssistant({ kind: 'profile-merge', entryKind: 'observed', disclosure: false }),
+        ]}
+        streamText={undefined}
+        streaming={false}
+        accounts={[]}
+        onUndoNote={vi.fn()}
+      />,
+    )
+    const cue = screen.getByRole('status', { name: 'Noted' })
+    expect(cue.textContent).toContain('Merged profile entries into: Writes Go services')
+    expect(cue.textContent).not.toContain('every turn')
+  })
+})

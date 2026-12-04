@@ -509,6 +509,7 @@ async function resolveTurn(
   const { prompt: systemPrompt, trace } = buildTeachingPrompt({
     mode: modeResult.mode,
     policy: learning.policy.forTurn(policyScope, activeTags),
+    profile: learning.profile.promptEntries(),
     activeTags,
     scopeState,
     project,
@@ -696,6 +697,7 @@ function createChatHandlers(
                 problemId: prepared.problemId,
                 allowFocusRevise: prepared.allowFocusRevise,
                 pendingCheck: prepared.pendingCheck,
+                announcedAdaptations: () => learning.adaptation.latestAnnounced(chatId),
                 allowTeachingNote: prepared.mode === 'normal' || prepared.mode === 'help',
                 recordedNotes: (effects) =>
                   effects.flatMap((effect) => {

@@ -5,6 +5,7 @@ import { noteText } from '../../lib/teaching-policy'
 
 function NotedCue({ note, onUndo }: { note: TeachingNote; onUndo?: (noteId: string) => void }) {
   const handleUndo = (): void => onUndo?.(note.id)
+  const disclose = note.kind !== 'override' && note.disclosure && !note.undone
   return (
     <div
       role="status"
@@ -19,6 +20,12 @@ function NotedCue({ note, onUndo }: { note: TeachingNote; onUndo?: (noteId: stri
           Undo
         </Button>
       )}
+      {disclose ? (
+        <span className="basis-full">
+          Your Learner profile goes to your selected provider account with every turn. Review or
+          pause it in Settings › Teaching.
+        </span>
+      ) : undefined}
     </div>
   )
 }

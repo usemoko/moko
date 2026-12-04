@@ -2,6 +2,11 @@ import type { DatabaseSync } from 'node:sqlite'
 
 import type { TeachingNote } from '@moko/agent-contract'
 
+import type {
+  LearnerProfileStore,
+  ProfileNoteContext,
+  ProfileNoteProposal,
+} from './learner-profile.js'
 import type { TeachingDial } from './policy-renderer.js'
 import { isDial } from './teaching-policy.js'
 import type { PolicyScope, TeachingPolicyStore } from './teaching-policy.js'
@@ -15,7 +20,9 @@ interface OverrideNoteProposal {
   quote: string
 }
 
-type TeachingNoteProposal = OverrideNoteProposal
+type TeachingNoteProposal = OverrideNoteProposal | ProfileNoteProposal
+
+type NoteTurnContext = Omit<ProfileNoteContext, 'chatId' | 'assistantMessageId'>
 
 interface OverridePayload {
   scope: PolicyScope
@@ -40,6 +47,7 @@ interface TeachingNotes {
     messageId: number,
     learnerText: string,
     proposal: TeachingNoteProposal,
+    turn?: NoteTurnContext,
   ) => TeachingNote | undefined
   read: (chatId: string, noteId: string) => TeachingNote | undefined
   forChat: (chatId: string) => Map<number, TeachingNote[]>
@@ -82,7 +90,14 @@ function toNote(row: NoteRow): TeachingNote {
   }
 }
 
-function createTeachingNotes(db: DatabaseSync, policy: TeachingPolicyStore): TeachingNotes {
+function createTeachingNotes(
+  db: DatabaseSync,
+  policy: TeachingPolicyStore,
+  profile: LearnerProfileStore,
+): TeachingNotes {
+  const profileNote = (chatId: string, noteId: string): TeachingNote | undefined =>
+    profile.notesForChatNote(chatId, noteId)
+
   const readRow = (chatId: string, noteId: string): NoteRow | undefined =>
     db.prepare('SELECT * FROM teaching_notes WHERE chat_id = ? AND id = ?').get(chatId, noteId) as
       | NoteRow
@@ -119,13 +134,16 @@ function createTeachingNotes(db: DatabaseSync, policy: TeachingPolicyStore): Tea
   }
 
   return {
-    record: (chatId, messageId, learnerText, proposal) =>
-      proposal.kind === 'override'
-        ? recordOverride(chatId, messageId, learnerText, proposal)
-        : undefined,
+    record: (chatId, messageId, learnerText, proposal, turn) => {
+      if (proposal.kind === 'override') {
+        return recordOverride(chatId, messageId, learnerText, proposal)
+      }
+      if (turn === undefined) return undefined
+      return profile.applyNote(proposal, { ...turn, chatId, assistantMessageId: messageId })
+    },
     read: (chatId, noteId) => {
       const row = readRow(chatId, noteId)
-      return row === undefined ? undefined : toNote(row)
+      return row === undefined ? profileNote(chatId, noteId) : toNote(row)
     },
     forChat: (chatId) => {
       const rows = db
@@ -135,11 +153,18 @@ function createTeachingNotes(db: DatabaseSync, policy: TeachingPolicyStore): Tea
       for (const row of rows) {
         byMessage.set(row.message_id, [...(byMessage.get(row.message_id) ?? []), toNote(row)])
       }
+      for (const [messageId, notes] of profile.notesForChat(chatId)) {
+        byMessage.set(messageId, [...(byMessage.get(messageId) ?? []), ...notes])
+      }
       return byMessage
     },
     undo: (chatId, noteId) => {
       const row = readRow(chatId, noteId)
-      if (row === undefined) return undefined
+      if (row === undefined) {
+        if (profileNote(chatId, noteId) === undefined) return undefined
+        profile.undoNote(noteId)
+        return profileNote(chatId, noteId)
+      }
       if (row.undone_at === null) {
         const payload = JSON.parse(row.payload) as OverridePayload
         if (policy.learnerLevel(payload.scope, payload.dial, payload.tag) === payload.level) {
@@ -158,4 +183,4 @@ function createTeachingNotes(db: DatabaseSync, policy: TeachingPolicyStore): Tea
 }
 
 export { createTeachingNotes }
-export type { OverrideNoteProposal, TeachingNoteProposal, TeachingNotes }
+export type { NoteTurnContext, OverrideNoteProposal, TeachingNoteProposal, TeachingNotes }

@@ -11,6 +11,14 @@ import {
 } from '@moko/learning/scope-state'
 import type { TeachingTurnMode } from '@moko/learning/teaching'
 
+import {
+  isProfileNoteKind,
+  parseProfileNote,
+  PROFILE_NOTE_GUIDANCE,
+  PROFILE_NOTE_KINDS,
+  PROFILE_NOTE_PROPERTIES,
+} from './profile-note.js'
+
 const ERR_MALFORMED = 'Invalid tool arguments.'
 const ERR_WRONG_MODE = 'That tool is not available on this turn.'
 const ERR_DUPLICATE_SOLUTION = 'The prepared solution must not appear in the statement.'
@@ -441,15 +449,16 @@ function teachingNoteTool(state: LearningRunState): AgentTool {
   return {
     name: TEACHING_NOTE_TOOL,
     label: 'Record teaching note',
-    description: `Only when the learner explicitly asks for a lasting change to how you teach in this Project or chat ("from now on…", "always…", "in this Project…"), record it as a sticky override. Quote the learner's own words exactly in quote. Never use it for a one-off request about this turn. At most one per turn; still reply to the learner in text. Dials and levels: ${dialCatalog()}.`,
+    description: `At most one per turn; still reply to the learner in text. The learner sees a "Noted" cue with undo; invalid notes are dropped. kind "override": only when the learner explicitly asks for a lasting change to how you teach in this Project or chat ("from now on…", "always…", "in this Project…"); quote the learner's own words exactly in quote; never for a one-off request about this turn. Dials and levels: ${dialCatalog()}. ${PROFILE_NOTE_GUIDANCE}`,
     parameters: {
       ...looseObject,
       properties: {
-        kind: { type: 'string', enum: ['override'] },
+        kind: { type: 'string', enum: ['override', ...PROFILE_NOTE_KINDS] },
         dial: { type: 'string', enum: [...DIAL_ORDER] },
         level: { type: 'string' },
         tag: { type: 'string' },
         quote: { type: 'string' },
+        ...PROFILE_NOTE_PROPERTIES,
       },
     },
     execute: async (_id, params) => {
@@ -460,6 +469,12 @@ function teachingNoteTool(state: LearningRunState): AgentTool {
         return textResult(ERR_ONE_NOTE, { isError: true })
       }
       const kind = nonBlank(readParam(params, 'kind'))
+      if (isProfileNoteKind(kind)) {
+        const note = parseProfileNote(params, randomUUID())
+        if (note === undefined) return textResult(ERR_MALFORMED, { isError: true })
+        state.effects.push({ kind: 'teaching-note', note })
+        return textResult('Noted.')
+      }
       const dial = nonBlank(readParam(params, 'dial'))
       const level = nonBlank(readParam(params, 'level'))
       const quote = nonBlank(readParam(params, 'quote'))

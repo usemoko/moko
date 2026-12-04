@@ -210,6 +210,29 @@ describe('chat message and resource shapes', () => {
     })
   })
 
+  it('round-trips an assistant message carrying the adaptation notes it announced', () => {
+    expectRoundTrip(ChatMessage, {
+      role: 'assistant',
+      text: 'Next problem coming up.',
+      createdAt: CREATED_AT,
+      provider: 'anthropic',
+      account: 'acct-1',
+      model: 'claude-sonnet-4-5',
+      adaptations: [
+        {
+          id: CHAT_ID,
+          tag: 'leader-election',
+          dial: 'guidance',
+          from: 'independent_problem',
+          to: 'guided_problem',
+          reason: 'sticking-point',
+          attemptIds: [CHAT_ID],
+          undone: false,
+        },
+      ],
+    })
+  })
+
   it('rejects a trace with an unknown turn mode or stored prompt text', () => {
     const trace = {
       constitutionVersion: 'constitution-v1',

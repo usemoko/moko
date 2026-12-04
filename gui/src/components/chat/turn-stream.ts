@@ -1,8 +1,10 @@
+import type { TeachingNote } from '@moko/agent-contract'
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 
 import { refreshAgentAuth } from '../../lib/agent-auth'
 import { getChat, streamChat } from '../../lib/chat'
 import type {
+  AdaptationNoteData,
   ChatDetail,
   ChatDiscussionReference,
   ChatHandlers,
@@ -158,7 +160,19 @@ function followUp(state: TurnState): void {
 function buildHandlers(state: TurnState): ChatHandlers {
   const { refs, actions, body, generation } = state
   const current = (): boolean => generation === refs.generation.current
+  const notes: TeachingNote[] = []
+  const adaptations: AdaptationNoteData[] = []
   return {
+    onNoted: (payload) => {
+      if (current()) {
+        notes.push(payload)
+      }
+    },
+    onAdaptation: (note) => {
+      if (current()) {
+        adaptations.push(note)
+      }
+    },
     onDelta: (delta) => {
       if (current()) {
         actions.appendStreamText(delta)
@@ -208,6 +222,8 @@ function buildHandlers(state: TurnState): ChatHandlers {
         account: attribution.account,
         model: attribution.model,
         ...(grounding === undefined ? {} : { grounding }),
+        ...(notes.length === 0 ? {} : { notes }),
+        ...(adaptations.length === 0 ? {} : { adaptations }),
       } as ChatMessage
       finishTurn(state, reply, assistant)
       followUp(state)

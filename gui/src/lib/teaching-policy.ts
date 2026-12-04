@@ -78,7 +78,14 @@ function levelLabel(level: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
+const PROFILE_NOTE_LEADS = {
+  'profile-entry': 'Added to your profile',
+  'profile-evidence': 'Seen again for your profile',
+  'profile-merge': 'Merged profile entries into',
+} as const
+
 function noteText(note: TeachingNote): string {
+  if (note.kind !== 'override') return `${PROFILE_NOTE_LEADS[note.kind]}: ${note.text}`
   const where = note.tag === undefined ? '' : ` for ${note.tag}`
   const scope = note.scope === 'project' ? 'this Project' : 'this chat'
   return `${DIAL_LABELS[note.dial]}: ${levelLabel(note.level)}${where} in ${scope}`

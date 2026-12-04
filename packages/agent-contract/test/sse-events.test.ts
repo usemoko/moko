@@ -2,6 +2,8 @@ import { type } from 'arktype'
 import { describe, expect, it } from 'vite-plus/test'
 
 import {
+  AdaptationNote,
+  ChatAdaptationPayload,
   ChatConfirmationRequiredPayload,
   ChatDeltaPayload,
   ChatDonePayload,
@@ -127,6 +129,26 @@ describe('chat SSE events', () => {
       event: 'solution-seen',
       data: {},
     })
+  })
+
+  it('round-trips an adaptation note with its reason, cited attempts and undo state', () => {
+    const note = {
+      id: '33333333-3333-4333-8333-333333333333',
+      tag: 'log-replication',
+      dial: 'hint_start',
+      from: 'method',
+      to: 'worked_step',
+      reason: 'sticking-point',
+      attemptIds: ['44444444-4444-4444-8444-444444444444', '55555555-5555-4555-8555-555555555555'],
+      undone: false,
+    } as const
+    expectRoundTrip(ChatEvent, { event: 'adaptation', data: note })
+    expectRoundTrip(ChatAdaptationPayload, note)
+    expectRoundTrip(AdaptationNote, { ...note, reason: 'correction', undone: true })
+    expectRejected(AdaptationNote, { ...note, dial: 'depth' })
+    expectRejected(AdaptationNote, { ...note, reason: 'mastered' })
+    expectRejected(AdaptationNote, { ...note, misconception: 'must not appear on the wire' })
+    expectRejected(ChatEvent, { event: 'adaptation', data: { ...note, attemptIds: undefined } })
   })
 
   it('round-trips a noted frame without the quoted learner text', () => {

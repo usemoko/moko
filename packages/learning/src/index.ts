@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 import type {
+  AdaptationNote,
   AttemptOutcome,
   ChatDetail,
   ChatDiscussionReference,
@@ -20,6 +21,8 @@ import type {
   ProjectPlan,
 } from '@moko/agent-contract'
 
+import { createAdaptationStore, migrateAdaptation, policyAdaptation } from './adaptation.js'
+import type { AdaptationStore } from './adaptation.js'
 import {
   appendFeedbackCorrection,
   loadCorrections,
@@ -29,6 +32,8 @@ import { createFocusStore, migrateFocus, migrateProjectFocus } from './focus.js'
 import type { FocusStore } from './focus.js'
 import { createGroundingStore, migrateGrounding } from './grounding.js'
 import type { GroundingStore } from './grounding.js'
+import { createLearnerProfileStore, migrateLearnerProfile } from './learner-profile.js'
+import type { LearnerProfileStore } from './learner-profile.js'
 import { createPolicyGenerationRuns, migratePolicyGeneration } from './policy-generation.js'
 import type { PolicyGenerationRuns } from './policy-generation.js'
 import {
@@ -59,7 +64,7 @@ import { createTeachingPolicy, migrateTeachingPolicy } from './teaching-policy.j
 import type { TeachingPolicyStore } from './teaching-policy.js'
 
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
-const LEARNING_SCHEMA_VERSION = 16
+const LEARNING_SCHEMA_VERSION = 18
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -329,6 +334,8 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   },
   migrateScopeState,
   migrateTeachingPolicy,
+  migrateAdaptation,
+  migrateLearnerProfile,
   migratePolicyGeneration,
 ]
 
@@ -469,7 +476,11 @@ function parseMessageGrounding(raw: string | null): ChatDonePayload['grounding']
   return JSON.parse(raw) as ChatDonePayload['grounding']
 }
 
-function toChatMessage(row: MessageRow, notes: Map<number, TeachingNote[]>): ChatMessage {
+function toChatMessage(
+  row: MessageRow,
+  notes: Map<number, TeachingNote[]>,
+  adaptations: Map<number, AdaptationNote[]>,
+): ChatMessage {
   if (row.role === 'user') {
     return { role: 'user', text: row.text, createdAt: row.created_at }
   }
@@ -488,6 +499,7 @@ function toChatMessage(row: MessageRow, notes: Map<number, TeachingNote[]>): Cha
     model: row.model,
     ...(grounding !== undefined ? { grounding } : {}),
     ...(trace !== undefined ? { trace } : {}),
+    ...(adaptations.has(row.id) ? { adaptations: adaptations.get(row.id)! } : {}),
     ...(notes.has(row.id) ? { notes: notes.get(row.id)! } : {}),
   }
 }
@@ -573,6 +585,8 @@ interface LearningStore {
   readonly focus: FocusStore
   readonly grounding: GroundingStore
   readonly reuse: ReuseStore
+  readonly profile: LearnerProfileStore
+  readonly adaptation: AdaptationStore
   readonly policy: TeachingPolicyStore
   readonly notes: TeachingNotes
   readonly generation: PolicyGenerationRuns
@@ -611,6 +625,8 @@ class SqliteLearningStore implements LearningStore {
   readonly focus: FocusStore
   readonly grounding: GroundingStore
   readonly reuse: ReuseStore
+  readonly profile: LearnerProfileStore
+  readonly adaptation: AdaptationStore
   readonly policy: TeachingPolicyStore
   readonly notes: TeachingNotes
   readonly generation: PolicyGenerationRuns
@@ -621,8 +637,18 @@ class SqliteLearningStore implements LearningStore {
     this.focus = createFocusStore(db)
     this.grounding = createGroundingStore(db)
     this.reuse = createReuseStore(db)
-    this.policy = createTeachingPolicy(db, { tags: createScopeTagEdits(db) })
-    this.notes = createTeachingNotes(db, this.policy)
+    this.profile = createLearnerProfileStore(db)
+    const profile = this.profile
+    this.policy = createTeachingPolicy(db, {
+      tags: createScopeTagEdits(db),
+      citationExists: (id) => profile.activeEntries().some((entry) => entry.id === id),
+      statedDialLink: (dial) => {
+        const link = profile.dialLinks().find((candidate) => candidate.dial === dial)
+        return link === undefined ? undefined : { level: link.level, entryId: link.entryId }
+      },
+    })
+    this.notes = createTeachingNotes(db, this.policy, this.profile)
+    this.adaptation = createAdaptationStore(db, policyAdaptation(this.policy))
     this.generation = createPolicyGenerationRuns(db, this.policy)
   }
 
@@ -675,12 +701,15 @@ class SqliteLearningStore implements LearningStore {
       )
       .all(chatId) as unknown as MessageRow[]
     const learning = this.#teachingStateFor(chatId)
+    const adaptations = options?.forProvider
+      ? new Map<number, AdaptationNote[]>()
+      : this.adaptation.forChat(chatId)
     const notes = options?.forProvider
       ? new Map<number, TeachingNote[]>()
       : this.notes.forChat(chatId)
     const detail = {
       chat: toChatSummary(chat),
-      messages: rows.map((row) => toChatMessage(row, notes)),
+      messages: rows.map((row) => toChatMessage(row, notes, adaptations)),
     } as ChatDetail
     const cue = options?.forProvider ? undefined : this.generation.cueFor(chatId)
     if (cue !== undefined) {
@@ -750,11 +779,13 @@ class SqliteLearningStore implements LearningStore {
             .run(chatTitleFromFirstPrompt(text), chatId)
         }
         const now = Date.now()
-        this.#db
-          .prepare(
-            'INSERT INTO messages (chat_id, role, text, created_at, provider, account, model, grounding) VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL)',
-          )
-          .run(chatId, 'user', text, now)
+        const userMessageId = Number(
+          this.#db
+            .prepare(
+              'INSERT INTO messages (chat_id, role, text, created_at, provider, account, model, grounding) VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL)',
+            )
+            .run(chatId, 'user', text, now).lastInsertRowid,
+        )
         const groundingJson = reply.grounding === undefined ? null : JSON.stringify(reply.grounding)
         const assistant = this.#db
           .prepare(
@@ -774,10 +805,15 @@ class SqliteLearningStore implements LearningStore {
             reuseAttemptIds.length > 0 ? 1 : 0,
             evidence?.trace === undefined ? null : JSON.stringify(evidence.trace),
           )
+        const assistantMessageId = Number(assistant.lastInsertRowid)
 
         const note = list.find((effect) => effect.kind === 'teaching-note')
         if (note !== undefined) {
-          this.notes.record(chatId, Number(assistant.lastInsertRowid), text, note.note)
+          this.notes.record(chatId, assistantMessageId, text, note.note, {
+            userMessageId,
+            visibleAttemptIds: evidence?.trace?.attemptIds ?? [],
+            renderedEntryIds: evidence?.trace?.profileEntryIds ?? [],
+          })
         }
 
         const missed = list.some(
@@ -792,6 +828,13 @@ class SqliteLearningStore implements LearningStore {
           ) {
             this.#applyTeaching(chatId, effect)
           }
+        }
+
+        this.adaptation.announce(chatId, Number(assistant.lastInsertRowid))
+        for (const effect of list) {
+          if (effect.kind === 'feedback') this.adaptation.afterFeedback(chatId, effect.attemptId)
+          if (effect.kind === 'correction')
+            this.adaptation.afterCorrection(chatId, effect.attemptId)
         }
         return true
       })
@@ -1377,7 +1420,15 @@ export { createLearningStore }
 export { migrateFeedbackCorrections, projectAttempt } from './attempt-projection.js'
 export type { AttemptProjection } from './attempt-projection.js'
 export type { ReuseAttempt } from './reuse.js'
+export type {
+  ActiveProfileEntry,
+  LearnerProfileStore,
+  ProfileDialLinkEntry,
+  ProfileNoteProposal,
+  PromptProfileEntry,
+} from './learner-profile.js'
 export type { ChatLearningState, LearningEffect, LearningStore }
+export type { AdaptationPolicy, AdaptationStore } from './adaptation.js'
 export type { TeachingNoteProposal, TeachingNotes } from './teaching-notes.js'
 export type {
   GenerationInputs,

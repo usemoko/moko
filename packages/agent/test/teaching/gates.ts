@@ -1,5 +1,11 @@
 import type { TeachingTurnMode } from '@moko/agent-contract'
 import {
+  PROFILE_ENTRY_MAX_LENGTH,
+  PROFILE_OBSERVED_CAP,
+  PROFILE_STATED_CAP,
+} from '@moko/agent-contract/learner-profile'
+import type { PromptProfileEntry } from '@moko/learning/learner-profile'
+import {
   DIAL_SENTENCES,
   POLICY_TAG_LINE_CAP,
   POLICY_TAG_MAX_LENGTH,
@@ -67,6 +73,19 @@ function scopeStateAtCap(): ScopeState {
   }
 }
 
+function profileAtCap(): PromptProfileEntry[] {
+  const entry = (n: number, kind: 'stated' | 'observed'): PromptProfileEntry => ({
+    id: `${n}`.padStart(8, 'p'),
+    kind,
+    text: 'w'.repeat(PROFILE_ENTRY_MAX_LENGTH),
+    ...(kind === 'observed' ? { confidence: 'tentative' as const } : {}),
+  })
+  return [
+    ...Array.from({ length: PROFILE_STATED_CAP }, (_, n) => entry(n, 'stated')),
+    ...Array.from({ length: PROFILE_OBSERVED_CAP }, (_, n) => entry(100 + n, 'observed')),
+  ]
+}
+
 const BUDGETED_SECTIONS: BudgetedSection[] = [
   {
     id: 'policy',
@@ -86,6 +105,10 @@ const BUDGETED_SECTIONS: BudgetedSection[] = [
   {
     id: 'scope-state',
     atCap: () => ({ activeTags: scopeStateAtCap().tags, scopeState: scopeStateAtCap() }),
+  },
+  {
+    id: 'profile',
+    atCap: () => ({ profile: profileAtCap() }),
   },
 ]
 
