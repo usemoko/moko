@@ -8,9 +8,12 @@ import { useChatSession } from '../components/chat/use-chat-session'
 import { ContextPanel } from '../components/context-panel'
 import { ConversationView } from '../components/conversation-view'
 import type { CitedSource } from '../components/conversation-view'
+import { TeachingPolicyPanel } from '../components/policy/teaching-policy-panel'
 import { ShellSlot } from '../components/shell-slots'
+import { getChat } from '../lib/chat'
 import { readComposerStart, useAppNavigation } from '../lib/navigation'
 import type { ChatStart } from '../lib/navigation'
+import { undoTeachingNote } from '../lib/teaching-policy'
 import { Route as appRoute } from './app-layout'
 
 function validateChatSearch(search: Record<string, unknown>): ChatStart {
@@ -86,20 +89,41 @@ function ChatScreen() {
     composerStart,
   })
   const [source, setSource] = useState<CitedSource | undefined>(undefined)
+  const [policyOpen, setPolicyOpen] = useState(false)
+  const [policyKey, setPolicyKey] = useState(0)
   const { state } = session
   useProjectRedirect(chatId, params.projectId, state.selected?.chat.projectId)
   const handleCloseSource = (): void => setSource(undefined)
+  const handleOpenSource = (next: CitedSource): void => {
+    setPolicyOpen(false)
+    setSource(next)
+  }
+  const handleOpenPolicy = (): void => {
+    setSource(undefined)
+    setPolicyOpen(true)
+  }
+  const handleClosePolicy = (): void => setPolicyOpen(false)
+  const handleUndoNote = (noteId: string): void => {
+    void undoTeachingNote(chatId, noteId)
+      .then(() => getChat(chatId))
+      .then((detail) => {
+        state.setSelected(detail)
+        setPolicyKey((key) => key + 1)
+      })
+      .catch(() => {})
+  }
 
   return (
     <>
-      <ChatHeader chatId={chatId} session={session} />
+      <ChatHeader chatId={chatId} session={session} onOpenPolicy={handleOpenPolicy} />
       {state.selected ? (
         <ConversationView
           messages={state.selected.messages}
           streamText={state.streamText}
           streaming={state.streaming}
           accounts={session.auth.accounts}
-          onOpenSource={setSource}
+          onOpenSource={handleOpenSource}
+          onUndoNote={handleUndoNote}
         />
       ) : undefined}
       <ShellSlot name="footer">
@@ -110,6 +134,12 @@ function ChatScreen() {
           source={source}
           projectId={session.ownerProjectId}
           onClose={handleCloseSource}
+        />
+        <TeachingPolicyPanel
+          chatId={chatId}
+          open={policyOpen}
+          onClose={handleClosePolicy}
+          refreshKey={policyKey}
         />
       </ShellSlot>
     </>

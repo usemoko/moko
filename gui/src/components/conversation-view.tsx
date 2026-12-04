@@ -13,6 +13,7 @@ import { accountLabel, PROVIDER_LABELS } from '../lib/agent-auth'
 import type { ChatMessage } from '../lib/chat'
 import { useAppNavigation } from '../lib/navigation'
 import { openExternal } from '../lib/open-external'
+import { NotedCue } from './chat/noted-cue'
 import { CitationChip } from './citation-chip'
 
 export interface CitedSource {
@@ -108,19 +109,25 @@ interface ConversationViewProps {
   streaming: boolean
   accounts: ProviderAccount[]
   onOpenSource?: (source: CitedSource) => void
+  onUndoNote?: (noteId: string) => void
 }
 
 function AssistantMeta({
   message,
   accounts,
   onOpenSource,
+  onUndoNote,
 }: {
   message: Extract<ChatMessage, { role: 'assistant' }>
   accounts: ProviderAccount[]
   onOpenSource?: (source: CitedSource) => void
+  onUndoNote?: (noteId: string) => void
 }) {
   return (
     <>
+      {message.notes?.map((note) => (
+        <NotedCue key={note.id} note={note} {...(onUndoNote ? { onUndo: onUndoNote } : {})} />
+      ))}
       {message.grounding ? (
         <GroundingFooter grounding={message.grounding} onOpenSource={onOpenSource} />
       ) : undefined}
@@ -152,6 +159,7 @@ function ConversationView({
   streaming,
   accounts,
   onOpenSource,
+  onUndoNote,
 }: ConversationViewProps) {
   const navigation = useAppNavigation()
   const markdownLinks = { navigate: navigation.path, openExternal }
@@ -187,7 +195,12 @@ function ConversationView({
             )}
             {message.role === 'assistant' ? (
               <div className="max-w-full pt-1">
-                <AssistantMeta message={message} accounts={accounts} onOpenSource={onOpenSource} />
+                <AssistantMeta
+                  message={message}
+                  accounts={accounts}
+                  onOpenSource={onOpenSource}
+                  onUndoNote={onUndoNote}
+                />
               </div>
             ) : undefined}
           </MessageContent>
