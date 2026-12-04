@@ -10,7 +10,7 @@ import { TUTOR_CONSTITUTION, TUTOR_CONSTITUTION_VERSION } from './tutor-constitu
 const SECTION_CAPS = {
   topic: 500,
   project: 6_000,
-  scopeState: 3_000,
+  scopeState: 2_400,
   reusedAttempts: 20_000,
   sources: 24_000,
   discussion: 16_000,
