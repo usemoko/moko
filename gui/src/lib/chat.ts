@@ -1,4 +1,5 @@
 import {
+  AdaptationNote,
   ChatEvent,
   PracticeProblem,
   Project,
@@ -29,6 +30,7 @@ interface ChatHandlers {
   onPractice?: (problem: { id: string; statement: string }) => void
   onHintOffered?: (offer: { problemId: string; id: string }) => void
   onSolutionSeen?: (payload: { problemId: string }) => void
+  onAdaptation?: (note: AdaptationNote) => void
   onNoted?: (note: TeachingNote) => void
   onConfirmationRequired?: (payload: ChatConfirmationRequiredPayload) => void
   onGroundingUnavailable?: (payload: ChatGroundingUnavailablePayload) => void
@@ -70,6 +72,9 @@ function handleChatEvent(event: SseEvent, handlers: ChatHandlers): boolean {
       return false
     case 'solution-seen':
       handlers.onSolutionSeen?.(decoded.data)
+      return false
+    case 'adaptation':
+      handlers.onAdaptation?.(decoded.data)
       return false
     case 'noted':
       handlers.onNoted?.(decoded.data)
@@ -216,6 +221,14 @@ async function getPractice(chatId: string): Promise<PracticeProblem | null> {
   return (await response.json()).problem
 }
 
+async function undoAdaptation(chatId: string, noteId: string): Promise<AdaptationNote> {
+  const response = await agentClient.chats[':chatId'].adaptations[':noteId'].undo.$post({
+    param: { chatId, noteId },
+  })
+  if (!response.ok) throw await sidecarError(response)
+  return AdaptationNote.assert(await response.json())
+}
+
 async function applyPracticeAction(
   chatId: string,
   problemId: string,
@@ -242,7 +255,9 @@ export {
   listChats,
   listProjects,
   streamChat,
+  undoAdaptation,
   updateProject,
+  type AdaptationNote as AdaptationNoteData,
   type ChatConfirmationRequiredPayload,
   type ChatDetail,
   type ChatDoneGrounding,

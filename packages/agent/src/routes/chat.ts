@@ -689,6 +689,7 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
                 problemId: prepared.problemId,
                 allowFocusRevise: prepared.allowFocusRevise,
                 pendingCheck: prepared.pendingCheck,
+                announcedAdaptations: () => learning.adaptation.latestAnnounced(chatId),
                 allowTeachingNote: prepared.mode === 'normal' || prepared.mode === 'help',
                 recordedNotes: (effects) =>
                   effects.flatMap((effect) => {

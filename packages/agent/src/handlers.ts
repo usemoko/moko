@@ -1,5 +1,6 @@
 import { HealthResponse } from '@moko/agent-contract'
 
+import { createAdaptationHandlers } from './routes/adaptation.js'
 import { createAuthHandlers } from './routes/auth.js'
 import { createChatHandlers } from './routes/chat.js'
 import { createFocusHandlers } from './routes/focus.js'
@@ -24,6 +25,7 @@ function createHandlers(services: AgentServices) {
     grounding: createGroundingHandlers(learning),
     teaching: createTeachingHandlers(),
     profile: createProfileHandlers(learning),
+    adaptation: createAdaptationHandlers(learning),
     policy: createPolicyHandlers(learning),
   }
 }

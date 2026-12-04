@@ -55,6 +55,18 @@ const MessageTrace = type({
 })
 type MessageTrace = typeof MessageTrace.infer
 
+const AdaptationNote = type({
+  '+': 'reject',
+  id: 'string.uuid',
+  tag: 'string > 0',
+  dial: "'guidance' | 'hint_start'",
+  from: 'string > 0',
+  to: 'string > 0',
+  reason: "'sticking-point' | 'demonstrated' | 'correction'",
+  attemptIds: 'string[]',
+  undone: 'boolean',
+})
+type AdaptationNote = typeof AdaptationNote.infer
 const TeachingDialId = type("'guidance' | 'sequence' | 'hint_start' | 'questioning' | 'depth'")
 type TeachingDialId = typeof TeachingDialId.infer
 
@@ -96,6 +108,7 @@ const ChatMessage = type({
   model: 'string > 0',
   'grounding?': ChatDoneGrounding,
   'trace?': MessageTrace,
+  'adaptations?': AdaptationNote.array(),
   'notes?': TeachingNote.array(),
 })
 type ChatMessage = typeof ChatMessage.infer
@@ -454,6 +467,8 @@ const ChatGroundingUnavailablePayload = type({
 })
 type ChatGroundingUnavailablePayload = typeof ChatGroundingUnavailablePayload.infer
 
+const ChatAdaptationPayload = AdaptationNote
+type ChatAdaptationPayload = typeof ChatAdaptationPayload.infer
 const ChatNotedPayload = TeachingNote
 type ChatNotedPayload = typeof ChatNotedPayload.infer
 
@@ -463,6 +478,7 @@ const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'practice'", data: ChatPracticePayload })
   .or({ event: "'hint-offered'", data: ChatHintOfferedPayload })
   .or({ event: "'solution-seen'", data: ChatSolutionSeenPayload })
+  .or({ event: "'adaptation'", data: ChatAdaptationPayload })
   .or({ event: "'noted'", data: ChatNotedPayload })
   .or({ event: "'confirmation-required'", data: ChatConfirmationRequiredPayload })
   .or({ event: "'grounding-unavailable'", data: ChatGroundingUnavailablePayload })
@@ -560,6 +576,8 @@ const LoginEvent = type({ event: "'select'", data: LoginSelectPayload })
 type LoginEvent = typeof LoginEvent.infer
 
 export {
+  AdaptationNote,
+  ChatAdaptationPayload,
   ActiveModelSelection,
   AttemptOutcome,
   AuthModelsResponse,
