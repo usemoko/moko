@@ -1,5 +1,9 @@
 import type { TeachingTurnMode } from '@moko/agent-contract'
-import { DIAL_SENTENCES } from '@moko/learning/policy-renderer'
+import {
+  DIAL_SENTENCES,
+  POLICY_TAG_LINE_CAP,
+  POLICY_TAG_MAX_LENGTH,
+} from '@moko/learning/policy-renderer'
 import type { DialLevels, TeachingDial } from '@moko/learning/policy-renderer'
 import { buildTeachingPrompt } from '@moko/learning/teaching'
 import type { PromptSectionId, TeachingPromptInput } from '@moko/learning/teaching'
@@ -32,7 +36,18 @@ function longestDialLevels(): DialLevels {
 const BUDGETED_SECTIONS: BudgetedSection[] = [
   {
     id: 'policy',
-    atCap: () => ({ policy: { snapshotId: null, levels: longestDialLevels() } }),
+    atCap: () => ({
+      policy: {
+        snapshotId: null,
+        levels: longestDialLevels(),
+        tagLevels: Object.fromEntries(
+          Array.from({ length: POLICY_TAG_LINE_CAP + 1 }, (_, index) => [
+            `${index}`.padEnd(POLICY_TAG_MAX_LENGTH + 10, 'x'),
+            longestDialLevels(),
+          ]),
+        ),
+      },
+    }),
   },
 ]
 

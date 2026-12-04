@@ -1,6 +1,8 @@
 import type { TeachingTurnMode } from '@moko/agent-contract'
 
 const POLICY_RENDERER_VERSION = 'policy-renderer-v1'
+const POLICY_TAG_LINE_CAP = 3
+const POLICY_TAG_MAX_LENGTH = 40
 
 const TEACHING_DIALS = {
   guidance: {
@@ -113,7 +115,31 @@ function renderPolicy(mode: TeachingTurnMode, levels: DialLevels): string[] {
   ).map((dial) => dialSentence(dial, levels[dial]))
 }
 
+function renderTagPolicy(
+  mode: TeachingTurnMode,
+  tagLevels: Readonly<Record<string, Partial<DialLevels>>>,
+): string[] {
+  const lines: string[] = []
+  for (const [tag, levels] of Object.entries(tagLevels)) {
+    for (const dial of DIAL_ORDER) {
+      const level = levels[dial]
+      if (
+        level === undefined ||
+        !(TEACHING_DIALS[dial].modes as readonly TeachingTurnMode[]).includes(mode)
+      ) {
+        continue
+      }
+      const name = tag.slice(0, POLICY_TAG_MAX_LENGTH)
+      lines.push(`For the concept "${name}": ${dialSentence(dial, level)}`)
+    }
+  }
+  return lines.slice(0, POLICY_TAG_LINE_CAP)
+}
+
 export {
+  POLICY_TAG_LINE_CAP,
+  POLICY_TAG_MAX_LENGTH,
+  renderTagPolicy,
   DEFAULT_DIAL_LEVELS,
   DIAL_ORDER,
   DIAL_SENTENCES,

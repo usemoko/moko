@@ -44,7 +44,7 @@ describe('message trace (#135)', () => {
         constitutionVersion: 'constitution-v1',
         rendererVersion: 'policy-renderer-v1',
         toolProtocolVersion: 'tool-protocol-v1',
-        policySnapshotId: null,
+        policySnapshotId: expect.any(String),
         mode: 'normal',
         activeTags: [],
         profileEntryIds: [],

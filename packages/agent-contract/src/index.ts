@@ -53,6 +53,24 @@ const MessageTrace = type({
 })
 type MessageTrace = typeof MessageTrace.infer
 
+const TeachingDialId = type("'guidance' | 'sequence' | 'hint_start' | 'questioning' | 'depth'")
+type TeachingDialId = typeof TeachingDialId.infer
+
+const PolicyScopeKind = type("'project' | 'chat'")
+type PolicyScopeKind = typeof PolicyScopeKind.infer
+
+const TeachingNote = type({
+  '+': 'reject',
+  id: 'string.uuid',
+  kind: "'override'",
+  scope: PolicyScopeKind,
+  dial: TeachingDialId,
+  level: 'string > 0',
+  'tag?': 'string > 0',
+  undone: 'boolean',
+})
+type TeachingNote = typeof TeachingNote.infer
+
 const TeachingConstitutionSummary = type({
   '+': 'reject',
   version: 'string > 0',
@@ -73,6 +91,7 @@ const ChatMessage = type({
   model: 'string > 0',
   'grounding?': ChatDoneGrounding,
   'trace?': MessageTrace,
+  'notes?': TeachingNote.array(),
 })
 type ChatMessage = typeof ChatMessage.infer
 
@@ -422,12 +441,16 @@ const ChatGroundingUnavailablePayload = type({
 })
 type ChatGroundingUnavailablePayload = typeof ChatGroundingUnavailablePayload.infer
 
+const ChatNotedPayload = TeachingNote
+type ChatNotedPayload = typeof ChatNotedPayload.infer
+
 const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'done'", data: ChatDonePayload })
   .or({ event: "'error'", data: ChatErrorPayload })
   .or({ event: "'practice'", data: ChatPracticePayload })
   .or({ event: "'hint-offered'", data: ChatHintOfferedPayload })
   .or({ event: "'solution-seen'", data: ChatSolutionSeenPayload })
+  .or({ event: "'noted'", data: ChatNotedPayload })
   .or({ event: "'confirmation-required'", data: ChatConfirmationRequiredPayload })
   .or({ event: "'grounding-unavailable'", data: ChatGroundingUnavailablePayload })
 type ChatEvent = typeof ChatEvent.infer
@@ -546,6 +569,7 @@ export {
   ChatLearningState,
   ChatListResponse,
   ChatMessage,
+  ChatNotedPayload,
   ChatPracticePayload,
   ChatRequest,
   ChatSolutionSeenPayload,
@@ -570,6 +594,7 @@ export {
   ModelOption,
   NonBlankString,
   PasteBody,
+  PolicyScopeKind,
   FeedbackCorrection,
   PracticeAction,
   PracticeAttempt,
@@ -597,5 +622,7 @@ export {
   SelectionBody,
   SelectBody,
   TeachingConstitutionSummary,
+  TeachingDialId,
+  TeachingNote,
   TeachingTurnMode,
 }

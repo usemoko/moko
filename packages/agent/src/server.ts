@@ -22,7 +22,7 @@ function createApp(services: AgentServices, transportToken?: string) {
     '/*',
     cors({
       origin: GUI_WEBVIEW_ORIGINS,
-      allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowHeaders: ['Content-Type', 'Authorization'],
     }),
   )
@@ -84,6 +84,20 @@ function createApp(services: AgentServices, transportToken?: string) {
     .post('/projects/:projectId/sources/:sourceId/refresh', ...handlers.sources.refresh)
     .post('/projects/:projectId/grounding-confirmations', ...handlers.grounding.confirm)
     .get('/teaching/constitution', ...handlers.teaching.constitution)
+    .get('/chats/:chatId/policy', ...handlers.policy.chat.read)
+    .put('/chats/:chatId/policy/overrides', ...handlers.policy.chat.setOverride)
+    .delete('/chats/:chatId/policy/overrides/:dial', ...handlers.policy.chat.removeOverride)
+    .post('/chats/:chatId/policy/tags/rename', ...handlers.policy.chat.renameTag)
+    .post('/chats/:chatId/policy/tags/merge', ...handlers.policy.chat.mergeTags)
+    .post('/chats/:chatId/notes/:noteId/undo', ...handlers.policy.undoNote)
+    .get('/projects/:projectId/policy', ...handlers.policy.project.read)
+    .put('/projects/:projectId/policy/overrides', ...handlers.policy.project.setOverride)
+    .delete(
+      '/projects/:projectId/policy/overrides/:dial',
+      ...handlers.policy.project.removeOverride,
+    )
+    .post('/projects/:projectId/policy/tags/rename', ...handlers.policy.project.renameTag)
+    .post('/projects/:projectId/policy/tags/merge', ...handlers.policy.project.mergeTags)
     .get('/auth/status', ...handlers.auth.status)
     .get('/auth/providers', ...handlers.auth.providers)
     .get('/auth/models', ...handlers.auth.models)
