@@ -682,6 +682,7 @@ class SqliteLearningStore implements LearningStore {
         'INSERT INTO chats (id, title, created_at, project_id, practice_skipped) VALUES (?, ?, ?, ?, 0)',
       )
       .run(id, '', createdAt, projectId ?? null)
+    if (projectId === undefined) this.policy.current({ kind: 'chat', id })
     return toChatSummary({
       id,
       title: '',
@@ -877,6 +878,7 @@ class SqliteLearningStore implements LearningStore {
       this.#db
         .prepare('INSERT INTO project_goal_history (project_id, goal, changed_at) VALUES (?, ?, ?)')
         .run(id, plan.goal, createdAt)
+      this.policy.current({ kind: 'project', id })
       if (includeChatId !== undefined) {
         const chat = this.#db
           .prepare('SELECT id, project_id FROM chats WHERE id = ?')
