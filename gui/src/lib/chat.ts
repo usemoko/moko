@@ -17,6 +17,7 @@ import type {
   ChatSummary,
   PracticeAction,
   ProjectDraftRequest,
+  TeachingNote,
 } from '@moko/agent-contract'
 
 import type { ActiveModelSelection } from './agent-auth/state'
@@ -30,6 +31,7 @@ interface ChatHandlers {
   onHintOffered?: (offer: { problemId: string; id: string }) => void
   onSolutionSeen?: (payload: { problemId: string }) => void
   onAdaptation?: (note: AdaptationNote) => void
+  onNoted?: (note: TeachingNote) => void
   onConfirmationRequired?: (payload: ChatConfirmationRequiredPayload) => void
   onGroundingUnavailable?: (payload: ChatGroundingUnavailablePayload) => void
   onDone: (text: string, attribution: ActiveModelSelection, grounding?: ChatDoneGrounding) => void
@@ -73,6 +75,9 @@ function handleChatEvent(event: SseEvent, handlers: ChatHandlers): boolean {
       return false
     case 'adaptation':
       handlers.onAdaptation?.(decoded.data)
+      return false
+    case 'noted':
+      handlers.onNoted?.(decoded.data)
       return false
     case 'confirmation-required':
       handlers.onConfirmationRequired?.(decoded.data)

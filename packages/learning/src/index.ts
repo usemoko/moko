@@ -12,6 +12,7 @@ import type {
   ChatDonePayload,
   MessageTrace,
   ChatMessage,
+  TeachingNote,
   ChatSummary,
   PracticeAction,
   PracticeHelpEvent,
@@ -20,8 +21,8 @@ import type {
   ProjectPlan,
 } from '@moko/agent-contract'
 
-import { createAdaptationStore, migrateAdaptation } from './adaptation.js'
-import type { AdaptationPolicy, AdaptationStore } from './adaptation.js'
+import { createAdaptationStore, migrateAdaptation, policyAdaptation } from './adaptation.js'
+import type { AdaptationStore } from './adaptation.js'
 import {
   appendFeedbackCorrection,
   loadCorrections,
@@ -31,7 +32,6 @@ import { createFocusStore, migrateFocus, migrateProjectFocus } from './focus.js'
 import type { FocusStore } from './focus.js'
 import { createGroundingStore, migrateGrounding } from './grounding.js'
 import type { GroundingStore } from './grounding.js'
-import { TEACHING_DIALS } from './policy-renderer.js'
 import {
   createProjectSources,
   migrateProjectSourceImports,
@@ -53,18 +53,16 @@ import {
   writeProblemTags,
 } from './scope-state.js'
 import type { ScopeState } from './scope-state.js'
+import { createScopeTagEdits } from './scope-tag-edits.js'
+import { createTeachingNotes } from './teaching-notes.js'
+import type { TeachingNoteProposal, TeachingNotes } from './teaching-notes.js'
+import { createTeachingPolicy, migrateTeachingPolicy } from './teaching-policy.js'
+import type { TeachingPolicyStore } from './teaching-policy.js'
 
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
-const LEARNING_SCHEMA_VERSION = 15
+const LEARNING_SCHEMA_VERSION = 16
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
-
-const DEFAULT_ONLY_POLICY: AdaptationPolicy = {
-  position: (_scope, dial) => ({ level: TEACHING_DIALS[dial].defaultLevel, locked: false }),
-  adapted: () => undefined,
-  writeAdapted: () => true,
-  lock: () => true,
-}
 
 type LearningEffect =
   | { kind: 'check'; question: string; tag?: string }
@@ -97,6 +95,7 @@ type LearningEffect =
   | { kind: 'hint-offered'; problemId: string; id: string; text: string }
   | { kind: 'clarification'; problemId: string; text: string }
   | { kind: 'solution-seen'; problemId: string }
+  | { kind: 'teaching-note'; note: TeachingNoteProposal }
 
 interface ChatLearningState {
   pendingCheck: boolean
@@ -330,6 +329,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
     db.exec('ALTER TABLE messages ADD COLUMN trace TEXT')
   },
   migrateScopeState,
+  migrateTeachingPolicy,
   migrateAdaptation,
 ]
 
@@ -470,7 +470,11 @@ function parseMessageGrounding(raw: string | null): ChatDonePayload['grounding']
   return JSON.parse(raw) as ChatDonePayload['grounding']
 }
 
-function toChatMessage(row: MessageRow, adaptations: Map<number, AdaptationNote[]>): ChatMessage {
+function toChatMessage(
+  row: MessageRow,
+  notes: Map<number, TeachingNote[]>,
+  adaptations: Map<number, AdaptationNote[]>,
+): ChatMessage {
   if (row.role === 'user') {
     return { role: 'user', text: row.text, createdAt: row.created_at }
   }
@@ -490,6 +494,7 @@ function toChatMessage(row: MessageRow, adaptations: Map<number, AdaptationNote[
     ...(grounding !== undefined ? { grounding } : {}),
     ...(trace !== undefined ? { trace } : {}),
     ...(adaptations.has(row.id) ? { adaptations: adaptations.get(row.id)! } : {}),
+    ...(notes.has(row.id) ? { notes: notes.get(row.id)! } : {}),
   }
 }
 
@@ -575,6 +580,8 @@ interface LearningStore {
   readonly grounding: GroundingStore
   readonly reuse: ReuseStore
   readonly adaptation: AdaptationStore
+  readonly policy: TeachingPolicyStore
+  readonly notes: TeachingNotes
   close(): void
   listChats(): ChatSummary[]
   createChat(projectId?: string): ChatSummary
@@ -611,6 +618,8 @@ class SqliteLearningStore implements LearningStore {
   readonly grounding: GroundingStore
   readonly reuse: ReuseStore
   readonly adaptation: AdaptationStore
+  readonly policy: TeachingPolicyStore
+  readonly notes: TeachingNotes
 
   private constructor(db: DatabaseSync) {
     this.#db = db
@@ -618,7 +627,9 @@ class SqliteLearningStore implements LearningStore {
     this.focus = createFocusStore(db)
     this.grounding = createGroundingStore(db)
     this.reuse = createReuseStore(db)
-    this.adaptation = createAdaptationStore(db, DEFAULT_ONLY_POLICY)
+    this.policy = createTeachingPolicy(db, { tags: createScopeTagEdits(db) })
+    this.notes = createTeachingNotes(db, this.policy)
+    this.adaptation = createAdaptationStore(db, policyAdaptation(this.policy))
   }
 
   static open(dbPath: string = learningStorePath()): SqliteLearningStore {
@@ -673,9 +684,12 @@ class SqliteLearningStore implements LearningStore {
     const adaptations = options?.forProvider
       ? new Map<number, AdaptationNote[]>()
       : this.adaptation.forChat(chatId)
+    const notes = options?.forProvider
+      ? new Map<number, TeachingNote[]>()
+      : this.notes.forChat(chatId)
     const detail = {
       chat: toChatSummary(chat),
-      messages: rows.map((row) => toChatMessage(row, adaptations)),
+      messages: rows.map((row) => toChatMessage(row, notes, adaptations)),
     } as ChatDetail
     if (learning.pendingCheck || learning.skippedChecks > 0) {
       ;(detail as ChatDetail & { learning?: ChatLearningState }).learning = learning
@@ -763,6 +777,11 @@ class SqliteLearningStore implements LearningStore {
             reuseAttemptIds.length > 0 ? 1 : 0,
             evidence?.trace === undefined ? null : JSON.stringify(evidence.trace),
           )
+
+        const note = list.find((effect) => effect.kind === 'teaching-note')
+        if (note !== undefined) {
+          this.notes.record(chatId, Number(assistant.lastInsertRowid), text, note.note)
+        }
 
         const missed = list.some(
           (effect) => effect.kind === 'answered-check' && effect.outcome === 'missed',
@@ -1370,3 +1389,13 @@ export type { AttemptProjection } from './attempt-projection.js'
 export type { ReuseAttempt } from './reuse.js'
 export type { ChatLearningState, LearningEffect, LearningStore }
 export type { AdaptationPolicy, AdaptationStore } from './adaptation.js'
+export type { TeachingNoteProposal, TeachingNotes } from './teaching-notes.js'
+export type {
+  PolicyBody,
+  PolicyScope,
+  PolicySnapshot,
+  PolicyStamp,
+  StatedDialLink,
+  TeachingPolicyStore,
+  TurnPolicy,
+} from './teaching-policy.js'

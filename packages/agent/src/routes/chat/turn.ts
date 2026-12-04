@@ -7,6 +7,7 @@ import type {
   ChatDonePayload,
   ChatMessage,
   ReasoningLevel,
+  TeachingNote,
 } from '@moko/agent-contract'
 import {
   ChatAdaptationPayload,
@@ -14,6 +15,7 @@ import {
   ChatDonePayload as ChatDoneSchema,
   ChatErrorPayload,
   ChatHintOfferedPayload,
+  ChatNotedPayload,
   ChatPracticePayload,
   ChatSolutionSeenPayload,
 } from '@moko/agent-contract'
@@ -25,7 +27,7 @@ import type { ActiveModelSelection, AgentSession } from '../../session.js'
 import { markAccountGroundingIneligible } from '../../session/accounts.js'
 import { modelsForCredential } from '../../session/turn.js'
 import { checked } from '../shared.js'
-import { createLearningRunState, toolsForMode } from './learning-tools.js'
+import { createLearningRunState, TEACHING_NOTE_TOOL, toolsForMode } from './learning-tools.js'
 import type { LearningRunState } from './learning-tools.js'
 
 type PersistCompletedTurn = (
@@ -53,6 +55,8 @@ interface TurnContext {
   offeredPassageIds?: ReadonlySet<string>
   reasoning?: ReasoningLevel
   announcedAdaptations?: () => AdaptationNote[]
+  allowTeachingNote?: boolean
+  recordedNotes?: (effects: readonly LearningEffect[]) => TeachingNote[]
 }
 
 type TurnResult =
@@ -181,6 +185,10 @@ async function writeDone(
     const frame = checked(ChatAdaptationPayload, note)
     await ctx.stream.writeSSE({ event: 'adaptation', data: JSON.stringify(frame) })
   }
+  for (const note of ctx.recordedNotes?.(effects) ?? []) {
+    const frame = checked(ChatNotedPayload, note)
+    await ctx.stream.writeSSE({ event: 'noted', data: JSON.stringify(frame) })
+  }
   await ctx.stream.writeSSE({
     event: 'done',
     data: JSON.stringify(payload),
@@ -286,6 +294,7 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
     ctx.offeredPassageIds,
     ctx.allowFocusRevise === true,
     ctx.pendingCheck === true,
+    ctx.allowTeachingNote === true,
   )
   const siwc = ctx.selection.provider === 'openai' && ctx.credential.type === 'oauth'
 
@@ -321,7 +330,7 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
 
   const unsubscribe = agent.subscribe(async (event) => {
     if (event.type === 'tool_execution_start') {
-      run.sawToolCall = true
+      if (event.toolName !== TEACHING_NOTE_TOOL) run.sawToolCall = true
       lockFurtherProviderCalls = true
     } else if (
       event.type === 'message_update' &&

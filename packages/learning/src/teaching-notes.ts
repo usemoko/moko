@@ -1,0 +1,161 @@
+import type { DatabaseSync } from 'node:sqlite'
+
+import type { TeachingNote } from '@moko/agent-contract'
+
+import type { TeachingDial } from './policy-renderer.js'
+import { isDial } from './teaching-policy.js'
+import type { PolicyScope, TeachingPolicyStore } from './teaching-policy.js'
+
+interface OverrideNoteProposal {
+  kind: 'override'
+  id: string
+  dial: string
+  level: string
+  tag?: string
+  quote: string
+}
+
+type TeachingNoteProposal = OverrideNoteProposal
+
+interface OverridePayload {
+  scope: PolicyScope
+  dial: TeachingDial
+  level: string
+  tag?: string
+  previous: string | null
+}
+
+interface NoteRow {
+  id: string
+  chat_id: string
+  message_id: number
+  kind: 'override'
+  payload: string
+  undone_at: number | null
+}
+
+interface TeachingNotes {
+  record: (
+    chatId: string,
+    messageId: number,
+    learnerText: string,
+    proposal: TeachingNoteProposal,
+  ) => TeachingNote | undefined
+  read: (chatId: string, noteId: string) => TeachingNote | undefined
+  forChat: (chatId: string) => Map<number, TeachingNote[]>
+  undo: (chatId: string, noteId: string) => TeachingNote | undefined
+}
+
+const PERSISTENCE_CUE =
+  /\b(?:from now on|going forward|from here on|for the rest of|always|never|every time|each time|any ?more|in this (?:project|chat)|for this (?:project|chat))\b/u
+const MIN_QUOTE_WORDS = 3
+
+function normalizeQuote(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[‘’]/gu, "'")
+    .replace(/[“”"]/gu, '')
+    .replace(/[.!?,;:]+/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim()
+}
+
+function quotesLearner(quote: string, learnerText: string): boolean {
+  const normalized = normalizeQuote(quote)
+  return (
+    normalized.split(' ').length >= MIN_QUOTE_WORDS &&
+    normalizeQuote(learnerText).includes(normalized) &&
+    PERSISTENCE_CUE.test(normalized)
+  )
+}
+
+function toNote(row: NoteRow): TeachingNote {
+  const payload = JSON.parse(row.payload) as OverridePayload
+  return {
+    id: row.id,
+    kind: row.kind,
+    scope: payload.scope.kind,
+    dial: payload.dial,
+    level: payload.level,
+    ...(payload.tag !== undefined ? { tag: payload.tag } : {}),
+    undone: row.undone_at !== null,
+  }
+}
+
+function createTeachingNotes(db: DatabaseSync, policy: TeachingPolicyStore): TeachingNotes {
+  const readRow = (chatId: string, noteId: string): NoteRow | undefined =>
+    db.prepare('SELECT * FROM teaching_notes WHERE chat_id = ? AND id = ?').get(chatId, noteId) as
+      | NoteRow
+      | undefined
+
+  const recordOverride = (
+    chatId: string,
+    messageId: number,
+    learnerText: string,
+    proposal: OverrideNoteProposal,
+  ): TeachingNote | undefined => {
+    const scope = policy.scopeForChat(chatId)
+    if (scope === undefined || !isDial(proposal.dial)) return undefined
+    if (!quotesLearner(proposal.quote, learnerText)) return undefined
+    const tag = policy.normalizeTag(proposal.tag)
+    const previous = policy.learnerLevel(scope, proposal.dial, tag)
+    const written = policy.setOverride(scope, {
+      dial: proposal.dial,
+      level: proposal.level,
+      ...(tag !== undefined ? { tag } : {}),
+    })
+    if (!written.ok) return undefined
+    const payload: OverridePayload = {
+      scope,
+      dial: proposal.dial,
+      level: proposal.level,
+      ...(tag !== undefined ? { tag } : {}),
+      previous,
+    }
+    db.prepare(
+      'INSERT INTO teaching_notes (id, chat_id, message_id, kind, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run(proposal.id, chatId, messageId, 'override', JSON.stringify(payload), Date.now())
+    return toNote(readRow(chatId, proposal.id)!)
+  }
+
+  return {
+    record: (chatId, messageId, learnerText, proposal) =>
+      proposal.kind === 'override'
+        ? recordOverride(chatId, messageId, learnerText, proposal)
+        : undefined,
+    read: (chatId, noteId) => {
+      const row = readRow(chatId, noteId)
+      return row === undefined ? undefined : toNote(row)
+    },
+    forChat: (chatId) => {
+      const rows = db
+        .prepare('SELECT * FROM teaching_notes WHERE chat_id = ? ORDER BY rowid ASC')
+        .all(chatId) as unknown as NoteRow[]
+      const byMessage = new Map<number, TeachingNote[]>()
+      for (const row of rows) {
+        byMessage.set(row.message_id, [...(byMessage.get(row.message_id) ?? []), toNote(row)])
+      }
+      return byMessage
+    },
+    undo: (chatId, noteId) => {
+      const row = readRow(chatId, noteId)
+      if (row === undefined) return undefined
+      if (row.undone_at === null) {
+        const payload = JSON.parse(row.payload) as OverridePayload
+        if (policy.learnerLevel(payload.scope, payload.dial, payload.tag) === payload.level) {
+          const target = {
+            dial: payload.dial,
+            ...(payload.tag !== undefined ? { tag: payload.tag } : {}),
+          }
+          if (payload.previous === null) policy.removeOverride(payload.scope, target)
+          else policy.setOverride(payload.scope, { ...target, level: payload.previous })
+        }
+        db.prepare('UPDATE teaching_notes SET undone_at = ? WHERE id = ?').run(Date.now(), noteId)
+      }
+      return toNote(readRow(chatId, noteId)!)
+    },
+  }
+}
+
+export { createTeachingNotes }
+export type { OverrideNoteProposal, TeachingNoteProposal, TeachingNotes }

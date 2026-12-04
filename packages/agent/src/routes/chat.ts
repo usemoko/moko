@@ -501,8 +501,13 @@ async function resolveTurn(
   ])
   const scopeState = learning.scopeState(chatId, reusedAttempts)
 
+  const policyScope =
+    project !== null
+      ? { kind: 'project' as const, id: project.id }
+      : { kind: 'chat' as const, id: chatId }
   const { prompt: systemPrompt, trace } = buildTeachingPrompt({
     mode: modeResult.mode,
+    policy: learning.policy.forTurn(policyScope, activeTags),
     activeTags,
     scopeState,
     project,
@@ -684,6 +689,13 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
                 allowFocusRevise: prepared.allowFocusRevise,
                 pendingCheck: prepared.pendingCheck,
                 announcedAdaptations: () => learning.adaptation.latestAnnounced(chatId),
+                allowTeachingNote: prepared.mode === 'normal' || prepared.mode === 'help',
+                recordedNotes: (effects) =>
+                  effects.flatMap((effect) => {
+                    if (effect.kind !== 'teaching-note') return []
+                    const note = learning.notes.read(chatId, effect.note.id)
+                    return note === undefined ? [] : [note]
+                  }),
                 ...(prepared.grounding !== undefined ? { grounding: prepared.grounding } : {}),
                 ...(prepared.offeredPassageIds !== undefined
                   ? { offeredPassageIds: prepared.offeredPassageIds }

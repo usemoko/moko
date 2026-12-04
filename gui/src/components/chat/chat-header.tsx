@@ -31,7 +31,15 @@ function ChatActionsMenu({ chatId, title }: { chatId: string; title: string }) {
   )
 }
 
-function ChatHeaderActions({ chatId, session }: { chatId: string; session: ChatSession }) {
+function ChatHeaderActions({
+  chatId,
+  session,
+  onOpenPolicy,
+}: {
+  chatId: string
+  session: ChatSession
+  onOpenPolicy?: () => void
+}) {
   const navigation = useAppNavigation()
   const { state, ownerProjectId } = session
   const { selected, practice } = state
@@ -47,6 +55,11 @@ function ChatHeaderActions({ chatId, session }: { chatId: string; session: ChatS
       <Button type="button" variant="ghost" size="sm" onClick={handleFocus}>
         Focus
       </Button>
+      {onOpenPolicy === undefined ? undefined : (
+        <Button type="button" variant="ghost" size="sm" onClick={onOpenPolicy}>
+          Teaching
+        </Button>
+      )}
       {standalone && selected ? (
         <ChatActionsMenu chatId={chatId} title={selected.chat.title} />
       ) : undefined}
@@ -54,7 +67,15 @@ function ChatHeaderActions({ chatId, session }: { chatId: string; session: ChatS
   )
 }
 
-export function ChatHeader({ chatId, session }: { chatId: string; session: ChatSession }) {
+export function ChatHeader({
+  chatId,
+  session,
+  onOpenPolicy,
+}: {
+  chatId: string
+  session: ChatSession
+  onOpenPolicy?: () => void
+}) {
   const navigation = useAppNavigation()
   const { projects } = useWorkspace()
   const { selected } = session.state
@@ -69,7 +90,13 @@ export function ChatHeader({ chatId, session }: { chatId: string; session: ChatS
     <ScreenHeader
       crumbs={project ? [{ label: project.title, onClick: handleProject }] : []}
       title={title}
-      actions={<ChatHeaderActions chatId={chatId} session={session} />}
+      actions={
+        <ChatHeaderActions
+          chatId={chatId}
+          session={session}
+          {...(onOpenPolicy === undefined ? {} : { onOpenPolicy })}
+        />
+      }
     />
   )
 }

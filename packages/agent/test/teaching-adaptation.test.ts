@@ -1,3 +1,4 @@
+import { stabilitySignals } from '@moko/learning/adaptation'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import type { AgentApp } from '../src/index'
@@ -170,11 +171,13 @@ describe('Tier A: Demonstrated and overflow', () => {
     await r.attempt({ tags: ['quorum'], outcome: 'partial' })
     await r.attempt({ tags: ['quorum'], outcome: 'solved' })
     await r.attempt({ tags: ['quorum'], outcome: 'solved' })
-    const notes = r.log.adaptations.concat(await r.say('Next?'))
-    expect(notes.map(({ dial, from, to, reason }) => [dial, from, to, reason])).toEqual([
-      ['guidance', 'independent_problem', 'guided_problem', 'sticking-point'],
-      ['guidance', 'guided_problem', 'independent_problem', 'demonstrated'],
-    ])
+    await r.say('Next?')
+    expect(r.log.adaptations.map(({ dial, from, to, reason }) => [dial, from, to, reason])).toEqual(
+      [
+        ['guidance', 'independent_problem', 'guided_problem', 'sticking-point'],
+        ['guidance', 'guided_problem', 'independent_problem', 'demonstrated'],
+      ],
+    )
     expect(await levels(r, 'quorum')).toEqual(DEFAULTS)
   })
 
@@ -200,9 +203,9 @@ describe('Tier A: Demonstrated and overflow', () => {
 
   it('changes nothing when neither dial can move', async () => {
     const r = await replay()
+    await r.attempt({ tags: ['quorum'], outcome: 'solved' })
     await lockTag(r, 'guidance', 'independent_problem', 'quorum')
     await lockTag(r, 'hint_start', 'nudge', 'quorum')
-    await r.attempt({ tags: ['quorum'], outcome: 'solved' })
     await r.attempt({ tags: ['quorum'], outcome: 'solved' })
     await r.say('Next?')
     expect(r.log.adaptations).toEqual([])
@@ -385,5 +388,37 @@ describe('Tier A: provider budget', () => {
     await r.say('Next?')
     expect(r.log.adaptations).toHaveLength(1)
     expect(r.provider.api.messages).toHaveLength(r.log.turns)
+  })
+})
+
+describe('stability signals', () => {
+  it('derives undo rate, Correction-revert rate and reversals per tag from policy snapshots', async () => {
+    const provider = scriptedProvider()
+    const harness = await teachingHarness()
+    cleanups.push(harness.cleanup)
+    const chat = await createChat(harness.app)
+    const r = new Replay(harness.app, provider, chat.id)
+
+    await r.attempt({ tags: ['quorum'], outcome: 'partial' })
+    await r.attempt({ tags: ['quorum'], outcome: 'partial' })
+    await r.attempt({ tags: ['quorum'], outcome: 'solved' })
+    await r.attempt({ tags: ['quorum'], outcome: 'solved' })
+    const first = await r.attempt({ tags: ['votes'], outcome: 'partial', help: 'assisted' })
+    await r.attempt({ tags: ['votes'], outcome: 'partial', help: 'assisted' })
+    await r.correct(first, 'solved')
+    await r.attempt({ tags: ['terms'], outcome: 'not_yet' })
+    await r.attempt({ tags: ['terms'], outcome: 'not_yet' })
+    const [termsMove] = await r.say('Next?')
+    await undoAdaptation(r.app, r.chatId, termsMove!.id)
+
+    const history = harness.learning.policy.history({ kind: 'chat', id: chat.id })
+    expect(stabilitySignals(history)).toEqual({
+      adaptations: 4,
+      undone: 1,
+      correctionReverts: 1,
+      undoRate: 0.25,
+      correctionRevertRate: 0.25,
+      reversalsByTag: { quorum: 1, votes: 0, terms: 0 },
+    })
   })
 })

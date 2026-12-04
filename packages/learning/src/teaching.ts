@@ -1,6 +1,11 @@
 import type { MessageTrace, PracticeProblem, Project, TeachingTurnMode } from '@moko/agent-contract'
 
-import { DEFAULT_DIAL_LEVELS, POLICY_RENDERER_VERSION, renderPolicy } from './policy-renderer.js'
+import {
+  DEFAULT_DIAL_LEVELS,
+  POLICY_RENDERER_VERSION,
+  renderPolicy,
+  renderTagPolicy,
+} from './policy-renderer.js'
 import type { DialLevels } from './policy-renderer.js'
 import type { ReuseAttempt } from './reuse.js'
 import type { ScopeAttempt, ScopeState } from './scope-state.js'
@@ -171,7 +176,11 @@ function safePracticeExcerpt(
 
 interface TeachingPromptInput {
   mode: TeachingTurnMode
-  policy?: { snapshotId: string | null; levels: DialLevels }
+  policy?: {
+    snapshotId: string | null
+    levels: DialLevels
+    tagLevels?: Readonly<Record<string, Partial<DialLevels>>>
+  }
   activeTags?: readonly string[]
   scopeState?: ScopeState
   project?: Project | null
@@ -430,7 +439,10 @@ function buildTeachingPrompt(input: TeachingPromptInput): TeachingPrompt {
     { id: 'constitution', text: TUTOR_CONSTITUTION },
     { id: 'tool-protocol', text: toolProtocolFor(input.mode) },
   ]
-  const policy = renderPolicy(input.mode, policyLevels)
+  const policy = [
+    ...renderPolicy(input.mode, policyLevels),
+    ...renderTagPolicy(input.mode, input.policy?.tagLevels ?? {}),
+  ]
   if (policy.length > 0) {
     sections.push({
       id: 'policy',

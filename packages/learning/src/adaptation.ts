@@ -6,6 +6,7 @@ import type { AdaptationNote } from '@moko/agent-contract'
 import { TEACHING_DIALS } from './policy-renderer.js'
 import { problemTags, projectScopeState, scopeOfChat } from './scope-state.js'
 import type { Scope, ScopeAttempt } from './scope-state.js'
+import type { DialSet, PolicyBody, PolicySnapshot, TeachingPolicyStore } from './teaching-policy.js'
 
 type AdaptiveDial = AdaptationNote['dial']
 type AdaptationReason = AdaptationNote['reason']
@@ -340,5 +341,114 @@ function createAdaptationStore(db: DatabaseSync, policy: AdaptationPolicy): Adap
   }
 }
 
-export { createAdaptationStore, migrateAdaptation }
-export type { AdaptationPolicy, AdaptationStore, AdaptedValue, AdaptiveDial, DialPosition }
+function policyAdaptation(policy: TeachingPolicyStore): AdaptationPolicy {
+  return {
+    position: (scope, dial, tag) => {
+      const resolved = policy.resolve(scope, dial, tag)
+      return { level: resolved.level, locked: resolved.locked }
+    },
+    adapted: (scope, dial, tag) => {
+      const value = policy.current(scope).body.tags[tag]?.[dial]?.adapted
+      return value === undefined ? undefined : { level: value.level, citedIds: [...value.citedIds] }
+    },
+    writeAdapted: (scope, dial, tag, value, trigger) => {
+      const body = structuredClone(policy.current(scope).body)
+      const set: DialSet = (body.tags[tag] ??= {})
+      const layers = { ...set[dial] }
+      if (value === undefined) delete layers.adapted
+      else layers.adapted = { level: value.level, citedIds: [...value.citedIds] }
+      set[dial] = layers
+      return policy.write(scope, body, { trigger }).ok
+    },
+    lock: (scope, dial, tag, level) => policy.setOverride(scope, { dial, level, tag }).ok,
+  }
+}
+
+interface StabilitySignals {
+  adaptations: number
+  undone: number
+  correctionReverts: number
+  undoRate: number
+  correctionRevertRate: number
+  reversalsByTag: Record<string, number>
+}
+
+const ADAPTIVE_DIALS: readonly AdaptiveDial[] = ['guidance', 'hint_start']
+
+function automaticLevel(body: PolicyBody, dial: AdaptiveDial, tag: string): string {
+  const tagLayers = body.tags[tag]?.[dial]
+  const scopeLayers = body.scope[dial]
+  return (
+    tagLayers?.adapted?.level ??
+    tagLayers?.generated?.level ??
+    scopeLayers?.adapted?.level ??
+    scopeLayers?.generated?.level ??
+    TEACHING_DIALS[dial].defaultLevel
+  )
+}
+
+function supportIndex(dial: AdaptiveDial, level: string): number {
+  return (TEACHING_DIALS[dial].levels as readonly string[]).indexOf(level)
+}
+
+function stabilitySignals(snapshots: readonly PolicySnapshot[]): StabilitySignals {
+  let adaptations = 0
+  let undone = 0
+  let correctionReverts = 0
+  const reversalsByTag: Record<string, number> = {}
+  const lastDirection = new Map<string, number>()
+  const lastFrom = new Map<string, string>()
+  for (let index = 1; index < snapshots.length; index += 1) {
+    const before = snapshots[index - 1]!
+    const after = snapshots[index]!
+    const tags = new Set([...Object.keys(before.body.tags), ...Object.keys(after.body.tags)])
+    for (const tag of tags) {
+      for (const dial of ADAPTIVE_DIALS) {
+        const key = `${tag}\u0000${dial}`
+        const was = before.body.tags[tag]?.[dial]
+        const now = after.body.tags[tag]?.[dial]
+        if (after.trigger === 'adapted' && was?.adapted?.level !== now?.adapted?.level) {
+          const from = automaticLevel(before.body, dial, tag)
+          const to = automaticLevel(after.body, dial, tag)
+          const direction = Math.sign(supportIndex(dial, to) - supportIndex(dial, from))
+          adaptations += 1
+          reversalsByTag[tag] ??= 0
+          const previous = lastDirection.get(tag)
+          if (previous !== undefined && previous !== direction) reversalsByTag[tag] += 1
+          lastDirection.set(tag, direction)
+          lastFrom.set(key, from)
+        }
+        if (after.trigger === 'correction' && was?.adapted?.level !== now?.adapted?.level) {
+          correctionReverts += 1
+        }
+        if (
+          after.trigger === 'override' &&
+          was?.learner === undefined &&
+          now?.learner !== undefined &&
+          lastFrom.get(key) === now.learner.level
+        ) {
+          undone += 1
+          lastFrom.delete(key)
+        }
+      }
+    }
+  }
+  return {
+    adaptations,
+    undone,
+    correctionReverts,
+    undoRate: adaptations === 0 ? 0 : undone / adaptations,
+    correctionRevertRate: adaptations === 0 ? 0 : correctionReverts / adaptations,
+    reversalsByTag,
+  }
+}
+
+export { createAdaptationStore, migrateAdaptation, policyAdaptation, stabilitySignals }
+export type {
+  AdaptationPolicy,
+  AdaptationStore,
+  AdaptedValue,
+  AdaptiveDial,
+  DialPosition,
+  StabilitySignals,
+}

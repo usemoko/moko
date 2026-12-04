@@ -7,6 +7,9 @@ the HTTP seam with a mocked provider (`mockAnthropicApi` in `../chat/helpers.ts`
   turn driving (`postTurn`, `practiceProblemId`, `chatMessages`) and prompt capture
   (`systemBlocks`, `teachingPrompt`).
 - `gates.ts`: the L0 CI gates. Their tests live in `../teaching-gates.test.ts`.
+- `adaptation.ts`: Tier A replays (`Replay` scripts practice attempts with tags, outcomes, help
+  kind and hints, plus Corrections, and collects `adaptation` frames; `undoAdaptation`). Their
+  tests live in `../teaching-adaptation.test.ts`.
 
 ## L0 gates
 
