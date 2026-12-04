@@ -59,6 +59,7 @@ interface PreparedChat {
   expectedAttemptId?: string
   problemId?: string
   allowFocusRevise?: boolean
+  pendingCheck?: boolean
   groundingGate?: GroundingGate
   grounding?: ChatDoneGrounding
   offeredPassageIds?: ReadonlySet<string>
@@ -491,6 +492,14 @@ async function resolveTurn(
       }
 
   const topic = project === null && detail.chat.title !== '' ? detail.chat.title : undefined
+  const activeTags = learning.conceptTags([
+    ...(feedbackProblem !== null ? [feedbackProblem.id] : []),
+    ...(practice !== null && practice.status !== 'revealed' && practice.status !== 'skipped'
+      ? [practice.id]
+      : []),
+    ...(discussionContext?.attempts.map(({ problemId }) => problemId) ?? []),
+  ])
+  const scopeState = learning.scopeState(chatId, reusedAttempts)
 
   const policyScope =
     project !== null
@@ -498,7 +507,9 @@ async function resolveTurn(
       : { kind: 'chat' as const, id: chatId }
   const { prompt: systemPrompt, trace } = buildTeachingPrompt({
     mode: modeResult.mode,
-    policy: learning.policy.forTurn(policyScope),
+    policy: learning.policy.forTurn(policyScope, activeTags),
+    activeTags,
+    scopeState,
     project,
     topic,
     practice,
@@ -536,6 +547,9 @@ async function resolveTurn(
     expectedAttemptId: modeResult.expectedAttemptId,
     problemId: modeResult.problemId,
     ...(includeDiscussion && modeResult.mode === 'normal' ? { allowFocusRevise: true } : {}),
+    ...(teaching.pendingCheck && modeResult.mode === 'normal' && !modeResult.skipThisTurn
+      ? { pendingCheck: true }
+      : {}),
     ...(groundingGate !== undefined ? { groundingGate } : {}),
     ...(grounding.grounding !== undefined ? { grounding: grounding.grounding } : {}),
     ...(grounding.excerpts !== undefined && grounding.excerpts.length > 0
@@ -673,6 +687,7 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
                 expectedAttemptId: prepared.expectedAttemptId,
                 problemId: prepared.problemId,
                 allowFocusRevise: prepared.allowFocusRevise,
+                pendingCheck: prepared.pendingCheck,
                 allowTeachingNote: prepared.mode === 'normal' || prepared.mode === 'help',
                 recordedNotes: (effects) =>
                   effects.flatMap((effect) => {

@@ -298,6 +298,9 @@ const PracticeHintOffer = type({
 })
 type PracticeHintOffer = typeof PracticeHintOffer.infer
 
+const AttemptOutcome = type("'solved' | 'partial' | 'not_yet'")
+type AttemptOutcome = typeof AttemptOutcome.infer
+
 const FeedbackCorrection = type({
   '+': 'reject',
   id: PracticeId,
@@ -306,6 +309,8 @@ const FeedbackCorrection = type({
   account: NonBlankString,
   model: NonBlankString,
   createdAt: EpochMs,
+  'outcome?': AttemptOutcome,
+  'misconception?': NonBlankString,
 })
 type FeedbackCorrection = typeof FeedbackCorrection.infer
 
@@ -314,6 +319,8 @@ const PracticeAttempt = type({
   response: 'string',
   classification: "'independent' | 'assisted'",
   'feedback?': ChatDonePayload,
+  'outcome?': AttemptOutcome,
+  'misconception?': NonBlankString,
   'corrections?': FeedbackCorrection.array(),
 })
 type PracticeAttempt = typeof PracticeAttempt.infer
@@ -325,6 +332,7 @@ const PracticeProblemFields = {
   draft: type('string'),
   'help?': PracticeHelpEvent.array(),
   'hintOffer?': PracticeHintOffer,
+  'tags?': 'string[]',
 } as const
 
 const PracticeProblem = type({
@@ -548,6 +556,7 @@ type LoginEvent = typeof LoginEvent.infer
 
 export {
   ActiveModelSelection,
+  AttemptOutcome,
   AuthModelsResponse,
   AuthProvidersResponse,
   AuthStatusResponse,

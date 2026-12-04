@@ -1,8 +1,14 @@
 import { randomUUID } from 'node:crypto'
 
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
+import type { AttemptOutcome } from '@moko/agent-contract'
 import type { LearningEffect } from '@moko/learning'
 import { DIAL_ORDER, TEACHING_DIALS } from '@moko/learning/policy-renderer'
+import {
+  isAttemptOutcome,
+  normalizeConceptTags,
+  normalizeMisconception,
+} from '@moko/learning/scope-state'
 import type { TeachingTurnMode } from '@moko/learning/teaching'
 
 const ERR_MALFORMED = 'Invalid tool arguments.'
@@ -23,6 +29,7 @@ interface LearningRunState {
   problemId: string | undefined
   offeredPassageIds: ReadonlySet<string>
   allowFocusRevise: boolean
+  pendingCheck: boolean
   allowTeachingNote: boolean
 }
 
@@ -88,6 +95,29 @@ function readPassageIds(value: unknown): string[] | undefined {
   return out
 }
 
+function readTags(value: unknown): string[] | undefined {
+  if (value === undefined || value === null) return []
+  if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string')) return undefined
+  return normalizeConceptTags(value)
+}
+
+function readAssessment(
+  params: unknown,
+): { outcome?: AttemptOutcome; misconception?: string } | undefined {
+  const outcome = readParam(params, 'outcome') ?? undefined
+  if (outcome !== undefined && !isAttemptOutcome(outcome)) return undefined
+  const misconception = normalizeMisconception(readParam(params, 'misconception'))
+  return {
+    ...(outcome !== undefined ? { outcome } : {}),
+    ...(misconception !== undefined ? { misconception } : {}),
+  }
+}
+
+const OUTCOME_PROPERTIES = {
+  outcome: { type: 'string', enum: ['solved', 'partial', 'not_yet'] },
+  misconception: { type: 'string' },
+} as const
+
 const looseObject = {
   type: 'object',
   additionalProperties: true,
@@ -101,7 +131,7 @@ function askCheckQuestionTool(state: LearningRunState): AgentTool {
       'Ask one focused check question when the answer would change where teaching starts. The question is shown to the learner.',
     parameters: {
       ...looseObject,
-      properties: { question: { type: 'string' } },
+      properties: { question: { type: 'string' }, tag: { type: 'string' } },
     },
     execute: async (_id, params) => {
       state.sawToolCall = true
@@ -112,7 +142,8 @@ function askCheckQuestionTool(state: LearningRunState): AgentTool {
       if (question === undefined) {
         return textResult(ERR_MALFORMED, { isError: true })
       }
-      state.effects.push({ kind: 'check', question })
+      const tag = nonBlank(readParam(params, 'tag'))
+      state.effects.push({ kind: 'check', question, ...(tag !== undefined ? { tag } : {}) })
       state.replyText = question
       return textResult(question)
     },
@@ -124,13 +155,14 @@ function proposePracticeProblemTool(state: LearningRunState): AgentTool {
     name: 'propose_practice_problem',
     label: 'Propose practice problem',
     description:
-      'Propose one fresh practice problem with a hidden prepared solution. Only on an explicit practice turn. When Project source excerpts are present and the solution relies on them, pass their passage ids as solutionPassageIds.',
+      'Propose one fresh practice problem with a hidden prepared solution and 1–2 concept tags. Only on an explicit practice turn. Reuse a tag from the scope list when it fits. When Project source excerpts are present and the solution relies on them, pass their passage ids as solutionPassageIds.',
     parameters: {
       ...looseObject,
       properties: {
         statement: { type: 'string' },
         solution: { type: 'string' },
         solutionPassageIds: { type: 'array', items: { type: 'string' } },
+        tags: { type: 'array', items: { type: 'string' } },
       },
     },
     execute: async (_id, params) => {
@@ -155,6 +187,10 @@ function proposePracticeProblemTool(state: LearningRunState): AgentTool {
           return textResult(ERR_MALFORMED, { isError: true })
         }
       }
+      const tags = readTags(readParam(params, 'tags'))
+      if (tags === undefined) {
+        return textResult(ERR_MALFORMED, { isError: true })
+      }
       const id = randomUUID()
       state.effects.push({
         kind: 'problem',
@@ -162,6 +198,7 @@ function proposePracticeProblemTool(state: LearningRunState): AgentTool {
         statement,
         solution,
         ...(passageIds.length > 0 ? { solutionPassageIds: passageIds } : {}),
+        ...(tags.length > 0 ? { tags } : {}),
       })
       state.practice = { id, statement }
       return textResult('Practice problem recorded.')
@@ -174,12 +211,13 @@ function giveAttemptFeedbackTool(state: LearningRunState): AgentTool {
     name: 'give_attempt_feedback',
     label: 'Give attempt feedback',
     description:
-      'Give feedback on one submitted independent attempt. Bind only to the attempt id provided for this turn.',
+      'Give feedback on one submitted attempt. Bind only to the attempt id provided for this turn. Record its outcome (solved, partial or not_yet) and, only when the attempt showed one, a one-line misconception note.',
     parameters: {
       ...looseObject,
       properties: {
         attemptId: { type: 'string' },
         text: { type: 'string' },
+        ...OUTCOME_PROPERTIES,
       },
     },
     execute: async (_id, params) => {
@@ -195,7 +233,11 @@ function giveAttemptFeedbackTool(state: LearningRunState): AgentTool {
       if (state.expectedAttemptId !== undefined && attemptId !== state.expectedAttemptId) {
         return textResult(ERR_UNKNOWN_ATTEMPT, { isError: true })
       }
-      state.effects.push({ kind: 'feedback', attemptId, text })
+      const assessment = readAssessment(params)
+      if (assessment === undefined) {
+        return textResult(ERR_MALFORMED, { isError: true })
+      }
+      state.effects.push({ kind: 'feedback', attemptId, text, ...assessment })
       state.replyText = text
       return textResult(text)
     },
@@ -292,12 +334,13 @@ function correctFeedbackTool(state: LearningRunState): AgentTool {
     name: 'correct_feedback',
     label: 'Correct feedback',
     description:
-      'Append a correction when earlier attempt feedback was wrong. Never rewrites the original feedback; bind to the attempt id under discussion.',
+      'Append a correction when earlier attempt feedback was wrong. Never rewrites the original feedback; bind to the attempt id under discussion. Pass outcome or misconception only to amend the recorded ones.',
     parameters: {
       ...looseObject,
       properties: {
         attemptId: { type: 'string' },
         text: { type: 'string' },
+        ...OUTCOME_PROPERTIES,
       },
     },
     execute: async (_id, params) => {
@@ -310,8 +353,44 @@ function correctFeedbackTool(state: LearningRunState): AgentTool {
       if (attemptId === undefined || text === undefined) {
         return textResult(ERR_MALFORMED, { isError: true })
       }
+      const assessment = readAssessment(params)
+      if (assessment === undefined) {
+        return textResult(ERR_MALFORMED, { isError: true })
+      }
       const id = randomUUID()
-      state.effects.push({ kind: 'correction', attemptId, id, text })
+      state.effects.push({ kind: 'correction', attemptId, id, text, ...assessment })
+      state.replyText = text
+      return textResult(text)
+    },
+  }
+}
+
+function recordCheckOutcomeTool(state: LearningRunState): AgentTool {
+  return {
+    name: 'record_check_outcome',
+    label: 'Record check outcome',
+    description:
+      'When the learner answered the pending check question, record whether the answer was right (answered) or not (missed), with your reply to the learner.',
+    parameters: {
+      ...looseObject,
+      properties: {
+        outcome: { type: 'string', enum: ['answered', 'missed'] },
+        text: { type: 'string' },
+      },
+    },
+    execute: async (_id, params) => {
+      state.sawToolCall = true
+      if (state.mode !== 'normal' || !state.pendingCheck) {
+        return textResult(ERR_WRONG_MODE, { isError: true })
+      }
+      const outcome = readParam(params, 'outcome')
+      const text = nonBlank(readParam(params, 'text'))
+      if ((outcome !== 'answered' && outcome !== 'missed') || text === undefined) {
+        return textResult(ERR_MALFORMED, { isError: true })
+      }
+      if (outcome === 'missed') {
+        state.effects.push({ kind: 'answered-check', outcome })
+      }
       state.replyText = text
       return textResult(text)
     },
@@ -412,6 +491,9 @@ function toolsForMode(state: LearningRunState): AgentTool[] {
   switch (state.mode) {
     case 'normal': {
       const tools = [askCheckQuestionTool(state), correctFeedbackTool(state)]
+      if (state.pendingCheck) {
+        tools.push(recordCheckOutcomeTool(state))
+      }
       if (state.allowFocusRevise) {
         tools.push(reviseFocusTool(state))
       }
@@ -436,6 +518,7 @@ function createLearningRunState(
   problemId?: string,
   offeredPassageIds?: ReadonlySet<string>,
   allowFocusRevise = false,
+  pendingCheck = false,
   allowTeachingNote = false,
 ): LearningRunState {
   return {
@@ -448,6 +531,7 @@ function createLearningRunState(
     problemId,
     offeredPassageIds: offeredPassageIds ?? new Set(),
     allowFocusRevise,
+    pendingCheck,
     allowTeachingNote,
   }
 }

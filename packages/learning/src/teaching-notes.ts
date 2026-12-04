@@ -97,14 +97,19 @@ function createTeachingNotes(db: DatabaseSync, policy: TeachingPolicyStore): Tea
     const scope = policy.scopeForChat(chatId)
     if (scope === undefined || !isDial(proposal.dial)) return undefined
     if (!quotesLearner(proposal.quote, learnerText)) return undefined
-    const previous = policy.learnerLevel(scope, proposal.dial, proposal.tag)
-    const written = policy.setOverride(scope, proposal)
+    const tag = policy.normalizeTag(proposal.tag)
+    const previous = policy.learnerLevel(scope, proposal.dial, tag)
+    const written = policy.setOverride(scope, {
+      dial: proposal.dial,
+      level: proposal.level,
+      ...(tag !== undefined ? { tag } : {}),
+    })
     if (!written.ok) return undefined
     const payload: OverridePayload = {
       scope,
       dial: proposal.dial,
       level: proposal.level,
-      ...(proposal.tag !== undefined ? { tag: proposal.tag } : {}),
+      ...(tag !== undefined ? { tag } : {}),
       previous,
     }
     db.prepare(

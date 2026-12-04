@@ -48,6 +48,7 @@ interface TurnContext {
   expectedAttemptId?: string
   problemId?: string
   allowFocusRevise?: boolean
+  pendingCheck?: boolean
   grounding?: ChatDoneGrounding
   offeredPassageIds?: ReadonlySet<string>
   reasoning?: ReasoningLevel
@@ -285,6 +286,7 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
     ctx.problemId,
     ctx.offeredPassageIds,
     ctx.allowFocusRevise === true,
+    ctx.pendingCheck === true,
     ctx.allowTeachingNote === true,
   )
   const siwc = ctx.selection.provider === 'openai' && ctx.credential.type === 'oauth'

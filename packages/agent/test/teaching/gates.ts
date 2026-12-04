@@ -5,6 +5,8 @@ import {
   POLICY_TAG_MAX_LENGTH,
 } from '@moko/learning/policy-renderer'
 import type { DialLevels, TeachingDial } from '@moko/learning/policy-renderer'
+import { CONCEPT_TAG_SOFT_CAP } from '@moko/learning/scope-state'
+import type { ScopeAttempt, ScopeState } from '@moko/learning/scope-state'
 import { buildTeachingPrompt } from '@moko/learning/teaching'
 import type { PromptSectionId, TeachingPromptInput } from '@moko/learning/teaching'
 import { expect } from 'vite-plus/test'
@@ -33,6 +35,38 @@ function longestDialLevels(): DialLevels {
   ) as unknown as DialLevels
 }
 
+function scopeAttemptAtCap(id: string, reused: boolean): ScopeAttempt {
+  return {
+    attemptId: `00000000-0000-4000-8000-${id.padStart(12, '0')}`,
+    problemId: `00000000-0000-4000-9000-${id.padStart(12, '0')}`,
+    help: 'independent',
+    outcome: 'not_yet',
+    misconception: 'm'.repeat(160),
+    corrected: true,
+    reused,
+  }
+}
+
+function scopeStateAtCap(): ScopeState {
+  const tags = Array.from({ length: CONCEPT_TAG_SOFT_CAP }, (_, index) =>
+    `${index}`.padStart(40, 't'),
+  )
+  return {
+    tags,
+    byTag: tags.map((tag, index) => ({
+      tag,
+      attempts: [0, 1, 2].map((n) => scopeAttemptAtCap(`${index}${n}`, false)),
+      checks: ['answered', 'missed', 'skipped'],
+    })),
+    priorKnowledge: [0, 1, 2].map((n) => ({
+      ...scopeAttemptAtCap(`9${n}`, true),
+      originProject: 'o'.repeat(72),
+      tags: tags.slice(0, 2),
+    })),
+    untagged: [],
+  }
+}
+
 const BUDGETED_SECTIONS: BudgetedSection[] = [
   {
     id: 'policy',
@@ -48,6 +82,10 @@ const BUDGETED_SECTIONS: BudgetedSection[] = [
         ),
       },
     }),
+  },
+  {
+    id: 'scope-state',
+    atCap: () => ({ activeTags: scopeStateAtCap().tags, scopeState: scopeStateAtCap() }),
   },
 ]
 

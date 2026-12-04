@@ -1,5 +1,8 @@
+import type { AttemptOutcome } from '@moko/agent-contract'
 import type { FocusAttemptInspect } from '@moko/agent-contract/focus'
+import { Badge } from '@moko/ui/components/badge'
 import { Markdown } from '@moko/ui/components/markdown'
+import { useId } from 'react'
 import type { ReactNode } from 'react'
 
 import { useAppNavigation } from '../lib/navigation'
@@ -10,11 +13,48 @@ interface FocusAttemptInspectViewProps {
   originProjectLabel?: string | undefined
 }
 
+const OUTCOME_LABELS: Record<AttemptOutcome, string> = {
+  solved: 'Solved',
+  partial: 'Partial',
+  not_yet: 'Not yet',
+}
+
 function Block({ heading, children }: { heading: string; children: ReactNode }) {
+  const headingId = useId()
   return (
-    <div className="flex flex-col gap-1">
-      <p className="text-ui font-medium">{heading}</p>
+    <div className="flex flex-col gap-1" role="group" aria-labelledby={headingId}>
+      <p id={headingId} className="text-ui font-medium">
+        {heading}
+      </p>
       {children}
+    </div>
+  )
+}
+
+function Assessment({
+  outcome,
+  misconception,
+  amended = false,
+}: {
+  outcome?: AttemptOutcome | undefined
+  misconception?: string | undefined
+  amended?: boolean
+}) {
+  if (outcome === undefined && misconception === undefined) {
+    return
+  }
+  return (
+    <div className="flex flex-col items-start gap-1">
+      {outcome !== undefined ? (
+        <Badge variant="outline">
+          {amended ? 'Outcome amended' : 'Outcome'}: {OUTCOME_LABELS[outcome]}
+        </Badge>
+      ) : null}
+      {misconception !== undefined ? (
+        <p className="text-meta">
+          {amended ? 'Misconception amended' : 'Misconception'}: {misconception}
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -54,11 +94,16 @@ function CorrectionList({
     <Block heading="Corrections">
       <ul className="flex flex-col gap-1">
         {corrections.map((correction) => (
-          <li key={correction.id} className="text-body">
+          <li key={correction.id} className="text-body flex flex-col gap-1">
             <Markdown
               className="[&_p:first-child]:mt-0 [&_p:last-child]:mb-0"
               text={correction.text}
               linkCallbacks={linkCallbacks}
+            />
+            <Assessment
+              outcome={correction.outcome}
+              misconception={correction.misconception}
+              amended
             />
           </li>
         ))}
@@ -83,6 +128,10 @@ function FocusAttemptInspectView({ attempt, originProjectLabel }: FocusAttemptIn
       {attempt.feedback ? (
         <Block heading="Feedback">
           <Markdown text={attempt.feedback.text} linkCallbacks={markdownLinks} />
+          <Assessment
+            outcome={attempt.feedback.outcome}
+            misconception={attempt.feedback.misconception}
+          />
         </Block>
       ) : null}
       <CorrectionList corrections={attempt.corrections} linkCallbacks={markdownLinks} />

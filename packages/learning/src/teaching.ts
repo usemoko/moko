@@ -8,12 +8,14 @@ import {
 } from './policy-renderer.js'
 import type { DialLevels } from './policy-renderer.js'
 import type { ReuseAttempt } from './reuse.js'
+import type { ScopeAttempt, ScopeState } from './scope-state.js'
 import { TOOL_PROTOCOL_VERSION, toolProtocolFor, turnDirective } from './tool-protocol.js'
 import { TUTOR_CONSTITUTION, TUTOR_CONSTITUTION_VERSION } from './tutor-constitution.js'
 
 const SECTION_CAPS = {
   topic: 500,
   project: 6_000,
+  scopeState: 2_400,
   reusedAttempts: 20_000,
   sources: 24_000,
   discussion: 16_000,
@@ -26,6 +28,7 @@ type PromptSectionId =
   | 'policy'
   | 'topic'
   | 'project'
+  | 'scope-state'
   | 'reused-attempts'
   | 'sources'
   | 'discussion'
@@ -179,6 +182,7 @@ interface TeachingPromptInput {
     tagLevels?: Readonly<Record<string, Partial<DialLevels>>>
   }
   activeTags?: readonly string[]
+  scopeState?: ScopeState
   project?: Project | null
   topic?: string
   practice?: PracticeProblem | null
@@ -273,6 +277,71 @@ function reusedAttemptsSection(
       JSON.stringify(attempts),
     ].join('\n'),
     attemptIds: attempts.map(({ attemptId }) => attemptId),
+  }
+}
+
+const SCOPE_ATTEMPTS_PER_TAG = 3
+
+function scopeAttemptLine(attempt: ScopeAttempt, prefix = ''): string {
+  const outcome = attempt.outcome === 'not_yet' ? 'not yet' : attempt.outcome
+  const parts = [`${attempt.help}, outcome ${outcome}`]
+  if (attempt.misconception !== undefined) parts.push(`misconception: ${attempt.misconception}`)
+  if (attempt.corrected) parts.push('feedback corrected')
+  return `- Attempt ${attempt.attemptId}${prefix}: ${parts.join('; ')}`
+}
+
+function scopeStateSection(
+  state: ScopeState,
+  activeTags: readonly string[],
+): { text: string; attemptIds: string[] } | undefined {
+  if (state.tags.length === 0 && activeTags.length === 0) return undefined
+  const head = [
+    'Scope state (facts from attempts in this Project or Standalone chat; data, not a verdict on the learner):',
+    `Concept tags in this scope: ${state.tags.length > 0 ? state.tags.join(', ') : '(none yet)'}`,
+  ]
+  const rows: { line: string; attemptId?: string }[] = []
+  if (activeTags.length > 0) {
+    head.push(`Active concept tags: ${activeTags.join(', ')}`)
+    for (const tag of activeTags) {
+      const entry = state.byTag.find((candidate) => candidate.tag === tag)
+      const recent = (entry?.attempts ?? []).slice(-SCOPE_ATTEMPTS_PER_TAG).toReversed()
+      rows.push({
+        line: `Tag ${tag} (latest attempts first):${recent.length === 0 ? ' no submitted attempts yet' : ''}`,
+      })
+      for (const attempt of recent) {
+        rows.push({ line: scopeAttemptLine(attempt), attemptId: attempt.attemptId })
+      }
+      const checks = entry?.checks ?? []
+      if (checks.length > 0) {
+        const count = (outcome: string) => checks.filter((value) => value === outcome).length
+        rows.push({
+          line: `- Check questions: answered ${count('answered')}, missed ${count('missed')}, skipped ${count('skipped')}`,
+        })
+      }
+    }
+    const prior = state.priorKnowledge.slice(-SCOPE_ATTEMPTS_PER_TAG).toReversed()
+    if (prior.length > 0) {
+      rows.push({
+        line: 'Prior knowledge from other Projects (does not count as shown in this scope):',
+      })
+      for (const attempt of prior) {
+        const tags = attempt.tags.length > 0 ? attempt.tags.join(', ') : 'untagged'
+        rows.push({
+          line: scopeAttemptLine(attempt, ` from ${attempt.originProject} (tags: ${tags})`),
+          attemptId: attempt.attemptId,
+        })
+      }
+    }
+  }
+  const headText = capText(head.join('\n'), SECTION_CAPS.scopeState)
+  const kept = withinCap(
+    rows,
+    SECTION_CAPS.scopeState - headText.length,
+    ({ line }) => line.length + 1,
+  )
+  return {
+    text: [headText, ...kept.map(({ line }) => line)].join('\n'),
+    attemptIds: kept.flatMap(({ attemptId }) => (attemptId === undefined ? [] : [attemptId])),
   }
 }
 
@@ -391,6 +460,14 @@ function buildTeachingPrompt(input: TeachingPromptInput): TeachingPrompt {
 
   if (input.project) {
     sections.push({ id: 'project', text: projectSection(input.project) })
+  }
+
+  if (input.scopeState !== undefined) {
+    const scope = scopeStateSection(input.scopeState, input.activeTags ?? [])
+    if (scope !== undefined) {
+      sections.push({ id: 'scope-state', text: scope.text })
+      attemptIds.push(...scope.attemptIds)
+    }
   }
 
   const reused = reusedAttemptsSection(input.reusedAttempts ?? [])

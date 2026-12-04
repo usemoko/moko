@@ -87,6 +87,7 @@ type TagChange =
 
 interface ScopeTags {
   list: (scope: PolicyScope) => string[]
+  normalize: (raw: string) => string | undefined
   rename: (scope: PolicyScope, from: string, to: string) => void
   merge: (scope: PolicyScope, from: string, into: string) => void
 }
@@ -113,6 +114,7 @@ interface TeachingPolicyStore {
   removeOverride: (scope: PolicyScope, override: { dial: string; tag?: string }) => WriteResult
   learnerLevel: (scope: PolicyScope, dial: TeachingDial, tag?: string) => string | null
   tags: (scope: PolicyScope) => string[]
+  normalizeTag: (raw: string | undefined) => string | undefined
   renameTag: (scope: PolicyScope, from: string, to: string) => TagChange
   mergeTags: (scope: PolicyScope, from: string, into: string) => TagChange
 }
@@ -383,6 +385,8 @@ function createTeachingPolicy(
     latest(scope) ?? insert(scope, emptyBody(), { trigger: 'created' })
 
   const tags = (scope: PolicyScope): string[] => options.tags?.list(scope) ?? []
+  const normalizeTag = (raw: string | undefined): string | undefined =>
+    raw === undefined ? undefined : (options.tags?.normalize(raw) ?? raw)
 
   const write = (scope: PolicyScope, body: PolicyBody, stamp: PolicyStamp): WriteResult => {
     const error = validatePolicy(body, stamp, tags(scope), citationExists)
@@ -481,8 +485,9 @@ function createTeachingPolicy(
     }
   }
 
-  const learnerLevel = (scope: PolicyScope, dial: TeachingDial, tag?: string): string | null => {
+  const learnerLevel = (scope: PolicyScope, dial: TeachingDial, rawTag?: string): string | null => {
     const body = current(scope).body
+    const tag = normalizeTag(rawTag)
     const set = tag === undefined ? body.scope : body.tags[tag]
     return set?.[dial]?.learner?.level ?? null
   }
@@ -492,9 +497,9 @@ function createTeachingPolicy(
     override: { dial: string; level: string; tag?: string },
   ): WriteResult => {
     if (!isDial(override.dial)) return { ok: false, error: `unknown dial ${override.dial}` }
+    const tag = normalizeTag(override.tag)
     const body = cloneBody(current(scope).body)
-    const set =
-      override.tag === undefined ? body.scope : (body.tags[override.tag] ??= {} as DialSet)
+    const set = tag === undefined ? body.scope : (body.tags[tag] ??= {} as DialSet)
     set[override.dial] = {
       ...set[override.dial],
       learner: { level: override.level, citedIds: [] },
@@ -509,14 +514,30 @@ function createTeachingPolicy(
     if (!isDial(override.dial)) return { ok: false, error: `unknown dial ${override.dial}` }
     const snapshot = current(scope)
     const body = cloneBody(snapshot.body)
-    const set = override.tag === undefined ? body.scope : body.tags[override.tag]
+    const tag = normalizeTag(override.tag)
+    const set = tag === undefined ? body.scope : body.tags[tag]
     const layers = set?.[override.dial]
     if (layers?.learner === undefined) return { ok: true, snapshot }
     delete layers.learner
     return write(scope, body, { trigger: 'override' })
   }
 
-  const renameTag = (scope: PolicyScope, from: string, to: string): TagChange => {
+  const inSavepoint = <T>(fn: () => T): T => {
+    db.exec('SAVEPOINT tag_change')
+    try {
+      const result = fn()
+      db.exec('RELEASE tag_change')
+      return result
+    } catch (error) {
+      db.exec('ROLLBACK TO tag_change')
+      db.exec('RELEASE tag_change')
+      throw error
+    }
+  }
+
+  const renameTag = (scope: PolicyScope, from: string, rawTo: string): TagChange => {
+    const to = options.tags?.normalize(rawTo)
+    if (to === undefined) return { ok: false, error: 'invalid tag name', status: 409 }
     const list = tags(scope)
     if (!list.includes(from)) return { ok: false, error: `unknown tag ${from}`, status: 404 }
     if (from === to || list.includes(to)) {
@@ -525,11 +546,13 @@ function createTeachingPolicy(
     const body = cloneBody(current(scope).body)
     const moved = body.tags[from]
     delete body.tags[from]
-    options.tags?.rename(scope, from, to)
     if (moved !== undefined) body.tags[to] = moved
-    const result = write(scope, body, { trigger: 'tag_merge' })
-    if (!result.ok) throw new Error(result.error)
-    return { ok: true, snapshot: result.snapshot, conflicts: [] }
+    return inSavepoint(() => {
+      options.tags?.rename(scope, from, to)
+      const result = write(scope, body, { trigger: 'tag_merge' })
+      if (!result.ok) throw new Error(result.error)
+      return { ok: true, snapshot: result.snapshot, conflicts: [] }
+    })
   }
 
   const mergeTags = (scope: PolicyScope, from: string, into: string): TagChange => {
@@ -553,10 +576,12 @@ function createTeachingPolicy(
     }
     delete body.tags[from]
     body.tags[into] = merged
-    options.tags?.merge(scope, from, into)
-    const result = write(scope, body, { trigger: 'tag_merge' })
-    if (!result.ok) throw new Error(result.error)
-    return { ok: true, snapshot: result.snapshot, conflicts }
+    return inSavepoint(() => {
+      options.tags?.merge(scope, from, into)
+      const result = write(scope, body, { trigger: 'tag_merge' })
+      if (!result.ok) throw new Error(result.error)
+      return { ok: true, snapshot: result.snapshot, conflicts }
+    })
   }
 
   return {
@@ -583,6 +608,7 @@ function createTeachingPolicy(
     removeOverride,
     learnerLevel,
     tags,
+    normalizeTag,
     renameTag,
     mergeTags,
   }
