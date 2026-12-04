@@ -5,11 +5,19 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import type { AgentApp } from '../src/index'
 import { assistantReply, createChat, mockAnthropicApi, sseResponse } from './chat/helpers'
-import { chatMessages, postTurn, teachingHarness, teachingPrompt } from './teaching/helpers'
+import {
+  chatMessages,
+  oneTool,
+  postTurn,
+  teachingHarness,
+  teachingPrompt,
+} from './teaching/helpers'
 import {
   effectiveLevels,
   getPolicy,
+  mergeTags,
   removeOverride,
+  renameTag,
   setOverride,
   textThenTools,
   turnFrames,
@@ -204,14 +212,19 @@ describe('Learner overrides via routes (#136)', () => {
   })
 })
 
-function seedAttempt(learning: LearningStore, chatId: string): string {
+function seedProblem(learning: LearningStore, chatId: string, tags: string[] = []): string {
   const problemId = randomUUID()
   learning.commitTurn(
     chatId,
     'Please give me a fresh practice problem.',
     { text: 'Problem', provider: 'anthropic', account: 'a@example.com', model: 'm' },
-    [{ kind: 'problem', id: problemId, statement: 'Elect a leader', solution: 'hidden' }],
+    [{ kind: 'problem', id: problemId, statement: 'Elect a leader', solution: 'hidden', tags }],
   )
+  return problemId
+}
+
+function seedAttempt(learning: LearningStore, chatId: string, tags: string[] = []): string {
+  const problemId = seedProblem(learning, chatId, tags)
   const attempt = learning.practiceAction(chatId, problemId, {
     action: 'submit',
     response: 'Highest term wins',
@@ -531,5 +544,199 @@ describe('sticky chat override via the teaching note (#136)', () => {
     for (const request of api.messages.slice(1)) {
       expect(toolNames(request)).not.toContain(NOTE)
     }
+  })
+})
+
+const WORKED_STEP_HINT =
+  'For the concept "log-replication": When offering a hint, start with a worked step'
+
+describe('per-tag deltas and tag rename/merge (#136)', () => {
+  it('lets a tag override beat the scope override and renders it for the active tag', async () => {
+    const api = mockAnthropicApi({
+      messages: () => sseResponse(oneTool('record_clarification', { text: 'Assume 5 nodes.' })),
+    })
+    const { app, learning } = await harness()
+    const chat = await createChat(app)
+    const scope = `/chats/${chat.id}`
+    seedAttempt(learning, chat.id, ['leader-election'])
+    seedProblem(learning, chat.id, ['log-replication'])
+
+    await setOverride(app, scope, { dial: 'hint_start', level: 'nudge' })
+    const set = await setOverride(app, scope, {
+      dial: 'hint_start',
+      level: 'worked_step',
+      tag: 'Log Replication',
+    })
+
+    expect(set.status).toBe(200)
+    expect(set.body.tags).toEqual(['leader-election', 'log-replication'])
+    expect(set.body.dials.find(({ dial }) => dial === 'hint_start')).toMatchObject({
+      level: 'nudge',
+      source: 'learner',
+      tags: [
+        {
+          tag: 'log-replication',
+          level: 'worked_step',
+          source: 'learner',
+          citedIds: [],
+          locked: true,
+        },
+      ],
+    })
+    await postTurn(app, { chatId: chat.id, text: 'What does the problem assume?' })
+    const prompt = teachingPrompt(api.messages[0]!)
+    expect(prompt).toContain(WORKED_STEP_HINT)
+    expect(prompt).not.toContain('For the concept "leader-election"')
+  })
+
+  it('accepts generated and adapted deltas only for tags in the scope list', async () => {
+    const { app, learning } = await harness()
+    const chat = await createChat(app)
+    const scope = { kind: 'chat' as const, id: chat.id }
+    const attemptId = seedAttempt(learning, chat.id, ['raft'])
+    const delta = { guidance: { adapted: { level: 'completion', citedIds: [attemptId] } } }
+
+    expect(
+      learning.policy.write(scope, { scope: {}, tags: { paxos: delta } }, { trigger: 'adapted' })
+        .ok,
+    ).toBe(false)
+    expect(
+      learning.policy.write(scope, { scope: {}, tags: { raft: delta } }, { trigger: 'adapted' }).ok,
+    ).toBe(true)
+
+    const { body } = await getPolicy(app, `/chats/${chat.id}`)
+    expect(body.dials[0]!.tags).toEqual([
+      { tag: 'raft', level: 'completion', source: 'adapted', citedIds: [attemptId], locked: false },
+    ])
+  })
+
+  it('renames a tag, carrying its settings and its problems', async () => {
+    const api = mockAnthropicApi({
+      messages: () => sseResponse(oneTool('record_clarification', { text: 'Assume 5 nodes.' })),
+    })
+    const { app, learning } = await harness()
+    const chat = await createChat(app)
+    const scope = `/chats/${chat.id}`
+    seedProblem(learning, chat.id, ['log-repl'])
+    await setOverride(app, scope, { dial: 'hint_start', level: 'worked_step', tag: 'log-repl' })
+
+    const renamed = await renameTag(app, scope, { from: 'log-repl', to: 'Log replication' })
+
+    expect(renamed.status).toBe(200)
+    expect(renamed.body.conflicts).toEqual([])
+    expect(renamed.body.policy.tags).toEqual(['log-replication'])
+    expect(renamed.body.policy.changes[0]).toMatchObject({ trigger: 'tag_merge' })
+    await postTurn(app, { chatId: chat.id, text: 'What does the problem assume?' })
+    expect(teachingPrompt(api.messages[0]!)).toContain(WORKED_STEP_HINT)
+  })
+
+  it('rejects renames onto an existing tag and unknown tags', async () => {
+    const { app, learning } = await harness()
+    const chat = await createChat(app)
+    const scope = `/chats/${chat.id}`
+    seedProblem(learning, chat.id, ['raft', 'paxos'])
+
+    expect((await renameTag(app, scope, { from: 'raft', to: 'paxos' })).status).toBe(409)
+    expect((await renameTag(app, scope, { from: 'zab', to: 'zookeeper' })).status).toBe(404)
+    expect((await mergeTags(app, scope, { from: 'zab', into: 'raft' })).status).toBe(404)
+  })
+
+  it('merges tags keeping learner settings and reporting the dropped conflicts', async () => {
+    const { app, learning } = await harness()
+    const chat = await createChat(app)
+    const scope = `/chats/${chat.id}`
+    const attemptId = seedAttempt(learning, chat.id, ['log-repl', 'log-replication'])
+    learning.policy.write(
+      { kind: 'chat', id: chat.id },
+      {
+        scope: {},
+        tags: {
+          'log-replication': {
+            guidance: { adapted: { level: 'completion', citedIds: [attemptId] } },
+          },
+        },
+      },
+      { trigger: 'adapted' },
+    )
+    await setOverride(app, scope, { dial: 'hint_start', level: 'nudge', tag: 'log-repl' })
+    await setOverride(app, scope, {
+      dial: 'hint_start',
+      level: 'worked_step',
+      tag: 'log-replication',
+    })
+    await setOverride(app, scope, { dial: 'depth', level: 'stepwise', tag: 'log-repl' })
+
+    const merged = await mergeTags(app, scope, { from: 'log-repl', into: 'log-replication' })
+
+    expect(merged.status).toBe(200)
+    expect(merged.body.conflicts).toEqual([
+      { dial: 'hint_start', kept: 'worked_step', dropped: 'nudge' },
+    ])
+    const { policy } = merged.body
+    expect(policy.tags).toEqual(['log-replication'])
+    const tagLevel = (dial: string) => policy.dials.find((d) => d.dial === dial)!.tags
+    expect(tagLevel('hint_start')).toEqual([
+      expect.objectContaining({ tag: 'log-replication', level: 'worked_step', source: 'learner' }),
+    ])
+    expect(tagLevel('depth')).toEqual([
+      expect.objectContaining({ tag: 'log-replication', level: 'stepwise', source: 'learner' }),
+    ])
+    expect(tagLevel('guidance')).toEqual([])
+    expect(effectiveLevels(policy).guidance).toBe('independent_problem')
+  })
+})
+
+describe('evaluation arms as policy configurations (#136)', () => {
+  const DEFAULTS = {
+    guidance: 'independent_problem',
+    sequence: 'explain_first',
+    hint_start: 'method',
+    questioning: 'low',
+    depth: 'brief',
+  }
+  const EXPERT = {
+    guidance: 'guided_problem',
+    sequence: 'predict_then_explain',
+    hint_start: 'method',
+    questioning: 'medium',
+    depth: 'standard',
+  }
+
+  async function lockAll(app: AgentApp, scope: string, levels: Record<string, string>) {
+    for (const [dial, level] of Object.entries(levels)) {
+      await setOverride(app, scope, { dial, level })
+    }
+    return (await getPolicy(app, scope)).body
+  }
+
+  it('expresses static generic, static expert, default+adaptation and generated+adaptation', async () => {
+    const { app, learning } = await harness()
+    const generic = await createChat(app)
+    const expert = await createChat(app)
+    const adaptive = await createChat(app)
+    const generated = await createChat(app)
+
+    const genericView = await lockAll(app, `/chats/${generic.id}`, DEFAULTS)
+    expect(effectiveLevels(genericView)).toEqual(DEFAULTS)
+    expect(genericView.dials.every(({ locked }) => locked)).toBe(true)
+
+    const expertView = await lockAll(app, `/chats/${expert.id}`, EXPERT)
+    expect(effectiveLevels(expertView)).toEqual(EXPERT)
+    expect(expertView.dials.every(({ locked }) => locked)).toBe(true)
+
+    const adaptiveView = (await getPolicy(app, `/chats/${adaptive.id}`)).body
+    expect(effectiveLevels(adaptiveView)).toEqual(DEFAULTS)
+    expect(adaptiveView.dials.some(({ locked }) => locked)).toBe(false)
+
+    const attemptId = seedAttempt(learning, generated.id)
+    const written = learning.policy.write(
+      { kind: 'chat', id: generated.id },
+      { scope: { depth: { generated: { level: 'standard', citedIds: [attemptId] } } }, tags: {} },
+      { trigger: 'generated', model: 'claude-sonnet-5-5' },
+    )
+    expect(written.ok).toBe(true)
+    const generatedView = (await getPolicy(app, `/chats/${generated.id}`)).body
+    expect(effectiveLevels(generatedView)).toEqual({ ...DEFAULTS, depth: 'standard' })
+    expect(generatedView.dials.some(({ locked }) => locked)).toBe(false)
   })
 })
