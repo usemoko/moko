@@ -13,6 +13,7 @@ import { accountLabel, PROVIDER_LABELS } from '../lib/agent-auth'
 import type { ChatMessage } from '../lib/chat'
 import { useAppNavigation } from '../lib/navigation'
 import { openExternal } from '../lib/open-external'
+import { AdaptationNoteView } from './chat/adaptation-note'
 import { CitationChip } from './citation-chip'
 
 export interface CitedSource {
@@ -103,6 +104,7 @@ function GroundingFooter({
 }
 
 interface ConversationViewProps {
+  chatId?: string
   messages: ChatMessage[]
   streamText: string | undefined
   streaming: boolean
@@ -147,6 +149,7 @@ function AssistantMeta({
 }
 
 function ConversationView({
+  chatId,
   messages,
   streamText,
   streaming,
@@ -181,7 +184,10 @@ function ConversationView({
                 {message.text}
               </p>
             ) : (
-              <div className="w-full py-1">
+              <div className="flex w-full flex-col gap-3 py-1">
+                {message.adaptations?.map((note) => (
+                  <AdaptationNoteView key={note.id} chatId={chatId} note={note} />
+                ))}
                 <Markdown text={message.text} linkCallbacks={markdownLinks} />
               </div>
             )}

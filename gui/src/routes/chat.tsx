@@ -95,6 +95,7 @@ function ChatScreen() {
       <ChatHeader chatId={chatId} session={session} />
       {state.selected ? (
         <ConversationView
+          chatId={chatId}
           messages={state.selected.messages}
           streamText={state.streamText}
           streaming={state.streaming}

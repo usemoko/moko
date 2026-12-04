@@ -2,12 +2,14 @@ import { Agent } from '@earendil-works/pi-agent-core'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { Api, Credential, Message, Model } from '@earendil-works/pi-ai'
 import type {
+  AdaptationNote,
   ChatDoneGrounding,
   ChatDonePayload,
   ChatMessage,
   ReasoningLevel,
 } from '@moko/agent-contract'
 import {
+  ChatAdaptationPayload,
   ChatDeltaPayload,
   ChatDonePayload as ChatDoneSchema,
   ChatErrorPayload,
@@ -50,6 +52,7 @@ interface TurnContext {
   grounding?: ChatDoneGrounding
   offeredPassageIds?: ReadonlySet<string>
   reasoning?: ReasoningLevel
+  announcedAdaptations?: () => AdaptationNote[]
 }
 
 type TurnResult =
@@ -173,6 +176,10 @@ async function writeDone(
         data: JSON.stringify(frame),
       })
     }
+  }
+  for (const note of ctx.announcedAdaptations?.() ?? []) {
+    const frame = checked(ChatAdaptationPayload, note)
+    await ctx.stream.writeSSE({ event: 'adaptation', data: JSON.stringify(frame) })
   }
   await ctx.stream.writeSSE({
     event: 'done',

@@ -683,6 +683,7 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
                 problemId: prepared.problemId,
                 allowFocusRevise: prepared.allowFocusRevise,
                 pendingCheck: prepared.pendingCheck,
+                announcedAdaptations: () => learning.adaptation.latestAnnounced(chatId),
                 ...(prepared.grounding !== undefined ? { grounding: prepared.grounding } : {}),
                 ...(prepared.offeredPassageIds !== undefined
                   ? { offeredPassageIds: prepared.offeredPassageIds }
