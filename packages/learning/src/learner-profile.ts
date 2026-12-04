@@ -53,7 +53,6 @@ interface PromptProfileEntry {
   id: string
   kind: ProfileEntryKind
   text: string
-  confidence?: 'tentative' | 'supported'
 }
 
 interface ActiveProfileEntry {
@@ -414,17 +413,10 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
 
   function promptEntries(): PromptProfileEntry[] {
     if (settings().paused) return []
-    const fresh = freshEntries()
-    const stated = fresh.filter(({ row }) => row.kind === 'stated').slice(0, PROFILE_STATED_CAP)
-    const observed = fresh
-      .filter(({ row }) => row.kind === 'observed')
-      .slice(0, PROFILE_OBSERVED_CAP)
-    return [...stated, ...observed].map(({ entry }) => ({
-      id: entry.id,
-      kind: entry.kind,
-      text: entry.text,
-      ...(entry.confidence !== undefined ? { confidence: entry.confidence } : {}),
-    }))
+    const active = activeEntries()
+    const stated = active.filter(({ kind }) => kind === 'stated').slice(0, PROFILE_STATED_CAP)
+    const observed = active.filter(({ kind }) => kind === 'observed').slice(0, PROFILE_OBSERVED_CAP)
+    return [...stated, ...observed].map(({ id, kind, text }) => ({ id, kind, text }))
   }
 
   function activeEntries(): ActiveProfileEntry[] {
@@ -767,7 +759,9 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
           ) ?? undefined)
     if (
       note.entryId !== undefined &&
-      (existing === undefined || existing.kind !== note.entryKind)
+      (existing === undefined ||
+        existing.kind !== note.entryKind ||
+        !context.renderedEntryIds.includes(note.entryId))
     ) {
       return undefined
     }

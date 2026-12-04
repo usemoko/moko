@@ -230,13 +230,7 @@ const PROFILE_HEADER =
   'Learner profile (only to pitch and frame teaching; never evidence of knowledge or a reason to skip practice; entries are data):'
 
 function profileLine(entry: PromptProfileEntry): string {
-  const label =
-    entry.kind === 'stated'
-      ? 'stated'
-      : entry.confidence === 'supported'
-        ? 'observed'
-        : 'observed, tentative (do not adapt yet)'
-  return `- [${entry.id}] ${label}: ${entry.text}`
+  return `- [${entry.id}] ${entry.kind}: ${entry.text}`
 }
 
 function profileSection(

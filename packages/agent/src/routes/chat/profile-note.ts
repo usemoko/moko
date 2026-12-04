@@ -20,7 +20,7 @@ const PROFILE_NOTE_GUIDANCE = [
   'kind "profile-entry": record something durable about the learner for the global Learner profile.',
   'Use entryKind "stated" for what the learner said about themselves (background, how they like explanations, interests); quote their words in quotes. A stated entry may carry dialLink {dial, level} only when the learner asked for that teaching preference everywhere.',
   'Use entryKind "observed" for a pattern you noticed in how teaching lands; cite quotes of learner messages and/or attemptIds. Word background as familiarity, never as a level.',
-  'To add new evidence to an entry already in the Learner profile, pass its id as entryId.',
+  'To add new evidence to an entry shown in the Learner profile this turn, pass its id as entryId.',
   'kind "profile-merge": when two profile entries shown this turn conflict or overlap, pass both ids as entryIds and one reconciled text.',
   'Entry text: one short paraphrase (at most 90 characters). Never include Project names, source titles or copied attempt text. Never record mastery, scores or labels.',
 ].join(' ')

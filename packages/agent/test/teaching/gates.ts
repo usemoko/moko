@@ -78,7 +78,6 @@ function profileAtCap(): PromptProfileEntry[] {
     id: `${n}`.padStart(8, 'p'),
     kind,
     text: 'w'.repeat(PROFILE_ENTRY_MAX_LENGTH),
-    ...(kind === 'observed' ? { confidence: 'tentative' as const } : {}),
   })
   return [
     ...Array.from({ length: PROFILE_STATED_CAP }, (_, n) => entry(n, 'stated')),

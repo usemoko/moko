@@ -198,22 +198,19 @@ describe('Learner profile: staleness (#140)', () => {
   it('lets Observed entries go stale after 90 days without fresh evidence', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(START)
-    let entryId = ''
     mockAnthropicApi({
-      messages: (_request, index) =>
+      messages: () =>
         sseResponse(
           replyWithNote('Ok.', {
             kind: 'profile-entry',
             entryKind: 'observed',
             text: 'Asks for code after prose',
             quotes: ['code'],
-            ...(index === 1 ? { entryId } : {}),
           }),
         ),
     })
     const { app } = await harness()
     await turnEvents(app, { chatId: (await createChat(app)).id, text: 'code?' })
-    entryId = (await readProfile(app)).entries[0]!.id
     vi.setSystemTime(START + 30 * DAY)
     await turnEvents(app, { chatId: (await createChat(app)).id, text: 'code!' })
     expect((await readProfile(app)).entries[0]).toMatchObject({ state: 'active' })

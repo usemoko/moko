@@ -165,7 +165,7 @@ describe('Learner profile capture via the teaching note (#140)', () => {
 })
 
 describe('Observed entries: confidence and activation (#140)', () => {
-  it('stays tentative from one chat and becomes active once seen in a second chat', async () => {
+  it('keeps a tentative entry out of the prompt until a second chat supports it', async () => {
     let entryId = ''
     const api = scripted([
       () =>
@@ -179,6 +179,10 @@ describe('Observed entries: confidence and activation (#140)', () => {
             'Code:',
             observed('Asks for code after prose', ['code please'], { entryId }),
           ),
+        ),
+      () =>
+        sseResponse(
+          replyWithNote('Code:', observed('asks for code, after prose', ['code please'])),
         ),
       () => sseResponse(assistantReply('Ok.')),
     ])
@@ -194,19 +198,19 @@ describe('Observed entries: confidence and activation (#140)', () => {
     entryId = tentative.id
 
     await turnEvents(app, { chatId: a.id, text: 'Next topic' })
-    expect(profileSection(teachingPrompt(api.messages[1]!))).toMatch(
-      /observed, tentative \(do not adapt yet\): Asks for code after prose/u,
-    )
+    expect(teachingPrompt(api.messages[1]!)).not.toContain('Asks for code after prose')
 
     const b = await createChat(app)
-    const reinforced = await turnEvents(app, { chatId: b.id, text: 'Code please' })
+    const byUnrenderedId = await turnEvents(app, { chatId: b.id, text: 'Code please' })
+    expect(notedFrame(byUnrenderedId)).toBeUndefined()
+    const reinforced = await turnEvents(app, { chatId: b.id, text: 'Code please, again' })
     expect(notedFrame(reinforced)).toMatchObject({ kind: 'profile-evidence', entryId })
     const supported = entryByText(await readProfile(app), 'Asks for code after prose')!
     expect(supported).toMatchObject({ state: 'active', confidence: 'supported' })
     expect(new Set(supported.evidence.map(({ chatId }) => chatId))).toEqual(new Set([a.id, b.id]))
 
     await turnEvents(app, { chatId: b.id, text: 'Go on' })
-    expect(profileSection(teachingPrompt(api.messages[3]!))).toContain(
+    expect(profileSection(teachingPrompt(api.messages[4]!))).toContain(
       'observed: Asks for code after prose',
     )
   })
@@ -286,6 +290,7 @@ describe('Dismissal and merge (#140)', () => {
     let ids: string[] = []
     scripted([
       () => sseResponse(replyWithNote('Ok.', observed('Wants worked examples first', ['example']))),
+      () => sseResponse(replyWithNote('Ok.', observed('Wants worked examples first', ['example']))),
       () =>
         sseResponse(
           replyWithNote('Ok.', {
@@ -309,7 +314,9 @@ describe('Dismissal and merge (#140)', () => {
     ).json()) as { id: string }
     const chat = await createChat(app)
     await turnEvents(app, { chatId: chat.id, text: 'An example please' })
+    await turnEvents(app, { chatId: (await createChat(app)).id, text: 'An example again' })
     const observedEntry = entryByText(await readProfile(app), 'Wants worked examples first')!
+    expect(observedEntry.state).toBe('active')
     ids = [statedEntry.id, observedEntry.id]
 
     const merged = notedFrame(await turnEvents(app, { chatId: chat.id, text: 'Joins now' }))!
@@ -325,7 +332,7 @@ describe('Dismissal and merge (#140)', () => {
         { id: observedEntry.id, kind: 'observed', text: 'Wants worked examples first' },
       ],
     })
-    expect(profile.entries[0]!.evidence).toHaveLength(1)
+    expect(profile.entries[0]!.evidence).toHaveLength(2)
 
     const undo = await send(app, 'POST', `/profile/entries/${String(merged.entryId)}/unmerge`)
     expect(undo.status).toBe(200)
