@@ -37,6 +37,29 @@ const ChatDoneGrounding = type({
 })
 type ChatDoneGrounding = typeof ChatDoneGrounding.infer
 
+const TeachingTurnMode = type("'normal' | 'problem' | 'feedback' | 'help'")
+type TeachingTurnMode = typeof TeachingTurnMode.infer
+
+const MessageTrace = type({
+  '+': 'reject',
+  constitutionVersion: 'string > 0',
+  rendererVersion: 'string > 0',
+  toolProtocolVersion: 'string > 0',
+  policySnapshotId: 'string > 0 | null',
+  mode: TeachingTurnMode,
+  activeTags: 'string[]',
+  profileEntryIds: 'string[]',
+  attemptIds: 'string[]',
+})
+type MessageTrace = typeof MessageTrace.infer
+
+const TeachingConstitutionSummary = type({
+  '+': 'reject',
+  version: 'string > 0',
+  principles: type({ '+': 'reject', text: 'string > 0', waivable: 'boolean' }).array(),
+})
+type TeachingConstitutionSummary = typeof TeachingConstitutionSummary.infer
+
 const ChatMessage = type({
   role: "'user'",
   text: 'string',
@@ -49,6 +72,7 @@ const ChatMessage = type({
   account: 'string > 0',
   model: 'string > 0',
   'grounding?': ChatDoneGrounding,
+  'trace?': MessageTrace,
 })
 type ChatMessage = typeof ChatMessage.infer
 
@@ -542,6 +566,7 @@ export {
   LoginSelectOption,
   LoginSelectPayload,
   LogoutBody,
+  MessageTrace,
   ModelOption,
   NonBlankString,
   PasteBody,
@@ -571,4 +596,6 @@ export {
   ReLoginAccount,
   SelectionBody,
   SelectBody,
+  TeachingConstitutionSummary,
+  TeachingTurnMode,
 }

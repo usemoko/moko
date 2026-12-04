@@ -8,6 +8,7 @@ import type {
   ChatDetail,
   ChatDiscussionReference,
   ChatDonePayload,
+  MessageTrace,
   ChatMessage,
   ChatSummary,
   PracticeAction,
@@ -36,7 +37,7 @@ import { createReuseStore, migrateReuse } from './reuse.js'
 import type { ReuseStore } from './reuse.js'
 
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
-const LEARNING_SCHEMA_VERSION = 12
+const LEARNING_SCHEMA_VERSION = 13
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -286,6 +287,9 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
     migrateFeedbackCorrections(db)
   },
   migrateReuse,
+  (db) => {
+    db.exec('ALTER TABLE messages ADD COLUMN trace TEXT')
+  },
 ]
 
 function migrateSchema(db: DatabaseSync): void {
@@ -369,6 +373,7 @@ interface MessageRow {
   account: string | null
   model: string | null
   grounding: string | null
+  trace: string | null
 }
 
 interface ProjectRow {
@@ -428,6 +433,8 @@ function toChatMessage(row: MessageRow): ChatMessage {
     throw new Error('assistant message missing provider/account/model attribution')
   }
   const grounding = parseMessageGrounding(row.grounding)
+  const trace =
+    row.trace === null || row.trace === '' ? undefined : (JSON.parse(row.trace) as MessageTrace)
   return {
     role: 'assistant',
     text: row.text,
@@ -436,6 +443,7 @@ function toChatMessage(row: MessageRow): ChatMessage {
     account: row.account,
     model: row.model,
     ...(grounding !== undefined ? { grounding } : {}),
+    ...(trace !== undefined ? { trace } : {}),
   }
 }
 
@@ -510,6 +518,7 @@ function toPracticeProblem(
 interface TurnEvidence {
   reuseAttemptIds?: readonly string[]
   discussion?: ChatDiscussionReference
+  trace?: MessageTrace
 }
 
 interface LearningStore {
@@ -603,7 +612,7 @@ class SqliteLearningStore implements LearningStore {
     if (chat === undefined) return undefined
     const rows = this.#db
       .prepare(
-        `SELECT role, text, created_at, provider, account, model, grounding FROM messages
+        `SELECT role, text, created_at, provider, account, model, grounding, trace FROM messages
          WHERE chat_id = ? ${options?.forProvider ? 'AND reused_evidence = 0' : ''} ORDER BY id ASC`,
       )
       .all(chatId) as unknown as MessageRow[]
@@ -683,8 +692,8 @@ class SqliteLearningStore implements LearningStore {
         this.#db
           .prepare(
             `INSERT INTO messages
-               (chat_id, role, text, created_at, provider, account, model, grounding, reused_evidence)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+               (chat_id, role, text, created_at, provider, account, model, grounding, reused_evidence, trace)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             chatId,
@@ -696,6 +705,7 @@ class SqliteLearningStore implements LearningStore {
             reply.model,
             groundingJson,
             reuseAttemptIds.length > 0 ? 1 : 0,
+            evidence?.trace === undefined ? null : JSON.stringify(evidence.trace),
           )
 
         for (const effect of list) {

@@ -83,6 +83,7 @@ function createApp(services: AgentServices, transportToken?: string) {
     .delete('/projects/:projectId/sources/:sourceId', ...handlers.sources.delete)
     .post('/projects/:projectId/sources/:sourceId/refresh', ...handlers.sources.refresh)
     .post('/projects/:projectId/grounding-confirmations', ...handlers.grounding.confirm)
+    .get('/teaching/constitution', ...handlers.teaching.constitution)
     .get('/auth/status', ...handlers.auth.status)
     .get('/auth/providers', ...handlers.auth.providers)
     .get('/auth/models', ...handlers.auth.models)

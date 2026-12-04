@@ -27,6 +27,7 @@ import {
   ReLoginAccount,
   SelectBody,
   SelectionBody,
+  TeachingConstitutionSummary,
 } from '../src/index'
 import { expectRejected, expectRoundTrip } from './roundtrip'
 
@@ -185,6 +186,61 @@ describe('chat message and resource shapes', () => {
         sources: [{ sourceId: 'src-1', name: 'Notes.pdf', page: 3 }],
       },
     })
+  })
+
+  it('round-trips an assistant message with its teaching trace', () => {
+    expectRoundTrip(ChatMessage, {
+      role: 'assistant',
+      text: 'Here is a short explanation.',
+      createdAt: CREATED_AT,
+      provider: 'anthropic',
+      account: 'acct-1',
+      model: 'claude-sonnet-4-5',
+      trace: {
+        constitutionVersion: 'constitution-v1',
+        rendererVersion: 'policy-renderer-v1',
+        toolProtocolVersion: 'tool-protocol-v1',
+        policySnapshotId: null,
+        mode: 'normal',
+        activeTags: [],
+        profileEntryIds: [],
+        attemptIds: [CHAT_ID],
+      },
+    })
+  })
+
+  it('rejects a trace with an unknown turn mode or stored prompt text', () => {
+    const trace = {
+      constitutionVersion: 'constitution-v1',
+      rendererVersion: 'policy-renderer-v1',
+      toolProtocolVersion: 'tool-protocol-v1',
+      policySnapshotId: null,
+      mode: 'normal',
+      activeTags: [],
+      profileEntryIds: [],
+      attemptIds: [],
+    }
+    const message = {
+      role: 'assistant',
+      text: 'x',
+      createdAt: CREATED_AT,
+      provider: 'anthropic',
+      account: 'acct-1',
+      model: 'claude-sonnet-4-5',
+    }
+    expectRejected(ChatMessage, { ...message, trace: { ...trace, mode: 'quiz' } })
+    expectRejected(ChatMessage, { ...message, trace: { ...trace, prompt: 'You are Moko' } })
+  })
+
+  it('round-trips the "How Moko always teaches" summary', () => {
+    expectRoundTrip(TeachingConstitutionSummary, {
+      version: 'constitution-v1',
+      principles: [
+        { text: 'Moko never claims mastery.', waivable: false },
+        { text: 'Moko asks you to try before it explains.', waivable: true },
+      ],
+    })
+    expectRejected(TeachingConstitutionSummary, { version: '', principles: [] })
   })
 
   it('rejects assistant messages missing attribution fields', () => {

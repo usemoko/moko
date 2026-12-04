@@ -7,6 +7,7 @@ import { createGroundingHandlers } from './routes/grounding.js'
 import { createProjectSourceHandlers } from './routes/project-sources.js'
 import { createProjectHandlers } from './routes/projects.js'
 import { checked, factory } from './routes/shared.js'
+import { createTeachingHandlers } from './routes/teaching.js'
 import type { AgentServices } from './services.js'
 
 function createHandlers(services: AgentServices) {
@@ -19,6 +20,7 @@ function createHandlers(services: AgentServices) {
     projects: createProjectHandlers(session, learning),
     sources: createProjectSourceHandlers(learning),
     grounding: createGroundingHandlers(learning),
+    teaching: createTeachingHandlers(),
   }
 }
 

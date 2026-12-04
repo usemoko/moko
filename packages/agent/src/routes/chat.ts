@@ -24,7 +24,7 @@ import type { LearningEffect, LearningStore } from '@moko/learning'
 import { selectExplicitGroundingExcerpts, selectGroundingExcerpts } from '@moko/learning/grounding'
 import type { StoredSourcePassage } from '@moko/learning/grounding'
 import {
-  buildTeachingSystemPrompt,
+  buildTeachingPrompt,
   hasUnfinishedPractice,
   isCheckSkipText,
   requestsPracticeProblem,
@@ -492,7 +492,7 @@ async function resolveTurn(
 
   const topic = project === null && detail.chat.title !== '' ? detail.chat.title : undefined
 
-  const systemPrompt = buildTeachingSystemPrompt({
+  const { prompt: systemPrompt, trace } = buildTeachingPrompt({
     mode: modeResult.mode,
     project,
     topic,
@@ -541,6 +541,7 @@ async function resolveTurn(
         !learning.commitTurn(chatId, modeResult.userText, reply, [...prelude, ...effects], {
           reuseAttemptIds: [...new Set(reuseDependencies.map(({ attemptId }) => attemptId))],
           ...(includeDiscussion && reference !== undefined ? { discussion: reference } : {}),
+          trace,
         })
       ) {
         return learning.hasChat(chatId)
