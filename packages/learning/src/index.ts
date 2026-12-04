@@ -29,6 +29,8 @@ import { createFocusStore, migrateFocus, migrateProjectFocus } from './focus.js'
 import type { FocusStore } from './focus.js'
 import { createGroundingStore, migrateGrounding } from './grounding.js'
 import type { GroundingStore } from './grounding.js'
+import { createPolicyGenerationRuns, migratePolicyGeneration } from './policy-generation.js'
+import type { PolicyGenerationRuns } from './policy-generation.js'
 import {
   createProjectSources,
   migrateProjectSourceImports,
@@ -57,7 +59,7 @@ import { createTeachingPolicy, migrateTeachingPolicy } from './teaching-policy.j
 import type { TeachingPolicyStore } from './teaching-policy.js'
 
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
-const LEARNING_SCHEMA_VERSION = 15
+const LEARNING_SCHEMA_VERSION = 16
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -327,6 +329,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   },
   migrateScopeState,
   migrateTeachingPolicy,
+  migratePolicyGeneration,
 ]
 
 function migrateSchema(db: DatabaseSync): void {
@@ -572,6 +575,7 @@ interface LearningStore {
   readonly reuse: ReuseStore
   readonly policy: TeachingPolicyStore
   readonly notes: TeachingNotes
+  readonly generation: PolicyGenerationRuns
   close(): void
   listChats(): ChatSummary[]
   createChat(projectId?: string): ChatSummary
@@ -609,6 +613,7 @@ class SqliteLearningStore implements LearningStore {
   readonly reuse: ReuseStore
   readonly policy: TeachingPolicyStore
   readonly notes: TeachingNotes
+  readonly generation: PolicyGenerationRuns
 
   private constructor(db: DatabaseSync) {
     this.#db = db
@@ -618,6 +623,7 @@ class SqliteLearningStore implements LearningStore {
     this.reuse = createReuseStore(db)
     this.policy = createTeachingPolicy(db, { tags: createScopeTagEdits(db) })
     this.notes = createTeachingNotes(db, this.policy)
+    this.generation = createPolicyGenerationRuns(db, this.policy)
   }
 
   static open(dbPath: string = learningStorePath()): SqliteLearningStore {
@@ -676,6 +682,12 @@ class SqliteLearningStore implements LearningStore {
       chat: toChatSummary(chat),
       messages: rows.map((row) => toChatMessage(row, notes)),
     } as ChatDetail
+    const cue = options?.forProvider ? undefined : this.generation.cueFor(chatId)
+    if (cue !== undefined) {
+      const index = rows.findIndex((row) => row.id === cue.messageId)
+      const message = detail.messages[index]
+      if (message?.role === 'assistant') message.generatedPolicy = { snapshotId: cue.snapshotId }
+    }
     if (learning.pendingCheck || learning.skippedChecks > 0) {
       ;(detail as ChatDetail & { learning?: ChatLearningState }).learning = learning
     }
@@ -1367,6 +1379,13 @@ export type { AttemptProjection } from './attempt-projection.js'
 export type { ReuseAttempt } from './reuse.js'
 export type { ChatLearningState, LearningEffect, LearningStore }
 export type { TeachingNoteProposal, TeachingNotes } from './teaching-notes.js'
+export type {
+  GenerationInputs,
+  GenerationProfileEntry,
+  GenerationTrigger,
+  PolicyGenerationRuns,
+  ProposedValue,
+} from './policy-generation.js'
 export type {
   PolicyBody,
   PolicyScope,

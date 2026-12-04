@@ -35,7 +35,10 @@ interface Scripted {
 function scriptedProvider(): Scripted {
   const queue: (() => string)[] = []
   const api = mockAnthropicApi({
-    messages: () => {
+    messages: (request) => {
+      if (JSON.stringify(request.body.tools ?? []).includes('propose_teaching_policy')) {
+        return sseResponse(assistantReply('No policy.'))
+      }
       const next = queue.shift()
       if (next === undefined) throw new Error('unexpected provider call')
       return sseResponse(next())

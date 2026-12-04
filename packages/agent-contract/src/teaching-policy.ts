@@ -52,6 +52,27 @@ const PolicyChange = type({
 })
 type PolicyChange = typeof PolicyChange.infer
 
+const PolicyGenerationReason = type({
+  '+': 'reject',
+  dial: TeachingDialId,
+  tag: 'string > 0 | null',
+  level: 'string > 0',
+  citedIds: 'string[]',
+  reason: 'string',
+})
+type PolicyGenerationReason = typeof PolicyGenerationReason.infer
+
+const PolicyGeneration = type({
+  '+': 'reject',
+  snapshotId: 'string > 0',
+  at: EpochMs,
+  trigger: "'reuse' | 'goal' | 'profile'",
+  model: 'string > 0',
+  analysis: 'string',
+  reasons: PolicyGenerationReason.array(),
+})
+type PolicyGeneration = typeof PolicyGeneration.infer
+
 const TeachingPolicyView = type({
   '+': 'reject',
   scope: { '+': 'reject', kind: PolicyScopeKind, id: 'string > 0' },
@@ -60,6 +81,8 @@ const TeachingPolicyView = type({
   tags: 'string[]',
   dials: PolicyDial.array(),
   changes: PolicyChange.array(),
+  'generation?': PolicyGeneration,
+  'generationFailedAt?': EpochMs,
 })
 type TeachingPolicyView = typeof TeachingPolicyView.infer
 
@@ -98,6 +121,8 @@ type TagChangeResult = typeof TagChangeResult.infer
 export {
   PolicyChange,
   PolicyDial,
+  PolicyGeneration,
+  PolicyGenerationReason,
   PolicyLayerSource,
   PolicyOverrideBody,
   PolicyOverrideQuery,

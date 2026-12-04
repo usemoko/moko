@@ -92,6 +92,7 @@ const ChatMessage = type({
   'grounding?': ChatDoneGrounding,
   'trace?': MessageTrace,
   'notes?': TeachingNote.array(),
+  'generatedPolicy?': { '+': 'reject', snapshotId: 'string > 0' },
 })
 type ChatMessage = typeof ChatMessage.infer
 

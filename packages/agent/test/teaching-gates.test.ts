@@ -11,8 +11,20 @@ import {
   expectNoGenerationCall,
   expectNoPreparedSolution,
   expectOneProviderCallPerTurn,
+  requestsDuring,
   TURN_MODES,
 } from './teaching/gates'
+import {
+  backgroundTick,
+  editGoal,
+  generationProvider,
+  grantReuse,
+  isGeneration,
+  proposal,
+  reuseScope,
+  scopeByTitle,
+  textTurn,
+} from './teaching/generation'
 import { oneTool, postTurn, practiceProblemId, teachingHarness } from './teaching/helpers'
 
 const cleanups: (() => Promise<void>)[] = []
@@ -174,5 +186,51 @@ describe('L0 gate: generation calls per scope per trigger (#137)', () => {
     expect(() => expectNoGenerationCall([teachingTurn, standalone], generationScope)).toThrow(
       /chat:2/u,
     )
+  })
+})
+
+describe('L0 gate: live generation triggers (#141)', () => {
+  const liveScope = scopeByTitle({ 'Raft north': 'project:north', 'Raft south': 'project:south' })
+
+  it('makes at most one generation call per scope for each trigger, beside one-call turns', async () => {
+    const provider = generationProvider()
+    const { app, learning } = await harness()
+    const north = await reuseScope(
+      app,
+      learning,
+      [{ statement: 'Raft log replication order', outcome: 'partial' }],
+      { title: 'Raft north', goal: 'Raft log replication' },
+    )
+    const south = await reuseScope(
+      app,
+      learning,
+      [{ statement: 'Raft log replication commit', outcome: 'partial' }],
+      { title: 'Raft south', goal: 'Raft log replication' },
+    )
+    provider.generate(() =>
+      proposal([{ dial: 'depth', level: 'standard', citedIds: north.attemptIds }]),
+    )
+
+    const consent = await requestsDuring(provider.api, async () => {
+      await Promise.all([grantReuse(app, north), grantReuse(app, south)])
+      await vi.waitFor(() => expect(provider.generationRequests()).toHaveLength(2))
+      await backgroundTick()
+    })
+    expectAtMostOneGenerationCallPerScope(consent, liveScope)
+
+    const turn = await requestsDuring(provider.api, () => textTurn(app, provider, north.chatId))
+    expect(turn.filter((request) => !isGeneration(request))).toHaveLength(1)
+    expectNoGenerationCall(turn, liveScope)
+
+    const goalEdits = await requestsDuring(provider.api, async () => {
+      await Promise.all([
+        editGoal(app, north.projectId, 'Raft log replication again', 'Raft north'),
+        editGoal(app, north.projectId, 'Raft log replication once more', 'Raft north'),
+        editGoal(app, south.projectId, 'Raft log replication again', 'Raft south'),
+      ])
+      await vi.waitFor(() => expect(provider.generationRequests().length).toBeGreaterThan(2))
+      await backgroundTick()
+    })
+    expectAtMostOneGenerationCallPerScope(goalEdits, liveScope)
   })
 })

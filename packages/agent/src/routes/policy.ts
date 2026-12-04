@@ -29,7 +29,11 @@ function createPolicyHandlers(learning: LearningStore) {
 
   const notFound = (c: Context) => c.json({ error: 'unknown policy scope' }, 404)
 
-  const viewOf = (scope: PolicyScope) => checked(TeachingPolicyView, learning.policy.view(scope))
+  const viewOf = (scope: PolicyScope) =>
+    checked(TeachingPolicyView, {
+      ...learning.policy.view(scope),
+      ...learning.generation.summary(scope),
+    })
 
   function handlersFor<
     P extends typeof ChatIdParams | typeof ProjectIdParams,

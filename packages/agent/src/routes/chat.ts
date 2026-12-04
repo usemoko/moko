@@ -35,6 +35,7 @@ import { streamSSE } from 'hono/streaming'
 
 import { groundingRecipient, groundingTrainingNote } from '../grounding/policy.js'
 import { reusedAttemptConfirmation } from '../grounding/reuse.js'
+import type { PolicyGenerator } from '../policy-generation.js'
 import type { ActiveModelSelection, AgentSession } from '../session.js'
 import { streamChat, writeError } from './chat/turn.js'
 import type { TurnContext } from './chat/turn.js'
@@ -571,7 +572,11 @@ async function resolveTurn(
     },
   }
 }
-function createChatHandlers(session: AgentSession, learning: LearningStore) {
+function createChatHandlers(
+  session: AgentSession,
+  learning: LearningStore,
+  generator?: PolicyGenerator,
+) {
   const inflight = new Set<string>()
 
   return {
@@ -661,6 +666,9 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
             return prepared
           }
 
+          if (prepared.groundingGate === undefined) {
+            generator?.afterTurn(chatId, prepared)
+          }
           return streamSSE(c, async (stream) => {
             try {
               if (prepared.groundingGate !== undefined) {
