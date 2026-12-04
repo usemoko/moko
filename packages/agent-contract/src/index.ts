@@ -1,5 +1,7 @@
 import { type } from 'arktype'
 
+import { ChatProfileNotedPayload } from './learner-profile.js'
+
 const AuthType = type("'oauth' | 'api_key'")
 type AuthType = typeof AuthType.infer
 
@@ -60,6 +62,9 @@ const TeachingConstitutionSummary = type({
 })
 type TeachingConstitutionSummary = typeof TeachingConstitutionSummary.infer
 
+const ChatNotedPayload = ChatProfileNotedPayload
+type ChatNotedPayload = typeof ChatNotedPayload.infer
+
 const ChatMessage = type({
   role: "'user'",
   text: 'string',
@@ -73,6 +78,7 @@ const ChatMessage = type({
   model: 'string > 0',
   'grounding?': ChatDoneGrounding,
   'trace?': MessageTrace,
+  'noted?': ChatNotedPayload,
 })
 type ChatMessage = typeof ChatMessage.infer
 
@@ -428,6 +434,7 @@ const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'practice'", data: ChatPracticePayload })
   .or({ event: "'hint-offered'", data: ChatHintOfferedPayload })
   .or({ event: "'solution-seen'", data: ChatSolutionSeenPayload })
+  .or({ event: "'noted'", data: ChatNotedPayload })
   .or({ event: "'confirmation-required'", data: ChatConfirmationRequiredPayload })
   .or({ event: "'grounding-unavailable'", data: ChatGroundingUnavailablePayload })
 type ChatEvent = typeof ChatEvent.infer
@@ -545,6 +552,7 @@ export {
   ChatIdParams,
   ChatLearningState,
   ChatListResponse,
+  ChatNotedPayload,
   ChatMessage,
   ChatPracticePayload,
   ChatRequest,

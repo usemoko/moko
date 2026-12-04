@@ -4,11 +4,21 @@ import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 import type { LearningEffect } from '@moko/learning'
 import type { TeachingTurnMode } from '@moko/learning/teaching'
 
+import {
+  isProfileNoteKind,
+  parseProfileNote,
+  PROFILE_NOTE_GUIDANCE,
+  PROFILE_NOTE_KINDS,
+  PROFILE_NOTE_PROPERTIES,
+} from './profile-note.js'
+
 const ERR_MALFORMED = 'Invalid tool arguments.'
 const ERR_WRONG_MODE = 'That tool is not available on this turn.'
 const ERR_DUPLICATE_SOLUTION = 'The prepared solution must not appear in the statement.'
 const ERR_UNKNOWN_ATTEMPT = 'Unknown or ineligible attempt.'
 const ERR_NO_PROBLEM = 'No unfinished practice problem for this turn.'
+const ERR_NOTE_TAKEN = 'Only one teaching note is allowed per turn.'
+const TEACHING_NOTE_TOOL = 'teaching_note'
 
 interface LearningRunState {
   mode: TeachingTurnMode
@@ -20,6 +30,8 @@ interface LearningRunState {
   problemId: string | undefined
   offeredPassageIds: ReadonlySet<string>
   allowFocusRevise: boolean
+  allowTeachingNote: boolean
+  noteTaken: boolean
 }
 
 function textResult(
@@ -347,7 +359,38 @@ function reviseFocusTool(state: LearningRunState): AgentTool {
   }
 }
 
-function toolsForMode(state: LearningRunState): AgentTool[] {
+function teachingNoteTool(state: LearningRunState): AgentTool {
+  return {
+    name: TEACHING_NOTE_TOOL,
+    label: 'Teaching note',
+    description: `At most one per turn, alongside your normal reply or tool call. The learner sees a "Noted" cue with undo; invalid notes are dropped. ${PROFILE_NOTE_GUIDANCE}`,
+    parameters: {
+      ...looseObject,
+      properties: {
+        kind: { type: 'string', enum: [...PROFILE_NOTE_KINDS] },
+        ...PROFILE_NOTE_PROPERTIES,
+      },
+    },
+    execute: async (_id, params) => {
+      if (!state.allowTeachingNote) {
+        return textResult(ERR_WRONG_MODE, { isError: true })
+      }
+      if (state.noteTaken) {
+        return textResult(ERR_NOTE_TAKEN, { isError: true })
+      }
+      const kind = readParam(params, 'kind')
+      const note = isProfileNoteKind(kind) ? parseProfileNote(params) : undefined
+      if (note === undefined) {
+        return textResult(ERR_MALFORMED, { isError: true })
+      }
+      state.noteTaken = true
+      state.effects.push({ kind: 'profile-note', note })
+      return textResult('Teaching note received.')
+    },
+  }
+}
+
+function modeTools(state: LearningRunState): AgentTool[] {
   switch (state.mode) {
     case 'normal': {
       const tools = [askCheckQuestionTool(state), correctFeedbackTool(state)]
@@ -365,12 +408,18 @@ function toolsForMode(state: LearningRunState): AgentTool[] {
   }
 }
 
+function toolsForMode(state: LearningRunState): AgentTool[] {
+  const tools = modeTools(state)
+  return state.allowTeachingNote ? [...tools, teachingNoteTool(state)] : tools
+}
+
 function createLearningRunState(
   mode: TeachingTurnMode,
   expectedAttemptId?: string,
   problemId?: string,
   offeredPassageIds?: ReadonlySet<string>,
   allowFocusRevise = false,
+  allowTeachingNote = false,
 ): LearningRunState {
   return {
     mode,
@@ -382,8 +431,10 @@ function createLearningRunState(
     problemId,
     offeredPassageIds: offeredPassageIds ?? new Set(),
     allowFocusRevise,
+    allowTeachingNote,
+    noteTaken: false,
   }
 }
 
-export { createLearningRunState, toolsForMode, ERR_MALFORMED, ERR_WRONG_MODE }
+export { createLearningRunState, toolsForMode, ERR_MALFORMED, ERR_WRONG_MODE, TEACHING_NOTE_TOOL }
 export type { LearningRunState }

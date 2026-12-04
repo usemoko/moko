@@ -5,6 +5,7 @@ import type {
   ChatDoneGrounding,
   ChatDonePayload,
   ChatMessage,
+  ChatNotedPayload,
   ReasoningLevel,
 } from '@moko/agent-contract'
 import {
@@ -12,6 +13,7 @@ import {
   ChatDonePayload as ChatDoneSchema,
   ChatErrorPayload,
   ChatHintOfferedPayload,
+  ChatNotedPayload as ChatNotedSchema,
   ChatPracticePayload,
   ChatSolutionSeenPayload,
 } from '@moko/agent-contract'
@@ -23,7 +25,7 @@ import type { ActiveModelSelection, AgentSession } from '../../session.js'
 import { markAccountGroundingIneligible } from '../../session/accounts.js'
 import { modelsForCredential } from '../../session/turn.js'
 import { checked } from '../shared.js'
-import { createLearningRunState, toolsForMode } from './learning-tools.js'
+import { createLearningRunState, TEACHING_NOTE_TOOL, toolsForMode } from './learning-tools.js'
 import type { LearningRunState } from './learning-tools.js'
 
 type PersistCompletedTurn = (
@@ -46,6 +48,8 @@ interface TurnContext {
   expectedAttemptId?: string
   problemId?: string
   allowFocusRevise?: boolean
+  allowTeachingNote?: boolean
+  takeNoted?: () => ChatNotedPayload | undefined
   grounding?: ChatDoneGrounding
   offeredPassageIds?: ReadonlySet<string>
   reasoning?: ReasoningLevel
@@ -153,6 +157,13 @@ async function writeDone(
     await ctx.stream.writeSSE({
       event: 'practice',
       data: JSON.stringify(frame),
+    })
+  }
+  const noted = ctx.takeNoted?.()
+  if (noted !== undefined) {
+    await ctx.stream.writeSSE({
+      event: 'noted',
+      data: JSON.stringify(checked(ChatNotedSchema, noted)),
     })
   }
   for (const effect of effects) {
@@ -277,6 +288,7 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
     ctx.problemId,
     ctx.offeredPassageIds,
     ctx.allowFocusRevise === true,
+    ctx.allowTeachingNote === true,
   )
   const siwc = ctx.selection.provider === 'openai' && ctx.credential.type === 'oauth'
 
@@ -312,7 +324,7 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
 
   const unsubscribe = agent.subscribe(async (event) => {
     if (event.type === 'tool_execution_start') {
-      run.sawToolCall = true
+      if (event.toolName !== TEACHING_NOTE_TOOL) run.sawToolCall = true
       lockFurtherProviderCalls = true
     } else if (
       event.type === 'message_update' &&

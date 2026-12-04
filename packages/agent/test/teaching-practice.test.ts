@@ -140,7 +140,9 @@ function toolNames(request: MessagesRequest): string[] {
 
 /** Model-facing learning tools only (drop Anthropic OAuth's inert pi deferred placeholder). */
 function learningTools(request: MessagesRequest): string[] {
-  return toolNames(request).filter((name) => name !== '__pi_deferred_placeholder__')
+  return toolNames(request).filter(
+    (name) => name !== '__pi_deferred_placeholder__' && name !== 'teaching_note',
+  )
 }
 
 function expectNoDesktopTools(names: string[]): void {

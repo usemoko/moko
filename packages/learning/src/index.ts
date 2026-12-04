@@ -8,6 +8,7 @@ import type {
   ChatDetail,
   ChatDiscussionReference,
   ChatDonePayload,
+  ChatNotedPayload,
   MessageTrace,
   ChatMessage,
   ChatSummary,
@@ -27,6 +28,8 @@ import { createFocusStore, migrateFocus, migrateProjectFocus } from './focus.js'
 import type { FocusStore } from './focus.js'
 import { createGroundingStore, migrateGrounding } from './grounding.js'
 import type { GroundingStore } from './grounding.js'
+import { createLearnerProfileStore, migrateLearnerProfile } from './learner-profile.js'
+import type { LearnerProfileStore, ProfileNoteProposal } from './learner-profile.js'
 import {
   createProjectSources,
   migrateProjectSourceImports,
@@ -37,7 +40,7 @@ import { createReuseStore, migrateReuse } from './reuse.js'
 import type { ReuseStore } from './reuse.js'
 
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
-const LEARNING_SCHEMA_VERSION = 13
+const LEARNING_SCHEMA_VERSION = 14
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -58,6 +61,7 @@ type LearningEffect =
   | { kind: 'hint-offered'; problemId: string; id: string; text: string }
   | { kind: 'clarification'; problemId: string; text: string }
   | { kind: 'solution-seen'; problemId: string }
+  | { kind: 'profile-note'; note: ProfileNoteProposal }
 
 interface ChatLearningState {
   pendingCheck: boolean
@@ -290,6 +294,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   (db) => {
     db.exec('ALTER TABLE messages ADD COLUMN trace TEXT')
   },
+  migrateLearnerProfile,
 ]
 
 function migrateSchema(db: DatabaseSync): void {
@@ -374,6 +379,7 @@ interface MessageRow {
   model: string | null
   grounding: string | null
   trace: string | null
+  noted: string | null
 }
 
 interface ProjectRow {
@@ -435,6 +441,8 @@ function toChatMessage(row: MessageRow): ChatMessage {
   const grounding = parseMessageGrounding(row.grounding)
   const trace =
     row.trace === null || row.trace === '' ? undefined : (JSON.parse(row.trace) as MessageTrace)
+  const noted =
+    row.noted === null || row.noted === '' ? undefined : (JSON.parse(row.noted) as ChatNotedPayload)
   return {
     role: 'assistant',
     text: row.text,
@@ -444,6 +452,7 @@ function toChatMessage(row: MessageRow): ChatMessage {
     model: row.model,
     ...(grounding !== undefined ? { grounding } : {}),
     ...(trace !== undefined ? { trace } : {}),
+    ...(noted !== undefined ? { noted } : {}),
   }
 }
 
@@ -526,6 +535,7 @@ interface LearningStore {
   readonly focus: FocusStore
   readonly grounding: GroundingStore
   readonly reuse: ReuseStore
+  readonly profile: LearnerProfileStore
   close(): void
   listChats(): ChatSummary[]
   createChat(projectId?: string): ChatSummary
@@ -559,6 +569,7 @@ class SqliteLearningStore implements LearningStore {
   readonly focus: FocusStore
   readonly grounding: GroundingStore
   readonly reuse: ReuseStore
+  readonly profile: LearnerProfileStore
 
   private constructor(db: DatabaseSync) {
     this.#db = db
@@ -566,6 +577,7 @@ class SqliteLearningStore implements LearningStore {
     this.focus = createFocusStore(db)
     this.grounding = createGroundingStore(db)
     this.reuse = createReuseStore(db)
+    this.profile = createLearnerProfileStore(db)
   }
 
   static open(dbPath: string = learningStorePath()): SqliteLearningStore {
@@ -612,7 +624,7 @@ class SqliteLearningStore implements LearningStore {
     if (chat === undefined) return undefined
     const rows = this.#db
       .prepare(
-        `SELECT role, text, created_at, provider, account, model, grounding, trace FROM messages
+        `SELECT role, text, created_at, provider, account, model, grounding, trace, noted FROM messages
          WHERE chat_id = ? ${options?.forProvider ? 'AND reused_evidence = 0' : ''} ORDER BY id ASC`,
       )
       .all(chatId) as unknown as MessageRow[]
@@ -683,13 +695,15 @@ class SqliteLearningStore implements LearningStore {
             .run(chatTitleFromFirstPrompt(text), chatId)
         }
         const now = Date.now()
-        this.#db
-          .prepare(
-            'INSERT INTO messages (chat_id, role, text, created_at, provider, account, model, grounding) VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL)',
-          )
-          .run(chatId, 'user', text, now)
+        const userMessageId = Number(
+          this.#db
+            .prepare(
+              'INSERT INTO messages (chat_id, role, text, created_at, provider, account, model, grounding) VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL)',
+            )
+            .run(chatId, 'user', text, now).lastInsertRowid,
+        )
         const groundingJson = reply.grounding === undefined ? null : JSON.stringify(reply.grounding)
-        this.#db
+        const assistantInsert = this.#db
           .prepare(
             `INSERT INTO messages
                (chat_id, role, text, created_at, provider, account, model, grounding, reused_evidence, trace)
@@ -707,6 +721,21 @@ class SqliteLearningStore implements LearningStore {
             reuseAttemptIds.length > 0 ? 1 : 0,
             evidence?.trace === undefined ? null : JSON.stringify(evidence.trace),
           )
+        const assistantMessageId = Number(assistantInsert.lastInsertRowid)
+
+        const note = list.find(
+          (effect): effect is Extract<LearningEffect, { kind: 'profile-note' }> =>
+            effect.kind === 'profile-note',
+        )
+        if (note !== undefined) {
+          this.profile.applyNote(note.note, {
+            chatId,
+            userMessageId,
+            assistantMessageId,
+            visibleAttemptIds: evidence?.trace?.attemptIds ?? [],
+            renderedEntryIds: evidence?.trace?.profileEntryIds ?? [],
+          })
+        }
 
         for (const effect of list) {
           if (
@@ -1251,4 +1280,11 @@ export { createLearningStore }
 export { migrateFeedbackCorrections, projectAttempt } from './attempt-projection.js'
 export type { AttemptProjection } from './attempt-projection.js'
 export type { ReuseAttempt } from './reuse.js'
+export type {
+  ActiveProfileEntry,
+  LearnerProfileStore,
+  ProfileDialLinkEntry,
+  ProfileNoteProposal,
+  PromptProfileEntry,
+} from './learner-profile.js'
 export type { ChatLearningState, LearningEffect, LearningStore }
