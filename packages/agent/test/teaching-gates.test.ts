@@ -1,3 +1,4 @@
+import { PROFILE_OBSERVED_CAP, PROFILE_STATED_CAP } from '@moko/agent-contract/learner-profile'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import type { AgentApp } from '../src/index'
@@ -145,6 +146,15 @@ describe('L0 gate: adaptive context token budget (#137)', () => {
   it('measures every registered section in at least one turn mode', () => {
     const rendered = new Set(TURN_MODES.flatMap((mode) => adaptiveContextAtCap(mode).sectionIds))
     for (const { id } of BUDGETED_SECTIONS) expect(rendered).toContain(id)
+  })
+
+  it('renders every active profile entry at the Stated and Observed caps at their longest', () => {
+    const measured = adaptiveContextAtCap('normal')
+    const ids = (from: number, count: number) =>
+      Array.from({ length: count }, (_, n) => `${from + n}`.padStart(8, 'p'))
+    for (const id of [...ids(0, PROFILE_STATED_CAP), ...ids(100, PROFILE_OBSERVED_CAP)]) {
+      expect(measured.text).toContain(`- [${id}]`)
+    }
   })
 
   it('measures the policy section with its longest dial sentences', () => {

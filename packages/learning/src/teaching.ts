@@ -14,7 +14,7 @@ import { TOOL_PROTOCOL_VERSION, toolProtocolFor, turnDirective } from './tool-pr
 import { TUTOR_CONSTITUTION, TUTOR_CONSTITUTION_VERSION } from './tutor-constitution.js'
 
 const SECTION_CAPS = {
-  profile: 1_250,
+  profile: 2_700,
   topic: 500,
   project: 6_000,
   scopeState: 2_400,
@@ -242,9 +242,13 @@ function profileSection(
     ({ line }) => line.length + 1,
   )
   if (lines.length === 0) return undefined
+  const kept = new Set(lines.map(({ id }) => id))
+  const shown = entries
+    .filter(({ id }) => kept.has(id))
+    .toSorted((a, b) => (a.kind === b.kind ? 0 : a.kind === 'stated' ? -1 : 1))
   return {
-    text: [PROFILE_HEADER, ...lines.map(({ line }) => line)].join('\n'),
-    entryIds: lines.map(({ id }) => id),
+    text: [PROFILE_HEADER, ...shown.map(profileLine)].join('\n'),
+    entryIds: shown.map(({ id }) => id),
   }
 }
 

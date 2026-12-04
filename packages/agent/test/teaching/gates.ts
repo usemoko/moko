@@ -82,6 +82,7 @@ function profileAtCap(): PromptProfileEntry[] {
   return [
     ...Array.from({ length: PROFILE_STATED_CAP }, (_, n) => entry(n, 'stated')),
     ...Array.from({ length: PROFILE_OBSERVED_CAP }, (_, n) => entry(100 + n, 'observed')),
+    ...Array.from({ length: PROFILE_STATED_CAP }, (_, n) => entry(200 + n, 'stated')),
   ]
 }
 
@@ -112,7 +113,7 @@ const BUDGETED_SECTIONS: BudgetedSection[] = [
 ]
 
 function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 3)
+  return Math.ceil(text.length / 4)
 }
 
 interface AdaptiveContextMeasure {

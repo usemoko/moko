@@ -60,8 +60,13 @@ registered), measured on the `sections` that `buildTeachingPrompt` returns. To a
 The gate test fails if a registered section never renders in any turn mode, so an `atCap` that
 leaves the section empty can't pass silently.
 
-Tokens are estimated as `ceil(characters / 3)` (`estimateTokens`). This overestimates English
-prose, so passing the gate leaves headroom against the real tokenizer.
+Tokens are estimated as `ceil(characters / 4)` (`estimateTokens`), the usual rule of thumb for
+English prose. The at-cap inputs are worst cases (every entry at its longest, every list at its
+count cap), so real prompts sit well below the measured figure.
+
+The profile `atCap` also includes Stated entries over the Stated cap. Those keep rendering until
+the learner prunes them, and the profile section's own character cap drops the oldest of them
+first, so the 12 most recent Stated and 8 Observed entries always fit.
 
 ### The generation gate (#141)
 

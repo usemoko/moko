@@ -414,9 +414,13 @@ function createLearnerProfileStore(db: DatabaseSync): LearnerProfileStore {
   function promptEntries(): PromptProfileEntry[] {
     if (settings().paused) return []
     const active = activeEntries()
-    const stated = active.filter(({ kind }) => kind === 'stated').slice(0, PROFILE_STATED_CAP)
+    const stated = active.filter(({ kind }) => kind === 'stated')
     const observed = active.filter(({ kind }) => kind === 'observed').slice(0, PROFILE_OBSERVED_CAP)
-    return [...stated, ...observed].map(({ id, kind, text }) => ({ id, kind, text }))
+    return [
+      ...stated.slice(0, PROFILE_STATED_CAP),
+      ...observed,
+      ...stated.slice(PROFILE_STATED_CAP),
+    ].map(({ id, kind, text }) => ({ id, kind, text }))
   }
 
   function activeEntries(): ActiveProfileEntry[] {

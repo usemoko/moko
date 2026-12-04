@@ -223,7 +223,7 @@ describe('Learner profile: staleness (#140)', () => {
 })
 
 describe('Learner profile: caps (#140)', () => {
-  it('asks to prune over the Stated cap and renders only the most recent 12', async () => {
+  it('asks to prune over the Stated cap and keeps rendering every Stated entry until pruned', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     const api = replies()
     const { app } = await harness()
@@ -237,9 +237,9 @@ describe('Learner profile: caps (#140)', () => {
     const lines = profileSection(await promptAfterTurn(app, api))
       .split('\n')
       .filter((line) => line.startsWith('- ['))
-    expect(lines).toHaveLength(12)
-    expect(lines.some((line) => line.endsWith('Stated fact m'))).toBe(true)
-    expect(lines.some((line) => line.endsWith('Stated fact a'))).toBe(false)
+    expect(lines).toHaveLength(13)
+    expect(lines[0]).toMatch(/Stated fact m$/u)
+    expect(lines.at(-1)).toMatch(/Stated fact a$/u)
   })
 
   it('replaces the oldest Observed entry over the Observed cap', async () => {
