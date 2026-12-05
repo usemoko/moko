@@ -2,17 +2,26 @@ import type { ChatDoneGrounding } from '@moko/agent-contract'
 import { Button } from '@moko/ui/components/button'
 import { CopyButton } from '@moko/ui/components/copy-button'
 import { Markdown } from '@moko/ui/components/markdown'
-import { Message, MessageContent, MessageGroup } from '@moko/ui/components/message'
+import { Message, MessageContent } from '@moko/ui/components/message'
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from '@moko/ui/components/message-scroller'
 import { Popover, PopoverContent, PopoverTrigger } from '@moko/ui/components/popover'
 import { Spinner } from '@moko/ui/components/spinner'
-import { Info } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { ArrowDown, Info } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type { ActiveModelSelection, ProviderAccount } from '../lib/agent-auth'
 import { accountLabel, PROVIDER_LABELS } from '../lib/agent-auth'
 import type { ChatMessage } from '../lib/chat'
 import { useAppNavigation } from '../lib/navigation'
 import { openExternal } from '../lib/open-external'
+import { contentColumn } from './app-shell'
 import { AdaptationNoteView } from './chat/adaptation-note'
 import { GeneratedPolicyCue } from './chat/generated-policy-cue'
 import { NotedCue } from './chat/noted-cue'
@@ -170,6 +179,38 @@ function AssistantMeta({
   )
 }
 
+function scrollBehavior(): ScrollBehavior {
+  const reduced =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  return reduced ? 'auto' : 'smooth'
+}
+
+function useScrollbarGutter(chatId: string | undefined) {
+  const viewportRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current
+    const root = document.documentElement
+    if (!viewport) {
+      return
+    }
+    const measure = (): void => {
+      root.style.setProperty(
+        '--conversation-gutter',
+        `${viewport.offsetWidth - viewport.clientWidth}px`,
+      )
+    }
+    measure()
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure)
+    observer?.observe(viewport)
+    return () => {
+      observer?.disconnect()
+      root.style.removeProperty('--conversation-gutter')
+    }
+  }, [chatId])
+  return viewportRef
+}
+
 function ConversationView({
   chatId,
   messages,
@@ -184,6 +225,7 @@ function ConversationView({
   const navigation = useAppNavigation()
   const markdownLinks = { navigate: navigation.path, openExternal }
   const wasStreaming = useRef(false)
+  const viewportRef = useScrollbarGutter(chatId)
   const [streamAnnouncement, setStreamAnnouncement] = useState('')
 
   useEffect(() => {
@@ -193,63 +235,87 @@ function ConversationView({
   }, [streaming])
 
   return (
-    <MessageGroup className="gap-5" role="group" aria-label="Conversation">
-      <span aria-live="polite" className="sr-only">
-        {streamAnnouncement}
-      </span>
-      {messages.map((message, index) => (
-        <Message
-          key={`${message.role}-${message.createdAt}-${index}`}
-          align={message.role === 'user' ? 'end' : 'start'}
-          className={message.role === 'assistant' ? 'group/message' : undefined}
-        >
-          <MessageContent className="gap-2 text-body">
-            {message.role === 'user' ? (
-              <p className="max-w-[85%] self-end rounded-2xl bg-muted px-4 py-3 whitespace-pre-wrap">
-                {message.text}
-              </p>
-            ) : (
-              <div className="flex w-full flex-col gap-3 py-1">
-                {message.adaptations?.map((note) => (
-                  <AdaptationNoteView
-                    key={note.id}
-                    chatId={chatId}
-                    note={note}
-                    {...(onInspectAttempt ? { onInspectAttempt } : {})}
-                  />
-                ))}
-                <Markdown text={message.text} linkCallbacks={markdownLinks} />
-              </div>
-            )}
-            {message.role === 'assistant' ? (
-              <div className="max-w-full pt-1">
-                <AssistantMeta
-                  chatId={chatId}
-                  message={message}
-                  accounts={accounts}
-                  onOpenSource={onOpenSource}
-                  onUndoNote={onUndoNote}
-                  onOpenPolicy={onOpenPolicy}
-                />
-              </div>
+    <MessageScrollerProvider key={chatId} scrollPreviousItemPeek={0}>
+      <MessageScroller>
+        <span aria-live="polite" className="sr-only">
+          {streamAnnouncement}
+        </span>
+        <MessageScrollerViewport ref={viewportRef} className="[scrollbar-gutter:stable]">
+          <MessageScrollerContent
+            role="group"
+            aria-label="Conversation"
+            className={`${contentColumn} gap-5 py-8`}
+          >
+            {messages.map((message, index) => (
+              <MessageScrollerItem
+                key={index}
+                messageId={String(index)}
+                scrollAnchor={message.role === 'user'}
+              >
+                <Message
+                  align={message.role === 'user' ? 'end' : 'start'}
+                  className={message.role === 'assistant' ? 'group/message' : undefined}
+                >
+                  <MessageContent className="gap-2 text-body">
+                    {message.role === 'user' ? (
+                      <p className="max-w-[85%] self-end rounded-2xl bg-muted px-4 py-3 whitespace-pre-wrap">
+                        {message.text}
+                      </p>
+                    ) : (
+                      <div className="flex w-full flex-col gap-3 py-1">
+                        {message.adaptations?.map((note) => (
+                          <AdaptationNoteView
+                            key={note.id}
+                            chatId={chatId}
+                            note={note}
+                            {...(onInspectAttempt ? { onInspectAttempt } : {})}
+                          />
+                        ))}
+                        <Markdown text={message.text} linkCallbacks={markdownLinks} />
+                      </div>
+                    )}
+                    {message.role === 'assistant' ? (
+                      <div className="max-w-full pt-1">
+                        <AssistantMeta
+                          chatId={chatId}
+                          message={message}
+                          accounts={accounts}
+                          onOpenSource={onOpenSource}
+                          onUndoNote={onUndoNote}
+                          onOpenPolicy={onOpenPolicy}
+                        />
+                      </div>
+                    ) : undefined}
+                  </MessageContent>
+                </Message>
+              </MessageScrollerItem>
+            ))}
+            {streaming ? (
+              <MessageScrollerItem key={messages.length} messageId={String(messages.length)}>
+                <Message align="start">
+                  <MessageContent aria-label="Assistant is typing">
+                    {streamText && streamText.length > 0 ? (
+                      <Markdown text={streamText} streaming linkCallbacks={markdownLinks} />
+                    ) : (
+                      <>
+                        <Spinner /> Thinking…
+                      </>
+                    )}
+                  </MessageContent>
+                </Message>
+              </MessageScrollerItem>
             ) : undefined}
-          </MessageContent>
-        </Message>
-      ))}
-      {streaming ? (
-        <Message align="start">
-          <MessageContent aria-label="Assistant is typing">
-            {streamText && streamText.length > 0 ? (
-              <Markdown text={streamText} streaming linkCallbacks={markdownLinks} />
-            ) : (
-              <>
-                <Spinner /> Thinking…
-              </>
-            )}
-          </MessageContent>
-        </Message>
-      ) : undefined}
-    </MessageGroup>
+          </MessageScrollerContent>
+        </MessageScrollerViewport>
+        <MessageScrollerButton
+          aria-label="Jump to latest message"
+          behavior={scrollBehavior()}
+          className="inset-s-auto end-[max(1.5rem,calc((100%-64rem)/2+1.5rem))] translate-x-0 rounded-full shadow-sm rtl:translate-x-0"
+        >
+          <ArrowDown aria-hidden="true" />
+        </MessageScrollerButton>
+      </MessageScroller>
+    </MessageScrollerProvider>
   )
 }
 
