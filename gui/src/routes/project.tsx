@@ -10,9 +10,11 @@ import { PracticeBanner } from '../components/focus/practice-banner'
 import { ProjectChats } from '../components/focus/project-chats'
 import { ProjectHeaderActions } from '../components/focus/project-header-actions'
 import { InlineError } from '../components/inline-error'
+import { TeachingPolicyPanel } from '../components/policy/teaching-policy-panel'
 import { ProjectFocusRecap } from '../components/project-focus-recap'
 import { ProjectReuseDecision } from '../components/project-reuse-decision'
 import { ScreenHeader } from '../components/screen-header'
+import { ShellSlot } from '../components/shell-slots'
 import type { ProjectFocusReuseConfirmation } from '../components/use-project-focus-recap'
 import { getAgentAuthState } from '../lib/agent-auth'
 import type { ChatDiscussionReference, Project } from '../lib/chat'
@@ -75,6 +77,7 @@ function ProjectScreen() {
   const { projects } = useWorkspace()
   const project = projects.find((candidate) => candidate.id === projectId)
   const remove = useDeleteProject(projectId)
+  const [policyOpen, setPolicyOpen] = useState(false)
 
   if (projectId === undefined) {
     return
@@ -82,13 +85,25 @@ function ProjectScreen() {
 
   return (
     <>
-      <ProjectHeader project={project} projectId={projectId} onDelete={remove.setTarget} />
+      <ProjectHeader
+        project={project}
+        projectId={projectId}
+        onDelete={remove.setTarget}
+        onPolicy={() => setPolicyOpen(true)}
+      />
       <ProjectBody projectId={projectId} project={project} />
       <DeleteConfirm
         target={remove.target}
         onCancel={remove.handleCancel}
         onConfirm={remove.handleConfirm}
       />
+      <ShellSlot name="panel">
+        <TeachingPolicyPanel
+          scope={{ kind: 'project', projectId }}
+          open={policyOpen}
+          onClose={() => setPolicyOpen(false)}
+        />
+      </ShellSlot>
     </>
   )
 }
@@ -97,10 +112,12 @@ function ProjectHeader({
   project,
   projectId,
   onDelete,
+  onPolicy,
 }: {
   project: Project | undefined
   projectId: string
   onDelete: (target: DeleteTarget) => void
+  onPolicy: () => void
 }) {
   const navigation = useAppNavigation()
   const { openProjectDialog } = useWorkspace()
@@ -116,6 +133,7 @@ function ProjectHeader({
       actions={
         <ProjectHeaderActions
           onSources={handleSources}
+          onPolicy={onPolicy}
           onEditGoal={handleEditGoal}
           onDelete={handleDelete}
         />

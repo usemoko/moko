@@ -21,7 +21,7 @@ import type {
 } from '@moko/agent-contract'
 
 import type { ActiveModelSelection } from './agent-auth/state'
-import { agentClient, ensureOk, readJson, sidecarError } from './agent-client'
+import { agentClient, ensureOk, readChecked, readJson, sidecarError } from './agent-client'
 import { readSse } from './sse'
 import type { SseEvent } from './sse'
 
@@ -221,12 +221,11 @@ async function getPractice(chatId: string): Promise<PracticeProblem | null> {
   return (await response.json()).problem
 }
 
-async function undoAdaptation(chatId: string, noteId: string): Promise<AdaptationNote> {
-  const response = await agentClient.chats[':chatId'].adaptations[':noteId'].undo.$post({
-    param: { chatId, noteId },
-  })
-  if (!response.ok) throw await sidecarError(response)
-  return AdaptationNote.assert(await response.json())
+function undoAdaptation(chatId: string, noteId: string): Promise<AdaptationNote> {
+  return readChecked(
+    agentClient.chats[':chatId'].adaptations[':noteId'].undo.$post({ param: { chatId, noteId } }),
+    AdaptationNote,
+  )
 }
 
 async function applyPracticeAction(

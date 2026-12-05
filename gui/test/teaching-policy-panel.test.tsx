@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
+import { ProjectHeaderActions } from '../src/components/focus/project-header-actions'
 import { TeachingPolicyPanel } from '../src/components/policy/teaching-policy-panel'
 import { jsonResponse, renderWithPanel } from './focus-recap-helpers'
 
@@ -126,7 +127,9 @@ function installPolicyFetch(responses: Record<string, unknown> = {}) {
 }
 
 function renderPanel() {
-  return renderWithPanel(<TeachingPolicyPanel chatId={CHAT} open onClose={() => undefined} />)
+  return renderWithPanel(
+    <TeachingPolicyPanel scope={{ kind: 'chat', chatId: CHAT }} open onClose={() => undefined} />,
+  )
 }
 
 afterEach(() => {
@@ -217,6 +220,26 @@ describe('Teaching policy view (#136)', () => {
     })
   })
 
+  it('reads and changes a Project policy through the Project routes', async () => {
+    const calls = installPolicyFetch()
+    renderWithPanel(
+      <TeachingPolicyPanel
+        scope={{ kind: 'project', projectId: PROJECT }}
+        open
+        onClose={() => undefined}
+      />,
+    )
+
+    const depthSelect = await screen.findByRole('combobox', { name: 'Explanation depth level' })
+    expect(calls[0]).toMatchObject({ method: 'GET', path: `/projects/${PROJECT}/policy` })
+    fireEvent.change(depthSelect, { target: { value: 'stepwise' } })
+    await waitFor(() => expect(calls.some(({ method }) => method === 'PUT')).toBe(true))
+    expect(calls.find(({ method }) => method === 'PUT')).toMatchObject({
+      path: `/projects/${PROJECT}/policy/overrides`,
+      body: { dial: 'depth', level: 'stepwise' },
+    })
+  })
+
   it('renames a tag', async () => {
     const calls = installPolicyFetch({
       [`POST /chats/${CHAT}/policy/tags/rename`]: { policy: view(), conflicts: [] },
@@ -237,5 +260,21 @@ describe('Teaching policy view (#136)', () => {
         body: { from: 'log-repl', to: 'log shipping' },
       }),
     )
+  })
+})
+
+describe('Teaching policy from the Project screen', () => {
+  it('offers the policy view in the Project header', () => {
+    const onPolicy = vi.fn()
+    render(
+      <ProjectHeaderActions
+        onSources={vi.fn()}
+        onPolicy={onPolicy}
+        onEditGoal={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Teaching policy' }))
+    expect(onPolicy).toHaveBeenCalledTimes(1)
   })
 })

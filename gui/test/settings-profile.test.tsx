@@ -18,6 +18,7 @@ const STATED = {
   kind: 'stated',
   text: 'Five years writing Go services',
   state: 'active',
+  category: 'background',
   dialLink: { dial: 'guidance', level: 'worked_example' },
   evidence: [],
   createdAt: 1,
@@ -52,6 +53,7 @@ const STALE = {
   kind: 'stated',
   text: 'Prefers short answers',
   state: 'stale',
+  category: 'preference',
   evidence: [],
   createdAt: 4,
   freshAt: 4,
@@ -148,7 +150,8 @@ describe('Settings › Learner profile (#140)', () => {
     await openProfile()
     const stated = entryRow('Five years writing Go services')
     expect(within(stated).getByText('Stated')).toBeTruthy()
-    expect(within(stated).getByText(/Worked example first/)).toBeTruthy()
+    expect(within(stated).getByText('Background')).toBeTruthy()
+    expect(within(stated).getByText(/Sets Problem guidance: Worked example first/)).toBeTruthy()
 
     const tentative = entryRow('Asks for code after prose')
     expect(within(tentative).getByText('Observed')).toBeTruthy()
@@ -220,15 +223,18 @@ describe('Settings › Learner profile (#140)', () => {
     fireEvent.change(within(row).getByRole('textbox', { name: 'Entry text' }), {
       target: { value: 'Six years writing Go services' },
     })
-    fireEvent.change(within(row).getByRole('combobox', { name: 'Teaching preference' }), {
+    fireEvent.change(within(row).getByRole('combobox', { name: 'Teaching dial level' }), {
       target: { value: '' },
+    })
+    fireEvent.change(within(row).getByRole('combobox', { name: 'Kind of entry' }), {
+      target: { value: 'interest' },
     })
     fireEvent.click(within(row).getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(sent).toContainEqual({
         method: 'PATCH',
         path: '/profile/entries/aaaa1111',
-        body: { text: 'Six years writing Go services', dialLink: null },
+        body: { text: 'Six years writing Go services', category: 'interest', dialLink: null },
       }),
     )
   })
@@ -239,11 +245,14 @@ describe('Settings › Learner profile (#140)', () => {
       target: { value: 'Always start with a worked example' },
     })
     fireEvent.change(
-      within(section).getByRole('combobox', { name: 'New entry teaching preference' }),
+      within(section).getByRole('combobox', { name: 'New entry Teaching dial level' }),
       {
         target: { value: 'guidance:worked_example' },
       },
     )
+    fireEvent.change(within(section).getByRole('combobox', { name: 'New entry kind' }), {
+      target: { value: 'background' },
+    })
     fireEvent.click(within(section).getByRole('button', { name: 'Add entry' }))
     await waitFor(() =>
       expect(sent).toContainEqual({
@@ -251,6 +260,7 @@ describe('Settings › Learner profile (#140)', () => {
         path: '/profile/entries',
         body: {
           text: 'Always start with a worked example',
+          category: 'background',
           dialLink: { dial: 'guidance', level: 'worked_example' },
         },
       }),

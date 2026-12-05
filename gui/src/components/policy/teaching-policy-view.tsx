@@ -1,4 +1,4 @@
-import type { TeachingDialId } from '@moko/agent-contract'
+import type { TeachingDialId, TeachingDialLevel } from '@moko/agent-contract'
 import type {
   PolicyChange,
   PolicyDial,
@@ -7,19 +7,21 @@ import type {
   TagMergeConflict,
   TeachingPolicyView as PolicyView,
 } from '@moko/agent-contract/teaching-policy'
+import { Alert, AlertDescription } from '@moko/ui/components/alert'
 import { Button } from '@moko/ui/components/button'
 import { Input } from '@moko/ui/components/input'
+import { Item, ItemContent, ItemDescription } from '@moko/ui/components/item'
 import { NativeSelect, NativeSelectOption } from '@moko/ui/components/native-select'
 import { useState } from 'react'
 
-import { DIAL_LABELS, levelLabel } from '../../lib/teaching-policy'
+import { DIAL_LABELS, levelLabel } from '../../lib/teaching-text'
 
 interface TeachingPolicyViewProps {
   view: PolicyView
   conflicts: TagMergeConflict[]
   busy: boolean
   error: string | undefined
-  onSetOverride: (dial: TeachingDialId, level: string) => void
+  onSetOverride: (dial: TeachingDialId, level: TeachingDialLevel) => void
   onRemoveOverride: (dial: TeachingDialId) => void
   onRenameTag: (from: string, to: string) => void
   onMergeTags: (from: string, into: string) => void
@@ -57,7 +59,7 @@ function changeText(change: PolicyChange): string {
   return `${DIAL_LABELS[change.dial]}${tag}: ${level} · ${changeReason(change)}`
 }
 
-function optionLabel(dial: PolicyDial, level: string): string {
+function optionLabel(dial: PolicyDial, level: TeachingDialLevel): string {
   return dial.learnerOnlyLevels.includes(level)
     ? `${levelLabel(level)} (only you can choose this)`
     : levelLabel(level)
@@ -76,8 +78,8 @@ function DialRow({
 }) {
   const label = DIAL_LABELS[dial.dial]
   const handleChange = (event: React.ChangeEvent<HTMLSelectElement>): void => {
-    const level = event.target.value
-    if (level === '') onRemoveOverride(dial.dial)
+    const level = dial.levels.find((candidate) => candidate === event.target.value)
+    if (level === undefined) onRemoveOverride(dial.dial)
     else onSetOverride(dial.dial, level)
   }
   return (
@@ -223,24 +225,23 @@ function GenerationReasons({
   scope: 'project' | 'chat'
 }) {
   return (
-    <section
-      aria-label="Why teaching starts here"
-      className="flex flex-col gap-1.5 rounded-lg border border-border p-3"
-    >
-      <h3 className="text-ui">Why teaching starts here</h3>
-      <p className="text-meta text-muted-foreground">
-        {generationLead(generation, scope)}: {generation.analysis}
-      </p>
-      <ul className="flex flex-col gap-1">
-        {generation.reasons.map((reason) => (
-          <li key={`${reason.dial}-${reason.tag ?? ''}`} className="text-meta">
-            {DIAL_LABELS[reason.dial]}
-            {reason.tag === null ? '' : ` (${reason.tag})`}: {levelLabel(reason.level)} ·{' '}
-            {reason.reason}
-          </li>
-        ))}
-      </ul>
-    </section>
+    <Item variant="outline" render={<section aria-label="Why teaching starts here" />}>
+      <ItemContent className="gap-1.5">
+        <h3 className="text-ui">Why teaching starts here</h3>
+        <ItemDescription className="line-clamp-none text-meta">
+          {generationLead(generation, scope)}: {generation.analysis}
+        </ItemDescription>
+        <ul className="flex flex-col gap-1">
+          {generation.reasons.map((reason) => (
+            <li key={`${reason.dial}-${reason.tag ?? ''}`} className="text-meta">
+              {DIAL_LABELS[reason.dial]}
+              {reason.tag === null ? '' : ` (${reason.tag})`}: {levelLabel(reason.level)} ·{' '}
+              {reason.reason}
+            </li>
+          ))}
+        </ul>
+      </ItemContent>
+    </Item>
   )
 }
 
@@ -266,17 +267,19 @@ function TeachingPolicyView({
         </p>
       )}
       {conflicts.length > 0 ? (
-        <div role="status" className="rounded-lg border border-border p-3 text-meta">
-          <p>The merge kept your setting on the target tag and dropped these:</p>
-          <ul>
-            {conflicts.map((conflict) => (
-              <li key={conflict.dial}>
-                {DIAL_LABELS[conflict.dial]}: kept {levelLabel(conflict.kept)}, dropped{' '}
-                {levelLabel(conflict.dropped)}
-              </li>
-            ))}
-          </ul>
-        </div>
+        <Alert role="status" variant="warning">
+          <AlertDescription className="text-meta">
+            <p>The merge kept your setting on the target tag and dropped these:</p>
+            <ul>
+              {conflicts.map((conflict) => (
+                <li key={conflict.dial}>
+                  {DIAL_LABELS[conflict.dial]}: kept {levelLabel(conflict.kept)}, dropped{' '}
+                  {levelLabel(conflict.dropped)}
+                </li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
       ) : undefined}
       {view.generation === undefined ? undefined : (
         <GenerationReasons generation={view.generation} scope={view.scope.kind} />

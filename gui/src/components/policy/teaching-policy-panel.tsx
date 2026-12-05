@@ -1,4 +1,4 @@
-import type { TeachingDialId } from '@moko/agent-contract'
+import type { TeachingDialId, TeachingDialLevel } from '@moko/agent-contract'
 import type {
   TagChangeResult,
   TagMergeConflict,
@@ -14,11 +14,12 @@ import {
   renamePolicyTag,
   setPolicyOverride,
 } from '../../lib/teaching-policy'
+import type { PolicyScopeRef } from '../../lib/teaching-policy'
 import { ContextPanel } from '../context-panel'
 import { TeachingPolicyView } from './teaching-policy-view'
 
 interface TeachingPolicyPanelProps {
-  chatId: string
+  scope: PolicyScopeRef
   open: boolean
   onClose: () => void
   refreshKey?: number
@@ -28,7 +29,9 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function TeachingPolicyPanel({ chatId, open, onClose, refreshKey = 0 }: TeachingPolicyPanelProps) {
+function TeachingPolicyPanel({ scope, open, onClose, refreshKey = 0 }: TeachingPolicyPanelProps) {
+  const kind = scope.kind
+  const scopeId = scope.kind === 'chat' ? scope.chatId : scope.projectId
   const [view, setView] = useState<PolicyView | undefined>(undefined)
   const [conflicts, setConflicts] = useState<TagMergeConflict[]>([])
   const [busy, setBusy] = useState(false)
@@ -37,7 +40,7 @@ function TeachingPolicyPanel({ chatId, open, onClose, refreshKey = 0 }: Teaching
   useEffect(() => {
     if (!open) return
     let current = true
-    getTeachingPolicy(chatId)
+    getTeachingPolicy(kind === 'chat' ? { kind, chatId: scopeId } : { kind, projectId: scopeId })
       .then((next) => {
         if (current) setView(next)
       })
@@ -47,7 +50,7 @@ function TeachingPolicyPanel({ chatId, open, onClose, refreshKey = 0 }: Teaching
     return () => {
       current = false
     }
-  }, [chatId, open, refreshKey])
+  }, [kind, scopeId, open, refreshKey])
 
   const run = useCallback((action: () => Promise<PolicyView | TagChangeResult>) => {
     setBusy(true)
@@ -66,13 +69,13 @@ function TeachingPolicyPanel({ chatId, open, onClose, refreshKey = 0 }: Teaching
       .finally(() => setBusy(false))
   }, [])
 
-  const handleSet = (dial: TeachingDialId, level: string): void =>
-    run(() => setPolicyOverride(chatId, { dial, level }))
-  const handleRemove = (dial: TeachingDialId): void => run(() => removePolicyOverride(chatId, dial))
+  const handleSet = (dial: TeachingDialId, level: TeachingDialLevel): void =>
+    run(() => setPolicyOverride(scope, { dial, level }))
+  const handleRemove = (dial: TeachingDialId): void => run(() => removePolicyOverride(scope, dial))
   const handleRename = (from: string, to: string): void =>
-    run(() => renamePolicyTag(chatId, from, to))
+    run(() => renamePolicyTag(scope, from, to))
   const handleMerge = (from: string, into: string): void =>
-    run(() => mergePolicyTags(chatId, from, into))
+    run(() => mergePolicyTags(scope, from, into))
 
   return (
     <ContextPanel open={open} title="Teaching policy" onClose={onClose}>

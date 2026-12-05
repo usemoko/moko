@@ -1,19 +1,11 @@
 import { Button } from '@moko/ui/components/button'
 import { SlidersHorizontal } from 'lucide-react'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 
 import { undoAdaptation } from '../../lib/chat'
 import type { AdaptationNoteData } from '../../lib/chat'
-
-const LEVEL_PHRASES: Record<string, string> = {
-  worked_example: 'worked examples',
-  completion: 'completion problems',
-  guided_problem: 'guided problems',
-  independent_problem: 'independent problems',
-  worked_step: 'a worked step',
-  method: 'the method',
-  nudge: 'a nudge',
-}
+import { levelPhrase } from '../../lib/teaching-text'
+import { TeachingCue } from './teaching-cue'
 
 const REASONS: Record<AdaptationNoteData['reason'], string> = {
   'sticking-point': 'at least 2 of your last 3 attempts were partial or not yet',
@@ -23,10 +15,6 @@ const REASONS: Record<AdaptationNoteData['reason'], string> = {
 
 function conceptName(tag: string): string {
   return tag.replaceAll('-', ' ')
-}
-
-function levelPhrase(level: string): string {
-  return LEVEL_PHRASES[level] ?? level.replaceAll('_', ' ')
 }
 
 function changeSentence(note: AdaptationNoteData): string {
@@ -45,51 +33,67 @@ function attemptCount(count: number): string {
   return count === 1 ? 'this attempt' : `these ${count} attempts`
 }
 
-function AdaptationNoteView({ chatId, note }: { chatId?: string; note: AdaptationNoteData }) {
-  const [current, setCurrent] = useState(note)
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | undefined>(undefined)
+function AttemptLinks({
+  attemptIds,
+  onInspect,
+}: {
+  attemptIds: readonly string[]
+  onInspect: (attemptId: string, ordinal: number) => void
+}) {
+  return (
+    <>
+      {' ('}
+      {attemptIds.map((attemptId, index) => (
+        <Fragment key={attemptId}>
+          {index === 0 ? '' : ', '}
+          <Button
+            type="button"
+            variant="link"
+            size="xs"
+            className="h-auto p-0 text-meta"
+            aria-label={`Inspect attempt ${index + 1}`}
+            onClick={() => onInspect(attemptId, index + 1)}
+          >
+            attempt {index + 1}
+          </Button>
+        </Fragment>
+      ))}
+      {')'}
+    </>
+  )
+}
 
-  const handleUndo = (): void => {
-    if (chatId === undefined) return
-    setPending(true)
-    setError(undefined)
-    undoAdaptation(chatId, current.id)
-      .then(setCurrent)
-      .catch((reason: unknown) => {
-        setError(reason instanceof Error ? reason.message : String(reason))
-      })
-      .finally(() => setPending(false))
-  }
+function AdaptationNoteView({
+  chatId,
+  note,
+  onInspectAttempt,
+}: {
+  chatId?: string
+  note: AdaptationNoteData
+  onInspectAttempt?: (attemptId: string, ordinal: number) => void
+}) {
+  const [current, setCurrent] = useState(note)
+  const undo =
+    current.undone || chatId === undefined
+      ? undefined
+      : () => undoAdaptation(chatId, current.id).then(setCurrent)
 
   return (
-    <div
+    <TeachingCue
       role="note"
-      aria-label="Teaching adapted"
-      className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border bg-muted/50 px-3 py-2 text-meta"
+      label="Teaching adapted"
+      muted
+      icon={<SlidersHorizontal aria-hidden="true" className="size-3.5 text-muted-foreground" />}
+      {...(undo === undefined ? {} : { undo })}
     >
-      <SlidersHorizontal aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-      <p className="min-w-0 flex-1">
-        {changeSentence(current)}, because of {attemptCount(current.attemptIds.length)}:{' '}
-        {REASONS[current.reason]}.{current.undone ? <> {undoneSentence(current)}</> : undefined}
+      <p className="text-foreground">
+        {changeSentence(current)}, because of {attemptCount(current.attemptIds.length)}
+        {onInspectAttempt === undefined ? undefined : (
+          <AttemptLinks attemptIds={current.attemptIds} onInspect={onInspectAttempt} />
+        )}
+        : {REASONS[current.reason]}.{current.undone ? <> {undoneSentence(current)}</> : undefined}
       </p>
-      {current.undone || chatId === undefined ? undefined : (
-        <Button
-          size="xs"
-          variant="ghost"
-          disabled={pending}
-          aria-busy={pending}
-          onClick={handleUndo}
-        >
-          Undo
-        </Button>
-      )}
-      {error === undefined ? undefined : (
-        <p role="status" className="w-full text-destructive">
-          Couldn't undo: {error}
-        </p>
-      )}
-    </div>
+    </TeachingCue>
   )
 }
 

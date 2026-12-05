@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 const navigation = vi.hoisted(() => ({ path: vi.fn() }))
@@ -57,6 +57,33 @@ describe('Noted cue (#136)', () => {
     expect(cue.textContent).toContain('Noted · Check questions: Medium in this Project')
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
     expect(onUndoNote).toHaveBeenCalledWith(NOTE_ID)
+  })
+
+  it('disables Undo while it runs and says when it failed', async () => {
+    let fail: (error: Error) => void = () => undefined
+    const onUndoNote = vi.fn(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          fail = reject
+        }),
+    )
+    render(
+      <ConversationView
+        messages={[assistant(false)]}
+        streamText={undefined}
+        streaming={false}
+        accounts={[]}
+        onUndoNote={onUndoNote}
+      />,
+    )
+
+    const undo = screen.getByRole('button', { name: 'Undo' })
+    fireEvent.click(undo)
+    expect((undo as HTMLButtonElement).disabled).toBe(true)
+    fail(new Error('sidecar offline'))
+    const cue = screen.getByRole('status', { name: 'Noted' })
+    await waitFor(() => expect(cue.textContent).toContain("Couldn't undo: sidecar offline"))
+    expect((screen.getByRole('button', { name: 'Undo' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('shows an undone note without an undo button', () => {

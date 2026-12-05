@@ -1,10 +1,15 @@
-import type { LearnerProfile, ProfileEntry } from '@moko/agent-contract/learner-profile'
+import type {
+  LearnerProfile,
+  ProfileEntry,
+  ProfileStatedCategory,
+} from '@moko/agent-contract/learner-profile'
 import { Alert, AlertDescription } from '@moko/ui/components/alert'
 import { Button } from '@moko/ui/components/button'
+import { Field, FieldLabel } from '@moko/ui/components/field'
 import { Input } from '@moko/ui/components/input'
 import { Spinner } from '@moko/ui/components/spinner'
 import { Switch } from '@moko/ui/components/switch'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 
 import { accountLabel, PROVIDER_LABELS } from '../../lib/agent-auth'
 import {
@@ -18,10 +23,10 @@ import {
   updateProfileEntry,
 } from '../../lib/learner-profile'
 import { openExternal } from '../../lib/open-external'
-import { preferenceFor } from '../../lib/teaching-preferences'
+import { dialLinkFor } from '../../lib/teaching-text'
 import { trainingSettingsUrl } from '../../lib/training-settings'
 import { useAgentAuthSnapshot } from '../use-agent-auth/snapshot'
-import { PreferenceSelect, ProfileEntryRow } from './profile-entry-row'
+import { CategorySelect, DialLinkSelect, ProfileEntryRow } from './profile-entry-row'
 import type { ProfileEntryActions } from './profile-entry-row'
 
 function errorMessage(error: unknown): string {
@@ -67,13 +72,19 @@ function ProviderDisclosure({ paused }: { paused: boolean }) {
   )
 }
 
-function NewEntryForm({ onAdd }: { onAdd: (text: string, preference: string) => Promise<void> }) {
+function NewEntryForm({
+  onAdd,
+}: {
+  onAdd: (text: string, category: ProfileStatedCategory, dialLink: string) => Promise<void>
+}) {
   const [text, setText] = useState('')
-  const [preference, setPreference] = useState('')
+  const [category, setCategory] = useState<ProfileStatedCategory>('preference')
+  const [dialLink, setDialLink] = useState('')
   const submit = async () => {
-    await onAdd(text.trim(), preference)
+    await onAdd(text.trim(), category, dialLink)
     setText('')
-    setPreference('')
+    setCategory('preference')
+    setDialLink('')
   }
   return (
     <form
@@ -91,10 +102,11 @@ function NewEntryForm({ onAdd }: { onAdd: (text: string, preference: string) => 
         value={text}
         onChange={(event) => setText(event.target.value)}
       />
-      <PreferenceSelect
-        label="New entry teaching preference"
-        value={preference}
-        onChange={setPreference}
+      <CategorySelect label="New entry kind" value={category} onChange={setCategory} />
+      <DialLinkSelect
+        label="New entry Teaching dial level"
+        value={dialLink}
+        onChange={setDialLink}
       />
       <Button type="submit" size="sm" disabled={text.trim().length === 0}>
         Add entry
@@ -104,6 +116,7 @@ function NewEntryForm({ onAdd }: { onAdd: (text: string, preference: string) => 
 }
 
 export function ProfileSection() {
+  const switchId = useId()
   const [profile, setProfile] = useState<LearnerProfile | undefined>()
   const [error, setError] = useState<string | undefined>()
 
@@ -144,16 +157,19 @@ export function ProfileSection() {
           Learner profile
         </h3>
         {profile !== undefined && (
-          <label className="flex items-center gap-2 text-ui">
+          <Field orientation="horizontal" className="w-auto">
             <Switch
+              id={switchId}
               aria-label="Use my profile in teaching"
               checked={!profile.paused}
               onCheckedChange={(checked) =>
                 void run(async () => setProfile(await setProfilePaused(!checked)))
               }
             />
-            {profile.paused ? 'Paused' : 'In use'}
-          </label>
+            <FieldLabel htmlFor={switchId} className="text-ui">
+              {profile.paused ? 'Paused' : 'In use'}
+            </FieldLabel>
+          </Field>
         )}
       </div>
       <p className="text-body text-muted-foreground">
@@ -170,8 +186,8 @@ export function ProfileSection() {
       {profile?.pruneRequired === true && (
         <Alert variant="warning">
           <AlertDescription>
-            You have more than {profile.statedCap} Stated entries. Delete some so the most important
-            ones keep reaching Moko.
+            You have more than {profile.statedCap} Stated entries. Moko still sends them all, but
+            delete the ones that no longer matter so your profile stays short.
           </AlertDescription>
         </Alert>
       )}
@@ -187,9 +203,16 @@ export function ProfileSection() {
             </ul>
           )}
           <NewEntryForm
-            onAdd={(text, preference) =>
-              run(() => addProfileEntry(text, preferenceFor(preference)))
-            }
+            onAdd={(text, category, value) => {
+              const dialLink = dialLinkFor(value)
+              return run(() =>
+                addProfileEntry({
+                  text,
+                  category,
+                  ...(dialLink !== undefined ? { dialLink } : {}),
+                }),
+              )
+            }}
           />
         </>
       )}

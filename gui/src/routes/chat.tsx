@@ -8,6 +8,9 @@ import { useChatSession } from '../components/chat/use-chat-session'
 import { ContextPanel } from '../components/context-panel'
 import { ConversationView } from '../components/conversation-view'
 import type { CitedSource } from '../components/conversation-view'
+import { loadFocusAttempt, loadProjectAttempt } from '../components/focus-recap-lib'
+import { AttemptInspectPanel } from '../components/focus/attempt-inspect-panel'
+import { useAttemptInspection } from '../components/focus/use-attempt-inspection'
 import { TeachingPolicyPanel } from '../components/policy/teaching-policy-panel'
 import { ShellSlot } from '../components/shell-slots'
 import { getChat } from '../lib/chat'
@@ -93,24 +96,33 @@ function ChatScreen() {
   const [policyKey, setPolicyKey] = useState(0)
   const { state } = session
   useProjectRedirect(chatId, params.projectId, state.selected?.chat.projectId)
+  const projectId = state.selected?.chat.projectId ?? params.projectId ?? undefined
+  const inspect = useAttemptInspection((attemptId) =>
+    projectId == null
+      ? loadFocusAttempt(chatId, attemptId)
+      : loadProjectAttempt(projectId, attemptId),
+  )
   const handleCloseSource = (): void => setSource(undefined)
   const handleOpenSource = (next: CitedSource): void => {
     setPolicyOpen(false)
+    inspect.handleClose()
     setSource(next)
   }
   const handleOpenPolicy = (): void => {
     setSource(undefined)
+    inspect.handleClose()
     setPolicyOpen(true)
   }
   const handleClosePolicy = (): void => setPolicyOpen(false)
-  const handleUndoNote = (noteId: string): void => {
-    void undoTeachingNote(chatId, noteId)
-      .then(() => getChat(chatId))
-      .then((detail) => {
-        state.setSelected(detail)
-        setPolicyKey((key) => key + 1)
-      })
-      .catch(() => {})
+  const handleInspectAttempt = (attemptId: string, ordinal: number): void => {
+    setSource(undefined)
+    setPolicyOpen(false)
+    void inspect.handleOpen(attemptId, ordinal, undefined)
+  }
+  const handleUndoNote = async (noteId: string): Promise<void> => {
+    await undoTeachingNote(chatId, noteId)
+    state.setSelected(await getChat(chatId))
+    setPolicyKey((key) => key + 1)
   }
 
   return (
@@ -126,6 +138,7 @@ function ChatScreen() {
           onOpenSource={handleOpenSource}
           onUndoNote={handleUndoNote}
           onOpenPolicy={handleOpenPolicy}
+          onInspectAttempt={handleInspectAttempt}
         />
       ) : undefined}
       <ShellSlot name="footer">
@@ -138,12 +151,13 @@ function ChatScreen() {
           onClose={handleCloseSource}
         />
         <TeachingPolicyPanel
-          chatId={chatId}
+          scope={{ kind: 'chat', chatId }}
           open={policyOpen}
           onClose={handleClosePolicy}
           refreshKey={policyKey}
         />
       </ShellSlot>
+      <AttemptInspectPanel inspection={inspect.inspection} onClose={inspect.handleClose} />
     </>
   )
 }

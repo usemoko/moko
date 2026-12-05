@@ -1,104 +1,106 @@
 import { TeachingNote } from '@moko/agent-contract'
-import type { TeachingDialId } from '@moko/agent-contract'
+import type { TeachingDialId, TeachingDialLevel } from '@moko/agent-contract'
 import { TagChangeResult, TeachingPolicyView } from '@moko/agent-contract/teaching-policy'
 
-import { agentClient, sidecarError } from './agent-client'
+import { agentClient, readChecked } from './agent-client'
 
-async function getTeachingPolicy(chatId: string): Promise<TeachingPolicyView> {
-  const response = await agentClient.chats[':chatId'].policy.$get({ param: { chatId } })
-  if (!response.ok) throw await sidecarError(response)
-  return TeachingPolicyView.assert(await response.json())
+type PolicyScopeRef = { kind: 'chat'; chatId: string } | { kind: 'project'; projectId: string }
+
+function getTeachingPolicy(scope: PolicyScopeRef): Promise<TeachingPolicyView> {
+  const request =
+    scope.kind === 'chat'
+      ? agentClient.chats[':chatId'].policy.$get({ param: { chatId: scope.chatId } })
+      : agentClient.projects[':projectId'].policy.$get({ param: { projectId: scope.projectId } })
+  return readChecked(request, TeachingPolicyView)
 }
 
-async function setPolicyOverride(
-  chatId: string,
-  override: { dial: TeachingDialId; level: string; tag?: string },
+function setPolicyOverride(
+  scope: PolicyScopeRef,
+  override: { dial: TeachingDialId; level: TeachingDialLevel; tag?: string },
 ): Promise<TeachingPolicyView> {
-  const response = await agentClient.chats[':chatId'].policy.overrides.$put({
-    param: { chatId },
-    json: override,
-  })
-  if (!response.ok) throw await sidecarError(response)
-  return TeachingPolicyView.assert(await response.json())
+  const request =
+    scope.kind === 'chat'
+      ? agentClient.chats[':chatId'].policy.overrides.$put({
+          param: { chatId: scope.chatId },
+          json: override,
+        })
+      : agentClient.projects[':projectId'].policy.overrides.$put({
+          param: { projectId: scope.projectId },
+          json: override,
+        })
+  return readChecked(request, TeachingPolicyView)
 }
 
-async function removePolicyOverride(
-  chatId: string,
+function removePolicyOverride(
+  scope: PolicyScopeRef,
   dial: TeachingDialId,
   tag?: string,
 ): Promise<TeachingPolicyView> {
-  const response = await agentClient.chats[':chatId'].policy.overrides[':dial'].$delete({
-    param: { chatId, dial },
-    query: tag === undefined ? {} : { tag },
-  })
-  if (!response.ok) throw await sidecarError(response)
-  return TeachingPolicyView.assert(await response.json())
+  const query = tag === undefined ? {} : { tag }
+  const request =
+    scope.kind === 'chat'
+      ? agentClient.chats[':chatId'].policy.overrides[':dial'].$delete({
+          param: { chatId: scope.chatId, dial },
+          query,
+        })
+      : agentClient.projects[':projectId'].policy.overrides[':dial'].$delete({
+          param: { projectId: scope.projectId, dial },
+          query,
+        })
+  return readChecked(request, TeachingPolicyView)
 }
 
-async function renamePolicyTag(chatId: string, from: string, to: string): Promise<TagChangeResult> {
-  const response = await agentClient.chats[':chatId'].policy.tags.rename.$post({
-    param: { chatId },
-    json: { from, to },
-  })
-  if (!response.ok) throw await sidecarError(response)
-  return TagChangeResult.assert(await response.json())
+function renamePolicyTag(
+  scope: PolicyScopeRef,
+  from: string,
+  to: string,
+): Promise<TagChangeResult> {
+  const json = { from, to }
+  const request =
+    scope.kind === 'chat'
+      ? agentClient.chats[':chatId'].policy.tags.rename.$post({
+          param: { chatId: scope.chatId },
+          json,
+        })
+      : agentClient.projects[':projectId'].policy.tags.rename.$post({
+          param: { projectId: scope.projectId },
+          json,
+        })
+  return readChecked(request, TagChangeResult)
 }
 
-async function mergePolicyTags(
-  chatId: string,
+function mergePolicyTags(
+  scope: PolicyScopeRef,
   from: string,
   into: string,
 ): Promise<TagChangeResult> {
-  const response = await agentClient.chats[':chatId'].policy.tags.merge.$post({
-    param: { chatId },
-    json: { from, into },
-  })
-  if (!response.ok) throw await sidecarError(response)
-  return TagChangeResult.assert(await response.json())
+  const json = { from, into }
+  const request =
+    scope.kind === 'chat'
+      ? agentClient.chats[':chatId'].policy.tags.merge.$post({
+          param: { chatId: scope.chatId },
+          json,
+        })
+      : agentClient.projects[':projectId'].policy.tags.merge.$post({
+          param: { projectId: scope.projectId },
+          json,
+        })
+  return readChecked(request, TagChangeResult)
 }
 
-async function undoTeachingNote(chatId: string, noteId: string): Promise<TeachingNote> {
-  const response = await agentClient.chats[':chatId'].notes[':noteId'].undo.$post({
-    param: { chatId, noteId },
-  })
-  if (!response.ok) throw await sidecarError(response)
-  return TeachingNote.assert(await response.json())
-}
-
-const DIAL_LABELS: Record<TeachingDialId, string> = {
-  guidance: 'Problem guidance',
-  sequence: 'Explanation order',
-  hint_start: 'First hint',
-  questioning: 'Check questions',
-  depth: 'Explanation depth',
-}
-
-function levelLabel(level: string): string {
-  const words = level.replaceAll('_', ' ')
-  return words.charAt(0).toUpperCase() + words.slice(1)
-}
-
-const PROFILE_NOTE_LEADS = {
-  'profile-entry': 'Added to your profile',
-  'profile-evidence': 'Seen again for your profile',
-  'profile-merge': 'Merged profile entries into',
-} as const
-
-function noteText(note: TeachingNote): string {
-  if (note.kind !== 'override') return `${PROFILE_NOTE_LEADS[note.kind]}: ${note.text}`
-  const where = note.tag === undefined ? '' : ` for ${note.tag}`
-  const scope = note.scope === 'project' ? 'this Project' : 'this chat'
-  return `${DIAL_LABELS[note.dial]}: ${levelLabel(note.level)}${where} in ${scope}`
+function undoTeachingNote(chatId: string, noteId: string): Promise<TeachingNote> {
+  return readChecked(
+    agentClient.chats[':chatId'].notes[':noteId'].undo.$post({ param: { chatId, noteId } }),
+    TeachingNote,
+  )
 }
 
 export {
-  DIAL_LABELS,
   getTeachingPolicy,
-  levelLabel,
   mergePolicyTags,
-  noteText,
   removePolicyOverride,
   renamePolicyTag,
   setPolicyOverride,
   undoTeachingNote,
 }
+export type { PolicyScopeRef }

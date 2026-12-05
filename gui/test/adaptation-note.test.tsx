@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 const navigation = vi.hoisted(() => ({ path: vi.fn() }))
@@ -79,6 +79,24 @@ describe('adaptation note', () => {
       { method: 'POST', path: `/chats/${CHAT_ID}/adaptations/${NOTE_ID}/undo` },
     ])
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+  })
+
+  it('links to the attempts it cites', () => {
+    const onInspectAttempt = vi.fn()
+    render(
+      <ConversationView
+        chatId={CHAT_ID}
+        messages={[assistant([NOTE])]}
+        streamText={undefined}
+        streaming={false}
+        accounts={[]}
+        onInspectAttempt={onInspectAttempt}
+      />,
+    )
+
+    const note = screen.getByRole('note', { name: 'Teaching adapted' })
+    fireEvent.click(within(note).getByRole('button', { name: 'Inspect attempt 2' }))
+    expect(onInspectAttempt).toHaveBeenCalledWith(ATTEMPTS[1], 2)
   })
 
   it('describes a Demonstrated step back and a Correction revert', () => {

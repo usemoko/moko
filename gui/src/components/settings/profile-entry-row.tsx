@@ -1,29 +1,29 @@
-import type { ProfileDialLink, ProfileEntry } from '@moko/agent-contract/learner-profile'
+import { PROFILE_STATED_CATEGORIES } from '@moko/agent-contract/learner-profile'
+import type { ProfileEntry, ProfileStatedCategory } from '@moko/agent-contract/learner-profile'
 import { Badge } from '@moko/ui/components/badge'
 import { Button } from '@moko/ui/components/button'
 import { Input } from '@moko/ui/components/input'
 import { NativeSelect, NativeSelectOption } from '@moko/ui/components/native-select'
 import { useState } from 'react'
 
+import type { ProfileEntryPatch } from '../../lib/learner-profile'
 import {
-  preferenceFor,
-  preferenceLabel,
-  preferenceValue,
-  TEACHING_PREFERENCES,
-} from '../../lib/teaching-preferences'
+  DIAL_LINK_OPTIONS,
+  dialLinkFor,
+  dialLinkLabel,
+  dialLinkValue,
+  STATED_CATEGORY_LABELS,
+} from '../../lib/teaching-text'
 
 interface ProfileEntryActions {
-  onSave: (
-    entry: ProfileEntry,
-    patch: { text: string; dialLink?: ProfileDialLink | null },
-  ) => Promise<void>
+  onSave: (entry: ProfileEntry, patch: ProfileEntryPatch & { text: string }) => Promise<void>
   onDelete: (entry: ProfileEntry) => void
   onDismiss: (entry: ProfileEntry) => void
   onReconfirm: (entry: ProfileEntry) => void
   onUnmerge: (entry: ProfileEntry) => void
 }
 
-function PreferenceSelect({
+function DialLinkSelect({
   label,
   value,
   onChange,
@@ -39,10 +39,39 @@ function PreferenceSelect({
       value={value}
       onChange={(event) => onChange(event.target.value)}
     >
-      <NativeSelectOption value="">No teaching preference</NativeSelectOption>
-      {TEACHING_PREFERENCES.map((preference) => (
-        <NativeSelectOption key={preference.value} value={preference.value}>
-          {preference.label}
+      <NativeSelectOption value="">Sets no Teaching dial level</NativeSelectOption>
+      {DIAL_LINK_OPTIONS.map((option) => (
+        <NativeSelectOption key={option.value} value={option.value}>
+          {option.label}
+        </NativeSelectOption>
+      ))}
+    </NativeSelect>
+  )
+}
+
+function CategorySelect({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value: ProfileStatedCategory
+  onChange: (value: ProfileStatedCategory) => void
+}) {
+  return (
+    <NativeSelect
+      aria-label={label}
+      size="sm"
+      value={value}
+      onChange={(event) =>
+        onChange(
+          PROFILE_STATED_CATEGORIES.find((category) => category === event.target.value) ?? value,
+        )
+      }
+    >
+      {PROFILE_STATED_CATEGORIES.map((category) => (
+        <NativeSelectOption key={category} value={category}>
+          {STATED_CATEGORY_LABELS[category]}
         </NativeSelectOption>
       ))}
     </NativeSelect>
@@ -59,13 +88,16 @@ function EntryEditor({
   onCancel: () => void
 }) {
   const [text, setText] = useState(entry.text)
-  const [preference, setPreference] = useState(preferenceValue(entry.dialLink))
+  const [dialLink, setDialLink] = useState(dialLinkValue(entry.dialLink))
+  const [category, setCategory] = useState<ProfileStatedCategory>(entry.category ?? 'preference')
   const save = () => {
-    const nextLink = preferenceFor(preference) ?? null
-    const changed = preference !== preferenceValue(entry.dialLink)
+    const linkChanged = dialLink !== dialLinkValue(entry.dialLink)
     void onSave(entry, {
       text: text.trim(),
-      ...(entry.kind === 'stated' && changed ? { dialLink: nextLink } : {}),
+      ...(entry.kind === 'stated' && category !== entry.category ? { category } : {}),
+      ...(entry.kind === 'stated' && linkChanged
+        ? { dialLink: dialLinkFor(dialLink) ?? null }
+        : {}),
     })
   }
   return (
@@ -77,7 +109,10 @@ function EntryEditor({
         onChange={(event) => setText(event.target.value)}
       />
       {entry.kind === 'stated' && (
-        <PreferenceSelect label="Teaching preference" value={preference} onChange={setPreference} />
+        <>
+          <CategorySelect label="Kind of entry" value={category} onChange={setCategory} />
+          <DialLinkSelect label="Teaching dial level" value={dialLink} onChange={setDialLink} />
+        </>
       )}
       <div className="flex gap-2">
         <Button type="button" size="sm" onClick={save} disabled={text.trim().length === 0}>
@@ -97,6 +132,9 @@ function EntryBadges({ entry }: { entry: ProfileEntry }) {
       <Badge variant={entry.kind === 'stated' ? 'secondary' : 'outline'}>
         {entry.kind === 'stated' ? 'Stated' : 'Observed'}
       </Badge>
+      {entry.category !== undefined && (
+        <Badge variant="outline">{STATED_CATEGORY_LABELS[entry.category]}</Badge>
+      )}
       {entry.state === 'tentative' && <Badge variant="outline">Tentative</Badge>}
       {entry.state === 'stale' && <Badge variant="outline">Stale</Badge>}
     </div>
@@ -140,7 +178,7 @@ export function ProfileEntryRow({
           {!editing && <span className="text-ui break-words">{entry.text}</span>}
           {entry.dialLink !== undefined && !editing && (
             <span className="text-meta text-muted-foreground">
-              Teaching preference: {preferenceLabel(entry.dialLink)}
+              Sets {dialLinkLabel(entry.dialLink)}
             </span>
           )}
         </div>
@@ -205,5 +243,5 @@ export function ProfileEntryRow({
   )
 }
 
-export { PreferenceSelect }
+export { CategorySelect, DialLinkSelect }
 export type { ProfileEntryActions }

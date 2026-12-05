@@ -1,7 +1,19 @@
 import { LearnerProfile, ProfileEntry } from '@moko/agent-contract/learner-profile'
-import type { ProfileDialLink } from '@moko/agent-contract/learner-profile'
+import type { ProfileDialLink, ProfileStatedCategory } from '@moko/agent-contract/learner-profile'
 
-import { agentClient, sidecarError } from './agent-client'
+import { agentClient, readChecked, sidecarError } from './agent-client'
+
+interface StatedEntryDraft {
+  text: string
+  category: ProfileStatedCategory
+  dialLink?: ProfileDialLink
+}
+
+interface ProfileEntryPatch {
+  text?: string
+  category?: ProfileStatedCategory
+  dialLink?: ProfileDialLink | null
+}
 
 async function expectOk(
   request: Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>,
@@ -10,36 +22,23 @@ async function expectOk(
   if (!response.ok) throw await sidecarError(response)
 }
 
-async function getProfile(): Promise<LearnerProfile> {
-  const response = await agentClient.profile.$get()
-  if (!response.ok) throw await sidecarError(response)
-  return LearnerProfile.assert(await response.json())
+function getProfile(): Promise<LearnerProfile> {
+  return readChecked(agentClient.profile.$get(), LearnerProfile)
 }
 
-async function setProfilePaused(paused: boolean): Promise<LearnerProfile> {
-  const response = await agentClient.profile.$patch({ json: { paused } })
-  if (!response.ok) throw await sidecarError(response)
-  return LearnerProfile.assert(await response.json())
+function setProfilePaused(paused: boolean): Promise<LearnerProfile> {
+  return readChecked(agentClient.profile.$patch({ json: { paused } }), LearnerProfile)
 }
 
-async function addProfileEntry(text: string, dialLink?: ProfileDialLink): Promise<ProfileEntry> {
-  const response = await agentClient.profile.entries.$post({
-    json: { text, ...(dialLink !== undefined ? { dialLink } : {}) },
-  })
-  if (!response.ok) throw await sidecarError(response)
-  return ProfileEntry.assert(await response.json())
+function addProfileEntry(draft: StatedEntryDraft): Promise<ProfileEntry> {
+  return readChecked(agentClient.profile.entries.$post({ json: draft }), ProfileEntry)
 }
 
-async function updateProfileEntry(
-  entryId: string,
-  patch: { text?: string; dialLink?: ProfileDialLink | null },
-): Promise<ProfileEntry> {
-  const response = await agentClient.profile.entries[':entryId'].$patch({
-    param: { entryId },
-    json: patch,
-  })
-  if (!response.ok) throw await sidecarError(response)
-  return ProfileEntry.assert(await response.json())
+function updateProfileEntry(entryId: string, patch: ProfileEntryPatch): Promise<ProfileEntry> {
+  return readChecked(
+    agentClient.profile.entries[':entryId'].$patch({ param: { entryId }, json: patch }),
+    ProfileEntry,
+  )
 }
 
 async function deleteProfileEntry(entryId: string): Promise<void> {
@@ -68,3 +67,4 @@ export {
   unmergeProfileEntry,
   updateProfileEntry,
 }
+export type { ProfileEntryPatch, StatedEntryDraft }

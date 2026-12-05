@@ -1,32 +1,31 @@
 import type { TeachingNote } from '@moko/agent-contract'
-import { Button } from '@moko/ui/components/button'
 
-import { noteText } from '../../lib/teaching-policy'
+import { noteText } from '../../lib/teaching-text'
+import { TeachingCue } from './teaching-cue'
 
-function NotedCue({ note, onUndo }: { note: TeachingNote; onUndo?: (noteId: string) => void }) {
-  const handleUndo = (): void => onUndo?.(note.id)
+function NotedCue({ note, onUndo }: { note: TeachingNote; onUndo?: (noteId: string) => unknown }) {
   const disclose = note.kind !== 'override' && note.disclosure && !note.undone
   return (
-    <div
+    <TeachingCue
       role="status"
-      aria-label="Noted"
-      className="flex flex-wrap items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-meta text-muted-foreground"
+      label="Noted"
+      {...(note.undone || onUndo === undefined ? {} : { undo: () => onUndo(note.id) })}
+      {...(disclose
+        ? {
+            footer: (
+              <span>
+                Your Learner profile goes to your selected provider account with every turn. Review
+                or pause it in Settings › Teaching.
+              </span>
+            ),
+          }
+        : {})}
     >
-      <span>Noted · {noteText(note)}</span>
-      {note.undone ? (
-        <span>· Undone</span>
-      ) : onUndo === undefined ? undefined : (
-        <Button type="button" variant="ghost" size="xs" onClick={handleUndo}>
-          Undo
-        </Button>
-      )}
-      {disclose ? (
-        <span className="basis-full">
-          Your Learner profile goes to your selected provider account with every turn. Review or
-          pause it in Settings › Teaching.
-        </span>
-      ) : undefined}
-    </div>
+      <span>
+        Noted · {noteText(note)}
+        {note.undone ? ' · Undone' : ''}
+      </span>
+    </TeachingCue>
   )
 }
 

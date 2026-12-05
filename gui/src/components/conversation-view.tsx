@@ -112,8 +112,9 @@ interface ConversationViewProps {
   streaming: boolean
   accounts: ProviderAccount[]
   onOpenSource?: (source: CitedSource) => void
-  onUndoNote?: (noteId: string) => void
+  onUndoNote?: (noteId: string) => unknown
   onOpenPolicy?: () => void
+  onInspectAttempt?: (attemptId: string, ordinal: number) => void
 }
 
 function AssistantMeta({
@@ -126,7 +127,7 @@ function AssistantMeta({
   message: Extract<ChatMessage, { role: 'assistant' }>
   accounts: ProviderAccount[]
   onOpenSource?: (source: CitedSource) => void
-  onUndoNote?: (noteId: string) => void
+  onUndoNote?: (noteId: string) => unknown
   onOpenPolicy?: () => void
 }) {
   return (
@@ -171,6 +172,7 @@ function ConversationView({
   onOpenSource,
   onUndoNote,
   onOpenPolicy,
+  onInspectAttempt,
 }: ConversationViewProps) {
   const navigation = useAppNavigation()
   const markdownLinks = { navigate: navigation.path, openExternal }
@@ -202,7 +204,12 @@ function ConversationView({
             ) : (
               <div className="flex w-full flex-col gap-3 py-1">
                 {message.adaptations?.map((note) => (
-                  <AdaptationNoteView key={note.id} chatId={chatId} note={note} />
+                  <AdaptationNoteView
+                    key={note.id}
+                    chatId={chatId}
+                    note={note}
+                    {...(onInspectAttempt ? { onInspectAttempt } : {})}
+                  />
                 ))}
                 <Markdown text={message.text} linkCallbacks={markdownLinks} />
               </div>
