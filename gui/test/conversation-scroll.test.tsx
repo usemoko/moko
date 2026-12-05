@@ -13,6 +13,29 @@ const ITEM_HEIGHT = 100
 const VIEWPORT_HEIGHT = 500
 
 const scrollTops = new WeakMap<Element, number>()
+const layout = { extraHeight: 0 }
+const resizeCallbacks = new Set<() => void>()
+
+class StubResizeObserver {
+  callback: () => void
+  constructor(callback: () => void) {
+    this.callback = callback
+  }
+  observe(): void {
+    resizeCallbacks.add(this.callback)
+  }
+  unobserve(): void {}
+  disconnect(): void {
+    resizeCallbacks.delete(this.callback)
+  }
+}
+
+function grow(height: number): void {
+  layout.extraHeight += height
+  act(() => {
+    for (const callback of resizeCallbacks) callback()
+  })
+}
 const scrollTo = vi.fn(function (this: HTMLElement, options: ScrollToOptions) {
   scrollTops.set(this, options.top ?? 0)
 })
@@ -60,7 +83,7 @@ beforeAll(() => {
   Object.defineProperty(Element.prototype, 'scrollHeight', {
     configurable: true,
     get(this: Element) {
-      return itemsIn(this).length * ITEM_HEIGHT
+      return itemsIn(this).length * ITEM_HEIGHT + layout.extraHeight
     },
   })
   Object.defineProperty(Element.prototype, 'clientHeight', {
@@ -87,6 +110,9 @@ afterAll(() => {
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
+  layout.extraHeight = 0
+  resizeCallbacks.clear()
   scrollTo.mockClear()
 })
 
@@ -187,5 +213,61 @@ describe('ConversationView scrolling', () => {
     expect(document.documentElement.style.getPropertyValue('--conversation-gutter')).toBe('')
     offsetWidth.mockRestore()
     clientWidth.mockRestore()
+  })
+
+  it('keeps an opened chat at its latest message while its content finishes laying out', () => {
+    vi.stubGlobal('ResizeObserver', StubResizeObserver)
+    render(conversation(history(5)))
+
+    grow(400)
+
+    expect(viewport().scrollTop).toBe(900)
+  })
+
+  it('stops following layout growth once the learner scrolls', () => {
+    vi.stubGlobal('ResizeObserver', StubResizeObserver)
+    render(conversation(history(5)))
+
+    fireEvent.wheel(viewport())
+    grow(400)
+
+    expect(viewport().scrollTop).toBe(500)
+  })
+
+  it('stops following layout growth once the learner types', () => {
+    vi.stubGlobal('ResizeObserver', StubResizeObserver)
+    render(conversation(history(5)))
+
+    fireEvent.keyDown(document.body, { key: 'a' })
+    grow(400)
+
+    expect(viewport().scrollTop).toBe(500)
+  })
+
+  it('keeps a sent message in place when its reply finishes', async () => {
+    const messages = [
+      ...history(5),
+      { role: 'user', text: 'Next question', createdAt: 99 } as const,
+    ]
+    const { rerender } = render(conversation(history(5)))
+    rerender(conversation(messages, true))
+    await waitFor(() => expect(viewport().scrollTop).toBe(10 * ITEM_HEIGHT))
+
+    rerender(
+      conversation([
+        ...messages,
+        {
+          role: 'assistant',
+          text: 'Next answer',
+          createdAt: 100,
+          provider: 'openai',
+          account: 'account',
+          model: 'model',
+        },
+      ]),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(viewport().scrollTop).toBe(10 * ITEM_HEIGHT)
   })
 })

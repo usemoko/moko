@@ -10,11 +10,13 @@ import {
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
+  useMessageScroller,
 } from '@moko/ui/components/message-scroller'
 import { Popover, PopoverContent, PopoverTrigger } from '@moko/ui/components/popover'
 import { Spinner } from '@moko/ui/components/spinner'
 import { ArrowDown, Info } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { RefObject } from 'react'
 
 import type { ActiveModelSelection, ProviderAccount } from '../lib/agent-auth'
 import { accountLabel, PROVIDER_LABELS } from '../lib/agent-auth'
@@ -215,6 +217,44 @@ function useScrollbarGutter(chatId: string | undefined) {
   return viewportRef
 }
 
+const releaseIntents = ['wheel', 'touchmove', 'pointerdown'] as const
+
+function OpenAtEnd({
+  viewportRef,
+  sent,
+}: {
+  viewportRef: RefObject<HTMLDivElement | null>
+  sent: boolean
+}) {
+  const { scrollToEnd } = useMessageScroller()
+  const [released, setReleased] = useState(false)
+
+  useEffect(() => {
+    const viewport = viewportRef.current
+    const content = viewport?.firstElementChild
+    if (released || sent || !viewport || !content || typeof ResizeObserver === 'undefined') {
+      return
+    }
+    const release = (): void => setReleased(true)
+    const observer = new ResizeObserver(() => scrollToEnd({ behavior: 'auto' }))
+    observer.observe(viewport)
+    observer.observe(content)
+    for (const intent of releaseIntents) {
+      viewport.addEventListener(intent, release, { passive: true })
+    }
+    document.addEventListener('keydown', release)
+    return () => {
+      observer.disconnect()
+      for (const intent of releaseIntents) {
+        viewport.removeEventListener(intent, release)
+      }
+      document.removeEventListener('keydown', release)
+    }
+  }, [released, sent, scrollToEnd, viewportRef])
+
+  return null
+}
+
 function ConversationView({
   chatId,
   messages,
@@ -231,6 +271,10 @@ function ConversationView({
   const markdownLinks = { navigate: navigation.path, openExternal }
   const wasStreaming = useRef(false)
   const viewportRef = useScrollbarGutter(chatId)
+  const [opened, setOpened] = useState({ chatId, count: messages.length })
+  if (opened.chatId !== chatId) {
+    setOpened({ chatId, count: messages.length })
+  }
   const [streamAnnouncement, setStreamAnnouncement] = useState('')
 
   useEffect(() => {
@@ -241,6 +285,7 @@ function ConversationView({
 
   return (
     <MessageScrollerProvider key={chatId} scrollPreviousItemPeek={0}>
+      <OpenAtEnd viewportRef={viewportRef} sent={streaming || messages.length !== opened.count} />
       <MessageScroller>
         <span aria-live="polite" className="sr-only">
           {streamAnnouncement}
@@ -255,7 +300,7 @@ function ConversationView({
               <MessageScrollerItem
                 key={index}
                 messageId={String(index)}
-                scrollAnchor={message.role === 'user'}
+                scrollAnchor={message.role === 'user' && index >= opened.count}
               >
                 <Message
                   align={message.role === 'user' ? 'end' : 'start'}
