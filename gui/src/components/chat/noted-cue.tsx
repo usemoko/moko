@@ -80,15 +80,21 @@ function NotedCue({
   chatId,
   note,
   onUndo,
+  onChosen,
 }: {
   chatId?: string
   note: TeachingNote
   onUndo?: (noteId: string) => unknown
+  onChosen?: () => unknown
 }) {
   const [chosen, setChosen] = useState<TeachingNote | undefined>(undefined)
   const current = note.kind === 'pending' && chosen !== undefined ? chosen : note
   if (current.kind === 'pending') {
-    return <PendingNoteCue chatId={chatId} note={current} onChosen={setChosen} />
+    const handleChosen = (next: TeachingNote): void => {
+      setChosen(next)
+      onChosen?.()
+    }
+    return <PendingNoteCue chatId={chatId} note={current} onChosen={handleChosen} />
   }
   const disclose = current.kind !== 'override' && current.disclosure && !current.undone
   return (

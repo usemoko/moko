@@ -124,6 +124,10 @@ function ChatScreen() {
     state.setSelected(await getChat(chatId))
     setPolicyKey((key) => key + 1)
   }
+  const handleNoteChosen = async (): Promise<void> => {
+    state.setSelected(await getChat(chatId))
+    setPolicyKey((key) => key + 1)
+  }
 
   return (
     <>
@@ -137,6 +141,7 @@ function ChatScreen() {
           accounts={session.auth.accounts}
           onOpenSource={handleOpenSource}
           onUndoNote={handleUndoNote}
+          onNoteChosen={handleNoteChosen}
           onOpenPolicy={handleOpenPolicy}
           onInspectAttempt={handleInspectAttempt}
         />

@@ -122,6 +122,7 @@ interface ConversationViewProps {
   accounts: ProviderAccount[]
   onOpenSource?: (source: CitedSource) => void
   onUndoNote?: (noteId: string) => unknown
+  onNoteChosen?: () => unknown
   onOpenPolicy?: () => void
   onInspectAttempt?: (attemptId: string, ordinal: number) => void
 }
@@ -132,6 +133,7 @@ function AssistantMeta({
   accounts,
   onOpenSource,
   onUndoNote,
+  onNoteChosen,
   onOpenPolicy,
 }: {
   chatId?: string
@@ -139,6 +141,7 @@ function AssistantMeta({
   accounts: ProviderAccount[]
   onOpenSource?: (source: CitedSource) => void
   onUndoNote?: (noteId: string) => unknown
+  onNoteChosen?: () => unknown
   onOpenPolicy?: () => void
 }) {
   return (
@@ -152,6 +155,7 @@ function AssistantMeta({
           chatId={chatId}
           note={note}
           {...(onUndoNote ? { onUndo: onUndoNote } : {})}
+          {...(onNoteChosen ? { onChosen: onNoteChosen } : {})}
         />
       ))}
       {message.grounding ? (
@@ -219,6 +223,7 @@ function ConversationView({
   accounts,
   onOpenSource,
   onUndoNote,
+  onNoteChosen,
   onOpenPolicy,
   onInspectAttempt,
 }: ConversationViewProps) {
@@ -282,6 +287,7 @@ function ConversationView({
                           accounts={accounts}
                           onOpenSource={onOpenSource}
                           onUndoNote={onUndoNote}
+                          onNoteChosen={onNoteChosen}
                           onOpenPolicy={onOpenPolicy}
                         />
                       </div>

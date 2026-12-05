@@ -209,6 +209,7 @@ describe('Noted cue asking where a lasting request applies (#149)', () => {
       }),
     )
     const onUndoNote = vi.fn()
+    const onNoteChosen = vi.fn()
     render(
       <ConversationView
         chatId={CHAT_ID}
@@ -217,6 +218,7 @@ describe('Noted cue asking where a lasting request applies (#149)', () => {
         streaming={false}
         accounts={[]}
         onUndoNote={onUndoNote}
+        onNoteChosen={onNoteChosen}
       />,
     )
 
@@ -236,6 +238,7 @@ describe('Noted cue asking where a lasting request applies (#149)', () => {
       { method: 'POST', path: `/chats/${CHAT_ID}/notes/${NOTE_ID}/scope`, body: { scope: 'chat' } },
     ])
     expect(screen.queryByRole('button', { name: 'All chats' })).toBeNull()
+    expect(onNoteChosen).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
     expect(onUndoNote).toHaveBeenCalledWith(NOTE_ID)
   })
@@ -285,6 +288,7 @@ describe('Noted cue asking where a lasting request applies (#149)', () => {
       'fetch',
       vi.fn(async () => Response.json({ error: 'sidecar offline' }, { status: 400 })),
     )
+    const onNoteChosen = vi.fn()
     render(
       <ConversationView
         chatId={CHAT_ID}
@@ -292,6 +296,7 @@ describe('Noted cue asking where a lasting request applies (#149)', () => {
         streamText={undefined}
         streaming={false}
         accounts={[]}
+        onNoteChosen={onNoteChosen}
       />,
     )
 
@@ -303,5 +308,6 @@ describe('Noted cue asking where a lasting request applies (#149)', () => {
       ),
     )
     expect(screen.getByRole('button', { name: 'This chat' })).toBeTruthy()
+    expect(onNoteChosen).not.toHaveBeenCalled()
   })
 })
