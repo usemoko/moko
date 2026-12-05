@@ -1,5 +1,5 @@
 import { TeachingNote } from '@moko/agent-contract'
-import type { TeachingDialId, TeachingDialLevel } from '@moko/agent-contract'
+import type { NoteScopeChoice, TeachingDialId, TeachingDialLevel } from '@moko/agent-contract'
 import { TagChangeResult, TeachingPolicyView } from '@moko/agent-contract/teaching-policy'
 
 import { agentClient, readChecked } from './agent-client'
@@ -95,7 +95,22 @@ function undoTeachingNote(chatId: string, noteId: string): Promise<TeachingNote>
   )
 }
 
+function chooseTeachingNoteScope(
+  chatId: string,
+  noteId: string,
+  scope: NoteScopeChoice,
+): Promise<TeachingNote> {
+  return readChecked(
+    agentClient.chats[':chatId'].notes[':noteId'].scope.$post({
+      param: { chatId, noteId },
+      json: { scope },
+    }),
+    TeachingNote,
+  )
+}
+
 export {
+  chooseTeachingNoteScope,
   getTeachingPolicy,
   mergePolicyTags,
   removePolicyOverride,

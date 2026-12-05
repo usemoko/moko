@@ -142,6 +142,7 @@ const PROFILE_NOTE_LEADS = {
 } as const
 
 function noteText(note: TeachingNote): string {
+  if (note.kind === 'pending') return note.text
   if (note.kind !== 'override') return `${PROFILE_NOTE_LEADS[note.kind]}: ${note.text}`
   const where = note.tag === undefined ? '' : ` for ${note.tag}`
   const scope = note.scope === 'project' ? 'this Project' : 'this chat'

@@ -118,12 +118,14 @@ interface ConversationViewProps {
 }
 
 function AssistantMeta({
+  chatId,
   message,
   accounts,
   onOpenSource,
   onUndoNote,
   onOpenPolicy,
 }: {
+  chatId?: string
   message: Extract<ChatMessage, { role: 'assistant' }>
   accounts: ProviderAccount[]
   onOpenSource?: (source: CitedSource) => void
@@ -136,7 +138,12 @@ function AssistantMeta({
         <GeneratedPolicyCue {...(onOpenPolicy ? { onOpenPolicy } : {})} />
       )}
       {message.notes?.map((note) => (
-        <NotedCue key={note.id} note={note} {...(onUndoNote ? { onUndo: onUndoNote } : {})} />
+        <NotedCue
+          key={note.id}
+          chatId={chatId}
+          note={note}
+          {...(onUndoNote ? { onUndo: onUndoNote } : {})}
+        />
       ))}
       {message.grounding ? (
         <GroundingFooter grounding={message.grounding} onOpenSource={onOpenSource} />
@@ -217,6 +224,7 @@ function ConversationView({
             {message.role === 'assistant' ? (
               <div className="max-w-full pt-1">
                 <AssistantMeta
+                  chatId={chatId}
                   message={message}
                   accounts={accounts}
                   onOpenSource={onOpenSource}
