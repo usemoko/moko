@@ -55,6 +55,7 @@ const ATTEMPT_INSPECT = {
 function installInspectFetch(options: {
   byChat: Map<string, FocusPayload>
   onInspect?: (attemptId: string) => void
+  attempt?: unknown
 }) {
   const base = installFocusFetch({ byChat: options.byChat })
   const prior = base.fetchMock.getMockImplementation()
@@ -69,7 +70,7 @@ function installInspectFetch(options: {
     if (match?.groups?.attemptId) {
       options.onInspect?.(match.groups.attemptId)
       if (match.groups.attemptId === ATTEMPT_ID) {
-        return jsonResponse({ attempt: ATTEMPT_INSPECT })
+        return jsonResponse({ attempt: options.attempt ?? ATTEMPT_INSPECT })
       }
       return jsonResponse({ error: 'unknown attempt' }, 404)
     }
@@ -100,6 +101,55 @@ describe('FocusRecap inspect in place', () => {
     expect(within(panel).getByText(/Solid independent use of the power rule/u)).toBeTruthy()
     expect(within(panel).getByText(/one term needed the chain rule/u)).toBeTruthy()
     expect(inspected).toEqual([ATTEMPT_ID])
+  })
+
+  it('shows the Attempt outcome and misconception note beside the Correction that amends them', async () => {
+    const byChat = new Map([[CHAT_A, baseRecap(CHAT_A)]])
+    installInspectFetch({
+      byChat,
+      attempt: {
+        ...ATTEMPT_INSPECT,
+        feedback: {
+          ...ATTEMPT_INSPECT.feedback,
+          outcome: 'partial',
+          misconception: 'Treats the chain rule as optional.',
+        },
+        corrections: [{ ...ATTEMPT_INSPECT.corrections[0]!, outcome: 'solved' }],
+      },
+    })
+    renderWithPanel(<FocusRecap chatId={CHAT_A} />)
+    const root = await screen.findByTestId('focus-recap')
+    await waitFor(() => {
+      expect(within(root).getByText(/You differentiated a polynomial independently/u)).toBeTruthy()
+    })
+    expandClaim()
+    fireEvent.click(within(root).getByRole('button', { name: 'Inspect attempt 1' }))
+    const panel = await screen.findByTestId('focus-attempt-inspect')
+
+    const feedback = within(panel).getByRole('group', { name: 'Feedback' })
+    expect(within(feedback).getByText('Outcome: Partial')).toBeTruthy()
+    expect(
+      within(feedback).getByText(/Misconception: Treats the chain rule as optional/u),
+    ).toBeTruthy()
+    const corrections = within(panel).getByRole('group', { name: 'Corrections' })
+    expect(within(corrections).getByText(/one term needed the chain rule/u)).toBeTruthy()
+    expect(within(corrections).getByText('Outcome amended: Solved')).toBeTruthy()
+  })
+
+  it('shows no outcome for attempts recorded before outcomes existed', async () => {
+    const byChat = new Map([[CHAT_A, baseRecap(CHAT_A)]])
+    installInspectFetch({ byChat })
+    renderWithPanel(<FocusRecap chatId={CHAT_A} />)
+    const root = await screen.findByTestId('focus-recap')
+    await waitFor(() => {
+      expect(within(root).getByText(/You differentiated a polynomial independently/u)).toBeTruthy()
+    })
+    expandClaim()
+    fireEvent.click(within(root).getByRole('button', { name: 'Inspect attempt 1' }))
+    const panel = await screen.findByTestId('focus-attempt-inspect')
+    expect(within(panel).getByText(/Solid independent use of the power rule/u)).toBeTruthy()
+    expect(within(panel).queryByText(/Outcome/u)).toBeNull()
+    expect(within(panel).queryByText(/Misconception/u)).toBeNull()
   })
 })
 

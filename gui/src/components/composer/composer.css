@@ -2,8 +2,6 @@
   position: relative;
   width: 100%;
   min-width: 0;
-  max-width: var(--measure);
-  margin-inline: auto;
 }
 
 :is(.dock-composer, [data-composer-model-menu]) button[data-slot] {

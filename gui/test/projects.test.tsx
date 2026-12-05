@@ -423,7 +423,7 @@ describe('Projects sidebar and dialog', () => {
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByRole('heading', { name: 'Create Project' })).toBeTruthy()
 
-    fireEvent.change(within(dialog).getByLabelText('Learning goal'), {
+    fireEvent.change(within(dialog).getByLabelText('Learning goal (required)'), {
       target: { value: 'Explain sequential scans in Postgres' },
     })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Draft a plan' }))
@@ -432,11 +432,11 @@ describe('Projects sidebar and dialog', () => {
       expect(
         stub.posts.some((entry) => entry.method === 'POST' && entry.path === '/projects/draft'),
       ).toBe(true)
-      expect(within(dialog).getByLabelText('Project name')).toBeTruthy()
+      expect(within(dialog).getByLabelText('Project name (optional)')).toBeTruthy()
     })
 
-    const name = within(dialog).getByLabelText('Project name') as HTMLInputElement
-    const goal = within(dialog).getByLabelText('Learning goal') as HTMLTextAreaElement
+    const name = within(dialog).getByLabelText('Project name (optional)') as HTMLInputElement
+    const goal = within(dialog).getByLabelText('Learning goal (required)') as HTMLTextAreaElement
     const path = within(dialog).getByLabelText(/Suggested path/) as HTMLTextAreaElement
     expect(name.value.length).toBeGreaterThan(0)
     expect(goal.value).toContain('Explain sequential scans')
@@ -482,7 +482,7 @@ describe('Projects sidebar and dialog', () => {
       .value
     const nextBefore = (within(dialog).getByLabelText(/Suggested next step/) as HTMLTextAreaElement)
       .value
-    fireEvent.change(within(dialog).getByLabelText('Learning goal'), {
+    fireEvent.change(within(dialog).getByLabelText('Learning goal (required)'), {
       target: { value: 'Choose a mitigation that preserves read-your-writes' },
     })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Suggest path update' }))

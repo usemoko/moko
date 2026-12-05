@@ -289,7 +289,7 @@ describe('teaching system prompt and tools (#86)', () => {
     expect(system.toLowerCase()).toMatch(/skip|quiz|question|check/)
 
     const names = learningTools(first!)
-    expect(names).toEqual(['ask_check_question', 'correct_feedback'])
+    expect(names).toEqual(['ask_check_question', 'correct_feedback', 'record_teaching_note'])
     expectNoDesktopTools(names)
   })
 
@@ -388,7 +388,11 @@ describe('standalone practice (#87)', () => {
     expect(bad.names).not.toContain('delta')
     for (const request of api.messages) {
       expect(bodyHas(request, SOLUTION)).toBe(false)
-      expect(learningTools(request)).toEqual(['ask_check_question', 'correct_feedback'])
+      expect(learningTools(request)).toEqual([
+        'ask_check_question',
+        'correct_feedback',
+        'record_teaching_note',
+      ])
     }
 
     vi.unstubAllGlobals()
@@ -441,7 +445,7 @@ describe('standalone practice (#87)', () => {
     await drainStream(whileActive.events)
     const activeOutbound = api.messages.at(-1)!
     expect(learningTools(activeOutbound).sort()).toEqual(
-      ['mark_solution_seen', 'offer_hint', 'record_clarification'].sort(),
+      ['mark_solution_seen', 'offer_hint', 'record_clarification', 'record_teaching_note'].sort(),
     )
     expect(bodyHas(activeOutbound, STATEMENT)).toBe(true)
     expect(bodyHas(activeOutbound, SOLUTION)).toBe(false)
@@ -454,7 +458,11 @@ describe('standalone practice (#87)', () => {
     expectSseOk(afterLeave.response)
     await drainStream(afterLeave.events)
     const leaveOutbound = api.messages.at(-1)!
-    expect(learningTools(leaveOutbound)).toEqual(['ask_check_question', 'correct_feedback'])
+    expect(learningTools(leaveOutbound)).toEqual([
+      'ask_check_question',
+      'correct_feedback',
+      'record_teaching_note',
+    ])
     expect(bodyHas(leaveOutbound, STATEMENT)).toBe(true)
     expect(bodyHas(leaveOutbound, 'my partial reasoning')).toBe(true)
     expect(bodyHas(leaveOutbound, SOLUTION)).toBe(false)
@@ -1003,7 +1011,7 @@ describe('help during practice (#88)', () => {
     expect(bodyHas(helpOutbound, STATEMENT)).toBe(true)
     expect(bodyHas(helpOutbound, SOLUTION)).toBe(false)
     expect(learningTools(helpOutbound).sort()).toEqual(
-      ['mark_solution_seen', 'offer_hint', 'record_clarification'].sort(),
+      ['mark_solution_seen', 'offer_hint', 'record_clarification', 'record_teaching_note'].sort(),
     )
   })
 

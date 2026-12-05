@@ -9,12 +9,14 @@ import { Ellipsis } from 'lucide-react'
 
 interface ProjectHeaderActionsProps {
   onSources: () => void
+  onPolicy: () => void
   onEditGoal: () => void
   onDelete: () => void
 }
 
 export function ProjectHeaderActions({
   onSources,
+  onPolicy,
   onEditGoal,
   onDelete,
 }: ProjectHeaderActionsProps) {
@@ -22,6 +24,9 @@ export function ProjectHeaderActions({
     <div className="flex items-center gap-1">
       <Button type="button" variant="ghost" size="sm" onClick={onSources}>
         Sources
+      </Button>
+      <Button type="button" variant="ghost" size="sm" onClick={onPolicy}>
+        Teaching policy
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger

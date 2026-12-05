@@ -52,7 +52,7 @@ describe('ProjectDialog include choice', () => {
       />,
     )
 
-    fireEvent.change(screen.getByLabelText('Learning goal'), {
+    fireEvent.change(screen.getByLabelText('Learning goal (required)'), {
       target: { value: 'Diagnose stale reads' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Draft a plan' }))
@@ -90,7 +90,7 @@ describe('ProjectDialog include choice', () => {
       />,
     )
 
-    fireEvent.change(screen.getByLabelText('Learning goal'), {
+    fireEvent.change(screen.getByLabelText('Learning goal (required)'), {
       target: { value: 'Diagnose stale reads' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Draft a plan' }))
@@ -114,7 +114,7 @@ describe('ProjectDialog include choice', () => {
 
     render(<ProjectDialog onClose={() => undefined} onDraft={onDraft} onSave={onSave} />)
 
-    fireEvent.change(screen.getByLabelText('Learning goal'), {
+    fireEvent.change(screen.getByLabelText('Learning goal (required)'), {
       target: { value: 'Diagnose stale reads' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Draft a plan' }))
@@ -309,7 +309,7 @@ describe('Chat Start Project include at fetch boundary', () => {
     await startProjectFromChat()
 
     const dialog = await screen.findByRole('dialog')
-    fireEvent.change(within(dialog).getByLabelText('Learning goal'), {
+    fireEvent.change(within(dialog).getByLabelText('Learning goal (required)'), {
       target: { value: 'Diagnose stale reads' },
     })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Draft a plan' }))

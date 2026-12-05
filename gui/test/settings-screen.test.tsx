@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { setAgentAuthState } from '../src/lib/agent-auth/state'
@@ -20,6 +20,13 @@ function stubFetch(): void {
           messages: [],
         },
         '/projects': { projects: [] },
+        '/teaching/constitution': {
+          version: 'constitution-v1',
+          principles: [
+            { text: 'Moko never claims you have mastered something.', waivable: false },
+            { text: 'Moko asks you to recall before it explains.', waivable: true },
+          ],
+        },
       }
       const body = bodies[path] ?? { providers: [] }
       return new Response(JSON.stringify(body), {
@@ -69,6 +76,16 @@ describe('Settings screen', () => {
     expect(await screen.findByText('Command palette')).toBeTruthy()
     expect(screen.getByText('Shift+Enter')).toBeTruthy()
     expect(screen.getByText('Stop reply / close panel / exit practice')).toBeTruthy()
+  })
+
+  it('shows how Moko always teaches and marks the principles you can waive', async () => {
+    renderApp('/settings')
+    fireEvent.click(await screen.findByRole('tab', { name: 'Teaching' }))
+    expect(await screen.findByRole('heading', { name: 'How Moko always teaches' })).toBeTruthy()
+    const fixed = (await screen.findByText(/never claims you have mastered/)).closest('li')!
+    expect(within(fixed).queryByText('You can waive this')).toBeNull()
+    const waivable = screen.getByText(/recall before it explains/).closest('li')!
+    expect(within(waivable).getByText('You can waive this')).toBeTruthy()
   })
 
   it('links the chat footer reconnect prompt to settings', async () => {

@@ -40,6 +40,13 @@ async function readJson<T>(request: Promise<SidecarResponse<T>>): Promise<T> {
   return response.json()
 }
 
+async function readChecked<T>(
+  request: Promise<SidecarResponse<unknown>>,
+  schema: { assert: (data: unknown) => T },
+): Promise<T> {
+  return schema.assert(await readJson(request))
+}
+
 async function ensureOk<T>(request: Promise<ClientResponse<T>>): Promise<ClientResponse<T>> {
   const response = await request
   if (!response.ok) {
@@ -48,4 +55,4 @@ async function ensureOk<T>(request: Promise<ClientResponse<T>>): Promise<ClientR
   return response
 }
 
-export { agentClient, ensureOk, readJson, sidecarError }
+export { agentClient, ensureOk, readChecked, readJson, sidecarError }

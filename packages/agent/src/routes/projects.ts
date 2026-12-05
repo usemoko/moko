@@ -14,6 +14,7 @@ import {
 import type { LearningStore } from '@moko/learning'
 import { type } from 'arktype'
 
+import type { PolicyGenerator } from '../policy-generation.js'
 import type { AgentSession } from '../session.js'
 import { modelsForCredential } from '../session/turn.js'
 import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from './shared.js'
@@ -104,7 +105,11 @@ async function runDraftTurn(
   return { ok: true, plan }
 }
 
-function createProjectHandlers(session: AgentSession, learning: LearningStore) {
+function createProjectHandlers(
+  session: AgentSession,
+  learning: LearningStore,
+  generator?: PolicyGenerator,
+) {
   return {
     list: factory.createHandlers((c) => {
       const payload = checked(ProjectListResponse, { projects: learning.listProjects() })
@@ -173,9 +178,13 @@ function createProjectHandlers(session: AgentSession, learning: LearningStore) {
       (c) => {
         const { projectId } = c.req.valid('param')
         const plan = c.req.valid('json')
+        const before = learning.readProject(projectId)
         const updated = learning.updateProject(projectId, plan)
         if (updated === undefined) {
           return c.json({ error: `unknown project: ${projectId}` }, 404)
+        }
+        if (before !== undefined && before.goal !== updated.goal) {
+          generator?.afterGoalEdit(projectId)
         }
         return c.json(checked(Project, updated))
       },
