@@ -62,4 +62,12 @@ function undoNoteHandlers<S extends Type>(
   })
 }
 
-export { checked, factory, failOnInvalid, noContent, normalizeJsonBody, undoNoteHandlers }
+export {
+  ChatNoteParams,
+  checked,
+  factory,
+  failOnInvalid,
+  noContent,
+  normalizeJsonBody,
+  undoNoteHandlers,
+}

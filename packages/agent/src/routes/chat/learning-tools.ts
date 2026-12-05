@@ -449,7 +449,7 @@ function teachingNoteTool(state: LearningRunState): AgentTool {
   return {
     name: TEACHING_NOTE_TOOL,
     label: 'Record teaching note',
-    description: `At most one per turn; still reply to the learner in text. The learner sees a "Noted" cue with undo; invalid notes are dropped. kind "override": only when the learner explicitly asks for a lasting change to how you teach in this Project or chat ("from now on…", "always…", "in this Project…"); quote the learner's own words exactly in quote; never for a one-off request about this turn. Dials and levels: ${dialCatalog()}. ${PROFILE_NOTE_GUIDANCE}`,
+    description: `At most one per turn; still reply to the learner in text. The learner sees a "Noted" cue with undo; invalid notes are dropped. kind "override": only when the learner explicitly asks for a lasting change to how you teach ("from now on…", "always…", "in this Project…", "in every chat…"); never for a one-off request about this turn. Quote the learner's own words exactly in quote, including any words that say where it applies, and give text: one short paraphrase of the request (at most 90 characters). Set dial and level when a Teaching dial level matches the request; otherwise leave both out. Where it applies follows the learner's words: "in this Project/chat" sets a Learner override here (needs a dial), "in every chat"/"across all chats"/"everywhere" adds a Stated preference to the Learner profile, and with no place named the learner is asked to choose before anything is saved. Dials and levels: ${dialCatalog()}. ${PROFILE_NOTE_GUIDANCE}`,
     parameters: {
       ...looseObject,
       properties: {
@@ -479,7 +479,12 @@ function teachingNoteTool(state: LearningRunState): AgentTool {
       const level = nonBlank(readParam(params, 'level'))
       const quote = nonBlank(readParam(params, 'quote'))
       const tag = nonBlank(readParam(params, 'tag'))
-      if (kind !== 'override' || dial === undefined || level === undefined || quote === undefined) {
+      const text = nonBlank(readParam(params, 'text'))
+      if (
+        kind !== 'override' ||
+        quote === undefined ||
+        (dial === undefined) !== (level === undefined)
+      ) {
         return textResult(ERR_MALFORMED, { isError: true })
       }
       state.effects.push({
@@ -487,10 +492,10 @@ function teachingNoteTool(state: LearningRunState): AgentTool {
         note: {
           kind: 'override',
           id: randomUUID(),
-          dial,
-          level,
           quote,
+          ...(dial !== undefined && level !== undefined ? { dial, level } : {}),
           ...(tag !== undefined ? { tag } : {}),
+          ...(text !== undefined ? { text } : {}),
         },
       })
       return textResult('Noted.')

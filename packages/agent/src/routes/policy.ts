@@ -1,5 +1,11 @@
 import { arktypeValidator } from '@hono/arktype-validator'
-import { ChatIdParams, ProjectIdParams, TeachingDialId, TeachingNote } from '@moko/agent-contract'
+import {
+  ChatIdParams,
+  NoteScopeBody,
+  ProjectIdParams,
+  TeachingDialId,
+  TeachingNote,
+} from '@moko/agent-contract'
 import {
   PolicyOverrideBody,
   PolicyOverrideQuery,
@@ -11,7 +17,14 @@ import {
 import type { LearningStore, PolicyScope } from '@moko/learning'
 import type { Context } from 'hono'
 
-import { checked, factory, failOnInvalid, normalizeJsonBody, undoNoteHandlers } from './shared.js'
+import {
+  ChatNoteParams,
+  checked,
+  factory,
+  failOnInvalid,
+  normalizeJsonBody,
+  undoNoteHandlers,
+} from './shared.js'
 
 const ChatDialParams = ChatIdParams.merge({ dial: TeachingDialId })
 const ProjectDialParams = ProjectIdParams.merge({ dial: TeachingDialId })
@@ -110,6 +123,17 @@ function createPolicyHandlers(learning: LearningStore) {
     chat: handlersFor(ChatIdParams, ChatDialParams, chatScope),
     project: handlersFor(ProjectIdParams, ProjectDialParams, projectScope),
     undoNote: undoNoteHandlers(TeachingNote, 'note', learning.notes.undo),
+    chooseNoteScope: factory.createHandlers(
+      arktypeValidator('param', ChatNoteParams, failOnInvalid),
+      normalizeJsonBody,
+      arktypeValidator('json', NoteScopeBody, failOnInvalid),
+      (c) => {
+        const { chatId, noteId } = c.req.valid('param')
+        const result = learning.notes.chooseScope(chatId, noteId, c.req.valid('json').scope)
+        if (!result.ok) return c.json({ error: result.error }, result.status)
+        return c.json(checked(TeachingNote, result.note), 200)
+      },
+    ),
   }
 }
 

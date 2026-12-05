@@ -68,6 +68,18 @@ function undoNote(
   return jsonRequest(app, `/chats/${chatId}/notes/${noteId}/undo`, { method: 'POST' })
 }
 
+function chooseNoteScope(
+  app: AgentApp,
+  chatId: string,
+  noteId: string,
+  scope: string,
+): Promise<JsonResult<Record<string, unknown>>> {
+  return jsonRequest(app, `/chats/${chatId}/notes/${noteId}/scope`, {
+    method: 'POST',
+    body: { scope },
+  })
+}
+
 function effectiveLevels(view: TeachingPolicyView): Record<string, string> {
   return Object.fromEntries(view.dials.map(({ dial, level }) => [dial, level]))
 }
@@ -154,6 +166,7 @@ async function turnFrames(app: AgentApp, body: Record<string, unknown>): Promise
 }
 
 export {
+  chooseNoteScope,
   effectiveLevels,
   textThenTools,
   turnFrames,

@@ -99,6 +99,7 @@ function createApp(services: AgentServices, transportToken?: string) {
     .post('/chats/:chatId/policy/tags/rename', ...handlers.policy.chat.renameTag)
     .post('/chats/:chatId/policy/tags/merge', ...handlers.policy.chat.mergeTags)
     .post('/chats/:chatId/notes/:noteId/undo', ...handlers.policy.undoNote)
+    .post('/chats/:chatId/notes/:noteId/scope', ...handlers.policy.chooseNoteScope)
     .get('/projects/:projectId/policy', ...handlers.policy.project.read)
     .put('/projects/:projectId/policy/overrides', ...handlers.policy.project.setOverride)
     .delete(

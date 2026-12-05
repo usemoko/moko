@@ -22,7 +22,9 @@ import {
   textThenTools,
   turnFrames,
   undoNote,
+  chooseNoteScope,
 } from './teaching/policy'
+import { readProfile } from './teaching/profile'
 
 const cleanups: (() => Promise<void>)[] = []
 
@@ -358,7 +360,7 @@ function toolNames(request: { body: Record<string, unknown> }): string[] {
 }
 
 describe('sticky chat override via the teaching note (#136)', () => {
-  it('records a "from now on" request as an override with a Noted frame and undo', async () => {
+  it('records an "in this chat" request as an override with a Noted frame and undo', async () => {
     const api = mockAnthropicApi({
       messages: (_request, index) =>
         sseResponse(
@@ -370,7 +372,8 @@ describe('sticky chat override via the teaching note (#136)', () => {
                     kind: 'override',
                     dial: 'questioning',
                     level: 'medium',
-                    quote: 'from now on, quiz me before you explain',
+                    text: 'Quiz me before explaining',
+                    quote: 'in this chat, quiz me before you explain',
                   },
                 },
               ])
@@ -382,7 +385,7 @@ describe('sticky chat override via the teaching note (#136)', () => {
 
     const frames = await turnFrames(app, {
       chatId: chat.id,
-      text: 'From now on, quiz me before you explain anything.',
+      text: 'In this chat, quiz me before you explain anything.',
     })
 
     expect(toolNames(api.messages[0]!)).toContain(NOTE)
@@ -431,7 +434,8 @@ describe('sticky chat override via the teaching note (#136)', () => {
                 kind: 'override',
                 dial: 'depth',
                 level: 'stepwise',
-                quote: 'always go step by step',
+                text: 'Go step by step',
+                quote: 'in this chat always go step by step',
               },
             },
           ]),
@@ -443,7 +447,7 @@ describe('sticky chat override via the teaching note (#136)', () => {
 
     const frames = await turnFrames(app, {
       chatId: chat.id,
-      text: 'Please always go step by step.',
+      text: 'Please, in this chat always go step by step.',
     })
     const noted = frames.find(({ event }) => event === 'noted')!.data
     await undoNote(app, chat.id, String(noted.id))
@@ -470,6 +474,7 @@ describe('sticky chat override via the teaching note (#136)', () => {
                 kind: 'override',
                 dial: 'questioning',
                 level: 'none',
+                text: 'Skip check questions',
                 quote: replies[index]!.quote,
               },
             },
@@ -502,7 +507,8 @@ describe('sticky chat override via the teaching note (#136)', () => {
                 kind: 'override',
                 dial: 'depth',
                 level: 'stepwise',
-                quote: 'from now on go step by step',
+                text: 'Go step by step',
+                quote: 'in this chat go step by step',
               },
             },
             {
@@ -511,7 +517,8 @@ describe('sticky chat override via the teaching note (#136)', () => {
                 kind: 'override',
                 dial: 'questioning',
                 level: 'high',
-                quote: 'from now on go step by step',
+                text: 'Quiz me a lot',
+                quote: 'in this chat go step by step',
               },
             },
           ]),
@@ -522,7 +529,7 @@ describe('sticky chat override via the teaching note (#136)', () => {
 
     const frames = await turnFrames(app, {
       chatId: chat.id,
-      text: 'From now on go step by step and quiz me a lot.',
+      text: 'In this chat go step by step and quiz me a lot.',
     })
 
     expect(frames.filter(({ event }) => event === 'noted')).toHaveLength(1)
@@ -544,6 +551,224 @@ describe('sticky chat override via the teaching note (#136)', () => {
     for (const request of api.messages.slice(1)) {
       expect(toolNames(request)).not.toContain(NOTE)
     }
+  })
+})
+
+function lastingNote(quote: string, extra: Record<string, unknown> = {}) {
+  return textThenTools('Noted.', [
+    {
+      name: NOTE,
+      input: {
+        kind: 'override',
+        text: 'Quiz me before explaining',
+        quote,
+        ...extra,
+      },
+    },
+  ])
+}
+
+const QUIZ_DIAL = { dial: 'questioning', level: 'medium' }
+
+describe('choosing where a lasting teaching request applies (#149)', () => {
+  it('saves an "across all chats" request straight to the Learner profile with its dial link', async () => {
+    mockAnthropicApi({
+      messages: () =>
+        sseResponse(lastingNote('across all chats quiz me before you explain', QUIZ_DIAL)),
+    })
+    const { app } = await harness()
+    const chat = await createChat(app)
+
+    const frames = await turnFrames(app, {
+      chatId: chat.id,
+      text: 'Can you do this across all chats: quiz me before you explain.',
+    })
+
+    const noted = frames.find(({ event }) => event === 'noted')!.data
+    expect(noted).toMatchObject({
+      kind: 'profile-entry',
+      entryKind: 'stated',
+      undone: false,
+    })
+    expect((await readProfile(app)).entries).toEqual([
+      expect.objectContaining({
+        kind: 'stated',
+        text: 'Quiz me before explaining',
+        category: 'preference',
+        dialLink: QUIZ_DIAL,
+      }),
+    ])
+    expect(
+      (await getPolicy(app, `/chats/${chat.id}`)).body.dials.filter(
+        ({ source }) => source === 'learner',
+      ),
+    ).toEqual([])
+
+    await undoNote(app, chat.id, String(noted.id))
+    expect((await readProfile(app)).entries).toEqual([])
+  })
+
+  it('saves an "in every chat" request with no matching dial as a Stated preference', async () => {
+    mockAnthropicApi({
+      messages: () => sseResponse(lastingNote('in every chat always give me examples')),
+    })
+    const { app } = await harness()
+    const chat = await createChat(app)
+
+    const frames = await turnFrames(app, {
+      chatId: chat.id,
+      text: 'In every chat, always give me examples.',
+    })
+
+    expect(frames.find(({ event }) => event === 'noted')!.data).toMatchObject({
+      kind: 'profile-entry',
+    })
+    const [entry] = (await readProfile(app)).entries
+    expect(entry).toMatchObject({ kind: 'stated', category: 'preference' })
+    expect(entry!.dialLink).toBeUndefined()
+  })
+
+  it('asks before saving an unscoped request and saves it to this chat when picked', async () => {
+    mockAnthropicApi({
+      messages: () =>
+        sseResponse(lastingNote('from now on, quiz me before you explain', QUIZ_DIAL)),
+    })
+    const { app } = await harness()
+    const chat = await createChat(app)
+
+    const frames = await turnFrames(app, {
+      chatId: chat.id,
+      text: 'From now on, quiz me before you explain anything.',
+    })
+
+    const noted = frames.find(({ event }) => event === 'noted')!.data
+    expect(noted).toEqual({
+      id: expect.any(String),
+      kind: 'pending',
+      choices: ['chat', 'all'],
+      text: 'Quiz me before explaining',
+      dial: 'questioning',
+      level: 'medium',
+      undone: false,
+    })
+    expect(effectiveLevels((await getPolicy(app, `/chats/${chat.id}`)).body).questioning).toBe(
+      'low',
+    )
+    expect((await readProfile(app)).entries).toEqual([])
+    expect((await chatMessages(app, chat.id))[1]).toMatchObject({
+      notes: [noted],
+    })
+
+    const chosen = await chooseNoteScope(app, chat.id, String(noted.id), 'chat')
+
+    expect(chosen.status).toBe(200)
+    expect(chosen.body).toEqual({
+      id: noted.id,
+      kind: 'override',
+      scope: 'chat',
+      dial: 'questioning',
+      level: 'medium',
+      undone: false,
+    })
+    expect(effectiveLevels((await getPolicy(app, `/chats/${chat.id}`)).body).questioning).toBe(
+      'medium',
+    )
+    expect((await chatMessages(app, chat.id))[1]).toMatchObject({
+      notes: [chosen.body],
+    })
+    expect((await chooseNoteScope(app, chat.id, String(noted.id), 'all')).status).toBe(404)
+
+    await undoNote(app, chat.id, String(noted.id))
+    expect(effectiveLevels((await getPolicy(app, `/chats/${chat.id}`)).body).questioning).toBe(
+      'low',
+    )
+  })
+
+  it('saves an unscoped request to the Learner profile when All chats is picked', async () => {
+    mockAnthropicApi({
+      messages: () => sseResponse(lastingNote('always quiz me before you explain', QUIZ_DIAL)),
+    })
+    const { app } = await harness()
+    const chat = await createChat(app)
+    const frames = await turnFrames(app, {
+      chatId: chat.id,
+      text: 'Please always quiz me before you explain.',
+    })
+    const noted = frames.find(({ event }) => event === 'noted')!.data
+
+    const chosen = await chooseNoteScope(app, chat.id, String(noted.id), 'all')
+
+    expect(chosen.status).toBe(200)
+    expect(chosen.body).toMatchObject({
+      id: noted.id,
+      kind: 'profile-entry',
+      entryKind: 'stated',
+      text: 'Quiz me before explaining',
+      undone: false,
+    })
+    expect((await readProfile(app)).entries).toEqual([
+      expect.objectContaining({ category: 'preference', dialLink: QUIZ_DIAL }),
+    ])
+    expect((await chatMessages(app, chat.id))[1]).toMatchObject({
+      notes: [chosen.body],
+    })
+
+    const undone = await undoNote(app, chat.id, String(noted.id))
+    expect(undone.body).toMatchObject({ id: noted.id, undone: true })
+    expect((await readProfile(app)).entries).toEqual([])
+  })
+
+  it('offers This Project in a Project chat and rejects a choice it did not offer', async () => {
+    mockAnthropicApi({
+      messages: () =>
+        sseResponse(lastingNote('from now on, quiz me before you explain', QUIZ_DIAL)),
+    })
+    const { app } = await harness()
+    const { projectId, chatIds } = await createProject(app)
+    const chatId = chatIds[0]!
+    const frames = await turnFrames(app, {
+      chatId,
+      text: 'From now on, quiz me before you explain.',
+    })
+    const noted = frames.find(({ event }) => event === 'noted')!.data
+    expect(noted).toMatchObject({
+      kind: 'pending',
+      choices: ['project', 'all'],
+    })
+
+    expect((await chooseNoteScope(app, chatId, String(noted.id), 'chat')).status).toBe(400)
+    const chosen = await chooseNoteScope(app, chatId, String(noted.id), 'project')
+
+    expect(chosen.body).toMatchObject({ kind: 'override', scope: 'project' })
+    expect(effectiveLevels((await getPolicy(app, `/projects/${projectId}`)).body).questioning).toBe(
+      'medium',
+    )
+  })
+
+  it('offers only All chats for an unscoped request with no matching dial', async () => {
+    mockAnthropicApi({
+      messages: () => sseResponse(lastingNote('from now on, give me examples')),
+    })
+    const { app } = await harness()
+    const chat = await createChat(app)
+    const frames = await turnFrames(app, {
+      chatId: chat.id,
+      text: 'From now on, give me examples.',
+    })
+    const noted = frames.find(({ event }) => event === 'noted')!.data
+    expect(noted).toMatchObject({ kind: 'pending', choices: ['all'] })
+    expect((await readProfile(app)).entries).toEqual([])
+
+    const chosen = await chooseNoteScope(app, chat.id, String(noted.id), 'all')
+    expect(chosen.body).toMatchObject({ kind: 'profile-entry' })
+    expect((await readProfile(app)).entries[0]!.dialLink).toBeUndefined()
+  })
+
+  it('returns 404 when choosing for an unknown note', async () => {
+    const { app } = await harness()
+    const chat = await createChat(app)
+    const missing = '00000000-0000-4000-8000-000000000000'
+    expect((await chooseNoteScope(app, chat.id, missing, 'all')).status).toBe(404)
   })
 })
 

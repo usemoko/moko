@@ -84,7 +84,26 @@ const OverrideTeachingNote = type({
 })
 type OverrideTeachingNote = typeof OverrideTeachingNote.infer
 
-const TeachingNote = OverrideTeachingNote.or(ProfileTeachingNote)
+const NoteScopeChoice = type("'project' | 'chat' | 'all'")
+type NoteScopeChoice = typeof NoteScopeChoice.infer
+
+const PendingTeachingNote = type({
+  '+': 'reject',
+  id: 'string.uuid',
+  kind: "'pending'",
+  choices: NoteScopeChoice.array().atLeastLength(1),
+  text: 'string > 0',
+  'dial?': TeachingDialId,
+  'level?': TeachingDialLevel,
+  'tag?': 'string > 0',
+  undone: 'boolean',
+})
+type PendingTeachingNote = typeof PendingTeachingNote.infer
+
+const NoteScopeBody = type({ '+': 'reject', scope: NoteScopeChoice })
+type NoteScopeBody = typeof NoteScopeBody.infer
+
+const TeachingNote = OverrideTeachingNote.or(ProfileTeachingNote).or(PendingTeachingNote)
 type TeachingNote = typeof TeachingNote.infer
 
 const TeachingConstitutionSummary = type({
@@ -656,7 +675,10 @@ export {
   TeachingConstitutionSummary,
   TeachingDialId,
   TeachingDialLevel,
+  NoteScopeBody,
+  NoteScopeChoice,
   OverrideTeachingNote,
+  PendingTeachingNote,
   TeachingNote,
   TeachingTurnMode,
 }
