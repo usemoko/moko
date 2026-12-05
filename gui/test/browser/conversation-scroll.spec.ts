@@ -45,25 +45,45 @@ const chats = [
   { id: secondChat, title: 'Second chat', createdAt: 1 },
 ]
 
-const followUp = 'Follow-up question about the last answer'
-const reply = 'Here is the follow-up answer. '.repeat(20)
-const assistantReply = {
-  role: 'assistant',
-  text: reply,
-  createdAt: 100,
-  provider: 'anthropic',
-  account: 'a',
-  model: 'm0',
-}
+const longCode = Array.from({ length: 60 }, (_, line) => `step(${line})`).join('\n')
 
-let sent = false
-let releaseReply: () => void = () => undefined
+const turns = [
+  { question: 'Short follow-up one', reply: 'A short reply.' },
+  {
+    question: 'Long follow-up two',
+    reply: ['A long reply. '.repeat(60), '```ts', longCode, '```', 'Closing thought.'].join('\n\n'),
+  },
+  { question: 'Short follow-up three', reply: 'Another short reply with **bold** text.' },
+  {
+    question: 'Long follow-up four',
+    reply: [
+      'Diagram below. '.repeat(30),
+      '```mermaid',
+      diagram,
+      '```',
+      'More text. '.repeat(80),
+    ].join('\n\n'),
+  },
+  { question: 'Medium follow-up five', reply: 'A medium reply. '.repeat(40) },
+]
+
+const completed: { question: string; reply: string }[] = []
 
 function firstChatMessages() {
-  const history = messages('First')
-  return sent
-    ? [...history, { role: 'user', text: followUp, createdAt: 99 }, assistantReply]
-    : history
+  return [
+    ...messages('First'),
+    ...completed.flatMap(({ question, reply }, index) => [
+      { role: 'user', text: question, createdAt: 100 + index * 2 },
+      {
+        role: 'assistant',
+        text: reply,
+        createdAt: 101 + index * 2,
+        provider: 'anthropic',
+        account: 'a',
+        model: 'm0',
+      },
+    ]),
+  ]
 }
 
 const responses = new Map<string, object | (() => object)>([
@@ -86,24 +106,46 @@ const responses = new Map<string, object | (() => object)>([
   [`/chats/${secondChat}`, { chat: chats[1], messages: messages('Second') }],
 ])
 
-function sse(events: [string, object][]): string {
-  return events
-    .map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
-    .join('')
-}
-
 test.beforeEach(async ({ page }) => {
   test.setTimeout(120_000)
-  sent = false
-  const replyGate = new Promise<void>((resolve) => {
-    releaseReply = resolve
-  })
+  completed.length = 0
   await page.addInitScript(() => {
     Object.defineProperty(globalThis, '__TAURI_INTERNALS__', {
       value: {
         invoke: () => Promise.resolve({ url: 'http://127.0.0.1:8788', token: 'test-fixture' }),
       },
     })
+    const streams: ReadableStreamDefaultController<Uint8Array>[] = []
+    const encoder = new TextEncoder()
+    const send = (event: string, data: object): void => {
+      streams.at(-1)?.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`))
+    }
+    Object.assign(globalThis, {
+      chatStream: {
+        count: () => streams.length,
+        delta: (text: string) => send('delta', { text }),
+        done: (text: string) => {
+          send('done', { text, provider: 'anthropic', account: 'a', model: 'm0' })
+          streams.at(-1)?.close()
+        },
+      },
+    })
+    const realFetch = globalThis.fetch.bind(globalThis)
+    globalThis.fetch = (input, init) => {
+      const url = input instanceof Request ? input.url : String(input)
+      const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
+      if (method === 'POST' && new URL(url).pathname === '/chat') {
+        const body = new ReadableStream<Uint8Array>({
+          start: (controller) => {
+            streams.push(controller)
+          },
+        })
+        return Promise.resolve(
+          new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }),
+        )
+      }
+      return realFetch(input, init)
+    }
   })
   await page.route('http://127.0.0.1:8788/**', async (route) => {
     const headers = {
@@ -115,21 +157,7 @@ test.beforeEach(async ({ page }) => {
       await route.fulfill({ status: 204, headers })
       return
     }
-    const path = new URL(request.url()).pathname
-    if (path === '/chat' && request.method() === 'POST') {
-      await replyGate
-      sent = true
-      await route.fulfill({
-        status: 200,
-        headers: { ...headers, 'content-type': 'text/event-stream' },
-        body: sse([
-          ['delta', { text: reply }],
-          ['done', { text: reply, provider: 'anthropic', account: 'a', model: 'm0' }],
-        ]),
-      })
-      return
-    }
-    const response = responses.get(path)
+    const response = responses.get(new URL(request.url()).pathname)
     const json = typeof response === 'function' ? response() : response
     await route.fulfill({ status: json ? 200 : 404, headers, json: json ?? {} })
   })
@@ -181,34 +209,58 @@ function messageTop(page: Page, text: string) {
     })
 }
 
-async function settledTop(page: Page, text: string) {
-  let previous = Number.NaN
+function scrollTop(page: Page) {
+  return viewport(page).evaluate((element) => element.scrollTop)
+}
+
+async function settledScroll(page: Page, text: string) {
+  let previous = { top: Number.NaN, scroll: Number.NaN }
   await expect
-    .poll(async () => {
-      const top = await messageTop(page, text)
-      const stable = Math.abs(top - previous) <= 1
-      previous = top
-      return stable
-    })
+    .poll(
+      async () => {
+        await page.waitForTimeout(300)
+        const next = { top: await messageTop(page, text), scroll: await scrollTop(page) }
+        const stable =
+          Math.abs(next.top - previous.top) <= 1 && Math.abs(next.scroll - previous.scroll) <= 1
+        previous = next
+        return stable
+      },
+      { timeout: 20_000 },
+    )
     .toBe(true)
   return previous
 }
 
-test('keeps a sent message where it was placed after the reply finishes', async ({ page }) => {
+function chunks(text: string): string[] {
+  const size = Math.ceil(text.length / 4)
+  return Array.from({ length: 4 }, (_, index) => text.slice(index * size, (index + 1) * size))
+}
+
+test('keeps each sent message in place when its reply finishes', async ({ page }) => {
   await page.goto(`/chat/${firstChat}`)
   await expectSettledAtEnd(page, 'First question 11')
-  const message = page.getByRole('textbox', { name: 'Message' })
-  await message.fill(followUp)
-  await message.press('Enter')
-  await expect(viewport(page).getByText(followUp)).toBeVisible()
-  const placed = await settledTop(page, followUp)
-  expect(placed).toBeLessThan(100)
+  const composer = page.getByRole('textbox', { name: 'Message' })
 
-  releaseReply()
-  await expect(viewport(page).getByText(reply.trim()).first()).toBeVisible()
-  await expect(page.getByRole('button', { name: /Copy message/u }).last()).toBeAttached()
-  await page.waitForTimeout(1000)
+  for (const [index, turn] of turns.entries()) {
+    await composer.fill(turn.question)
+    await composer.press('Enter')
+    await expect
+      .poll(() => page.evaluate(() => (globalThis as any).chatStream.count()))
+      .toBe(index + 1)
+    for (const chunk of chunks(turn.reply)) {
+      await page.evaluate((text) => (globalThis as any).chatStream.delta(text), chunk)
+      await page.waitForTimeout(100)
+    }
+    const streamed = await settledScroll(page, turn.question)
+    expect(streamed.top).toBeLessThan(100)
 
-  expect(Math.abs((await messageTop(page, followUp)) - placed)).toBeLessThanOrEqual(1)
-  await expect(viewport(page).getByText(followUp)).toBeInViewport()
+    completed.push(turn)
+    await page.evaluate((text) => (globalThis as any).chatStream.done(text), turn.reply)
+    await expect(viewport(page).getByLabel('Assistant is typing')).toHaveCount(0)
+    await expect(composer).toBeEnabled()
+    const finished = await settledScroll(page, turn.question)
+
+    expect(Math.abs(finished.scroll - streamed.scroll), turn.question).toBeLessThanOrEqual(1)
+    expect(Math.abs(finished.top - streamed.top), turn.question).toBeLessThanOrEqual(1)
+  }
 })

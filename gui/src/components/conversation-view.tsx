@@ -296,66 +296,70 @@ function ConversationView({
             aria-label="Conversation"
             className={`${contentColumn} gap-5 py-8`}
           >
-            {messages.map((message, index) => (
-              <MessageScrollerItem
-                key={index}
-                messageId={String(index)}
-                scrollAnchor={message.role === 'user' && index >= opened.count}
-              >
-                <Message
-                  align={message.role === 'user' ? 'end' : 'start'}
-                  className={message.role === 'assistant' ? 'group/message' : undefined}
+            {[
+              ...messages.map((message, index) => (
+                <MessageScrollerItem
+                  key={index}
+                  messageId={String(index)}
+                  scrollAnchor={message.role === 'user' && index >= opened.count}
                 >
-                  <MessageContent className="gap-2 text-body">
-                    {message.role === 'user' ? (
-                      <p className="max-w-[85%] self-end rounded-2xl bg-muted px-4 py-3 whitespace-pre-wrap">
-                        {message.text}
-                      </p>
-                    ) : (
-                      <div className="flex w-full flex-col gap-3 py-1">
-                        {message.adaptations?.map((note) => (
-                          <AdaptationNoteView
-                            key={note.id}
+                  <Message
+                    align={message.role === 'user' ? 'end' : 'start'}
+                    className={message.role === 'assistant' ? 'group/message' : undefined}
+                  >
+                    <MessageContent className="gap-2 text-body">
+                      {message.role === 'user' ? (
+                        <p className="max-w-[85%] self-end rounded-2xl bg-muted px-4 py-3 whitespace-pre-wrap">
+                          {message.text}
+                        </p>
+                      ) : (
+                        <div className="flex w-full flex-col gap-3 py-1">
+                          {message.adaptations?.map((note) => (
+                            <AdaptationNoteView
+                              key={note.id}
+                              chatId={chatId}
+                              note={note}
+                              {...(onInspectAttempt ? { onInspectAttempt } : {})}
+                            />
+                          ))}
+                          <Markdown text={message.text} linkCallbacks={markdownLinks} />
+                        </div>
+                      )}
+                      {message.role === 'assistant' ? (
+                        <div className="max-w-full pt-1">
+                          <AssistantMeta
                             chatId={chatId}
-                            note={note}
-                            {...(onInspectAttempt ? { onInspectAttempt } : {})}
+                            message={message}
+                            accounts={accounts}
+                            onOpenSource={onOpenSource}
+                            onUndoNote={onUndoNote}
+                            onNoteChosen={onNoteChosen}
+                            onOpenPolicy={onOpenPolicy}
                           />
-                        ))}
-                        <Markdown text={message.text} linkCallbacks={markdownLinks} />
-                      </div>
-                    )}
-                    {message.role === 'assistant' ? (
-                      <div className="max-w-full pt-1">
-                        <AssistantMeta
-                          chatId={chatId}
-                          message={message}
-                          accounts={accounts}
-                          onOpenSource={onOpenSource}
-                          onUndoNote={onUndoNote}
-                          onNoteChosen={onNoteChosen}
-                          onOpenPolicy={onOpenPolicy}
-                        />
-                      </div>
-                    ) : undefined}
-                  </MessageContent>
-                </Message>
-              </MessageScrollerItem>
-            ))}
-            {streaming ? (
-              <MessageScrollerItem key={messages.length} messageId={String(messages.length)}>
-                <Message align="start">
-                  <MessageContent aria-label="Assistant is typing">
-                    {streamText && streamText.length > 0 ? (
-                      <Markdown text={streamText} streaming linkCallbacks={markdownLinks} />
-                    ) : (
-                      <>
-                        <Spinner /> Thinking…
-                      </>
-                    )}
-                  </MessageContent>
-                </Message>
-              </MessageScrollerItem>
-            ) : undefined}
+                        </div>
+                      ) : undefined}
+                    </MessageContent>
+                  </Message>
+                </MessageScrollerItem>
+              )),
+              ...(streaming
+                ? [
+                    <MessageScrollerItem key={messages.length} messageId={String(messages.length)}>
+                      <Message align="start">
+                        <MessageContent aria-label="Assistant is typing">
+                          {streamText && streamText.length > 0 ? (
+                            <Markdown text={streamText} streaming linkCallbacks={markdownLinks} />
+                          ) : (
+                            <>
+                              <Spinner /> Thinking…
+                            </>
+                          )}
+                        </MessageContent>
+                      </Message>
+                    </MessageScrollerItem>,
+                  ]
+                : []),
+            ]}
           </MessageScrollerContent>
         </MessageScrollerViewport>
         <MessageScrollerButton
