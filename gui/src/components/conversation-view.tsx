@@ -2,10 +2,18 @@ import type { ChatDoneGrounding } from '@moko/agent-contract'
 import { Button } from '@moko/ui/components/button'
 import { CopyButton } from '@moko/ui/components/copy-button'
 import { Markdown } from '@moko/ui/components/markdown'
-import { Message, MessageContent, MessageGroup } from '@moko/ui/components/message'
+import { Message, MessageContent } from '@moko/ui/components/message'
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from '@moko/ui/components/message-scroller'
 import { Popover, PopoverContent, PopoverTrigger } from '@moko/ui/components/popover'
 import { Spinner } from '@moko/ui/components/spinner'
-import { Info } from 'lucide-react'
+import { ArrowDown, Info } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import type { ActiveModelSelection, ProviderAccount } from '../lib/agent-auth'
@@ -163,6 +171,13 @@ function AssistantMeta({
   )
 }
 
+function scrollBehavior(): ScrollBehavior {
+  const reduced =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  return reduced ? 'auto' : 'smooth'
+}
+
 function ConversationView({
   chatId,
   messages,
@@ -186,62 +201,86 @@ function ConversationView({
   }, [streaming])
 
   return (
-    <MessageGroup className="gap-5" role="group" aria-label="Conversation">
-      <span aria-live="polite" className="sr-only">
-        {streamAnnouncement}
-      </span>
-      {messages.map((message, index) => (
-        <Message
-          key={`${message.role}-${message.createdAt}-${index}`}
-          align={message.role === 'user' ? 'end' : 'start'}
-          className={message.role === 'assistant' ? 'group/message' : undefined}
-        >
-          <MessageContent className="gap-2 text-body">
-            {message.role === 'user' ? (
-              <p className="max-w-[85%] self-end rounded-2xl bg-muted px-4 py-3 whitespace-pre-wrap">
-                {message.text}
-              </p>
-            ) : (
-              <div className="flex w-full flex-col gap-3 py-1">
-                {message.adaptations?.map((note) => (
-                  <AdaptationNoteView
-                    key={note.id}
-                    chatId={chatId}
-                    note={note}
-                    {...(onInspectAttempt ? { onInspectAttempt } : {})}
-                  />
-                ))}
-                <Markdown text={message.text} linkCallbacks={markdownLinks} />
-              </div>
-            )}
-            {message.role === 'assistant' ? (
-              <div className="max-w-full pt-1">
-                <AssistantMeta
-                  message={message}
-                  accounts={accounts}
-                  onOpenSource={onOpenSource}
-                  onUndoNote={onUndoNote}
-                  onOpenPolicy={onOpenPolicy}
-                />
-              </div>
+    <MessageScrollerProvider key={chatId} scrollPreviousItemPeek={0}>
+      <MessageScroller>
+        <span aria-live="polite" className="sr-only">
+          {streamAnnouncement}
+        </span>
+        <MessageScrollerViewport>
+          <MessageScrollerContent
+            role="group"
+            aria-label="Conversation"
+            className="mx-auto w-full max-w-5xl gap-5 px-6 py-8"
+          >
+            {messages.map((message, index) => (
+              <MessageScrollerItem
+                key={index}
+                messageId={String(index)}
+                scrollAnchor={message.role === 'user'}
+              >
+                <Message
+                  align={message.role === 'user' ? 'end' : 'start'}
+                  className={message.role === 'assistant' ? 'group/message' : undefined}
+                >
+                  <MessageContent className="gap-2 text-body">
+                    {message.role === 'user' ? (
+                      <p className="max-w-[85%] self-end rounded-2xl bg-muted px-4 py-3 whitespace-pre-wrap">
+                        {message.text}
+                      </p>
+                    ) : (
+                      <div className="flex w-full flex-col gap-3 py-1">
+                        {message.adaptations?.map((note) => (
+                          <AdaptationNoteView
+                            key={note.id}
+                            chatId={chatId}
+                            note={note}
+                            {...(onInspectAttempt ? { onInspectAttempt } : {})}
+                          />
+                        ))}
+                        <Markdown text={message.text} linkCallbacks={markdownLinks} />
+                      </div>
+                    )}
+                    {message.role === 'assistant' ? (
+                      <div className="max-w-full pt-1">
+                        <AssistantMeta
+                          message={message}
+                          accounts={accounts}
+                          onOpenSource={onOpenSource}
+                          onUndoNote={onUndoNote}
+                          onOpenPolicy={onOpenPolicy}
+                        />
+                      </div>
+                    ) : undefined}
+                  </MessageContent>
+                </Message>
+              </MessageScrollerItem>
+            ))}
+            {streaming ? (
+              <MessageScrollerItem key={messages.length} messageId={String(messages.length)}>
+                <Message align="start">
+                  <MessageContent aria-label="Assistant is typing">
+                    {streamText && streamText.length > 0 ? (
+                      <Markdown text={streamText} streaming linkCallbacks={markdownLinks} />
+                    ) : (
+                      <>
+                        <Spinner /> Thinking…
+                      </>
+                    )}
+                  </MessageContent>
+                </Message>
+              </MessageScrollerItem>
             ) : undefined}
-          </MessageContent>
-        </Message>
-      ))}
-      {streaming ? (
-        <Message align="start">
-          <MessageContent aria-label="Assistant is typing">
-            {streamText && streamText.length > 0 ? (
-              <Markdown text={streamText} streaming linkCallbacks={markdownLinks} />
-            ) : (
-              <>
-                <Spinner /> Thinking…
-              </>
-            )}
-          </MessageContent>
-        </Message>
-      ) : undefined}
-    </MessageGroup>
+          </MessageScrollerContent>
+        </MessageScrollerViewport>
+        <MessageScrollerButton
+          aria-label="Jump to latest message"
+          behavior={scrollBehavior()}
+          className="inset-s-auto end-[max(1.5rem,calc((100%-64rem)/2+1.5rem))] translate-x-0 rounded-full shadow-sm rtl:translate-x-0"
+        >
+          <ArrowDown aria-hidden="true" />
+        </MessageScrollerButton>
+      </MessageScroller>
+    </MessageScrollerProvider>
   )
 }
 

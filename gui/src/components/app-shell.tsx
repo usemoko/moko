@@ -16,8 +16,10 @@ export function AppShell({ sidebar, header, panel, footer, children }: AppShellP
       <SidebarInset className="flex h-svh min-h-0 flex-col">
         {header}
         <div className="flex min-h-0 flex-1">
-          <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            <div className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-6 py-8">{children}</div>
+          <main className="flex min-h-0 flex-1 flex-col overflow-y-auto has-[[data-slot=message-scroller]]:overflow-hidden">
+            <div className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-6 py-8 has-[[data-slot=message-scroller]]:min-h-0 has-[[data-slot=message-scroller]]:max-w-none has-[[data-slot=message-scroller]]:flex-1 has-[[data-slot=message-scroller]]:p-0">
+              {children}
+            </div>
           </main>
           {panel}
         </div>
