@@ -127,7 +127,7 @@ describe('sources screen', () => {
     expect(list.textContent).toMatch(/2 pages unreadable/)
   })
 
-  it('offers Switch account on the eligibility alert', async () => {
+  it('offers Manage accounts on the eligibility alert', async () => {
     setAgentAuthState({
       status: 'logged-in',
       accounts: [
@@ -146,7 +146,7 @@ describe('sources screen', () => {
     const onSwitch = vi.fn()
     renderScreen(onSwitch)
     const alert = await screen.findByTestId('sources-eligibility-notice')
-    fireEvent.click(within(alert).getByRole('button', { name: 'Switch account' }))
+    fireEvent.click(within(alert).getByRole('button', { name: 'Manage accounts' }))
     expect(onSwitch).toHaveBeenCalledTimes(1)
   })
 })
