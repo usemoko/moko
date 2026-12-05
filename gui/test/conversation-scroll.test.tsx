@@ -175,4 +175,17 @@ describe('ConversationView scrolling', () => {
 
     expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 500 }))
   })
+
+  it('exposes the conversation scrollbar width so the composer can line up with the column', () => {
+    const offsetWidth = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+    const clientWidth = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(785)
+    const { unmount } = render(conversation(history(1)))
+
+    expect(document.documentElement.style.getPropertyValue('--conversation-gutter')).toBe('15px')
+
+    unmount()
+    expect(document.documentElement.style.getPropertyValue('--conversation-gutter')).toBe('')
+    offsetWidth.mockRestore()
+    clientWidth.mockRestore()
+  })
 })

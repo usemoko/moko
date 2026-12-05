@@ -14,13 +14,14 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@moko/ui/components/popover'
 import { Spinner } from '@moko/ui/components/spinner'
 import { ArrowDown, Info } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type { ActiveModelSelection, ProviderAccount } from '../lib/agent-auth'
 import { accountLabel, PROVIDER_LABELS } from '../lib/agent-auth'
 import type { ChatMessage } from '../lib/chat'
 import { useAppNavigation } from '../lib/navigation'
 import { openExternal } from '../lib/open-external'
+import { contentColumn } from './app-shell'
 import { AdaptationNoteView } from './chat/adaptation-note'
 import { GeneratedPolicyCue } from './chat/generated-policy-cue'
 import { NotedCue } from './chat/noted-cue'
@@ -178,6 +179,31 @@ function scrollBehavior(): ScrollBehavior {
   return reduced ? 'auto' : 'smooth'
 }
 
+function useScrollbarGutter(chatId: string | undefined) {
+  const viewportRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current
+    const root = document.documentElement
+    if (!viewport) {
+      return
+    }
+    const measure = (): void => {
+      root.style.setProperty(
+        '--conversation-gutter',
+        `${viewport.offsetWidth - viewport.clientWidth}px`,
+      )
+    }
+    measure()
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure)
+    observer?.observe(viewport)
+    return () => {
+      observer?.disconnect()
+      root.style.removeProperty('--conversation-gutter')
+    }
+  }, [chatId])
+  return viewportRef
+}
+
 function ConversationView({
   chatId,
   messages,
@@ -192,6 +218,7 @@ function ConversationView({
   const navigation = useAppNavigation()
   const markdownLinks = { navigate: navigation.path, openExternal }
   const wasStreaming = useRef(false)
+  const viewportRef = useScrollbarGutter(chatId)
   const [streamAnnouncement, setStreamAnnouncement] = useState('')
 
   useEffect(() => {
@@ -206,11 +233,11 @@ function ConversationView({
         <span aria-live="polite" className="sr-only">
           {streamAnnouncement}
         </span>
-        <MessageScrollerViewport>
+        <MessageScrollerViewport ref={viewportRef} className="[scrollbar-gutter:stable]">
           <MessageScrollerContent
             role="group"
             aria-label="Conversation"
-            className="mx-auto w-full max-w-5xl gap-5 px-6 py-8"
+            className={`${contentColumn} gap-5 py-8`}
           >
             {messages.map((message, index) => (
               <MessageScrollerItem

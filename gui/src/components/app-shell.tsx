@@ -1,7 +1,7 @@
 import { Sidebar, SidebarInset, SidebarProvider } from '@moko/ui/components/sidebar'
 import type { ReactNode } from 'react'
 
-const contentColumn = 'mx-auto w-full max-w-5xl px-6'
+export const contentColumn = 'mx-auto w-full max-w-5xl px-6'
 
 export interface AppShellProps {
   sidebar: ReactNode
@@ -27,7 +27,11 @@ export function AppShell({ sidebar, header, panel, footer, children }: AppShellP
           </main>
           {panel}
         </div>
-        {footer ? <div className={`${contentColumn} pb-4`}>{footer}</div> : undefined}
+        {footer ? (
+          <div className="pe-[var(--conversation-gutter,0px)]">
+            <div className={`${contentColumn} pb-4`}>{footer}</div>
+          </div>
+        ) : undefined}
       </SidebarInset>
     </SidebarProvider>
   )
