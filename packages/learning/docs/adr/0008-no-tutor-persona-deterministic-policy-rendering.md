@@ -7,7 +7,7 @@ Several alternatives were rejected:
 - **A deterministic tone paragraph:** the policy has no tone dial, so this would only restate the dials. It would also add a layer to version and explain.
 - **A cached model-written persona:** this puts free text in the prompt, which the policy schema excludes. It also brings back the measured persona-drift and sycophancy risks.
 - **Raw dial levels as key/values:** the model would have to interpret enum names. Research found raw structured data less effective than prose.
-- **Persona prompts in general:** they show no measured gain over no persona. Measured gains come from behavioural specification and structured learner context.
+- **Persona prompts in general:** they show no measured gain over no persona ([Zheng et al. 2024][zheng], [Wharton GAIL 2025][wharton]). Measured gains come from behavioural specification and structured learner context.
 
 ## Consequences
 
@@ -34,3 +34,11 @@ Several alternatives were rejected:
 
 - A one-turn learner request ("just explain", "quiz me first") is applied by the model under the constitution's rule. Nothing is stored or re-rendered. Sticky requests stay Learner overrides.
 - Rendering doesn't depend on the model, so a change of Selected provider account needs no re-rendering or re-validation of the policy.
+
+## Sources
+
+- Zheng et al., [When "A Helpful Assistant" Is Not Really Helpful: Personas in System Prompts Do Not Improve Performances of Large Language Models](https://aclanthology.org/2024.findings-emnlp.888/), Findings of EMNLP 2024. Across 162 roles and 2,410 factual questions, personas gave no gain over no persona, and the best persona could not be predicted better than by random selection.
+- Wharton Generative AI Labs, [Prompting Science Report 4: Playing Pretend: Expert Personas Don't Improve Factual Accuracy](https://arxiv.org/abs/2512.05858), 2025. On 6 models with GPQA Diamond and MMLU-Pro, expert personas generally did not beat the baseline, and matching the persona to the question's field made no significant difference for most models. Both studies measure factual accuracy, not open-ended output quality.
+
+[zheng]: https://aclanthology.org/2024.findings-emnlp.888/
+[wharton]: https://arxiv.org/abs/2512.05858
