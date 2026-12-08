@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 
 import { postChat, sseResponse, startChatStream } from './chat/helpers'
 import {
@@ -13,6 +13,7 @@ import {
 } from './kimi-chat/scenarios'
 import {
   appOver,
+  closeAndUntrack,
   expiredKimiAccount,
   freshKimiTempStore,
   KIMI,
@@ -119,6 +120,25 @@ describe('kimi api key chat turns', () => {
     expect(message).toContain('The API Key appears to be invalid or may have expired')
     expect(message).not.toContain('refresh')
     expect(message).not.toMatch(/credential row \d+/u)
+    expectKeyBearerChats(calls, KIMI_CONSOLE_KEY)
+  })
+})
+
+describe('kimi request classification across session lifetimes', () => {
+  useKimiTempStore()
+
+  it('stops consulting a closed session store without disrupting a live one', async () => {
+    await freshKimiTempStore('moko-kimi-key-release-')
+    const closing = trackedStore(tempPath())
+    closing.upsertAuthCredential(KIMI, { type: 'api_key', key: KIMI_CONSOLE_KEY })
+    appOver(closing)
+    const live = trackedStore(tempPath())
+    const calls = mockKimiEndpoints({ chat: () => sseResponse(kimiChatReply('still keyed')) })
+    const app = appOver(live)
+    const consulted = vi.spyOn(closing, 'listAuthCredentials')
+    closeAndUntrack(closing)
+    await expectChatTurn(app, USER_HI, 'still keyed')
+    expect(consulted).not.toHaveBeenCalled()
     expectKeyBearerChats(calls, KIMI_CONSOLE_KEY)
   })
 })
