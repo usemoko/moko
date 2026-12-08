@@ -17,6 +17,7 @@
     "check-types": "tsc -b"
   },
   "dependencies": {
+    "@moko/agent-auth": "workspace:*",
     "@moko/agent-contract": "workspace:*"
   },
   "devDependencies": {
