@@ -10,7 +10,7 @@ const ATTEMPT_ID = '660e8400-e29b-41d4-a716-446655440010'
 const GENERATED_AT = 1_700_000_100_000
 const ACTIVITY_AT = 1_700_000_000_000
 
-const WIRE_NULL = JSON.parse('null') as null
+const WIRE_NULL = null
 
 interface FocusPayload {
   chatId: string

@@ -3,7 +3,7 @@ const CHAT_ID = '550e8400-e29b-41d4-a716-446655440000'
 const CREATED_AT = 1_700_000_000_000
 const SOURCE_ID = '880e8400-e29b-41d4-a716-446655440080'
 
-const WIRE_NULL = JSON.parse('null') as null
+const WIRE_NULL = null
 
 const OPENAI_OAUTH = {
   provider: 'openai',
