@@ -52,7 +52,13 @@
 
         linuxHook = ''
           export GIO_EXTRA_MODULES="${pkgs.glib-networking}/lib/gio/modules''${GIO_EXTRA_MODULES:+:$GIO_EXTRA_MODULES}"
-          export WEBKIT_DISABLE_DMABUF_RENDERER=1
+          # Software fallback for blank WebKitGTK windows on affected NVIDIA/Wayland setups.
+          # An explicit value wins; set WEBKIT_DISABLE_DMABUF_RENDERER=0 to use the default renderer.
+          if [ -z "''${WEBKIT_DISABLE_DMABUF_RENDERER+x}" ]; then
+            export WEBKIT_DISABLE_DMABUF_RENDERER=1
+          elif [ "$WEBKIT_DISABLE_DMABUF_RENDERER" = 0 ]; then
+            unset WEBKIT_DISABLE_DMABUF_RENDERER
+          fi
           export XDG_DATA_DIRS="${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}:${pkgs.gtk3}/share/gsettings-schemas/${pkgs.gtk3.name}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
         '';
 
