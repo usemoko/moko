@@ -77,6 +77,18 @@
         "import/no-nodejs-modules": "off",
         "node/no-sync": "off"
       }
+    },
+    {
+      "files": [
+        "packages/agent/src/routes/auth.ts",
+        "packages/agent-auth/src/credential/rows.ts",
+        "packages/agent/test/helpers.ts",
+        "gui/test/focus-recap-helpers.tsx",
+        "gui/test/grounded-chat-fixtures.ts"
+      ],
+      "rules": {
+        "unicorn/no-null": "off"
+      }
     }
   ]
 }

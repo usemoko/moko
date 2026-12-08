@@ -15,7 +15,7 @@ import { SQLITE_NOW_EPOCH } from './migrations.js'
 import { storesSerializedCredential } from './serde.js'
 import type { AuthRow } from './serde.js'
 
-const IDENTITY_KEY_ABSENT: SQLInputValue = undefined as unknown as SQLInputValue
+const IDENTITY_KEY_ABSENT: SQLInputValue = null
 
 const SELECT_ROW_COLUMNS =
   'SELECT id, provider, credential_type, data, disabled_cause, identity_key'

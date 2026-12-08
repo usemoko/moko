@@ -139,7 +139,7 @@ function postJson(app: AgentApp, path: string, body: unknown): Promise<Response>
   })
 }
 
-const NO_SELECTION = JSON.parse('null') as null
+const NO_SELECTION = null
 
 async function expectAccounts(
   app: AgentApp,

@@ -13,7 +13,7 @@ import type { LoginRegistry } from './auth/login.js'
 import { createLoginHandlers } from './auth/login.js'
 import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from './shared.js'
 
-const NO_SELECTION: null = JSON.parse('null')
+const NO_SELECTION = null
 
 function createAuthHandlers(session: AgentSession, login: LoginRegistry) {
   return {
