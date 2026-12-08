@@ -13,18 +13,14 @@
  * ladder itself (moko version 1) are moko-original.
  */
 
-import { chmodSync, mkdirSync } from 'node:fs'
-import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
+import { preparePrivateStorePath } from '../private-store.js'
 import { migrateSchema } from './migrations.js'
 
 function prepareCredentialDatabase(dbPath: string): DatabaseSync {
-  mkdirSync(dirname(dbPath), { recursive: true })
+  preparePrivateStorePath(dbPath)
   const db = new DatabaseSync(dbPath)
-  try {
-    chmodSync(dbPath, 0o600)
-  } catch {}
   db.exec('PRAGMA busy_timeout = 5000')
   db.exec(`
     PRAGMA journal_mode=WAL;

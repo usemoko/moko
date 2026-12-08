@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { chmodSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
+import { preparePrivateStorePath } from '@moko/agent-auth/private-store'
 import type {
   AdaptationNote,
   AttemptOutcome,
@@ -372,15 +372,10 @@ function migrateSchema(db: DatabaseSync): void {
 
 function prepareLearningDatabase(dbPath: string): DatabaseSync {
   if (dbPath !== MEMORY_PATH) {
-    mkdirSync(dirname(dbPath), { recursive: true })
+    preparePrivateStorePath(dbPath)
   }
   const db = new DatabaseSync(dbPath)
   try {
-    if (dbPath !== MEMORY_PATH) {
-      try {
-        chmodSync(dbPath, 0o600)
-      } catch {}
-    }
     db.exec('PRAGMA busy_timeout = 5000')
     db.exec('PRAGMA foreign_keys = ON')
     if (dbPath !== MEMORY_PATH) {
