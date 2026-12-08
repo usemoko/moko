@@ -1,24 +1,34 @@
 import { HealthResponse } from '@moko/agent-contract'
 
+import { createPolicyGenerator } from './policy-generation.js'
+import { createAdaptationHandlers } from './routes/adaptation.js'
 import { createAuthHandlers } from './routes/auth.js'
 import { createChatHandlers } from './routes/chat.js'
 import { createFocusHandlers } from './routes/focus.js'
 import { createGroundingHandlers } from './routes/grounding.js'
+import { createPolicyHandlers } from './routes/policy.js'
+import { createProfileHandlers } from './routes/profile.js'
 import { createProjectSourceHandlers } from './routes/project-sources.js'
 import { createProjectHandlers } from './routes/projects.js'
 import { checked, factory } from './routes/shared.js'
+import { createTeachingHandlers } from './routes/teaching.js'
 import type { AgentServices } from './services.js'
 
 function createHandlers(services: AgentServices) {
   const { session, login, learning } = services
+  const generator = createPolicyGenerator(session, learning)
   return {
     health: factory.createHandlers((c) => c.json(checked(HealthResponse, { ok: true }))),
-    chat: createChatHandlers(session, learning),
+    chat: createChatHandlers(session, learning, generator),
     focus: createFocusHandlers(session, learning),
     auth: createAuthHandlers(session, login),
-    projects: createProjectHandlers(session, learning),
+    projects: createProjectHandlers(session, learning, generator),
     sources: createProjectSourceHandlers(learning),
-    grounding: createGroundingHandlers(learning),
+    grounding: createGroundingHandlers(learning, generator),
+    teaching: createTeachingHandlers(),
+    profile: createProfileHandlers(learning),
+    adaptation: createAdaptationHandlers(learning),
+    policy: createPolicyHandlers(learning),
   }
 }
 

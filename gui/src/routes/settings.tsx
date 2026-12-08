@@ -5,9 +5,10 @@ import { AccountList } from '../components/account-list'
 import { ScreenHeader } from '../components/screen-header'
 import { AppearanceTab } from '../components/settings/appearance-tab'
 import { ShortcutsTab } from '../components/settings/shortcuts-tab'
+import { TeachingTab } from '../components/settings/teaching-tab'
 import { Route as appRoute } from './app-layout'
 
-const TABS = ['accounts', 'appearance', 'shortcuts'] as const
+const TABS = ['accounts', 'teaching', 'appearance', 'shortcuts'] as const
 type SettingsTab = (typeof TABS)[number]
 
 function parseTab(value: unknown): SettingsTab {
@@ -26,11 +27,15 @@ function SettingsScreen() {
       <Tabs value={tab} onValueChange={handleTabChange} className="gap-6">
         <TabsList>
           <TabsTrigger value="accounts">Accounts</TabsTrigger>
+          <TabsTrigger value="teaching">Teaching</TabsTrigger>
           <TabsTrigger value="appearance">Appearance</TabsTrigger>
           <TabsTrigger value="shortcuts">Shortcuts</TabsTrigger>
         </TabsList>
         <TabsContent value="accounts">
           <AccountList />
+        </TabsContent>
+        <TabsContent value="teaching">
+          <TeachingTab />
         </TabsContent>
         <TabsContent value="appearance">
           <AppearanceTab />

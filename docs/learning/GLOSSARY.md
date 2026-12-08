@@ -81,3 +81,55 @@ _Avoid_: rewritten feedback, feedback edit
 **Learning record**:
 The durable product state of learning activity the sidecar keeps for the learner — **Project**s, Standalone chats, messages, practice, and teaching check state — projected to the client and never owned there.
 _Avoid_: conversation store, chat history (client-owned), session log
+
+**Tutor constitution**:
+The fixed rules Moko teaches by in every **Project** and **Standalone chat**. Its hard rules hold no matter what. Its waivable principles can be set aside only by the learner, never by a **Teaching policy**.
+_Avoid_: system prompt, base persona
+
+**Teaching policy**:
+The adjustable settings for how Moko teaches in a **Project** or **Standalone chat**, kept within the **Tutor constitution**. It starts as a default policy and changes only when there is evidence to cite, or when the learner sets it.
+_Avoid_: teaching style, persona
+
+**Teaching dial**:
+One adjustable setting of a **Teaching policy**, such as guidance level, sequence, hint start, questioning or depth. It has a short ordered set of levels and can differ per **Concept tag**.
+_Avoid_: knob, parameter, strategy
+
+**Learner override**:
+A **Teaching dial** level the learner chose to keep, for a whole **Project** or **Standalone chat** or for one **Concept tag**. It wins over generated and adapted levels until the learner removes it, and only a learner override can pick a level that waives part of the **Tutor constitution**.
+_Avoid_: preference, setting, waiver flag
+
+**Learner profile**:
+A small set of learner-visible facts and preferences about the learner, shared across every **Project** and **Standalone chat** and used to pitch and frame teaching, and through **Stated entries** to set **Teaching dial** levels. It is never **learning evidence**. Its entries go to the **Selected provider account** with every model turn without a separate confirmation, unless the learner pauses the profile.
+_Avoid_: learner model, user profile, persona
+
+**Stated entry**:
+A **Learner profile** entry the learner said or wrote themselves: their background, how they like explanations, or interests to draw examples from. One can also set a **Teaching dial** level that applies in every **Project** and **Standalone chat**.
+_Avoid_: self-assessment, declared skill
+
+**Observed entry**:
+A **Learner profile** entry Moko inferred across conversations: how teaching lands for the learner, or background worded as familiarity, never as a level. Each one cites the attempts or messages it rests on and carries a confidence.
+_Avoid_: inferred skill, learner label, misconception
+
+**Scope state**:
+What the attempts and **Corrections** in one **Project** or **Standalone chat** show, grouped by **Concept tag** and computed from them whenever needed. It lists cited facts, never verdicts about the learner.
+_Avoid_: learner model, mastery state, knowledge state
+
+**Concept tag**:
+A short name for a concept a **Practice problem** or check question exercises, drawn from a list kept per **Project** or **Standalone chat**. It describes the problem, never the learner.
+_Avoid_: skill, knowledge component, topic label
+
+**Attempt outcome**:
+How a submitted attempt went, recorded with its feedback as solved, partial or not yet, with an optional note on the misconception it showed. A **Correction** can amend it.
+_Avoid_: score, grade, correctness
+
+**Adaptation**:
+A one-step change to a **Teaching dial** for one **Concept tag**, made by fixed rules when the attempts on that tag reach a **Sticking point** or show the concept **Demonstrated**. It never picks a level only the learner can choose and never moves a dial the learner has set.
+_Avoid_: personalisation, re-planning, policy update
+
+**Sticking point**:
+A **Concept tag** where at least two of the latest three attempts in this **Project** or **Standalone chat** ended partial or not yet. It is a fact about recent attempts that adds support, never a label on the learner.
+_Avoid_: weakness, struggle, gap
+
+**Demonstrated**:
+Said of a **Concept tag** whose latest two attempts in this **Project** or **Standalone chat** were both Independent and solved. It is enough to reduce support by one step, and it is never a claim of mastery.
+_Avoid_: mastered, learned, known

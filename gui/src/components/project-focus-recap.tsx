@@ -1,12 +1,10 @@
-import { FocusAttemptInspectResponse } from '@moko/agent-contract/focus'
 import type {
-  FocusAttemptInspect,
   ProjectFocusClaim,
   ProjectFocusRecap as ProjectFocusRecapData,
 } from '@moko/agent-contract/focus'
 import { Button } from '@moko/ui/components/button'
 
-import { agentClient, sidecarError } from '../lib/agent-client'
+import { loadProjectAttempt } from './focus-recap-lib'
 import { ActivityBlock } from './focus/activity-block'
 import { AttemptInspectPanel } from './focus/attempt-inspect-panel'
 import { ClaimItem, PRACTICE_BLOCK_REASON } from './focus/claim-item'
@@ -36,17 +34,6 @@ interface ProjectFocusRecapProps {
 }
 
 type Inspect = ReturnType<typeof useAttemptInspection>
-
-async function loadProjectAttempt(
-  projectId: string,
-  attemptId: string,
-): Promise<FocusAttemptInspect> {
-  const response = await agentClient.projects[':projectId'].focus.attempts[':attemptId'].$get({
-    param: { projectId, attemptId },
-  })
-  if (!response.ok) throw await sidecarError(response)
-  return FocusAttemptInspectResponse.assert(await response.json()).attempt
-}
 
 function GoalBlock({ goal, onEdit }: { goal: string; onEdit?: () => void }) {
   return (

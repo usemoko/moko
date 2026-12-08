@@ -123,6 +123,7 @@ function ComposerArea({ session }: { session: ChatSession }) {
       projectId={projectId}
       sourceSelection={sourceSelection}
       commands={commands}
+      typeToFocus
     />
   )
 }

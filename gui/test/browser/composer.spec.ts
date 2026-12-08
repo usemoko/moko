@@ -157,3 +157,15 @@ test('keeps distinguishing model suffixes visible in a narrow picker', async ({ 
     }),
   )
 })
+
+for (const width of [640, 1024, 1440, 1920]) {
+  test(`matches the content column width in a ${width}px window`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    const composer = page.locator('.dock-composer')
+    await expect(composer).toBeVisible()
+    const contentBox = await page.getByText(/^Good (?:morning|afternoon|evening)\.$/u).boundingBox()
+    const composerBox = await composer.boundingBox()
+    expect(composerBox?.width).toBeCloseTo(contentBox?.width ?? 0, 0)
+    expect(composerBox?.x).toBeCloseTo(contentBox?.x ?? 0, 0)
+  })
+}

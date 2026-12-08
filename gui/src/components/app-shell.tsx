@@ -1,6 +1,8 @@
 import { Sidebar, SidebarInset, SidebarProvider } from '@moko/ui/components/sidebar'
 import type { ReactNode } from 'react'
 
+export const contentColumn = 'mx-auto w-full max-w-5xl px-6'
+
 export interface AppShellProps {
   sidebar: ReactNode
   header: ReactNode
@@ -16,12 +18,20 @@ export function AppShell({ sidebar, header, panel, footer, children }: AppShellP
       <SidebarInset className="flex h-svh min-h-0 flex-col">
         {header}
         <div className="flex min-h-0 flex-1">
-          <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            <div className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-6 py-8">{children}</div>
+          <main className="flex min-h-0 flex-1 flex-col overflow-y-auto has-[[data-slot=message-scroller]]:overflow-hidden">
+            <div
+              className={`${contentColumn} flex flex-col gap-8 py-8 has-[[data-slot=message-scroller]]:min-h-0 has-[[data-slot=message-scroller]]:max-w-none has-[[data-slot=message-scroller]]:flex-1 has-[[data-slot=message-scroller]]:p-0`}
+            >
+              {children}
+            </div>
           </main>
           {panel}
         </div>
-        {footer ? <div className="mx-auto w-full max-w-5xl px-6 pb-4">{footer}</div> : null}
+        {footer ? (
+          <div className="pe-[var(--conversation-gutter,0px)]">
+            <div className={`${contentColumn} pb-4`}>{footer}</div>
+          </div>
+        ) : undefined}
       </SidebarInset>
     </SidebarProvider>
   )

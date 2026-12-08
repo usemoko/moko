@@ -273,11 +273,6 @@ describe('Project attempt reuse (#99)', () => {
     expect(account.groundingEligible).toBe(false)
     const origin = await seedOrigin(ctx)
     const { projectId, chatId } = await createProjectChat(app, { goal: GOAL })
-    await confirm(app, projectId, {
-      provider: account.provider,
-      account: account.key,
-      dataKind: 'reused-attempts',
-    })
     const direct = { ...progressClaim(origin.directId), directlyTestsGoal: true }
     const partial = {
       text: 'Defined a stale value in a cache.',
@@ -292,11 +287,27 @@ describe('Project attempt reuse (#99)', () => {
       claims: [direct, partial, fake, mismatch],
       nextStep: JSON_NULL,
     })
+    let teachingCalls = 0
     const calls = mockAnthropicApi({
-      messages: (_request, index) => sseResponse(assistantReply(index === 0 ? focusReply : reply)),
+      messages: (request) => {
+        if (JSON.stringify(request.body.tools ?? []).includes('propose_teaching_policy')) {
+          return sseResponse(assistantReply('No policy.'))
+        }
+        teachingCalls += 1
+        return sseResponse(assistantReply(teachingCalls === 1 ? focusReply : reply))
+      },
+    })
+    await confirm(app, projectId, {
+      provider: account.provider,
+      account: account.key,
+      dataKind: 'reused-attempts',
     })
     await expectFocusDone(app, projectId)
-    expectScopedReuse(calls.messages[0]?.body, origin)
+    const teaching = () =>
+      calls.messages.filter(
+        (request) => !JSON.stringify(request.body.tools ?? []).includes('propose_teaching_policy'),
+      )
+    expectScopedReuse(teaching()[0]?.body, origin)
 
     const { claims } = await readFocus(app, projectId)
     expect(claims.filter((claim) => claim.role === 'progress')).toEqual([
@@ -313,7 +324,7 @@ describe('Project attempt reuse (#99)', () => {
     expect(claims.flatMap((claim) => claim.attemptIds)).not.toContain(fake.attemptIds[0])
 
     await streamExpectReply({ app, chatId, text: GOAL, reply })
-    expectScopedReuse(calls.messages.at(-1)?.body, origin)
+    expectScopedReuse(teaching().at(-1)?.body, origin)
   })
 
   it.each(['chat', 'project'])('prunes deleted %s reuse, not visible history', async (kind) => {
@@ -322,15 +333,14 @@ describe('Project attempt reuse (#99)', () => {
     const account = await pinSelection(app, KIMI)
     const origin = await seedOrigin(ctx)
     const { projectId, chatId } = await createProjectChat(app, { goal: GOAL })
+    mockKimiChatJson(
+      JSON.stringify({ claims: [progressClaim(origin.directId)], nextStep: JSON_NULL }),
+    )
     await confirm(app, projectId, {
       provider: KIMI,
       account: account.key,
       dataKind: 'reused-attempts',
     })
-
-    mockKimiChatJson(
-      JSON.stringify({ claims: [progressClaim(origin.directId)], nextStep: JSON_NULL }),
-    )
     await expectFocusDone(app, projectId)
     expect((await readFocus(app, projectId)).claims).toHaveLength(1)
 

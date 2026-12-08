@@ -1,4 +1,5 @@
 import {
+  AdaptationNote,
   ChatEvent,
   PracticeProblem,
   Project,
@@ -16,10 +17,11 @@ import type {
   ChatSummary,
   PracticeAction,
   ProjectDraftRequest,
+  TeachingNote,
 } from '@moko/agent-contract'
 
 import type { ActiveModelSelection } from './agent-auth/state'
-import { agentClient, ensureOk, readJson, sidecarError } from './agent-client'
+import { agentClient, ensureOk, readChecked, readJson, sidecarError } from './agent-client'
 import { readSse } from './sse'
 import type { SseEvent } from './sse'
 
@@ -28,6 +30,8 @@ interface ChatHandlers {
   onPractice?: (problem: { id: string; statement: string }) => void
   onHintOffered?: (offer: { problemId: string; id: string }) => void
   onSolutionSeen?: (payload: { problemId: string }) => void
+  onAdaptation?: (note: AdaptationNote) => void
+  onNoted?: (note: TeachingNote) => void
   onConfirmationRequired?: (payload: ChatConfirmationRequiredPayload) => void
   onGroundingUnavailable?: (payload: ChatGroundingUnavailablePayload) => void
   onDone: (text: string, attribution: ActiveModelSelection, grounding?: ChatDoneGrounding) => void
@@ -68,6 +72,12 @@ function handleChatEvent(event: SseEvent, handlers: ChatHandlers): boolean {
       return false
     case 'solution-seen':
       handlers.onSolutionSeen?.(decoded.data)
+      return false
+    case 'adaptation':
+      handlers.onAdaptation?.(decoded.data)
+      return false
+    case 'noted':
+      handlers.onNoted?.(decoded.data)
       return false
     case 'confirmation-required':
       handlers.onConfirmationRequired?.(decoded.data)
@@ -211,6 +221,13 @@ async function getPractice(chatId: string): Promise<PracticeProblem | null> {
   return (await response.json()).problem
 }
 
+function undoAdaptation(chatId: string, noteId: string): Promise<AdaptationNote> {
+  return readChecked(
+    agentClient.chats[':chatId'].adaptations[':noteId'].undo.$post({ param: { chatId, noteId } }),
+    AdaptationNote,
+  )
+}
+
 async function applyPracticeAction(
   chatId: string,
   problemId: string,
@@ -237,7 +254,9 @@ export {
   listChats,
   listProjects,
   streamChat,
+  undoAdaptation,
   updateProject,
+  type AdaptationNote as AdaptationNoteData,
   type ChatConfirmationRequiredPayload,
   type ChatDetail,
   type ChatDoneGrounding,

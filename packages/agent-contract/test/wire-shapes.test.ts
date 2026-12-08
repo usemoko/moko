@@ -1,5 +1,6 @@
 import { describe, it } from 'vite-plus/test'
 
+import { FocusAttemptInspect } from '../src/focus'
 import {
   ActiveModelSelection,
   AuthModelsResponse,
@@ -27,6 +28,7 @@ import {
   ReLoginAccount,
   SelectBody,
   SelectionBody,
+  TeachingConstitutionSummary,
 } from '../src/index'
 import { expectRejected, expectRoundTrip } from './roundtrip'
 
@@ -185,6 +187,84 @@ describe('chat message and resource shapes', () => {
         sources: [{ sourceId: 'src-1', name: 'Notes.pdf', page: 3 }],
       },
     })
+  })
+
+  it('round-trips an assistant message with its teaching trace', () => {
+    expectRoundTrip(ChatMessage, {
+      role: 'assistant',
+      text: 'Here is a short explanation.',
+      createdAt: CREATED_AT,
+      provider: 'anthropic',
+      account: 'acct-1',
+      model: 'claude-sonnet-4-5',
+      trace: {
+        constitutionVersion: 'constitution-v1',
+        rendererVersion: 'policy-renderer-v1',
+        toolProtocolVersion: 'tool-protocol-v1',
+        policySnapshotId: null,
+        mode: 'normal',
+        activeTags: [],
+        profileEntryIds: [],
+        attemptIds: [CHAT_ID],
+      },
+    })
+  })
+
+  it('round-trips an assistant message carrying the adaptation notes it announced', () => {
+    expectRoundTrip(ChatMessage, {
+      role: 'assistant',
+      text: 'Next problem coming up.',
+      createdAt: CREATED_AT,
+      provider: 'anthropic',
+      account: 'acct-1',
+      model: 'claude-sonnet-4-5',
+      adaptations: [
+        {
+          id: CHAT_ID,
+          tag: 'leader-election',
+          dial: 'guidance',
+          from: 'independent_problem',
+          to: 'guided_problem',
+          reason: 'sticking-point',
+          attemptIds: [CHAT_ID],
+          undone: false,
+        },
+      ],
+    })
+  })
+
+  it('rejects a trace with an unknown turn mode or stored prompt text', () => {
+    const trace = {
+      constitutionVersion: 'constitution-v1',
+      rendererVersion: 'policy-renderer-v1',
+      toolProtocolVersion: 'tool-protocol-v1',
+      policySnapshotId: null,
+      mode: 'normal',
+      activeTags: [],
+      profileEntryIds: [],
+      attemptIds: [],
+    }
+    const message = {
+      role: 'assistant',
+      text: 'x',
+      createdAt: CREATED_AT,
+      provider: 'anthropic',
+      account: 'acct-1',
+      model: 'claude-sonnet-4-5',
+    }
+    expectRejected(ChatMessage, { ...message, trace: { ...trace, mode: 'quiz' } })
+    expectRejected(ChatMessage, { ...message, trace: { ...trace, prompt: 'You are Moko' } })
+  })
+
+  it('round-trips the "How Moko always teaches" summary', () => {
+    expectRoundTrip(TeachingConstitutionSummary, {
+      version: 'constitution-v1',
+      principles: [
+        { text: 'Moko never claims mastery.', waivable: false },
+        { text: 'Moko asks you to try before it explains.', waivable: true },
+      ],
+    })
+    expectRejected(TeachingConstitutionSummary, { version: '', principles: [] })
   })
 
   it('rejects assistant messages missing attribution fields', () => {
@@ -538,6 +618,57 @@ describe('JSON responses', () => {
   it('rejects model entries missing a name', () => {
     expectRejected(AuthModelsResponse, {
       providers: [{ provider: 'anthropic', models: [{ id: 'm' }] }],
+    })
+  })
+})
+
+describe('Attempt outcomes and Concept tags (#138)', () => {
+  const ATTRIBUTION = { provider: 'anthropic', account: 'oauth', model: 'claude-sonnet-5-5' }
+  const inspect = {
+    attemptId: CHAT_ID,
+    problemId: CHAT_ID,
+    statement: 'Count a quorum of 5.',
+    response: 'Two nodes.',
+    classification: 'independent',
+    help: [],
+    feedback: {
+      text: 'Not quite.',
+      ...ATTRIBUTION,
+      outcome: 'not_yet',
+      misconception: 'Counts the leader twice.',
+    },
+    corrections: [
+      {
+        id: CHAT_ID,
+        text: 'It was right.',
+        ...ATTRIBUTION,
+        createdAt: CREATED_AT,
+        outcome: 'solved',
+      },
+    ],
+  }
+
+  it('round-trips an inspected attempt with outcomes and amendments', () => {
+    expectRoundTrip(FocusAttemptInspect, inspect)
+  })
+
+  it('rejects outcomes outside solved, partial and not yet', () => {
+    expectRejected(FocusAttemptInspect, {
+      ...inspect,
+      feedback: { ...inspect.feedback, outcome: 'mastered' },
+    })
+  })
+
+  it('round-trips a practice problem with concept tags and an attempt outcome', () => {
+    expectRoundTrip(PracticeProblem, {
+      id: CHAT_ID,
+      chatId: CHAT_ID,
+      statement: 'Count a quorum of 5.',
+      draft: '',
+      status: 'submitted',
+      solution: 'Three.',
+      tags: ['quorum'],
+      attempt: { id: CHAT_ID, response: 'Two.', classification: 'independent', outcome: 'partial' },
     })
   })
 })

@@ -12,6 +12,7 @@ import type { ComposerCommand, ComposerSuggestion } from './composer/composer-su
 import { SuggestionList } from './composer/suggestion-list'
 import { useDockHeight, useSuggestions } from './composer/use-suggestions'
 import { textFileAccept, useTextFiles } from './composer/use-text-files'
+import { useTypeToFocus } from './composer/use-type-to-focus'
 
 import './composer/composer.css'
 
@@ -38,6 +39,7 @@ export interface ComposerProps {
   textFiles?: boolean
   footerStart?: ReactNode
   footerEnd?: ReactNode
+  typeToFocus?: boolean
 }
 
 function AttachmentRow({ attachment }: { attachment: NonNullable<ComposerProps['attachment']> }) {
@@ -223,6 +225,7 @@ function useComposer(props: ComposerProps) {
     onStop: streaming ? props.onStop : undefined,
     onSource: (id) => sources?.change([...sources.selected, id]),
   })
+  useTypeToFocus(suggestions.input, Boolean(props.typeToFocus))
   const wrapper = useRef<HTMLDivElement>(null)
   useDockHeight(wrapper, Boolean(suggestions.menu))
   const fileInput = useRef<HTMLInputElement>(null)

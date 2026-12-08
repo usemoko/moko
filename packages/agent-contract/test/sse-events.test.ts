@@ -2,6 +2,8 @@ import { type } from 'arktype'
 import { describe, expect, it } from 'vite-plus/test'
 
 import {
+  AdaptationNote,
+  ChatAdaptationPayload,
   ChatConfirmationRequiredPayload,
   ChatDeltaPayload,
   ChatDonePayload,
@@ -127,6 +129,44 @@ describe('chat SSE events', () => {
       event: 'solution-seen',
       data: {},
     })
+  })
+
+  it('round-trips an adaptation note with its reason, cited attempts and undo state', () => {
+    const note = {
+      id: '33333333-3333-4333-8333-333333333333',
+      tag: 'log-replication',
+      dial: 'hint_start',
+      from: 'method',
+      to: 'worked_step',
+      reason: 'sticking-point',
+      attemptIds: ['44444444-4444-4444-8444-444444444444', '55555555-5555-4555-8555-555555555555'],
+      undone: false,
+    } as const
+    expectRoundTrip(ChatEvent, { event: 'adaptation', data: note })
+    expectRoundTrip(ChatAdaptationPayload, note)
+    expectRoundTrip(AdaptationNote, { ...note, reason: 'correction', undone: true })
+    expectRejected(AdaptationNote, { ...note, dial: 'depth' })
+    expectRejected(AdaptationNote, { ...note, reason: 'mastered' })
+    expectRejected(AdaptationNote, { ...note, misconception: 'must not appear on the wire' })
+    expectRejected(ChatEvent, { event: 'adaptation', data: { ...note, attemptIds: undefined } })
+  })
+
+  it('round-trips a noted frame without the quoted learner text', () => {
+    const sample = {
+      event: 'noted',
+      data: {
+        id: '11111111-1111-4111-8111-111111111111',
+        kind: 'override',
+        scope: 'project',
+        dial: 'hint_start',
+        level: 'worked_step',
+        tag: 'log-replication',
+        undone: false,
+      },
+    } as const
+    expectRoundTrip(ChatEvent, sample)
+    expectRejected(ChatEvent, { event: 'noted', data: { ...sample.data, quote: 'from now on' } })
+    expectRejected(ChatEvent, { event: 'noted', data: { ...sample.data, dial: 'tone' } })
   })
 
   it('round-trips confirmation-required for source-excerpts and reused-attempts', () => {

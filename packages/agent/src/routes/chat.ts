@@ -24,7 +24,7 @@ import type { LearningEffect, LearningStore } from '@moko/learning'
 import { selectExplicitGroundingExcerpts, selectGroundingExcerpts } from '@moko/learning/grounding'
 import type { StoredSourcePassage } from '@moko/learning/grounding'
 import {
-  buildTeachingSystemPrompt,
+  buildTeachingPrompt,
   hasUnfinishedPractice,
   isCheckSkipText,
   requestsPracticeProblem,
@@ -35,6 +35,7 @@ import { streamSSE } from 'hono/streaming'
 
 import { groundingRecipient, groundingTrainingNote } from '../grounding/policy.js'
 import { reusedAttemptConfirmation } from '../grounding/reuse.js'
+import type { PolicyGenerator } from '../policy-generation.js'
 import type { ActiveModelSelection, AgentSession } from '../session.js'
 import { streamChat, writeError } from './chat/turn.js'
 import type { TurnContext } from './chat/turn.js'
@@ -59,6 +60,7 @@ interface PreparedChat {
   expectedAttemptId?: string
   problemId?: string
   allowFocusRevise?: boolean
+  pendingCheck?: boolean
   groundingGate?: GroundingGate
   grounding?: ChatDoneGrounding
   offeredPassageIds?: ReadonlySet<string>
@@ -491,9 +493,25 @@ async function resolveTurn(
       }
 
   const topic = project === null && detail.chat.title !== '' ? detail.chat.title : undefined
+  const activeTags = learning.conceptTags([
+    ...(feedbackProblem !== null ? [feedbackProblem.id] : []),
+    ...(practice !== null && practice.status !== 'revealed' && practice.status !== 'skipped'
+      ? [practice.id]
+      : []),
+    ...(discussionContext?.attempts.map(({ problemId }) => problemId) ?? []),
+  ])
+  const scopeState = learning.scopeState(chatId, reusedAttempts)
 
-  const systemPrompt = buildTeachingSystemPrompt({
+  const policyScope =
+    project !== null
+      ? { kind: 'project' as const, id: project.id }
+      : { kind: 'chat' as const, id: chatId }
+  const { prompt: systemPrompt, trace } = buildTeachingPrompt({
     mode: modeResult.mode,
+    policy: learning.policy.forTurn(policyScope, activeTags),
+    profile: learning.profile.promptEntries(),
+    activeTags,
+    scopeState,
     project,
     topic,
     practice,
@@ -531,6 +549,9 @@ async function resolveTurn(
     expectedAttemptId: modeResult.expectedAttemptId,
     problemId: modeResult.problemId,
     ...(includeDiscussion && modeResult.mode === 'normal' ? { allowFocusRevise: true } : {}),
+    ...(teaching.pendingCheck && modeResult.mode === 'normal' && !modeResult.skipThisTurn
+      ? { pendingCheck: true }
+      : {}),
     ...(groundingGate !== undefined ? { groundingGate } : {}),
     ...(grounding.grounding !== undefined ? { grounding: grounding.grounding } : {}),
     ...(grounding.excerpts !== undefined && grounding.excerpts.length > 0
@@ -541,6 +562,7 @@ async function resolveTurn(
         !learning.commitTurn(chatId, modeResult.userText, reply, [...prelude, ...effects], {
           reuseAttemptIds: [...new Set(reuseDependencies.map(({ attemptId }) => attemptId))],
           ...(includeDiscussion && reference !== undefined ? { discussion: reference } : {}),
+          trace,
         })
       ) {
         return learning.hasChat(chatId)
@@ -551,7 +573,11 @@ async function resolveTurn(
     },
   }
 }
-function createChatHandlers(session: AgentSession, learning: LearningStore) {
+function createChatHandlers(
+  session: AgentSession,
+  learning: LearningStore,
+  generator?: PolicyGenerator,
+) {
   const inflight = new Set<string>()
 
   return {
@@ -641,6 +667,9 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
             return prepared
           }
 
+          if (prepared.groundingGate === undefined) {
+            generator?.afterTurn(chatId, prepared)
+          }
           return streamSSE(c, async (stream) => {
             try {
               if (prepared.groundingGate !== undefined) {
@@ -667,6 +696,15 @@ function createChatHandlers(session: AgentSession, learning: LearningStore) {
                 expectedAttemptId: prepared.expectedAttemptId,
                 problemId: prepared.problemId,
                 allowFocusRevise: prepared.allowFocusRevise,
+                pendingCheck: prepared.pendingCheck,
+                announcedAdaptations: () => learning.adaptation.latestAnnounced(chatId),
+                allowTeachingNote: prepared.mode === 'normal' || prepared.mode === 'help',
+                recordedNotes: (effects) =>
+                  effects.flatMap((effect) => {
+                    if (effect.kind !== 'teaching-note') return []
+                    const note = learning.notes.read(chatId, effect.note.id)
+                    return note === undefined ? [] : [note]
+                  }),
                 ...(prepared.grounding !== undefined ? { grounding: prepared.grounding } : {}),
                 ...(prepared.offeredPassageIds !== undefined
                   ? { offeredPassageIds: prepared.offeredPassageIds }

@@ -44,20 +44,29 @@ function systemBlob(request: MessagesRequest): string {
     .join('\n')
 }
 
-function mockKimiChatJson(reply: string): { chats: Record<string, unknown>[] } {
+function mockKimiChatJson(reply: string): {
+  chats: Record<string, unknown>[]
+  generations: Record<string, unknown>[]
+} {
   const chats: Record<string, unknown>[] = []
+  const generations: Record<string, unknown>[] = []
   vi.stubGlobal(
     'fetch',
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = requestUrl(input)
       if (url === CHAT_COMPLETIONS_URL) {
-        chats.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+        if (JSON.stringify(body.tools ?? []).includes('propose_teaching_policy')) {
+          generations.push(body)
+        } else {
+          chats.push(body)
+        }
         return sseResponse(kimiChatReply(reply))
       }
       throw new Error(`unexpected fetch: ${url}`)
     }),
   )
-  return { chats }
+  return { chats, generations }
 }
 
 function mockSiwcTerminal(): void {

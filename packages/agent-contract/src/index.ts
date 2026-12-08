@@ -1,5 +1,8 @@
 import { type } from 'arktype'
 
+import { ProfileTeachingNote } from './learner-profile.js'
+import { TeachingDialId, TeachingDialLevel } from './teaching-dials.js'
+
 const AuthType = type("'oauth' | 'api_key'")
 type AuthType = typeof AuthType.infer
 
@@ -37,6 +40,79 @@ const ChatDoneGrounding = type({
 })
 type ChatDoneGrounding = typeof ChatDoneGrounding.infer
 
+const TeachingTurnMode = type("'normal' | 'problem' | 'feedback' | 'help'")
+type TeachingTurnMode = typeof TeachingTurnMode.infer
+
+const MessageTrace = type({
+  '+': 'reject',
+  constitutionVersion: 'string > 0',
+  rendererVersion: 'string > 0',
+  toolProtocolVersion: 'string > 0',
+  policySnapshotId: 'string > 0 | null',
+  mode: TeachingTurnMode,
+  activeTags: 'string[]',
+  profileEntryIds: 'string[]',
+  attemptIds: 'string[]',
+})
+type MessageTrace = typeof MessageTrace.infer
+
+const AdaptationNote = type({
+  '+': 'reject',
+  id: 'string.uuid',
+  tag: 'string > 0',
+  dial: "'guidance' | 'hint_start'",
+  from: TeachingDialLevel,
+  to: TeachingDialLevel,
+  reason: "'sticking-point' | 'demonstrated' | 'correction'",
+  attemptIds: 'string[]',
+  undone: 'boolean',
+})
+type AdaptationNote = typeof AdaptationNote.infer
+
+const PolicyScopeKind = type("'project' | 'chat'")
+type PolicyScopeKind = typeof PolicyScopeKind.infer
+
+const OverrideTeachingNote = type({
+  '+': 'reject',
+  id: 'string.uuid',
+  kind: "'override'",
+  scope: PolicyScopeKind,
+  dial: TeachingDialId,
+  level: TeachingDialLevel,
+  'tag?': 'string > 0',
+  undone: 'boolean',
+})
+type OverrideTeachingNote = typeof OverrideTeachingNote.infer
+
+const NoteScopeChoice = type("'project' | 'chat' | 'all'")
+type NoteScopeChoice = typeof NoteScopeChoice.infer
+
+const PendingTeachingNote = type({
+  '+': 'reject',
+  id: 'string.uuid',
+  kind: "'pending'",
+  choices: NoteScopeChoice.array().atLeastLength(1),
+  text: 'string > 0',
+  'dial?': TeachingDialId,
+  'level?': TeachingDialLevel,
+  'tag?': 'string > 0',
+  undone: 'boolean',
+})
+type PendingTeachingNote = typeof PendingTeachingNote.infer
+
+const NoteScopeBody = type({ '+': 'reject', scope: NoteScopeChoice })
+type NoteScopeBody = typeof NoteScopeBody.infer
+
+const TeachingNote = OverrideTeachingNote.or(ProfileTeachingNote).or(PendingTeachingNote)
+type TeachingNote = typeof TeachingNote.infer
+
+const TeachingConstitutionSummary = type({
+  '+': 'reject',
+  version: 'string > 0',
+  principles: type({ '+': 'reject', text: 'string > 0', waivable: 'boolean' }).array(),
+})
+type TeachingConstitutionSummary = typeof TeachingConstitutionSummary.infer
+
 const ChatMessage = type({
   role: "'user'",
   text: 'string',
@@ -49,6 +125,10 @@ const ChatMessage = type({
   account: 'string > 0',
   model: 'string > 0',
   'grounding?': ChatDoneGrounding,
+  'trace?': MessageTrace,
+  'adaptations?': AdaptationNote.array(),
+  'notes?': TeachingNote.array(),
+  'generatedPolicy?': { '+': 'reject', snapshotId: 'string > 0' },
 })
 type ChatMessage = typeof ChatMessage.infer
 
@@ -255,6 +335,9 @@ const PracticeHintOffer = type({
 })
 type PracticeHintOffer = typeof PracticeHintOffer.infer
 
+const AttemptOutcome = type("'solved' | 'partial' | 'not_yet'")
+type AttemptOutcome = typeof AttemptOutcome.infer
+
 const FeedbackCorrection = type({
   '+': 'reject',
   id: PracticeId,
@@ -263,6 +346,8 @@ const FeedbackCorrection = type({
   account: NonBlankString,
   model: NonBlankString,
   createdAt: EpochMs,
+  'outcome?': AttemptOutcome,
+  'misconception?': NonBlankString,
 })
 type FeedbackCorrection = typeof FeedbackCorrection.infer
 
@@ -271,6 +356,8 @@ const PracticeAttempt = type({
   response: 'string',
   classification: "'independent' | 'assisted'",
   'feedback?': ChatDonePayload,
+  'outcome?': AttemptOutcome,
+  'misconception?': NonBlankString,
   'corrections?': FeedbackCorrection.array(),
 })
 type PracticeAttempt = typeof PracticeAttempt.infer
@@ -282,6 +369,7 @@ const PracticeProblemFields = {
   draft: type('string'),
   'help?': PracticeHelpEvent.array(),
   'hintOffer?': PracticeHintOffer,
+  'tags?': 'string[]',
 } as const
 
 const PracticeProblem = type({
@@ -398,12 +486,19 @@ const ChatGroundingUnavailablePayload = type({
 })
 type ChatGroundingUnavailablePayload = typeof ChatGroundingUnavailablePayload.infer
 
+const ChatAdaptationPayload = AdaptationNote
+type ChatAdaptationPayload = typeof ChatAdaptationPayload.infer
+const ChatNotedPayload = TeachingNote
+type ChatNotedPayload = typeof ChatNotedPayload.infer
+
 const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'done'", data: ChatDonePayload })
   .or({ event: "'error'", data: ChatErrorPayload })
   .or({ event: "'practice'", data: ChatPracticePayload })
   .or({ event: "'hint-offered'", data: ChatHintOfferedPayload })
   .or({ event: "'solution-seen'", data: ChatSolutionSeenPayload })
+  .or({ event: "'adaptation'", data: ChatAdaptationPayload })
+  .or({ event: "'noted'", data: ChatNotedPayload })
   .or({ event: "'confirmation-required'", data: ChatConfirmationRequiredPayload })
   .or({ event: "'grounding-unavailable'", data: ChatGroundingUnavailablePayload })
 type ChatEvent = typeof ChatEvent.infer
@@ -500,7 +595,10 @@ const LoginEvent = type({ event: "'select'", data: LoginSelectPayload })
 type LoginEvent = typeof LoginEvent.infer
 
 export {
+  AdaptationNote,
+  ChatAdaptationPayload,
   ActiveModelSelection,
+  AttemptOutcome,
   AuthModelsResponse,
   AuthProvidersResponse,
   AuthStatusResponse,
@@ -522,6 +620,7 @@ export {
   ChatLearningState,
   ChatListResponse,
   ChatMessage,
+  ChatNotedPayload,
   ChatPracticePayload,
   ChatRequest,
   ChatSolutionSeenPayload,
@@ -542,9 +641,11 @@ export {
   LoginSelectOption,
   LoginSelectPayload,
   LogoutBody,
+  MessageTrace,
   ModelOption,
   NonBlankString,
   PasteBody,
+  PolicyScopeKind,
   FeedbackCorrection,
   PracticeAction,
   PracticeAttempt,
@@ -571,4 +672,13 @@ export {
   ReLoginAccount,
   SelectionBody,
   SelectBody,
+  TeachingConstitutionSummary,
+  TeachingDialId,
+  TeachingDialLevel,
+  NoteScopeBody,
+  NoteScopeChoice,
+  OverrideTeachingNote,
+  PendingTeachingNote,
+  TeachingNote,
+  TeachingTurnMode,
 }

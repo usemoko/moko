@@ -94,6 +94,17 @@ async function loadFocusAttempt(chatId: string, attemptId: string): Promise<Focu
   return FocusAttemptInspectResponse.assert(await response.json()).attempt
 }
 
+async function loadProjectAttempt(
+  projectId: string,
+  attemptId: string,
+): Promise<FocusAttemptInspect> {
+  const response = await agentClient.projects[':projectId'].focus.attempts[':attemptId'].$get({
+    param: { projectId, attemptId },
+  })
+  if (!response.ok) throw await sidecarError(response)
+  return FocusAttemptInspectResponse.assert(await response.json()).attempt
+}
+
 function errorMessageFromSsePayload(data: string, fallback: string): string {
   try {
     const payload: unknown = JSON.parse(data)
@@ -198,6 +209,7 @@ export {
   formatWhen,
   loadFocus,
   loadFocusAttempt,
+  loadProjectAttempt,
   loadProjectFocus,
   nextStepKindLabel,
   projectRoleLabel,
