@@ -184,13 +184,26 @@ function withKeyRequestIdentity(init?: RequestInit): RequestInit {
   return { ...init, headers }
 }
 
+function registerClassificationStore(store: AuthCredentialStore): void {
+  if (classificationStores.has(store)) {
+    return
+  }
+  classificationStores.add(store)
+  const close = store.close.bind(store)
+  store.close = () => {
+    classificationStores.delete(store)
+    store.close = close
+    close()
+  }
+}
+
 interface KimiFingerprintFetchOptions {
   credentialStore?: AuthCredentialStore
 }
 
 function installKimiFingerprintFetch(options?: KimiFingerprintFetchOptions): void {
   if (options?.credentialStore !== undefined) {
-    classificationStores.add(options.credentialStore)
+    registerClassificationStore(options.credentialStore)
   }
   const current = globalThis.fetch as typeof globalThis.fetch & {
     [FINGERPRINT_FETCH_MARKER]?: true
