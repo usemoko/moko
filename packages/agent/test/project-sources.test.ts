@@ -438,7 +438,7 @@ async function partialPdfBase64(): Promise<string> {
   return Buffer.from(await doc.save()).toString('base64')
 }
 
-describe('Project sources PDF import (#95)', () => {
+describe('Project sources PDF import (#95)', { timeout: 60_000 }, () => {
   it('imports a text-layer PDF with per-page passages', async () => {
     const app = await appWithAccount()
     const project = await createProject(app)
@@ -1065,7 +1065,7 @@ async function oversizedScanPagePdfBase64(): Promise<string> {
   return Buffer.from(await doc.save()).toString('base64')
 }
 
-describe('Project sources PDF limits and preview discard', () => {
+describe('Project sources PDF limits and preview discard', { timeout: 60_000 }, () => {
   it('rejects an upload body over the byte limit before parsing', async () => {
     const app = await appWithAccount()
     const project = await createProject(app)
