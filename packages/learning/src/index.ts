@@ -20,6 +20,7 @@ import type {
   Project,
   ProjectPlan,
 } from '@moko/agent-contract'
+import type { ProjectIndependence } from '@moko/agent-contract/independence'
 
 import { createAdaptationStore, migrateAdaptation, policyAdaptation } from './adaptation.js'
 import type { AdaptationStore } from './adaptation.js'
@@ -32,6 +33,7 @@ import { createFocusStore, migrateFocus, migrateProjectFocus } from './focus.js'
 import type { FocusStore } from './focus.js'
 import { createGroundingStore, migrateGrounding } from './grounding.js'
 import type { GroundingStore } from './grounding.js'
+import { projectIndependence } from './independence.js'
 import {
   createLearnerProfileStore,
   migrateLearnerProfile,
@@ -617,6 +619,7 @@ interface LearningStore {
   conceptTags(problemIds: readonly string[]): string[]
   isSourceBackedPractice(chatId: string, problemId: string): boolean
   withheldSolutionPassageIds(projectId: string): string[]
+  independence(projectId: string): ProjectIndependence | undefined
 }
 
 class SqliteLearningStore implements LearningStore {
@@ -1068,6 +1071,11 @@ class SqliteLearningStore implements LearningStore {
         )
         .get(chatId, problemId) !== undefined
     )
+  }
+
+  independence(projectId: string): ProjectIndependence | undefined {
+    if (this.readProject(projectId) === undefined) return undefined
+    return projectIndependence(this.#db, projectId)
   }
 
   withheldSolutionPassageIds(projectId: string): string[] {
