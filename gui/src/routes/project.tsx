@@ -9,6 +9,7 @@ import { runProjectFocusRefresh } from '../components/focus-recap-lib'
 import { PracticeBanner } from '../components/focus/practice-banner'
 import { ProjectChats } from '../components/focus/project-chats'
 import { ProjectHeaderActions } from '../components/focus/project-header-actions'
+import { ProjectIndependence } from '../components/focus/project-independence'
 import { InlineError } from '../components/inline-error'
 import { TeachingPolicyPanel } from '../components/policy/teaching-policy-panel'
 import { ProjectFocusRecap } from '../components/project-focus-recap'
@@ -193,6 +194,7 @@ function ProjectBody({ projectId, project }: { projectId: string; project: Proje
           blockedByPractice={blocked}
         />
       )}
+      <ProjectIndependence projectId={projectId} />
       <ProjectChats chats={projectChats} onOpen={handleOpenChat} onNew={handleNewChat} />
     </>
   )
