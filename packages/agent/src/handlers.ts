@@ -10,6 +10,7 @@ import { createGroundingHandlers } from './routes/grounding.js'
 import { createIndependenceHandlers } from './routes/independence.js'
 import { createPolicyHandlers } from './routes/policy.js'
 import { createPracticeTestHandlers } from './routes/practice-tests.js'
+import { createPredictionCheckHandlers } from './routes/prediction-checks.js'
 import { createProfileHandlers } from './routes/profile.js'
 import { createProjectRepoHandlers } from './routes/project-repo.js'
 import { createProjectSourceHandlers } from './routes/project-sources.js'
@@ -25,6 +26,7 @@ function createHandlers(services: AgentServices) {
     health: factory.createHandlers((c) => c.json(checked(HealthResponse, { ok: true }))),
     chat: createChatHandlers(session, learning, generator, execution),
     practiceTests: createPracticeTestHandlers(learning, execution),
+    predictionChecks: createPredictionCheckHandlers(learning, execution),
     focus: createFocusHandlers(session, learning),
     auth: createAuthHandlers(session, login),
     projects: createProjectHandlers(session, learning, generator),

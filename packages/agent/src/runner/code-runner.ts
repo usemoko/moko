@@ -191,3 +191,15 @@ export async function timeBaseline(
   }
   return results.map((r) => r.elapsedMs)
 }
+
+export async function runSource(
+  input: Learner & { source: string; stdin?: string; timeoutMs?: number },
+): Promise<ProcessResult | undefined> {
+  const toolchain = usableToolchain(input)
+  if (toolchain === undefined) {
+    return undefined
+  }
+  return withSource(toolchain, input.source, (exec) =>
+    exec(input.stdin ?? '', input.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+  )
+}
