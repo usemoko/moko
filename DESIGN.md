@@ -11,13 +11,13 @@
 
 ## Theme
 
-- **Use the Obsidian-derived theme in `platform/ui/src/styles/globals.css`.** Use its semantic tokens and deviate only when the user explicitly asks.
-  - Dark: `#171717` canvas, `#1e1e1e` cards/popovers, `#262626` hairlines and muted fills, `#363636` inputs. Ink `#e5e5e5`, muted ink `#a3a3a3`.
-  - One chromatic voltage: violet. `--primary` `#8a5cf5` is the only filled-button colour; `--accent` (`#a78bfa` dark, `#7c3aed` light) is for links, focus rings, and selection. Add no second hue except `--destructive` and `--warning`.
-  - System font stack only (`ui-sans-serif, system-ui, …`); no web fonts. Headings use weight 600, not a serif.
-  - Show elevation with a surface step plus a 1px border, not shadows. Only floating overlays (menus, popovers, dialogs) cast a shadow.
-  - Light mode is a neutral counterpart with the same violet; the reference spec is dark-only.
-  <!-- 2026-12-10: "refer this [obsidian.design.md] to rework the ui" -->
+- **Colors come from palettes in `platform/ui/src/styles/globals.css`.** Each palette (`default`, `obsidian`, `gruvbox`, `kanagawa`, `claude`) sets twelve base tokens for light and dark under `[data-palette]`; every other token (popover, sidebar, ring, charts, ...) derives from those in `:root`. Use semantic tokens only, never raw hex in components.
+  - `default` is neutral zinc with a blue `--primary`.
+  - `--primary` is the one brand color: filled buttons, links, focus rings, selection, `IconTile tone="accent"`. `--accent` is the neutral hover/highlight fill for menu items, not a brand color.
+  - Users pick the palette and mode (System/Light/Dark) independently in Settings › Appearance; they persist as `moko.palette` and `moko.theme`.
+  - To add a palette, add its light and dark blocks with all twelve base tokens and an entry in `PALETTES` in `gui/src/lib/theme.ts`.
+  - System font stack only; headings use weight 600. Elevation is a surface step plus a 1px border; only floating overlays cast a shadow.
+  <!-- 2026-12-10: "default dark with blue accent as main and then add themes to the settings" -->
 
 ## Surfaces
 

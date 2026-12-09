@@ -70,6 +70,15 @@ describe('Settings screen', () => {
     expect(document.documentElement.classList.contains('dark')).toBe(false)
   })
 
+  it('persists the palette and applies it to the document', async () => {
+    renderApp('/settings?tab=appearance')
+    const gruvbox = await screen.findByRole('button', { name: 'Gruvbox' })
+    fireEvent.click(gruvbox)
+    expect(localStorage.getItem('moko.palette')).toBe('gruvbox')
+    expect(document.documentElement.dataset.palette).toBe('gruvbox')
+    expect(gruvbox.getAttribute('aria-pressed')).toBe('true')
+  })
+
   it('lists keyboard shortcuts', async () => {
     renderApp('/settings')
     fireEvent.click(await screen.findByRole('tab', { name: 'Shortcuts' }))

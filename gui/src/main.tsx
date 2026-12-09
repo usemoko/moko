@@ -4,10 +4,11 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 
 import { restoreAgentSession } from './lib/agent-auth'
-import { applyTheme, readThemePreference } from './lib/theme'
+import { applyPalette, applyTheme, readPalette, readThemePreference } from './lib/theme'
 import { router } from './router'
 
 applyTheme(readThemePreference())
+applyPalette(readPalette())
 window
   .matchMedia('(prefers-color-scheme: dark)')
   .addEventListener('change', () => applyTheme(readThemePreference()))
