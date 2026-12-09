@@ -1,3 +1,6 @@
+import { SectionHeader } from '@moko/ui/components/section-header'
+import { MessageSquare } from 'lucide-react'
+
 import type { ChatSummary, Project } from '../../lib/chat'
 import { useAppNavigation } from '../../lib/navigation'
 import { HomeCard } from './home-card'
@@ -23,11 +26,14 @@ function ContinueCard({
   return (
     <HomeCard
       onClick={handleOpen}
+      icon={<MessageSquare strokeWidth={1.5} />}
       className="duration-[var(--duration-base)] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1"
       style={{ animationDelay: `${index * STAGGER_MS}ms` }}
     >
-      <span className="line-clamp-2 text-heading">{title}</span>
-      {project ? <span className="text-meta text-muted-foreground">{project.title}</span> : null}
+      <span className="truncate text-heading">{title}</span>
+      <span className="truncate text-meta text-muted-foreground">
+        {project ? project.title : 'Standalone chat'}
+      </span>
     </HomeCard>
   )
 }
@@ -39,10 +45,12 @@ export function ContinueSection({
   chats: ChatSummary[]
   projects: Project[]
 }) {
-  if (chats.length === 0) return null
+  if (chats.length === 0) {
+    return null
+  }
   return (
     <section aria-label="Continue" className="flex flex-col gap-2">
-      <h2 className="text-overline text-muted-foreground">Continue</h2>
+      <SectionHeader title="Continue" />
       <div className="grid gap-3 sm:grid-cols-3">
         {recentChats(chats).map((chat, index) => (
           <ContinueCard

@@ -1,4 +1,5 @@
 import { Button } from '@moko/ui/components/button'
+import { Input } from '@moko/ui/components/input'
 import { useRef, useState } from 'react'
 import type { ChangeEvent, DragEvent } from 'react'
 
@@ -23,13 +24,17 @@ export function Dropzone({
     event.preventDefault()
     setActive(false)
     const file = event.dataTransfer.files[0]
-    if (file && !busy) onFile(file)
+    if (file && !busy) {
+      onFile(file)
+    }
   }
 
   const handlePick = (): void => inputRef.current?.click()
   const handleChange = (event: ChangeEvent<HTMLInputElement>): void => {
     const file = event.target.files?.[0]
-    if (file) onFile(file)
+    if (file) {
+      onFile(file)
+    }
     event.target.value = ''
   }
 
@@ -39,13 +44,13 @@ export function Dropzone({
       onDragOver={handleDragOver}
       onDragLeave={() => setActive(false)}
       onDrop={handleDrop}
-      className={`flex flex-col items-center gap-2 rounded-xl border border-dashed p-6 text-center text-ui text-muted-foreground${active ? ' bg-muted' : ''}`}
+      className={`flex flex-col items-center gap-2 rounded-lg border border-dashed p-6 text-center text-ui text-muted-foreground${active ? ' bg-muted' : ''}`}
     >
       <p>Drop a PDF or text file here, or choose a file.</p>
       <Button type="button" variant="outline" disabled={busy} onClick={handlePick}>
         Choose a file
       </Button>
-      <input
+      <Input
         ref={inputRef}
         hidden
         type="file"

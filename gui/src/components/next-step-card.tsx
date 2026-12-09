@@ -1,6 +1,8 @@
 import { Button } from '@moko/ui/components/button'
 import { Card } from '@moko/ui/components/card'
-import { ArrowRight } from 'lucide-react'
+import { IconTile } from '@moko/ui/components/icon-tile'
+import { SectionHeader } from '@moko/ui/components/section-header'
+import { ArrowRight, Target } from 'lucide-react'
 
 export function NextStepCard({
   text,
@@ -14,10 +16,15 @@ export function NextStepCard({
   disabled?: boolean
 }) {
   return (
-    <Card className="border-l-2 border-l-warning p-4">
+    <Card className="px-4">
       <section aria-label="Next step" className="flex flex-col gap-2">
-        <p className="text-overline text-muted-foreground">Next step</p>
-        <p className="text-body">{text}</p>
+        <SectionHeader as="p" title="Next step" />
+        <div className="flex items-start gap-3">
+          <IconTile tone="accent">
+            <Target strokeWidth={1.5} />
+          </IconTile>
+          <p className="text-body min-w-0 flex-1 self-center">{text}</p>
+        </div>
         {actionLabel && onAction ? (
           <div className="flex justify-end">
             <Button onClick={onAction} disabled={disabled}>

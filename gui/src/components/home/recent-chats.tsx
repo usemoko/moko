@@ -1,3 +1,6 @@
+import { IconTile } from '@moko/ui/components/icon-tile'
+import { Item } from '@moko/ui/components/item'
+import { SectionHeader } from '@moko/ui/components/section-header'
 import { MessageSquare } from 'lucide-react'
 
 import type { ChatSummary, Project } from '../../lib/chat'
@@ -8,31 +11,39 @@ function activityLabel(createdAt: number): string {
   if (days <= 0) {
     return `Today · ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(createdAt)}`
   }
-  if (days === 1) return 'Yesterday'
-  if (days < 7) return `${days} days ago`
+  if (days === 1) {
+    return 'Yesterday'
+  }
+  if (days < 7) {
+    return `${days} days ago`
+  }
   return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(createdAt)
 }
 
 export function RecentChats({ chats, projects }: { chats: ChatSummary[]; projects: Project[] }) {
   const navigation = useAppNavigation()
-  if (chats.length === 0) return null
+  if (chats.length === 0) {
+    return null
+  }
 
   const recent = [...chats].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8)
   return (
     <section aria-label="Recent chats" className="flex flex-col gap-2">
-      <h2 className="text-overline text-muted-foreground">Recent chats</h2>
-      <ul className="divide-y rounded-lg border">
+      <SectionHeader title="Recent chats" />
+      <ul className="divide-y overflow-hidden rounded-lg border bg-card">
         {recent.map((chat) => {
           const projectTitle = projects.find((project) => project.id === chat.projectId)?.title
           const title = chat.title.trim() || 'New chat'
           return (
             <li key={chat.id}>
-              <button
-                type="button"
-                className="flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              <Item
+                render={<button type="button" />}
+                className="min-h-11 flex-nowrap rounded-none"
                 onClick={() => void navigation.chat(chat.id, chat.projectId ?? undefined)}
               >
-                <MessageSquare size={16} strokeWidth={1.5} aria-hidden="true" />
+                <IconTile size="sm">
+                  <MessageSquare strokeWidth={1.5} />
+                </IconTile>
                 <span className="min-w-0 flex-1 truncate text-ui">{title}</span>
                 {projectTitle ? (
                   <span className="max-w-32 truncate text-meta text-muted-foreground">
@@ -45,7 +56,7 @@ export function RecentChats({ chats, projects }: { chats: ChatSummary[]; project
                 >
                   {activityLabel(chat.createdAt)}
                 </time>
-              </button>
+              </Item>
             </li>
           )
         })}

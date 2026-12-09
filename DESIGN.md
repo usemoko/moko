@@ -4,17 +4,25 @@
 
 - **Use the primitives in `@moko/ui/components/*` whenever they cover the control.** Compose them for feature-specific UI.
   <!-- 2026-12-03: "we should always be using components from @platform/ui/" -->
+- **Open each page section with `SectionHeader`** (overline title plus an optional trailing action). Don't hand-write `text-overline` headings.
+- **Build clickable rows from `Item` and clickable cards from `Card`, passing `render={<button type="button" />}`.** Build chips from `Badge variant="outline"` the same way. These primitives own the hover, focus, and border treatment, so don't restyle them per feature.
+- **Give every clickable element a pointer cursor.** The base layer in `globals.css` covers native and ARIA controls; primitives use `cursor-pointer`, never `cursor-default`.
+  <!-- 2026-12-10: "cursor pointer on every clickable element" -->
 
 ## Theme
 
-- **Use [Sandstone](https://tweakcn.com/themes/cmmi1ovml000404jlb6e44j42), as installed in `platform/ui/src/styles/globals.css`.** Use its semantic tokens and deviate only when the user explicitly asks.
-  Why: Sandstone is the theme the user installed and asked to preserve.
-  <!-- 2026-12-03: "I don't want anything other than my followed theme, unless I mention it explicitely" -->
+- **Use the Obsidian-derived theme in `platform/ui/src/styles/globals.css`.** Use its semantic tokens and deviate only when the user explicitly asks.
+  - Dark: `#171717` canvas, `#1e1e1e` cards/popovers, `#262626` hairlines and muted fills, `#363636` inputs. Ink `#e5e5e5`, muted ink `#a3a3a3`.
+  - One chromatic voltage: violet. `--primary` `#8a5cf5` is the only filled-button colour; `--accent` (`#a78bfa` dark, `#7c3aed` light) is for links, focus rings, and selection. Add no second hue except `--destructive` and `--warning`.
+  - System font stack only (`ui-sans-serif, system-ui, …`); no web fonts. Headings use weight 600, not a serif.
+  - Show elevation with a surface step plus a 1px border, not shadows. Only floating overlays (menus, popovers, dialogs) cast a shadow.
+  - Light mode is a neutral counterpart with the same violet; the reference spec is dark-only.
+  <!-- 2026-12-10: "refer this [obsidian.design.md] to rework the ui" -->
 
 ## Surfaces
 
-- **Keep the shared `--radius` at `0.75rem`.** This is Moko's override of Sandstone. Use its derived scale (`rounded-sm` through `rounded-4xl`) on exposed corners of surfaces such as dialogs, menus, popovers, and the composer.
-  <!-- 2026-12-03: "I want like this, and 0.75 rem radius" -->
+- **Keep the shared `--radius` at `0.5rem`.** The derived scale gives 4px (`rounded-sm`), 6px (`rounded-md`), 8px (`rounded-lg`), and 12px (`rounded-xl`). Prefer `sm`–`lg` for rows, cards, and menus, and `xl` for the composer and dialogs. Reserve `rounded-full` for toggles, avatars, and icon buttons.
+  <!-- 2026-12-10: Obsidian rework, which replaced the earlier 0.75rem radius -->
 
 ## Motion
 

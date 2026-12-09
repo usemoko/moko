@@ -7,7 +7,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@moko/ui/components/dropdown-menu'
+import { IconTile } from '@moko/ui/components/icon-tile'
 import { Input } from '@moko/ui/components/input'
+import { Item } from '@moko/ui/components/item'
 import { Ellipsis } from 'lucide-react'
 import type { KeyboardEvent } from 'react'
 
@@ -33,8 +35,12 @@ export interface SourceRowProps {
 export function sourceMeta(source: ProjectSourceMetadata): string[] {
   const parts: string[] = [KIND_LABELS[source.kind]]
   const host = source.originUrl === undefined ? undefined : hostOf(source.originUrl)
-  if (host !== undefined) parts.push(host)
-  if (source.fetchedAt !== undefined) parts.push(`Fetched ${formatFetched(source.fetchedAt)}`)
+  if (host !== undefined) {
+    parts.push(host)
+  }
+  if (source.fetchedAt !== undefined) {
+    parts.push(`Fetched ${formatFetched(source.fetchedAt)}`)
+  }
   return parts
 }
 
@@ -66,7 +72,9 @@ function RowSummary({ source }: { source: ProjectSourceMetadata }) {
   const unreadable = source.unreadablePages?.length ?? 0
   return (
     <>
-      <Icon size={16} strokeWidth={1.5} aria-hidden="true" className="shrink-0" />
+      <IconTile size="sm">
+        <Icon strokeWidth={1.5} />
+      </IconTile>
       <span className="flex min-w-0 flex-col items-start">
         <span className="w-full truncate text-ui">{source.name}</span>
         <span className="text-meta text-muted-foreground">
@@ -89,14 +97,14 @@ export function SourceRow(props: SourceRowProps) {
           <RenameInput rename={rename} name={source.name} />
         </div>
       ) : (
-        <button
-          type="button"
-          disabled={busy}
+        <Item
+          size="xs"
+          render={<button type="button" disabled={busy} />}
           onClick={props.onOpen}
-          className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-muted"
+          className="min-w-0 flex-1 flex-nowrap gap-3"
         >
           <RowSummary source={source} />
-        </button>
+        </Item>
       )}
       <DropdownMenu>
         <DropdownMenuTrigger

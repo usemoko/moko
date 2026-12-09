@@ -1,4 +1,6 @@
 import { Button } from '@moko/ui/components/button'
+import { Card } from '@moko/ui/components/card'
+import { IconTile } from '@moko/ui/components/icon-tile'
 import { ShieldCheck } from 'lucide-react'
 import { useEffect, useId, useRef } from 'react'
 import type { ReactNode } from 'react'
@@ -77,23 +79,22 @@ export function DecisionCard({
   }, [])
 
   return (
-    <section
-      aria-labelledby={titleId}
-      className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4"
-    >
+    <Card render={<section />} aria-labelledby={titleId} className="gap-3 px-4">
       <h2
         id={titleId}
         ref={headingRef}
         tabIndex={-1}
-        className="flex items-center gap-2 text-heading"
+        className="flex items-center gap-3 text-heading"
       >
-        <ShieldCheck size={16} strokeWidth={1.5} aria-hidden="true" />
+        <IconTile size="sm" tone="accent">
+          <ShieldCheck strokeWidth={1.5} />
+        </IconTile>
         {title}
       </h2>
       {rows && rows.length > 0 && <Rows rows={rows} />}
       {children}
       {note && <p className="text-meta">{note}</p>}
       <Actions primary={primary} secondary={secondary} />
-    </section>
+    </Card>
   )
 }
