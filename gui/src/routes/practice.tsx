@@ -1,9 +1,10 @@
-import { createRoute, useParams } from '@tanstack/react-router'
-import { useState } from 'react'
+import { createRoute, useNavigate, useParams } from '@tanstack/react-router'
+import { useCallback, useState } from 'react'
 
 import { usePracticeProblem } from '../components/chat/use-practice-problem'
 import { InlineError } from '../components/inline-error'
 import { PracticeFocus } from '../components/practice-focus'
+import { usePracticeTestRuns } from '../components/practice/use-practice-test-runs'
 import { useSidebarCollapse } from '../components/practice/use-sidebar-collapse'
 import { useAgentAuthSnapshot } from '../components/use-agent-auth/snapshot'
 import { applyPracticeAction } from '../lib/chat'
@@ -35,6 +36,19 @@ function PracticeScreen() {
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | undefined>(undefined)
   useSidebarCollapse()
+  const navigate = useNavigate()
+  const showError = useCallback((message: string) => setActionError(message), [])
+  const testRuns = usePracticeTestRuns({
+    chatId,
+    problem,
+    setProblem,
+    onError: showError,
+    onSetup: () => void navigate({ to: '/settings', search: { tab: 'execution' } }),
+    onFeedback: (problemId) => {
+      if (chatId !== undefined)
+        void navigation.chat(chatId, projectId, { start: 'feedback', problemId })
+    },
+  })
   const canUseProvider = auth.status === 'logged-in' && auth.selection != null
 
   const handleBack = (): void => {
@@ -83,6 +97,8 @@ function PracticeScreen() {
       setProblem(next)
       if (action.action === 'leave' || action.action === 'save-draft') {
         handleBack()
+      } else if (action.action === 'submit' && next.tests !== undefined) {
+        void testRuns.run(problemId)
       } else if (action.action === 'submit') {
         void navigation.chat(chatId, projectId, { start: 'feedback', problemId })
       }
@@ -106,6 +122,7 @@ function PracticeScreen() {
           onStart={handleStart}
           onAction={handleAction}
           onBack={handleBack}
+          {...(testRuns.controls !== undefined ? { testRuns: testRuns.controls } : {})}
         />
       ) : undefined}
     </>

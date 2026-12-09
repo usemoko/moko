@@ -7,6 +7,7 @@ import { IdleState, PausedState, SkippedState } from './practice/practice-states
 import type { PracticeActionHandler } from './practice/practice-status'
 import { ResponseForm } from './practice/response-form'
 import { RevealDialog } from './practice/reveal-dialog'
+import { TestResultsPanel, VisibleTests } from './practice/test-results'
 import { useAutosave } from './practice/use-autosave'
 import { useEscapeKey } from './practice/use-escape-key'
 
@@ -17,6 +18,15 @@ interface PracticeFocusProps {
   onStart: () => void
   onAction: PracticeActionHandler
   onBack: () => void
+  testRuns?: PracticeTestControls
+}
+
+interface PracticeTestControls {
+  running: boolean
+  setupComplete: boolean
+  onRun: () => void
+  onSetup: () => void
+  onFeedback: () => void
 }
 
 const EMPTY_SUBMIT_MESSAGE = 'Write your reasoning before submitting.'
@@ -111,14 +121,17 @@ interface ProblemLayoutProps {
   state: FocusState
   onStart: () => void
   onBack: () => void
+  testRuns: PracticeTestControls | undefined
 }
 
-function ProblemLayout({ problem, busy, state, onStart, onBack }: ProblemLayoutProps) {
+function ProblemLayout({ problem, busy, state, onStart, onBack, testRuns }: ProblemLayoutProps) {
   const { runAction } = state
+  const tests = problem.tests
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       <div>
         <ProblemSection problem={problem} />
+        {tests !== undefined ? <VisibleTests tests={tests} /> : undefined}
         {problem.status !== 'active' && typeof problem.solution === 'string' ? (
           <SolutionSection solution={problem.solution} />
         ) : undefined}
@@ -129,6 +142,7 @@ function ProblemLayout({ problem, busy, state, onStart, onBack }: ProblemLayoutP
           error={state.error}
           busy={busy}
           saved={state.saved}
+          {...(tests !== undefined ? { language: tests.language } : {})}
           responseRef={state.responseRef}
           onChange={state.handleChange}
           onSubmit={state.handleSubmit}
@@ -137,7 +151,20 @@ function ProblemLayout({ problem, busy, state, onStart, onBack }: ProblemLayoutP
           onSkip={() => void runAction({ action: 'skip' })}
         />
       ) : (
-        <FeedbackPane problem={problem} busy={busy} onStart={onStart} onBack={onBack} />
+        <div className="flex min-w-0 flex-col gap-6">
+          {tests !== undefined && testRuns !== undefined && problem.status === 'submitted' ? (
+            <TestResultsPanel
+              tests={tests}
+              running={testRuns.running}
+              setupComplete={testRuns.setupComplete}
+              canRequestFeedback={problem.attempt?.feedback === undefined}
+              onRun={testRuns.onRun}
+              onSetup={testRuns.onSetup}
+              onFeedback={testRuns.onFeedback}
+            />
+          ) : undefined}
+          <FeedbackPane problem={problem} busy={busy} onStart={onStart} onBack={onBack} />
+        </div>
       )}
     </div>
   )
@@ -175,6 +202,7 @@ function PracticeFocus(props: PracticeFocusProps) {
           state={state}
           onStart={onStart}
           onBack={onBack}
+          testRuns={props.testRuns}
         />
       ) : undefined}
       <RevealDialog
@@ -188,4 +216,4 @@ function PracticeFocus(props: PracticeFocusProps) {
 }
 
 export { PracticeFocus }
-export type { PracticeFocusProps }
+export type { PracticeFocusProps, PracticeTestControls }
