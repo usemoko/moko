@@ -1,22 +1,29 @@
+import { mergeProps } from '@base-ui/react/merge-props'
+import { useRender } from '@base-ui/react/use-render'
 import { cn } from 'cn'
 import * as React from 'react'
 
 function Card({
   className,
   size = 'default',
+  render,
   ...props
-}: React.ComponentProps<'div'> & { size?: 'default' | 'sm' }) {
-  return (
-    <div
-      data-slot="card"
-      data-size={size}
-      className={cn(
-        'group/card flex flex-col gap-(--card-spacing) overflow-hidden rounded-xl bg-card py-(--card-spacing) text-xs/relaxed text-card-foreground ring-1 ring-foreground/10 [--card-spacing:--spacing(4)] has-data-[slot=card-footer]:pb-0 has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:--spacing(3)] data-[size=sm]:has-data-[slot=card-footer]:pb-0 *:[img:first-child]:rounded-none *:[img:last-child]:rounded-none',
-        className,
-      )}
-      {...props}
-    />
-  )
+}: useRender.ComponentProps<'div'> & { size?: 'default' | 'sm' }) {
+  return useRender({
+    defaultTagName: 'div',
+    props: mergeProps<'div'>(
+      {
+        className: cn(
+          'group/card flex flex-col gap-(--card-spacing) overflow-hidden rounded-lg border border-border bg-card py-(--card-spacing) text-start text-xs/relaxed text-card-foreground [--card-spacing:--spacing(4)] has-data-[slot=card-footer]:pb-0 has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:--spacing(3)] data-[size=sm]:has-data-[slot=card-footer]:pb-0 *:[img:first-child]:rounded-none *:[img:last-child]:rounded-none [&:is(a,button)]:cursor-pointer [&:is(a,button)]:transition-colors [&:is(a,button)]:duration-(--duration-fast) [&:is(a,button)]:outline-none [&:is(a,button)]:hover:border-input [&:is(a,button)]:hover:bg-muted/40 [&:is(a,button)]:focus-visible:border-ring',
+          className,
+        ),
+        'data-size': size,
+      } as React.ComponentProps<'div'>,
+      props,
+    ),
+    render,
+    state: { slot: 'card', size },
+  })
 }
 
 function CardHeader({ className, ...props }: React.ComponentProps<'div'>) {
