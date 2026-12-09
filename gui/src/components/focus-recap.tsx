@@ -1,11 +1,7 @@
-import type {
-  FocusActivity,
-  FocusClaim,
-  FocusRecap as FocusRecapData,
-} from '@moko/agent-contract/focus'
-import { Card } from '@moko/ui/components/card'
+import type { FocusClaim, FocusRecap as FocusRecapData } from '@moko/agent-contract/focus'
 
-import { activityKindLabel, formatWhen, loadFocusAttempt } from './focus-recap-lib'
+import { loadFocusAttempt } from './focus-recap-lib'
+import { ActivityBlock } from './focus/activity-block'
 import { AttemptInspectPanel } from './focus/attempt-inspect-panel'
 import { ClaimItem } from './focus/claim-item'
 import { claimKind } from './focus/claim-kind'
@@ -28,19 +24,6 @@ interface FocusRecapProps {
 }
 
 type Inspect = ReturnType<typeof useAttemptInspection>
-
-function ActivityCard({ activity }: { activity: FocusActivity }) {
-  return (
-    <section aria-label="Activity" className="flex flex-col gap-3">
-      <p className="text-overline text-muted-foreground">Where you left off</p>
-      <Card className="gap-1 p-4">
-        <h3 className="text-ui">{activityKindLabel(activity.kind)}</h3>
-        <p className="text-meta">{formatWhen(activity.createdAt)}</p>
-        <p className="text-body whitespace-pre-wrap">{activity.text}</p>
-      </Card>
-    </section>
-  )
-}
 
 function ClaimList({
   claims,
@@ -126,7 +109,9 @@ function FocusRecap({ chatId, onDiscussClaim, onPractice }: FocusRecapProps) {
   return (
     <div className="flex flex-col gap-8" data-testid="focus-recap">
       {error ? <InlineError message={error} /> : undefined}
-      {visibleRecap ? <ActivityCard activity={visibleRecap.activity} /> : undefined}
+      {visibleRecap ? (
+        <ActivityBlock activity={visibleRecap.activity} overline="Where you left off" />
+      ) : undefined}
       <ProgressSection
         recap={visibleRecap}
         busy={busy}

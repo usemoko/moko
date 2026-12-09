@@ -28,3 +28,40 @@ export function applyTheme(pref: ThemePreference): void {
     pref === 'dark' || (pref === 'system' && systemDark),
   )
 }
+
+export const PALETTES = [
+  { value: 'default', label: 'Default' },
+  { value: 'obsidian', label: 'Obsidian' },
+  { value: 'gruvbox', label: 'Gruvbox' },
+  { value: 'kanagawa', label: 'Kanagawa' },
+  { value: 'claude', label: 'Claude' },
+] as const
+
+export type Palette = (typeof PALETTES)[number]['value']
+
+const PALETTE_KEY = 'moko.palette'
+
+function isPalette(value: unknown): value is Palette {
+  return PALETTES.some((palette) => palette.value === value)
+}
+
+export function readPalette(): Palette {
+  try {
+    const stored = localStorage.getItem(PALETTE_KEY)
+    return isPalette(stored) ? stored : 'default'
+  } catch {
+    return 'default'
+  }
+}
+
+export function storePalette(palette: Palette): void {
+  try {
+    localStorage.setItem(PALETTE_KEY, palette)
+  } catch {
+    return
+  }
+}
+
+export function applyPalette(palette: Palette): void {
+  document.documentElement.dataset.palette = palette
+}

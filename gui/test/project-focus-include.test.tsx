@@ -59,7 +59,7 @@ describe('ProjectDialog include choice', () => {
     const create = await screen.findByRole('button', { name: 'Create Project' })
     expect(create).toHaveProperty('disabled', true)
 
-    fireEvent.click(screen.getByLabelText('Include this chat'))
+    fireEvent.click(screen.getByRole('radio', { name: 'Include this chat' }))
     expect(create).toHaveProperty('disabled', false)
 
     fireEvent.click(create)
@@ -95,7 +95,7 @@ describe('ProjectDialog include choice', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Draft a plan' }))
     await screen.findByRole('button', { name: 'Create Project' })
-    fireEvent.click(screen.getByLabelText('Start without this chat'))
+    fireEvent.click(screen.getByRole('radio', { name: 'Start without this chat' }))
     fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ goal: 'Diagnose stale reads' }),
@@ -119,7 +119,7 @@ describe('ProjectDialog include choice', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Draft a plan' }))
     await screen.findByRole('button', { name: 'Create Project' })
-    expect(screen.queryByLabelText('Include this chat')).toBeNull()
+    expect(screen.queryByRole('radio', { name: 'Include this chat' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Create Project' })).toHaveProperty('disabled', false)
   })
 })
@@ -296,7 +296,7 @@ describe('Chat Start Project include at fetch boundary', () => {
 
     fireEvent.click(within(sidebar).getByRole('button', { name: 'New Workspace' }))
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).queryByLabelText('Include this chat')).toBeNull()
+    expect(within(dialog).queryByRole('radio', { name: 'Include this chat' })).toBeNull()
   })
 
   it('Start Project posts includeChatId when the learner includes the chat', async () => {
@@ -314,7 +314,7 @@ describe('Chat Start Project include at fetch boundary', () => {
     })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Draft a plan' }))
     await within(dialog).findByRole('button', { name: 'Create Project' })
-    fireEvent.click(within(dialog).getByLabelText('Include this chat'))
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Include this chat' }))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create Project' }))
 
     await waitFor(() => {

@@ -8,6 +8,7 @@ import {
 } from '@moko/ui/components/dialog'
 import { Field, FieldDescription, FieldLabel } from '@moko/ui/components/field'
 import { Input } from '@moko/ui/components/input'
+import { RadioGroup, RadioGroupItem } from '@moko/ui/components/radio-group'
 import { Textarea } from '@moko/ui/components/textarea'
 import { useId, useState } from 'react'
 
@@ -43,10 +44,10 @@ function ProjectDialog({ project, includeFromChat, onClose, onDraft, onSave }: P
   const [nextStep, setNextStep] = useState(project?.nextStep ?? '')
   const [beforeSuggestion, setBeforeSuggestion] = useState<
     { path: string; nextStep: string } | undefined
-  >(undefined)
+  >()
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | undefined>(undefined)
-  const [includeChoice, setIncludeChoice] = useState<'include' | 'exclude' | undefined>(undefined)
+  const [error, setError] = useState<string | undefined>()
+  const [includeChoice, setIncludeChoice] = useState<'include' | 'exclude' | undefined>()
 
   const goalTrimmed = goal.trim()
   const titleTrimmed = title.trim()
@@ -78,8 +79,8 @@ function ProjectDialog({ project, includeFromChat, onClose, onDraft, onSave }: P
         setBeforeSuggestion(undefined)
         setStage('review')
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+    } catch (error_) {
+      setError(error_ instanceof Error ? error_.message : String(error_))
     } finally {
       setBusy(false)
     }
@@ -105,8 +106,8 @@ function ProjectDialog({ project, includeFromChat, onClose, onDraft, onSave }: P
         },
         options,
       )
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+    } catch (error_) {
+      setError(error_ instanceof Error ? error_.message : String(error_))
       setBusy(false)
     }
   }
@@ -223,10 +224,10 @@ function ProjectDialog({ project, includeFromChat, onClose, onDraft, onSave }: P
               ) : undefined}
             </Field>
 
-            {includeFromChat !== undefined ? (
+            {includeFromChat === undefined ? undefined : (
               <fieldset className="grid gap-2">
-                <legend className="text-sm font-medium">This chat</legend>
-                <p className="text-sm text-muted-foreground">
+                <legend className="text-ui">This chat</legend>
+                <p className="text-ui text-muted-foreground">
                   Include “
                   {includeFromChat.title.trim().length > 0
                     ? includeFromChat.title
@@ -234,37 +235,27 @@ function ProjectDialog({ project, includeFromChat, onClose, onDraft, onSave }: P
                   ” in the Project? Included chats keep practice and attempts; chat-shared material
                   does not become a Project source.
                 </p>
-                <div className="flex flex-col gap-2">
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="radio"
-                      name={`${id}-include`}
-                      value="include"
-                      checked={includeChoice === 'include'}
-                      disabled={busy}
-                      onChange={() => setIncludeChoice('include')}
-                    />
+                <RadioGroup
+                  value={includeChoice ?? null}
+                  disabled={busy}
+                  onValueChange={(value) => setIncludeChoice(value as 'include' | 'exclude')}
+                >
+                  <label className="flex items-center gap-2 text-ui">
+                    <RadioGroupItem value="include" />
                     Include this chat
                   </label>
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="radio"
-                      name={`${id}-include`}
-                      value="exclude"
-                      checked={includeChoice === 'exclude'}
-                      disabled={busy}
-                      onChange={() => setIncludeChoice('exclude')}
-                    />
+                  <label className="flex items-center gap-2 text-ui">
+                    <RadioGroupItem value="exclude" />
                     Start without this chat
                   </label>
-                </div>
+                </RadioGroup>
                 {includeChoice === undefined ? (
-                  <p className="text-sm text-muted-foreground">
+                  <p className="text-ui text-muted-foreground">
                     Choose whether to include the chat before creating.
                   </p>
                 ) : undefined}
               </fieldset>
-            ) : undefined}
+            )}
 
             <Field>
               <FieldLabel htmlFor={`${id}-path`}>

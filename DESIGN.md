@@ -4,17 +4,25 @@
 
 - **Use the primitives in `@moko/ui/components/*` whenever they cover the control.** Compose them for feature-specific UI.
   <!-- 2026-12-03: "we should always be using components from @platform/ui/" -->
+- **Open each page section with `SectionHeader`** (overline title plus an optional trailing action). Don't hand-write `text-overline` headings.
+- **Build clickable rows from `Item` and clickable cards from `Card`, passing `render={<button type="button" />}`.** Build chips from `Badge variant="outline"` the same way. These primitives own the hover, focus, and border treatment, so don't restyle them per feature.
+- **Give every clickable element a pointer cursor.** The base layer in `globals.css` covers native and ARIA controls; primitives use `cursor-pointer`, never `cursor-default`.
+  <!-- 2026-12-10: "cursor pointer on every clickable element" -->
 
 ## Theme
 
-- **Use [Sandstone](https://tweakcn.com/themes/cmmi1ovml000404jlb6e44j42), as installed in `platform/ui/src/styles/globals.css`.** Use its semantic tokens and deviate only when the user explicitly asks.
-  Why: Sandstone is the theme the user installed and asked to preserve.
-  <!-- 2026-12-03: "I don't want anything other than my followed theme, unless I mention it explicitely" -->
+- **Colors come from palettes in `platform/ui/src/styles/globals.css`.** Each palette (`default`, `obsidian`, `gruvbox`, `kanagawa`, `claude`) sets twelve base tokens for light and dark under `[data-palette]`; every other token (popover, sidebar, ring, charts, ...) derives from those in `:root`. Use semantic tokens only, never raw hex in components.
+  - `default` is neutral zinc with a blue `--primary`.
+  - `--primary` is the one brand color: filled buttons, links, focus rings, selection, `IconTile tone="accent"`. `--accent` is the neutral hover/highlight fill for menu items, not a brand color.
+  - Users pick the palette and mode (System/Light/Dark) independently in Settings › Appearance; they persist as `moko.palette` and `moko.theme`.
+  - To add a palette, add its light and dark blocks with all twelve base tokens and an entry in `PALETTES` in `gui/src/lib/theme.ts`.
+  - System font stack only; headings use weight 600. Elevation is a surface step plus a 1px border; only floating overlays cast a shadow.
+  <!-- 2026-12-10: "default dark with blue accent as main and then add themes to the settings" -->
 
 ## Surfaces
 
-- **Keep the shared `--radius` at `0.75rem`.** This is Moko's override of Sandstone. Use its derived scale (`rounded-sm` through `rounded-4xl`) on exposed corners of surfaces such as dialogs, menus, popovers, and the composer.
-  <!-- 2026-12-03: "I want like this, and 0.75 rem radius" -->
+- **Keep the shared `--radius` at `0.5rem`.** The derived scale gives 4px (`rounded-sm`), 6px (`rounded-md`), 8px (`rounded-lg`), and 12px (`rounded-xl`). Prefer `sm`–`lg` for rows, cards, and menus, and `xl` for the composer and dialogs. Reserve `rounded-full` for toggles, avatars, and icon buttons.
+  <!-- 2026-12-10: Obsidian rework, which replaced the earlier 0.75rem radius -->
 
 ## Motion
 
@@ -31,6 +39,9 @@
   <!-- 2026-12-03: "fix all" after the composer stress test -->
 
 ## Typography
+
+- **Use the six-step type scale:** 11px overline, 12px meta, 13px ui, 15px body and heading, 20px title, 28px display. In the GUI use the `text-overline`, `text-meta`, `text-ui`, `text-body`, `text-heading`, `text-title` and `text-display` utilities. In `@moko/ui`, `--text-xs` is mapped to 13px for controls and `--text-sm`/`--text-base` to 15px for headings and prose. Don't add other sizes.
+  <!-- 2026-12-10: "font sizes are super uneven across the app, fix that" -->
 
 - **When truncating versioned file or model names in pickers, keep the distinguishing suffix visible and make the full name available.**
   <!-- 2026-12-03: "fix all" after the composer stress test -->

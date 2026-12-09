@@ -3,6 +3,7 @@ import type {
   ProjectFocusRecap as ProjectFocusRecapData,
 } from '@moko/agent-contract/focus'
 import { Button } from '@moko/ui/components/button'
+import { SectionHeader } from '@moko/ui/components/section-header'
 
 import { loadProjectAttempt } from './focus-recap-lib'
 import { ActivityBlock } from './focus/activity-block'
@@ -38,14 +39,17 @@ type Inspect = ReturnType<typeof useAttemptInspection>
 function GoalBlock({ goal, onEdit }: { goal: string; onEdit?: () => void }) {
   return (
     <section aria-label="Goal" className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-overline text-muted-foreground">Goal</p>
-        {onEdit ? (
-          <Button type="button" variant="ghost" size="sm" onClick={onEdit}>
-            Edit
-          </Button>
-        ) : undefined}
-      </div>
+      <SectionHeader
+        as="p"
+        title="Goal"
+        action={
+          onEdit ? (
+            <Button type="button" variant="ghost" size="sm" onClick={onEdit}>
+              Edit
+            </Button>
+          ) : undefined
+        }
+      />
       <p className="text-title whitespace-pre-wrap">{goal}</p>
     </section>
   )
@@ -62,10 +66,14 @@ function NextStepBlock({
 }) {
   const chatId = 'chatId' in nextStep ? nextStep.chatId : undefined
   const handleResume = (): void => {
-    if (typeof chatId === 'string') onResume?.(chatId)
+    if (typeof chatId === 'string') {
+      onResume?.(chatId)
+    }
   }
   const isResume = nextStep.kind === 'resume'
-  const canAct = isResume ? onResume !== undefined && typeof chatId === 'string' : !!onPractice
+  const canAct = isResume
+    ? onResume !== undefined && typeof chatId === 'string'
+    : Boolean(onPractice)
   const actionable = isResume || nextStep.kind === 'fresh-problem'
   return (
     <NextStepCard
@@ -182,7 +190,9 @@ function ProjectFocusRecap({
 
   const handleRefresh = async (): Promise<void> => {
     const confirmation = await onRefresh()
-    if (confirmation) onReuseConfirmation?.(confirmation)
+    if (confirmation) {
+      onReuseConfirmation?.(confirmation)
+    }
   }
 
   return (

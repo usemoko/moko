@@ -1,4 +1,8 @@
 import { Button } from '@moko/ui/components/button'
+import { IconTile } from '@moko/ui/components/icon-tile'
+import { Item } from '@moko/ui/components/item'
+import { SectionHeader } from '@moko/ui/components/section-header'
+import { MessageSquare } from 'lucide-react'
 
 interface ProjectChatsProps {
   chats: { id: string; title: string }[]
@@ -9,22 +13,31 @@ interface ProjectChatsProps {
 export function ProjectChats({ chats, onOpen, onNew }: ProjectChatsProps) {
   return (
     <section aria-label="Project chats" className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-overline text-muted-foreground">Chats</p>
-        <Button type="button" variant="ghost" size="sm" onClick={onNew}>
-          New chat
-        </Button>
-      </div>
+      <SectionHeader
+        as="p"
+        title="Chats"
+        action={
+          <Button type="button" variant="ghost" size="sm" onClick={onNew}>
+            New chat
+          </Button>
+        }
+      />
       <ul className="flex flex-col">
         {chats.map((chat) => (
           <li key={chat.id}>
-            <button
-              type="button"
-              className="text-ui w-full rounded-lg px-2 py-2 text-start hover:bg-muted"
+            <Item
+              size="xs"
+              render={<button type="button" />}
+              className="flex-nowrap gap-3 text-ui"
               onClick={() => onOpen(chat.id)}
             >
-              {chat.title.trim() ? chat.title : 'Untitled chat'}
-            </button>
+              <IconTile size="sm">
+                <MessageSquare strokeWidth={1.5} />
+              </IconTile>
+              <span className="min-w-0 flex-1 truncate">
+                {chat.title.trim() ? chat.title : 'Untitled chat'}
+              </span>
+            </Item>
           </li>
         ))}
       </ul>
