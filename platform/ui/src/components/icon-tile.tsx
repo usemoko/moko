@@ -12,7 +12,7 @@ const iconTileVariants = cva(
       },
       tone: {
         default: '',
-        accent: 'border-accent/30 bg-accent/10 text-accent',
+        accent: 'border-primary/30 bg-primary/10 text-primary',
       },
     },
     defaultVariants: { size: 'default', tone: 'default' },
