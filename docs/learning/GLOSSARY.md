@@ -134,6 +134,10 @@ _Avoid_: score, grade, correctness
 One run of a submitted attempt's code against its **Practice problem**'s tests on the learner's own toolchain. Runs are appended, and only the latest counts. A run that could not start because setup is unfinished is unavailable and never counts against the learner.
 _Avoid_: grading, judge, execution result
 
+**Prediction check**:
+A check question that shows a short program and asks what it prints. The learner commits to a prediction before Moko runs the program on their own toolchain. A fixed rule compares the prediction with the real output and records the check as answered or missed. It is never a **Practice problem** attempt, and the model never sees the output before the learner predicts.
+_Avoid_: quiz, code-tracing exercise, output question
+
 **Adaptation**:
 A one-step change to a **Teaching dial** for one **Concept tag**, made by fixed rules when the attempts on that tag reach a **Sticking point** or show the concept **Demonstrated**. It never picks a level only the learner can choose and never moves a dial the learner has set.
 _Avoid_: personalisation, re-planning, policy update
