@@ -10,6 +10,7 @@ import { createGroundingHandlers } from './routes/grounding.js'
 import { createIndependenceHandlers } from './routes/independence.js'
 import { createPolicyHandlers } from './routes/policy.js'
 import { createProfileHandlers } from './routes/profile.js'
+import { createProjectRepoHandlers } from './routes/project-repo.js'
 import { createProjectSourceHandlers } from './routes/project-sources.js'
 import { createProjectHandlers } from './routes/projects.js'
 import { checked, factory } from './routes/shared.js'
@@ -33,6 +34,7 @@ function createHandlers(services: AgentServices) {
     policy: createPolicyHandlers(learning),
     execution: createExecutionSetupHandlers(execution),
     independence: createIndependenceHandlers(learning),
+    repo: createProjectRepoHandlers(learning),
   }
 }
 

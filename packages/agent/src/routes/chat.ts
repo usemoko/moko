@@ -37,6 +37,8 @@ import { groundingRecipient, groundingTrainingNote } from '../grounding/policy.j
 import { reusedAttemptConfirmation } from '../grounding/reuse.js'
 import type { PolicyGenerator } from '../policy-generation.js'
 import type { ActiveModelSelection, AgentSession } from '../session.js'
+import { hasAttachedRepo, prepareRepoMode } from './chat/repo-mode.js'
+import type { RepoMode } from './chat/repo-mode.js'
 import { streamChat, writeError } from './chat/turn.js'
 import type { TurnContext } from './chat/turn.js'
 import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from './shared.js'
@@ -65,6 +67,7 @@ interface PreparedChat {
   grounding?: ChatDoneGrounding
   offeredPassageIds?: ReadonlySet<string>
   reasoning?: ReasoningLevel
+  repoTools?: RepoMode['tools']
 }
 
 function resolveMode(
@@ -407,7 +410,7 @@ async function resolveTurn(
           projectId: detail.chat.projectId,
           query,
           body,
-          required: sourceBackedFeedback,
+          required: sourceBackedFeedback || hasAttachedRepo(learning, detail.chat.projectId),
         })
   if (
     grounding.invalidSources ||
@@ -531,6 +534,11 @@ async function resolveTurn(
     ...(discussionContext !== undefined ? { discussion: discussionContext } : {}),
   })
 
+  const repoMode =
+    project !== null && grounding.grounding?.kind === 'grounded'
+      ? await prepareRepoMode(learning, project.id)
+      : undefined
+
   const history: ChatMessage[] = [
     ...projectProviderHistory(detail.messages, omitGrounded),
     { role: 'user', text: modeResult.userText, createdAt: Date.now() },
@@ -544,7 +552,8 @@ async function resolveTurn(
     accountRowId: preparation.accountRowId,
     credential: preparation.credential,
     mode: modeResult.mode,
-    systemPrompt,
+    systemPrompt: repoMode !== undefined ? `${systemPrompt}\n\n${repoMode.guidance}` : systemPrompt,
+    ...(repoMode !== undefined ? { repoTools: repoMode.tools } : {}),
     ...(reasoning !== undefined ? { reasoning } : {}),
     expectedAttemptId: modeResult.expectedAttemptId,
     problemId: modeResult.problemId,
@@ -692,6 +701,7 @@ function createChatHandlers(
                 persistCompletedTurn: prepared.persistCompletedTurn,
                 mode: prepared.mode,
                 systemPrompt: prepared.systemPrompt,
+                ...(prepared.repoTools !== undefined ? { repoTools: prepared.repoTools } : {}),
                 ...(prepared.reasoning !== undefined ? { reasoning: prepared.reasoning } : {}),
                 expectedAttemptId: prepared.expectedAttemptId,
                 problemId: prepared.problemId,
