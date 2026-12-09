@@ -9,6 +9,7 @@ import { runProjectFocusRefresh } from '../components/focus-recap-lib'
 import { PracticeBanner } from '../components/focus/practice-banner'
 import { ProjectChats } from '../components/focus/project-chats'
 import { ProjectHeaderActions } from '../components/focus/project-header-actions'
+import { returnRequest } from '../components/focus/return-offers'
 import { InlineError } from '../components/inline-error'
 import { TeachingPolicyPanel } from '../components/policy/teaching-policy-panel'
 import { ProjectFocusRecap } from '../components/project-focus-recap'
@@ -161,6 +162,10 @@ function ProjectBody({ projectId, project }: { projectId: string; project: Proje
     const chatId = projectChat?.id ?? (await createChat(projectId)).id
     void navigation.chat(chatId, projectId, { start: 'practice' })
   }
+  const handleReturnOffer = async (tag: string): Promise<void> => {
+    const chatId = projectChat?.id ?? (await createChat(projectId)).id
+    void navigation.chat(chatId, projectId, { message: returnRequest(tag) })
+  }
   const handleReturn = (): void => {
     if (projectChat) void navigation.practice(projectChat.id, projectId)
   }
@@ -189,6 +194,7 @@ function ProjectBody({ projectId, project }: { projectId: string; project: Proje
           onReuseConfirmation={reuse.setPrompt}
           onResume={handleResume}
           onPractice={() => void handlePractice()}
+          onReturn={(tag) => void handleReturnOffer(tag)}
           onEditGoal={project ? handleEditGoal : undefined}
           blockedByPractice={blocked}
         />

@@ -7,6 +7,7 @@ import { ClaimItem } from './focus/claim-item'
 import { claimKind } from './focus/claim-kind'
 import { FocusSkeleton } from './focus/focus-skeleton'
 import { ProgressHeader } from './focus/progress-header'
+import { ReturnOffers } from './focus/return-offers'
 import { useAttemptInspection } from './focus/use-attempt-inspection'
 import { InlineError } from './inline-error'
 import { NextStepCard } from './next-step-card'
@@ -21,6 +22,7 @@ interface FocusRecapProps {
   chatId: string
   onDiscussClaim?: (payload: FocusDiscussPayload) => void
   onPractice?: () => void
+  onReturn?: (tag: string) => void
 }
 
 type Inspect = ReturnType<typeof useAttemptInspection>
@@ -101,7 +103,7 @@ function ProgressSection({
   )
 }
 
-function FocusRecap({ chatId, onDiscussClaim, onPractice }: FocusRecapProps) {
+function FocusRecap({ chatId, onDiscussClaim, onPractice, onReturn }: FocusRecapProps) {
   const { busy, error, visibleRecap, generatedAt, onRefresh } = useFocusRecap(chatId)
   const inspect = useAttemptInspection((attemptId) => loadFocusAttempt(chatId, attemptId))
   const nextStep = visibleRecap?.nextStep
@@ -133,6 +135,7 @@ function FocusRecap({ chatId, onDiscussClaim, onPractice }: FocusRecapProps) {
           onAction={onPractice}
         />
       ) : undefined}
+      <ReturnOffers offers={visibleRecap?.returnOffers} onReturn={onReturn} />
       <AttemptInspectPanel inspection={inspect.inspection} onClose={inspect.handleClose} />
     </div>
   )
