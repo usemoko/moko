@@ -1,0 +1,104 @@
+import {
+  combineVerdict,
+  hiddenSummary,
+  latestRun,
+  performanceBudgetMs,
+} from '@moko/learning/test-verdict'
+import type { TestCaseResult, TestRun } from '@moko/learning/test-verdict'
+import { describe, expect, it } from 'vite-plus/test'
+
+import { detectToolchains, runTests } from '../src/runner/code-runner'
+
+function run(results: Partial<TestCaseResult>[], status: TestRun['status'] = 'completed'): TestRun {
+  return {
+    id: 'r1',
+    attemptId: 'a1',
+    startedAt: 1,
+    status,
+    results: results.map((r, i) => ({
+      id: `t${i}`,
+      kind: 'correctness',
+      hidden: false,
+      passed: true,
+      ...r,
+    })),
+  }
+}
+
+describe('combineVerdict (ADR 0010)', () => {
+  it('caps a generous model at the test result', () => {
+    const v = combineVerdict(run([{ passed: true }, { passed: false }]), { outcome: 'solved' })
+    expect(v.outcome).toBe('partial')
+  })
+
+  it('lets the model lower only with a misconception', () => {
+    const all = run([{ passed: true }])
+    expect(combineVerdict(all, { outcome: 'not_yet' }).outcome).toBe('solved')
+    const v = combineVerdict(all, { outcome: 'not_yet', misconception: 'hard-codes answers' })
+    expect(v).toMatchObject({ outcome: 'not_yet', lowered: true })
+  })
+
+  it('falls back to the model when the run is unavailable', () => {
+    const v = combineVerdict(run([], 'unavailable'), { outcome: 'partial' })
+    expect(v).toMatchObject({ outcome: 'partial', source: 'model_only' })
+  })
+
+  it('caps a timeout at partial but never below', () => {
+    expect(
+      combineVerdict(run([{ passed: false }], 'timed_out'), { outcome: 'solved' }).outcome,
+    ).toBe('partial')
+  })
+
+  it('caps failed performance tests at partial', () => {
+    const r = run([{ passed: true }, { kind: 'performance', passed: false }])
+    expect(combineVerdict(r, { outcome: 'solved' }).outcome).toBe('partial')
+  })
+
+  it('uses the latest run and summarizes hidden tests by count', () => {
+    const older = { ...run([{ passed: false }]), id: 'old', startedAt: 1 }
+    const newer = { ...run([{ passed: true, hidden: true }]), id: 'new', startedAt: 2 }
+    expect(latestRun([newer, older], 'a1')?.id).toBe('new')
+    expect(hiddenSummary(newer)).toEqual({ passed: 1, total: 1 })
+  })
+})
+
+describe('performanceBudgetMs', () => {
+  it('is a multiple of the median baseline', () => {
+    expect(performanceBudgetMs([10, 11, 12])).toBe(55)
+  })
+  it('drops noisy or short baselines', () => {
+    expect(performanceBudgetMs([10, 40, 12])).toBeUndefined()
+    expect(performanceBudgetMs([10])).toBeUndefined()
+  })
+})
+
+describe('runTests', () => {
+  it('is unavailable without consent', async () => {
+    const r = await runTests({
+      setup: { consented: false, toolchains: [] },
+      language: 'javascript',
+      source: '',
+      tests: [],
+      attemptId: 'a',
+      runId: 'r',
+    })
+    expect(r.status).toBe('unavailable')
+  })
+
+  it('runs stdin/stdout tests with the local node', async () => {
+    const toolchains = (await detectToolchains()).filter((t) => t.language === 'javascript')
+    const r = await runTests({
+      setup: { consented: true, toolchains },
+      language: 'javascript',
+      source: "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(Number(s)*2))",
+      tests: [
+        { id: 'a', kind: 'correctness', hidden: false, stdin: '2', expectedStdout: '4' },
+        { id: 'b', kind: 'correctness', hidden: true, stdin: '3', expectedStdout: '7' },
+      ],
+      attemptId: 'a',
+      runId: 'r',
+    })
+    expect(r.status).toBe('completed')
+    expect(r.results.map((x) => x.passed)).toEqual([true, false])
+  })
+})
