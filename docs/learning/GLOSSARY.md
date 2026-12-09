@@ -119,8 +119,12 @@ A short name for a concept a **Practice problem** or check question exercises, d
 _Avoid_: skill, knowledge component, topic label
 
 **Attempt outcome**:
-How a submitted attempt went, recorded with its feedback as solved, partial or not yet, with an optional note on the misconception it showed. A **Correction** can amend it.
+How a submitted attempt went, recorded with its feedback as solved, partial or not yet, with an optional note on the misconception it showed. A **Correction** can amend it. On a problem with tests, the latest **Test run** caps it and the feedback can only lower it with a misconception note.
 _Avoid_: score, grade, correctness
+
+**Test run**:
+One run of a submitted attempt's code against its **Practice problem**'s tests on the learner's own toolchain. Runs are appended, and only the latest counts. A run that could not start because setup is unfinished is unavailable and never counts against the learner.
+_Avoid_: grading, judge, execution result
 
 **Adaptation**:
 A one-step change to a **Teaching dial** for one **Concept tag**, made by fixed rules when the attempts on that tag reach a **Sticking point** or show the concept **Demonstrated**. It never picks a level only the learner can choose and never moves a dial the learner has set.
