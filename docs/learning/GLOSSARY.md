@@ -70,6 +70,10 @@ _Avoid_: quiz item, exercise card
 The solution the teaching model supplies with a **Practice problem**, kept out of Focus reads, SSE frames, and outbound model requests while the problem is active or left, and available after submit or reveal.
 _Avoid_: answer key (client-owned), spoiler text
 
+**Problem format**:
+The shape a **Practice problem** is posed in: worked example, Parsons problem (reorder the given lines), completion problem (fill the blanks in a partial solution), or blank problem. It is derived per **Concept tag** by fixed rules from the tag's guidance level and attempts.
+_Avoid_: problem type, difficulty
+
 **Hint**:
 Help with how to solve a **Practice problem**, shown only if the learner accepts the offer. Receiving a hint before submission makes the response an **Assisted attempt**.
 

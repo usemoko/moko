@@ -1,6 +1,7 @@
 import { type } from 'arktype'
 
 import { ProfileTeachingNote } from './learner-profile.js'
+import { PracticeFormatSchema } from './practice-format.js'
 import { PracticeTests } from './practice-tests.js'
 import { TeachingDialId, TeachingDialLevel } from './teaching-dials.js'
 
@@ -372,6 +373,7 @@ const PracticeProblemFields = {
   'hintOffer?': PracticeHintOffer,
   'tags?': 'string[]',
   'tests?': PracticeTests,
+  'format?': PracticeFormatSchema,
 } as const
 
 const PracticeProblem = type({
