@@ -28,6 +28,8 @@ import {
   loadCorrections,
   migrateFeedbackCorrections,
 } from './attempt-projection.js'
+import { createExecutionSetupStore, migrateExecutionSetup } from './execution-setup.js'
+import type { ExecutionSetupStore } from './execution-setup.js'
 import { createFocusStore, migrateFocus, migrateProjectFocus } from './focus.js'
 import type { FocusStore } from './focus.js'
 import { createGroundingStore, migrateGrounding } from './grounding.js'
@@ -68,7 +70,7 @@ import { createTeachingPolicy, migrateTeachingPolicy } from './teaching-policy.j
 import type { TeachingPolicyStore } from './teaching-policy.js'
 
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
-const LEARNING_SCHEMA_VERSION = 19
+const LEARNING_SCHEMA_VERSION = 20
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -342,6 +344,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   migrateLearnerProfile,
   migratePolicyGeneration,
   migrateProfileCategories,
+  migrateExecutionSetup,
 ]
 
 function migrateSchema(db: DatabaseSync): void {
@@ -586,6 +589,7 @@ interface LearningStore {
   readonly grounding: GroundingStore
   readonly reuse: ReuseStore
   readonly profile: LearnerProfileStore
+  readonly execution: ExecutionSetupStore
   readonly adaptation: AdaptationStore
   readonly policy: TeachingPolicyStore
   readonly notes: TeachingNotes
@@ -626,6 +630,7 @@ class SqliteLearningStore implements LearningStore {
   readonly grounding: GroundingStore
   readonly reuse: ReuseStore
   readonly profile: LearnerProfileStore
+  readonly execution: ExecutionSetupStore
   readonly adaptation: AdaptationStore
   readonly policy: TeachingPolicyStore
   readonly notes: TeachingNotes
@@ -638,6 +643,7 @@ class SqliteLearningStore implements LearningStore {
     this.grounding = createGroundingStore(db)
     this.reuse = createReuseStore(db)
     this.profile = createLearnerProfileStore(db)
+    this.execution = createExecutionSetupStore(db)
     const profile = this.profile
     this.policy = createTeachingPolicy(db, {
       tags: createScopeTagEdits(db),
@@ -1430,6 +1436,7 @@ export type {
   PromptProfileEntry,
 } from './learner-profile.js'
 export type { ChatLearningState, LearningEffect, LearningStore }
+export type { ExecutionSetupStore } from './execution-setup.js'
 export type { AdaptationPolicy, AdaptationStore } from './adaptation.js'
 export type { TeachingNoteProposal, TeachingNotes } from './teaching-notes.js'
 export type {
