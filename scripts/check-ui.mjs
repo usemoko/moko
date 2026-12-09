@@ -7,7 +7,7 @@ import { parseSync, Visitor } from 'vite-plus'
 const root = resolve(import.meta.dirname, '..')
 const themePath = 'platform/ui/src/styles/globals.css'
 const radiusDeclaration = /(?:^|[;{}])\s*--radius\s*:/gu
-const rootRadius = /:root\s*\{[^}]*?^[ \t]*--radius\s*:\s*0\.75rem\s*;/mu
+const rootRadius = /:root\s*\{[^}]*?^[ \t]*--radius\s*:\s*0\.5rem\s*;/mu
 const themeRadius = /(?:^|[\s'"`])rounded-(?:sm|md|lg|xl|[234]xl)(?=[\s'"`]|$)/u
 const radiusOverride = /\brounded-(?:none|\[[^\]]+\])(?![\w-])/u
 const uiPackage = '@moko/ui/components/'
@@ -89,7 +89,7 @@ function checkComponents() {
 function checkBaseRadius() {
   const theme = readFileSync(join(root, themePath), 'utf8')
   if ([...theme.matchAll(radiusDeclaration)].length !== 1 || !rootRadius.test(theme)) {
-    report(themePath, 'Define --radius once, as 0.75rem in :root.')
+    report(themePath, 'Define --radius once, as 0.5rem in :root.')
   }
 
   for (const path of [...filesIn('gui/src', /\.css$/u), ...filesIn('platform/ui/src', /\.css$/u)]) {

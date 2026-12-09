@@ -182,15 +182,6 @@ catalogs:
     '@earendil-works/pi-ai':
       specifier: 1.5.2
       version: 1.5.2
-    '@fontsource/dm-mono':
-      specifier: ^5
-      version: 5.3.0
-    '@fontsource/dm-sans':
-      specifier: ^5
-      version: 5.3.0
-    '@fontsource/dm-serif-text':
-      specifier: ^5
-      version: 5.3.0
     '@hono/arktype-validator':
       specifier: 2.0.1
       version: 2.0.1
@@ -527,15 +518,6 @@ importers:
       '@base-ui/react':
         specifier: 'catalog:'
         version: 1.9.0(@date-fns/tz@1.5.0)(@types/react@19.3.0)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@fontsource/dm-mono':
-        specifier: 'catalog:'
-        version: 5.3.0
-      '@fontsource/dm-sans':
-        specifier: 'catalog:'
-        version: 5.3.0
-      '@fontsource/dm-serif-text':
-        specifier: 'catalog:'
-        version: 5.3.0
       '@shadcn/react':
         specifier: 'catalog:'
         version: 0.3.1(@types/react@19.3.0)(react@19.3.1)
@@ -959,15 +941,6 @@ packages:
 
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
-
-  '@fontsource/dm-mono@5.3.0':
-    resolution: {integrity: sha512-OINjI8C1S/wpchhQxl7njZdMn4+hnDCpQ4YtvvOpKNARo+0J8O1x1IcrChxNjHOhfVv1by8C/FQoy3hXK+C1Ug==}
-
-  '@fontsource/dm-sans@5.3.0':
-    resolution: {integrity: sha512-lYJtMXXO28q1z+yz+z8XKd0s4hXaa9QdkETzkyD760sidCv5heI86weYA0sx0Nc4pAMAQTUuyf4gO44cYKKS9g==}
-
-  '@fontsource/dm-serif-text@5.3.0':
-    resolution: {integrity: sha512-4G+/AwGx1RMTVSvLNA4k2X/yzzuA5npFNnFu2VgcNZbbvQacEjGOqYubItnt/6yVKwfKxQ0C7Iyddhd6nYnjOQ==}
 
   '@google/genai@2.21.0':
     resolution: {integrity: sha512-+PDtco2/Z0ONdzCGekCoCT+O1VJS9xJQNN4XzQpXG/t3El/SWWMkCWlFRO1KmivOHPa4Q0VjUYu1HBKCZ/v33Q==}
@@ -5433,12 +5406,6 @@ snapshots:
       react-dom: 19.3.1(react@19.3.1)
 
   '@floating-ui/utils@0.2.12': {}
-
-  '@fontsource/dm-mono@5.3.0': {}
-
-  '@fontsource/dm-sans@5.3.0': {}
-
-  '@fontsource/dm-serif-text@5.3.0': {}
 
   '@google/genai@2.21.0':
     dependencies:
