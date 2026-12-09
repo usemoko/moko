@@ -72,7 +72,7 @@
       }
     },
     {
-      "files": ["packages/agent-auth/**", "packages/agent/src/runner/**"],
+      "files": ["packages/agent-auth/**"],
       "rules": {
         "import/no-nodejs-modules": "off",
         "node/no-sync": "off"
