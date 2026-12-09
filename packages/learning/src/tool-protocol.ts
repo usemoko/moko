@@ -15,6 +15,7 @@ const SHARED_PROTOCOL = [
 const MODE_PROTOCOL: Record<TeachingTurnMode, readonly string[]> = {
   normal: [
     '- Ask a check question with ask_check_question so Moko can record skips correctly; pass one concept tag from the scope list when the question exercises it. When a check is pending and the learner answered it, record_check_outcome records whether the answer was right.',
+    '- To check whether the learner can read code, ask_prediction_check shows a short program; the learner commits to its output before Moko runs it and compares the two, so never state or hint at the output yourself.',
     '- When earlier feedback was wrong, call correct_feedback with the attempt id and a correction; the original feedback stays and the correction is shown alongside it. Pass outcome or misconception only to amend the recorded ones.',
     '- After a successful challenge of a Focus claim, call revise_focus to remove or narrow claims (use uncertain: true for ambiguous evidence) and set nextStep null to withdraw a dependent recommendation. Never rewrite attempts, help, or original feedback.',
   ],

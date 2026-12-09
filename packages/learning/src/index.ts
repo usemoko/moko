@@ -60,6 +60,8 @@ import {
   writeProblemTests,
 } from './practice-tests.js'
 import type { PracticeTestStore, ProblemTests } from './practice-tests.js'
+import { createPredictionCheckStore, migratePredictionChecks } from './prediction-checks.js'
+import type { PredictionCheckStore, PredictionSnippet } from './prediction-checks.js'
 import { createProjectRepoStore, migrateProjectRepo } from './project-repo.js'
 import type { ProjectRepoStore } from './project-repo.js'
 import {
@@ -92,12 +94,12 @@ import type { TeachingPolicyStore } from './teaching-policy.js'
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
 
-const LEARNING_SCHEMA_VERSION = 23
+const LEARNING_SCHEMA_VERSION = 24
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
 type LearningEffect =
-  | { kind: 'check'; question: string; tag?: string }
+  | { kind: 'check'; question: string; tag?: string; snippet?: PredictionSnippet }
   | { kind: 'skip' }
   | { kind: 'answered-check'; outcome?: 'missed' }
   | {
@@ -372,6 +374,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   migrateProjectRepo,
   migratePracticeTests,
   migratePracticeFormat,
+  migratePredictionChecks,
 ]
 
 function migrateSchema(db: DatabaseSync): void {
@@ -619,6 +622,7 @@ interface LearningStore {
   readonly execution: ExecutionSetupStore
   readonly repo: ProjectRepoStore
   readonly tests: PracticeTestStore
+  readonly predictions: PredictionCheckStore
   readonly adaptation: AdaptationStore
   readonly policy: TeachingPolicyStore
   readonly notes: TeachingNotes
@@ -664,6 +668,7 @@ class SqliteLearningStore implements LearningStore {
   readonly execution: ExecutionSetupStore
   readonly repo: ProjectRepoStore
   readonly tests: PracticeTestStore
+  readonly predictions: PredictionCheckStore
   readonly adaptation: AdaptationStore
   readonly policy: TeachingPolicyStore
   readonly notes: TeachingNotes
@@ -679,6 +684,7 @@ class SqliteLearningStore implements LearningStore {
     this.execution = createExecutionSetupStore(db)
     this.repo = createProjectRepoStore(db)
     this.tests = createPracticeTestStore(db)
+    this.predictions = createPredictionCheckStore(db)
     const profile = this.profile
     this.policy = createTeachingPolicy(db, {
       tags: createScopeTagEdits(db),
@@ -1444,12 +1450,15 @@ class SqliteLearningStore implements LearningStore {
         settle.run('answered', scope.id)
         const tag = normalizeConceptTag(effect.tag)
         const known = tag !== undefined && scopeTags(this.#db, scope).includes(tag)
-        this.#db
+        const inserted = this.#db
           .prepare(
             `INSERT INTO teaching_checks (chat_id, scope_key, tag, question, outcome, created_at)
              VALUES (?, ?, ?, ?, 'pending', ?)`,
           )
           .run(chatId, scope.id, known ? tag : null, effect.question, Date.now())
+        if (effect.snippet !== undefined) {
+          this.predictions.attach(Number(inserted.lastInsertRowid), effect.snippet)
+        }
         return
       }
       case 'skip':
@@ -1500,6 +1509,7 @@ export type {
 export type { ChatLearningState, LearningEffect, LearningStore }
 export type { ExecutionSetupStore } from './execution-setup.js'
 export type { ProjectRepoStore } from './project-repo.js'
+export type { PredictionCheckStore, PredictionSnippet } from './prediction-checks.js'
 export type {
   PracticeTestCase,
   PracticeTestStore,

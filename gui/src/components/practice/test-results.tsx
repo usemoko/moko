@@ -44,14 +44,23 @@ export function VisibleTests({ tests }: { tests: PracticeTests }) {
   )
 }
 
-function SetupPrompt({ onSetup }: { onSetup: () => void }) {
+const TEST_SETUP_COPY = {
+  title: 'Tests could not run',
+  description:
+    'Finish code execution setup so Moko can run your code locally. This does not count against your attempt; re-run once setup is done.',
+}
+
+export function SetupPrompt({
+  onSetup,
+  copy = TEST_SETUP_COPY,
+}: {
+  onSetup: () => void
+  copy?: { title: string; description: string }
+}) {
   return (
     <Alert variant="warning">
-      <AlertTitle>Tests could not run</AlertTitle>
-      <AlertDescription>
-        Finish code execution setup so Moko can run your code locally. This does not count against
-        your attempt; re-run once setup is done.
-      </AlertDescription>
+      <AlertTitle>{copy.title}</AlertTitle>
+      <AlertDescription>{copy.description}</AlertDescription>
       <div className="mt-2">
         <Button type="button" variant="outline" size="sm" onClick={onSetup}>
           Open code execution setup

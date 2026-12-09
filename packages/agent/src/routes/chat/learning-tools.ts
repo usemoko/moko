@@ -15,6 +15,7 @@ import type { TeachingTurnMode } from '@moko/learning/teaching'
 import type { PracticeRunner } from '../../runner/practice-tests.js'
 import { checkProposedFormat, FORMAT_PROPERTY } from './practice-format-tool.js'
 import { prepareProposedTests, readProposedTests, TEST_PROPERTIES } from './practice-tests-tool.js'
+import { askPredictionCheckTool } from './prediction-check-tool.js'
 import {
   isProfileNoteKind,
   parseProfileNote,
@@ -535,7 +536,11 @@ function withTeachingNote(state: LearningRunState, tools: AgentTool[]): AgentToo
 function toolsForMode(state: LearningRunState): AgentTool[] {
   switch (state.mode) {
     case 'normal': {
-      const tools = [askCheckQuestionTool(state), correctFeedbackTool(state)]
+      const tools = [
+        askCheckQuestionTool(state),
+        askPredictionCheckTool(state),
+        correctFeedbackTool(state),
+      ]
       if (state.pendingCheck) {
         tools.push(recordCheckOutcomeTool(state))
       }
