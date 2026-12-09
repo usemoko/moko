@@ -11,6 +11,8 @@ import {
 } from '@moko/learning/scope-state'
 import type { TeachingTurnMode } from '@moko/learning/teaching'
 
+import type { PracticeRunner } from '../../runner/practice-tests.js'
+import { prepareProposedTests, readProposedTests, TEST_PROPERTIES } from './practice-tests-tool.js'
 import {
   isProfileNoteKind,
   parseProfileNote,
@@ -39,6 +41,7 @@ interface LearningRunState {
   allowFocusRevise: boolean
   pendingCheck: boolean
   allowTeachingNote: boolean
+  runner: PracticeRunner | undefined
 }
 
 function textResult(
@@ -171,6 +174,7 @@ function proposePracticeProblemTool(state: LearningRunState): AgentTool {
         solution: { type: 'string' },
         solutionPassageIds: { type: 'array', items: { type: 'string' } },
         tags: { type: 'array', items: { type: 'string' } },
+        ...TEST_PROPERTIES,
       },
     },
     execute: async (_id, params) => {
@@ -199,6 +203,12 @@ function proposePracticeProblemTool(state: LearningRunState): AgentTool {
       if (tags === undefined) {
         return textResult(ERR_MALFORMED, { isError: true })
       }
+      const proposed = readProposedTests(readParam(params, 'language'), readParam(params, 'tests'))
+      if (proposed === undefined) {
+        return textResult(ERR_MALFORMED, { isError: true })
+      }
+      const tests =
+        proposed === null ? undefined : await prepareProposedTests(state.runner, proposed, solution)
       const id = randomUUID()
       state.effects.push({
         kind: 'problem',
@@ -207,6 +217,7 @@ function proposePracticeProblemTool(state: LearningRunState): AgentTool {
         solution,
         ...(passageIds.length > 0 ? { solutionPassageIds: passageIds } : {}),
         ...(tags.length > 0 ? { tags } : {}),
+        ...(tests !== undefined ? { tests } : {}),
       })
       state.practice = { id, statement }
       return textResult('Practice problem recorded.')
@@ -540,6 +551,7 @@ function createLearningRunState(
   allowFocusRevise = false,
   pendingCheck = false,
   allowTeachingNote = false,
+  runner?: PracticeRunner,
 ): LearningRunState {
   return {
     mode,
@@ -553,6 +565,7 @@ function createLearningRunState(
     allowFocusRevise,
     pendingCheck,
     allowTeachingNote,
+    runner,
   }
 }
 
