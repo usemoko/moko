@@ -21,6 +21,8 @@ import type {
   ProjectPlan,
 } from '@moko/agent-contract'
 import type { ProjectIndependence } from '@moko/agent-contract/independence'
+import type { PracticeFormat } from '@moko/agent-contract/practice-format'
+import type { TeachingDialLevelOf } from '@moko/agent-contract/teaching-dials'
 
 import { createAdaptationStore, migrateAdaptation, policyAdaptation } from './adaptation.js'
 import type { AdaptationStore } from './adaptation.js'
@@ -44,6 +46,13 @@ import {
 import type { LearnerProfileStore } from './learner-profile.js'
 import { createPolicyGenerationRuns, migratePolicyGeneration } from './policy-generation.js'
 import type { PolicyGenerationRuns } from './policy-generation.js'
+import {
+  migratePracticeFormat,
+  planFormats,
+  readProblemFormat,
+  writeProblemFormat,
+} from './practice-format.js'
+import type { FormatPlan } from './practice-format.js'
 import {
   attemptVerdict,
   createPracticeTestStore,
@@ -81,7 +90,9 @@ import { createTeachingPolicy, migrateTeachingPolicy } from './teaching-policy.j
 import type { TeachingPolicyStore } from './teaching-policy.js'
 
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
-const LEARNING_SCHEMA_VERSION = 22
+type FormatGuidance = TeachingDialLevelOf<'guidance'>
+
+const LEARNING_SCHEMA_VERSION = 23
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -97,6 +108,7 @@ type LearningEffect =
       solutionPassageIds?: string[]
       tags?: string[]
       tests?: ProblemTests
+      format?: PracticeFormat
     }
   | {
       kind: 'feedback'
@@ -359,6 +371,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   migrateExecutionSetup,
   migrateProjectRepo,
   migratePracticeTests,
+  migratePracticeFormat,
 ]
 
 function migrateSchema(db: DatabaseSync): void {
@@ -635,6 +648,7 @@ interface LearningStore {
   teachingState(chatId: string): ChatLearningState
   scopeState(chatId: string, reused?: readonly ReuseAttempt[]): ScopeState
   conceptTags(problemIds: readonly string[]): string[]
+  formatPlan(chatId: string): FormatPlan
   isSourceBackedPractice(chatId: string, problemId: string): boolean
   withheldSolutionPassageIds(projectId: string): string[]
   independence(projectId: string): ProjectIndependence | undefined
@@ -1085,6 +1099,15 @@ class SqliteLearningStore implements LearningStore {
     return conceptTagsFor(this.#db, problemIds)
   }
 
+  formatPlan(chatId: string): FormatPlan {
+    const scope = scopeOfChat(this.#db, chatId) ?? { kind: 'chat' as const, id: chatId }
+    return planFormats(
+      this.#db,
+      scope,
+      (tag) => this.policy.resolve(scope, 'guidance', tag).level as FormatGuidance,
+    )
+  }
+
   isSourceBackedPractice(chatId: string, problemId: string): boolean {
     return (
       this.#db
@@ -1144,6 +1167,10 @@ class SqliteLearningStore implements LearningStore {
     const tests = this.tests.view(row.id, problem.attempt?.id)
     if (tests !== undefined) {
       problem.tests = tests
+    }
+    const format = readProblemFormat(this.#db, row.id)
+    if (format !== undefined) {
+      problem.format = format
     }
     return problem
   }
@@ -1230,6 +1257,7 @@ class SqliteLearningStore implements LearningStore {
         effect.tags ?? [],
       )
       if (effect.tests !== undefined) writeProblemTests(this.#db, effect.id, effect.tests)
+      if (effect.format !== undefined) writeProblemFormat(this.#db, effect.id, effect.format)
       this.#db.prepare(`UPDATE chats SET practice_skipped = 0 WHERE id = ?`).run(chatId)
       return
     }
