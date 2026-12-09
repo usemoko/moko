@@ -16,6 +16,14 @@ A conversation outside a **Project** with its own learning and practice history.
 **Project source**:
 Material the learner adds to a **Project** for reuse across its conversations and practice.
 
+**Project folder**:
+A folder on the learner's machine holding their own code, attached to a **Project** so the tutor can read it but never change or run it.
+_Avoid_: Workspace, repo source, codebase
+
+**Repo mode**:
+Teaching in a **Project** with a **Project folder**: the tutor reads the folder, plans the work as steps and poses each step as a **Practice problem**, and the learner writes the code. Each step's attempt is an **Independent attempt** or **Assisted attempt** like any other.
+_Avoid_: Agent mode, pair programming, coding mode
+
 **Grounded turn**:
 A learning request that sends relevant excerpts from **Project sources** to a **Provider account** permitted to receive them.
 _Avoid_: Source-grounded request, RAG turn
