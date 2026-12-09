@@ -1,6 +1,12 @@
 import type { PracticeAction, PracticeProblem } from '@moko/agent-contract'
 import { useEffect, useRef, useState } from 'react'
 
+import {
+  FORMAT_PROMPTS,
+  formatEditor,
+  initialDraft,
+  WorkedExample,
+} from './practice/practice-formats'
 import { PracticeHeader } from './practice/practice-header'
 import { FeedbackPane, ProblemSection, SolutionSection } from './practice/practice-sections'
 import { IdleState, PausedState, SkippedState } from './practice/practice-states'
@@ -32,15 +38,16 @@ interface PracticeTestControls {
 const EMPTY_SUBMIT_MESSAGE = 'Write your reasoning before submitting.'
 
 function useDraftState(problem: PracticeProblem | null) {
-  const [draft, setDraft] = useState(problem?.draft ?? '')
+  const startDraft = initialDraft(problem?.format, problem?.draft ?? '')
+  const [draft, setDraft] = useState(startDraft)
   const [error, setError] = useState('')
   const [actionError, setActionError] = useState('')
 
   useEffect(() => {
-    setDraft(problem?.draft ?? '')
+    setDraft(startDraft)
     setError('')
     setActionError('')
-  }, [problem?.id, problem?.draft, problem?.status])
+  }, [problem?.id, startDraft, problem?.status])
 
   return { draft, setDraft, error, setError, actionError, setActionError }
 }
@@ -127,10 +134,17 @@ interface ProblemLayoutProps {
 function ProblemLayout({ problem, busy, state, onStart, onBack, testRuns }: ProblemLayoutProps) {
   const { runAction } = state
   const tests = problem.tests
+  const format = problem.format
+  const editor = formatEditor(format, {
+    value: state.draft,
+    disabled: busy,
+    onChange: state.handleChange,
+  })
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       <div>
         <ProblemSection problem={problem} />
+        {format?.kind === 'worked_example' ? <WorkedExample format={format} /> : undefined}
         {tests !== undefined ? <VisibleTests tests={tests} /> : undefined}
         {problem.status !== 'active' && typeof problem.solution === 'string' ? (
           <SolutionSection solution={problem.solution} />
@@ -143,6 +157,9 @@ function ProblemLayout({ problem, busy, state, onStart, onBack, testRuns }: Prob
           busy={busy}
           saved={state.saved}
           {...(tests !== undefined ? { language: tests.language } : {})}
+          {...(editor !== undefined && (format?.kind === 'parsons' || format?.kind === 'completion')
+            ? { editor: { label: FORMAT_PROMPTS[format.kind], node: editor } }
+            : {})}
           responseRef={state.responseRef}
           onChange={state.handleChange}
           onSubmit={state.handleSubmit}

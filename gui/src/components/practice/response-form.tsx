@@ -2,7 +2,7 @@ import { Button } from '@moko/ui/components/button'
 import { Kbd } from '@moko/ui/components/kbd'
 import { Textarea } from '@moko/ui/components/textarea'
 import { useId } from 'react'
-import type { FormEvent, KeyboardEvent, RefObject } from 'react'
+import type { FormEvent, KeyboardEvent, ReactNode, RefObject } from 'react'
 
 import { LANGUAGE_LABELS } from '../../lib/execution-setup'
 import { HelpMenu, MoreMenu } from './practice-menus'
@@ -19,10 +19,11 @@ interface ResponseFormProps {
   onReveal: () => void
   onSkip: () => void
   language?: keyof typeof LANGUAGE_LABELS
+  editor?: { label: string; node: ReactNode }
 }
 
 export function ResponseForm(props: ResponseFormProps) {
-  const { value, error, busy, saved, responseRef, onChange, onSubmit, language } = props
+  const { value, error, busy, saved, responseRef, onChange, onSubmit, language, editor } = props
   const responseId = useId()
   const errorId = `${responseId}-error`
 
@@ -31,7 +32,7 @@ export function ResponseForm(props: ResponseFormProps) {
     onSubmit()
   }
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
       event.preventDefault()
       onSubmit()
@@ -40,26 +41,42 @@ export function ResponseForm(props: ResponseFormProps) {
 
   return (
     <form className="flex min-w-0 flex-col gap-3" onSubmit={handleSubmit}>
-      <label htmlFor={responseId}>
-        {language === undefined
-          ? 'Your response and reasoning'
-          : `Your ${LANGUAGE_LABELS[language]} program`}
-      </label>
-      <Textarea
-        ref={responseRef}
-        id={responseId}
-        className={language === undefined ? 'min-h-64 flex-1' : 'min-h-64 flex-1 font-mono'}
-        spellCheck={language === undefined ? undefined : false}
-        value={value}
-        readOnly={busy}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
-        placeholder={
-          language === undefined ? 'Explain your reasoning…' : 'Read stdin, print the answer…'
-        }
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={handleKeyDown}
-      />
+      {editor !== undefined ? (
+        <div
+          role="group"
+          aria-labelledby={responseId}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
+          className="flex min-w-0 flex-col gap-3"
+          onKeyDown={handleKeyDown}
+        >
+          <p id={responseId}>{editor.label}</p>
+          {editor.node}
+        </div>
+      ) : (
+        <>
+          <label htmlFor={responseId}>
+            {language === undefined
+              ? 'Your response and reasoning'
+              : `Your ${LANGUAGE_LABELS[language]} program`}
+          </label>
+          <Textarea
+            ref={responseRef}
+            id={responseId}
+            className={language === undefined ? 'min-h-64 flex-1' : 'min-h-64 flex-1 font-mono'}
+            spellCheck={language === undefined ? undefined : false}
+            value={value}
+            readOnly={busy}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errorId : undefined}
+            placeholder={
+              language === undefined ? 'Explain your reasoning…' : 'Read stdin, print the answer…'
+            }
+            onChange={(event) => onChange(event.target.value)}
+            onKeyDown={handleKeyDown}
+          />
+        </>
+      )}
       {error ? (
         <p id={errorId} role="alert">
           {error}
