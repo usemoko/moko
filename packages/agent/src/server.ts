@@ -75,6 +75,7 @@ function createApp(services: AgentServices, transportToken?: string) {
     .get('/projects/:projectId/focus', ...handlers.focus.readProject)
     .get('/projects/:projectId/focus/attempts/:attemptId', ...handlers.focus.inspectProject)
     .post('/projects/:projectId/focus/refresh', ...handlers.focus.refreshProject)
+    .get('/projects/:projectId/independence', ...handlers.independence.readProject)
     .get('/projects/:projectId/sources', ...handlers.sources.list)
     .post('/projects/:projectId/sources', ...handlers.sources.create)
     .post('/projects/:projectId/sources/preview', ...handlers.sources.preview)

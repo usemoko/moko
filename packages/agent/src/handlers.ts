@@ -7,6 +7,7 @@ import { createChatHandlers } from './routes/chat.js'
 import { createExecutionSetupHandlers } from './routes/execution-setup.js'
 import { createFocusHandlers } from './routes/focus.js'
 import { createGroundingHandlers } from './routes/grounding.js'
+import { createIndependenceHandlers } from './routes/independence.js'
 import { createPolicyHandlers } from './routes/policy.js'
 import { createProfileHandlers } from './routes/profile.js'
 import { createProjectSourceHandlers } from './routes/project-sources.js'
@@ -31,6 +32,7 @@ function createHandlers(services: AgentServices) {
     adaptation: createAdaptationHandlers(learning),
     policy: createPolicyHandlers(learning),
     execution: createExecutionSetupHandlers(execution),
+    independence: createIndependenceHandlers(learning),
   }
 }
 
