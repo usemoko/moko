@@ -226,8 +226,8 @@ function ProjectDialog({ project, includeFromChat, onClose, onDraft, onSave }: P
 
             {includeFromChat === undefined ? undefined : (
               <fieldset className="grid gap-2">
-                <legend className="text-sm font-medium">This chat</legend>
-                <p className="text-sm text-muted-foreground">
+                <legend className="text-ui">This chat</legend>
+                <p className="text-ui text-muted-foreground">
                   Include “
                   {includeFromChat.title.trim().length > 0
                     ? includeFromChat.title
@@ -240,17 +240,17 @@ function ProjectDialog({ project, includeFromChat, onClose, onDraft, onSave }: P
                   disabled={busy}
                   onValueChange={(value) => setIncludeChoice(value as 'include' | 'exclude')}
                 >
-                  <label className="flex items-center gap-2 text-sm">
+                  <label className="flex items-center gap-2 text-ui">
                     <RadioGroupItem value="include" />
                     Include this chat
                   </label>
-                  <label className="flex items-center gap-2 text-sm">
+                  <label className="flex items-center gap-2 text-ui">
                     <RadioGroupItem value="exclude" />
                     Start without this chat
                   </label>
                 </RadioGroup>
                 {includeChoice === undefined ? (
-                  <p className="text-sm text-muted-foreground">
+                  <p className="text-ui text-muted-foreground">
                     Choose whether to include the chat before creating.
                   </p>
                 ) : undefined}

@@ -40,6 +40,9 @@
 
 ## Typography
 
+- **Use the six-step type scale:** 11px overline, 12px meta, 13px ui, 15px body and heading, 20px title, 28px display. In the GUI use the `text-overline`, `text-meta`, `text-ui`, `text-body`, `text-heading`, `text-title` and `text-display` utilities. In `@moko/ui`, `--text-xs` is mapped to 13px for controls and `--text-sm`/`--text-base` to 15px for headings and prose. Don't add other sizes.
+  <!-- 2026-12-10: "font sizes are super uneven across the app, fix that" -->
+
 - **When truncating versioned file or model names in pickers, keep the distinguishing suffix visible and make the full name available.**
   <!-- 2026-12-03: "fix all" after the composer stress test -->
 
