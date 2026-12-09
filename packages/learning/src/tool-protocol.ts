@@ -1,6 +1,9 @@
 import type { TeachingTurnMode } from '@moko/agent-contract'
 
-const TOOL_PROTOCOL_VERSION = 'tool-protocol-v2'
+import { testRunSection } from './practice-test-prompt.js'
+import type { TestRunEvidence } from './practice-tests.js'
+
+const TOOL_PROTOCOL_VERSION = 'tool-protocol-v3'
 
 const SHARED_PROTOCOL = [
   '- You have only the learning tools listed for this turn. No filesystem, shell, browser, or app-control tools exist.',
@@ -17,6 +20,7 @@ const MODE_PROTOCOL: Record<TeachingTurnMode, readonly string[]> = {
   ],
   problem: [
     '- Use propose_practice_problem with a clear statement, a separate prepared solution the learner must not see yet, and 1–2 concept tags. Reuse a tag from the scope list when it fits; add a new one only for a new concept.',
+    '- For a coding problem, also pass language (python or javascript) and stdin/stdout tests: a few visible ones the learner sees and some hidden ones; the prepared solution must be a complete program that reads stdin and prints the answer. Add performance tests (kind performance, a large input) only when the stated goal includes efficiency. Tests the prepared solution fails are dropped.',
   ],
   feedback: [
     '- Give attempt feedback via give_attempt_feedback bound to the provided attempt id. Address what they actually wrote. Record the outcome as solved, partial or not_yet, and a one-line misconception note only when the attempt showed one.',
@@ -33,7 +37,13 @@ function toolProtocolFor(mode: TeachingTurnMode): string {
 function turnDirective(input: {
   mode: TeachingTurnMode
   discussion: boolean
-  feedback?: { problemId: string; attemptId: string; response: string; solution: string }
+  feedback?: {
+    problemId: string
+    attemptId: string
+    response: string
+    solution: string
+    tests?: TestRunEvidence
+  }
 }): string {
   switch (input.mode) {
     case 'normal':
@@ -50,6 +60,7 @@ function turnDirective(input: {
             `Attempt id: ${input.feedback.attemptId}`,
             `Learner response:\n${input.feedback.response}`,
             `Prepared solution (available after submit):\n${input.feedback.solution}`,
+            ...(input.feedback.tests !== undefined ? [testRunSection(input.feedback.tests)] : []),
           ].join('\n')
         : 'Turn mode: attempt feedback. Call give_attempt_feedback once bound to the attempt id provided in context.'
     case 'help':
