@@ -130,6 +130,10 @@ _Avoid_: personalisation, re-planning, policy update
 A **Concept tag** where at least two of the latest three attempts in this **Project** or **Standalone chat** ended partial or not yet. It is a fact about recent attempts that adds support, never a label on the learner.
 _Avoid_: weakness, struggle, gap
 
+**Return offer**:
+An offer in the **Focus recap** to try a fresh problem on a **Concept tag** that is still a **Sticking point** after the learner has moved on to other work. It is derived from recent attempts, has no date and is never due; only the learner starts it.
+_Avoid_: review, reminder, due item, spaced repetition schedule
+
 **Demonstrated**:
 Said of a **Concept tag** whose latest two attempts in this **Project** or **Standalone chat** were both Independent and solved. It is enough to reduce support by one step, and it is never a claim of mastery.
 _Avoid_: mastered, learned, known

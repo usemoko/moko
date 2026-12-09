@@ -17,6 +17,7 @@ interface FocusPayload {
   activity: { kind: string; text: string; createdAt: number }
   claims: { text: string; attemptIds: string[]; uncertain?: boolean }[]
   nextStep: { kind: string; text: string } | null
+  returnOffers?: { tag: string; attemptIds: string[] }[]
   generatedAt: number | null
 }
 

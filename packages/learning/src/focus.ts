@@ -9,6 +9,7 @@ import type {
   FocusNextStep,
   FocusNextStepKind,
   FocusResponse,
+  FocusReturnOffer,
   ProjectFocusClaim,
   ProjectFocusNextStep as ProjectFocusNextStepType,
   ProjectFocusResponse,
@@ -52,6 +53,7 @@ import {
   parseStoredProjectClaims,
 } from './focus-model.js'
 import type { ProjectAttemptEvidence } from './focus-model.js'
+import { readReturnOffers } from './return-offers.js'
 import { createReuseStore } from './reuse.js'
 import type { ReuseAttempt, ReuseStore } from './reuse.js'
 
@@ -173,6 +175,14 @@ function scrubStoredNextStep(
   return nextStep
 }
 
+function withReturnOffers(
+  db: DatabaseSync,
+  scope: { kind: 'project' | 'chat'; id: string },
+): { returnOffers?: FocusReturnOffer[] } {
+  const returnOffers = readReturnOffers(db, scope)
+  return returnOffers.length === 0 ? {} : { returnOffers }
+}
+
 function readFocus(db: DatabaseSync, chatId: string): FocusResponse | undefined {
   const chat = loadChat(db, chatId)
   if (chat === undefined || !isStandalone(chat)) {
@@ -191,6 +201,7 @@ function readFocus(db: DatabaseSync, chatId: string): FocusResponse | undefined 
       activity: deriveActivity(chat, messages, problems),
       claims,
       nextStep: scrubStoredNextStep(chat, messages, storedStep),
+      ...withReturnOffers(db, { kind: 'chat', id: chatId }),
       generatedAt: stored?.generated_at ?? JSON_NULL,
     },
   }
@@ -356,6 +367,7 @@ function readProjectFocus(
       activity: deriveActivity(scope, messages, problems),
       claims: interpretation?.claims ?? [],
       nextStep: scrubStoredNextStep(scope, messages, storedStep) === null ? null : storedStep,
+      ...withReturnOffers(db, { kind: 'project', id: projectId }),
       generatedAt: stored?.generated_at ?? JSON_NULL,
     },
   }
