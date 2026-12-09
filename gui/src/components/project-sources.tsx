@@ -11,6 +11,7 @@ import { DeleteSourceDialog } from './sources/delete-source-dialog'
 import { Dropzone } from './sources/dropzone'
 import { EligibilityNotice } from './sources/eligibility-notice'
 import { PartialPreviewDialog } from './sources/partial-preview-dialog'
+import { ProjectFolder } from './sources/project-folder'
 import { ReplaceDialog } from './sources/replace-dialog'
 import { SourceDetail } from './sources/source-detail'
 import { SourceList } from './sources/source-list'
@@ -70,6 +71,7 @@ function ProjectSources({ project, onProject, onSwitchAccount }: ProjectSourcesP
         onDelete={row.setPending}
         onAdd={add.handleOpen}
       />
+      <ProjectFolder projectId={project.id} />
       <AddSourceDialog add={add} busy={core.busy} error={dialogError} />
       <ReplaceDialog replace={replace} busy={core.busy} error={dialogError} />
       <PartialPreviewDialog previewApi={previewApi} busy={core.busy} error={dialogError} />
