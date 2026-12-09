@@ -20,6 +20,7 @@ import {
   ChatSolutionSeenPayload,
 } from '@moko/agent-contract'
 import type { LearningEffect } from '@moko/learning'
+import type { FormatPlan } from '@moko/learning/practice-format'
 import type { TeachingTurnMode } from '@moko/learning/teaching'
 import type { SSEStreamingApi } from 'hono/streaming'
 
@@ -61,6 +62,7 @@ interface TurnContext {
   recordedNotes?: (effects: readonly LearningEffect[]) => TeachingNote[]
   repoTools?: AgentTool[]
   runner?: PracticeRunner
+  formatPlan?: FormatPlan
 }
 
 type TurnResult =
@@ -300,6 +302,7 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
     ctx.pendingCheck === true,
     ctx.allowTeachingNote === true,
     ctx.runner,
+    ctx.formatPlan,
   )
   const siwc = ctx.selection.provider === 'openai' && ctx.credential.type === 'oauth'
 

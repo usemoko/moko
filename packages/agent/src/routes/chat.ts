@@ -23,6 +23,8 @@ import {
 import type { LearningEffect, LearningStore, TestRunEvidence } from '@moko/learning'
 import { selectExplicitGroundingExcerpts, selectGroundingExcerpts } from '@moko/learning/grounding'
 import type { StoredSourcePassage } from '@moko/learning/grounding'
+import { formatGuidance } from '@moko/learning/practice-format'
+import type { FormatPlan } from '@moko/learning/practice-format'
 import {
   buildTeachingPrompt,
   hasUnfinishedPractice,
@@ -69,6 +71,7 @@ interface PreparedChat {
   offeredPassageIds?: ReadonlySet<string>
   reasoning?: ReasoningLevel
   repoTools?: RepoMode['tools']
+  formatPlan?: FormatPlan
 }
 
 function resolveMode(
@@ -538,6 +541,11 @@ async function resolveTurn(
     ...(discussionContext !== undefined ? { discussion: discussionContext } : {}),
   })
 
+  const formatPlan = modeResult.mode === 'problem' ? learning.formatPlan(chatId) : undefined
+  const formatSection = formatPlan !== undefined ? formatGuidance(formatPlan) : undefined
+  const formattedPrompt =
+    formatSection !== undefined ? `${systemPrompt}\n\n${formatSection}` : systemPrompt
+
   const repoMode =
     project !== null && grounding.grounding?.kind === 'grounded'
       ? await prepareRepoMode(learning, project.id)
@@ -556,7 +564,9 @@ async function resolveTurn(
     accountRowId: preparation.accountRowId,
     credential: preparation.credential,
     mode: modeResult.mode,
-    systemPrompt: repoMode !== undefined ? `${systemPrompt}\n\n${repoMode.guidance}` : systemPrompt,
+    systemPrompt:
+      repoMode !== undefined ? `${formattedPrompt}\n\n${repoMode.guidance}` : formattedPrompt,
+    ...(formatPlan !== undefined ? { formatPlan } : {}),
     ...(repoMode !== undefined ? { repoTools: repoMode.tools } : {}),
     ...(reasoning !== undefined ? { reasoning } : {}),
     expectedAttemptId: modeResult.expectedAttemptId,
@@ -713,6 +723,7 @@ function createChatHandlers(
                 allowFocusRevise: prepared.allowFocusRevise,
                 pendingCheck: prepared.pendingCheck,
                 ...(runner !== undefined ? { runner } : {}),
+                ...(prepared.formatPlan !== undefined ? { formatPlan: prepared.formatPlan } : {}),
                 announcedAdaptations: () => learning.adaptation.latestAnnounced(chatId),
                 allowTeachingNote: prepared.mode === 'normal' || prepared.mode === 'help',
                 recordedNotes: (effects) =>
