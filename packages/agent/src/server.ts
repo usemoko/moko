@@ -61,6 +61,7 @@ function createApp(services: AgentServices, transportToken?: string) {
     .delete('/chats/:chatId', ...handlers.chat.delete)
     .get('/chats/:chatId/practice', ...handlers.chat.practice)
     .post('/chats/:chatId/practice/:problemId', ...handlers.chat.practiceAction)
+    .post('/chats/:chatId/practice/:problemId/test-runs', ...handlers.practiceTests.run)
     .get('/chats/:chatId/focus', ...handlers.focus.read)
     .get('/chats/:chatId/focus/attempts/:attemptId', ...handlers.focus.inspect)
     .post('/chats/:chatId/focus/refresh', ...handlers.focus.refresh)
