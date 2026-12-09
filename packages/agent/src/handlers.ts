@@ -4,6 +4,7 @@ import { createPolicyGenerator } from './policy-generation.js'
 import { createAdaptationHandlers } from './routes/adaptation.js'
 import { createAuthHandlers } from './routes/auth.js'
 import { createChatHandlers } from './routes/chat.js'
+import { createExecutionSetupHandlers } from './routes/execution-setup.js'
 import { createFocusHandlers } from './routes/focus.js'
 import { createGroundingHandlers } from './routes/grounding.js'
 import { createPolicyHandlers } from './routes/policy.js'
@@ -15,7 +16,7 @@ import { createTeachingHandlers } from './routes/teaching.js'
 import type { AgentServices } from './services.js'
 
 function createHandlers(services: AgentServices) {
-  const { session, login, learning } = services
+  const { session, login, learning, execution } = services
   const generator = createPolicyGenerator(session, learning)
   return {
     health: factory.createHandlers((c) => c.json(checked(HealthResponse, { ok: true }))),
@@ -29,6 +30,7 @@ function createHandlers(services: AgentServices) {
     profile: createProfileHandlers(learning),
     adaptation: createAdaptationHandlers(learning),
     policy: createPolicyHandlers(learning),
+    execution: createExecutionSetupHandlers(execution),
   }
 }
 

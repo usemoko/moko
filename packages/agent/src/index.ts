@@ -11,3 +11,6 @@ export {
   type ReLoginAccount,
   type TurnPreparation,
 } from './session.js'
+export { createExecutionSetup } from './runner/execution-setup.js'
+export type { DetectToolchains, ExecutionSetupService } from './runner/execution-setup.js'
+export type { RunnerSetup, Toolchain } from './runner/code-runner.js'
