@@ -4,6 +4,7 @@ import { Textarea } from '@moko/ui/components/textarea'
 import { useId } from 'react'
 import type { FormEvent, KeyboardEvent, RefObject } from 'react'
 
+import { LANGUAGE_LABELS } from '../../lib/execution-setup'
 import { HelpMenu, MoreMenu } from './practice-menus'
 
 interface ResponseFormProps {
@@ -17,10 +18,11 @@ interface ResponseFormProps {
   onHelp: () => void
   onReveal: () => void
   onSkip: () => void
+  language?: keyof typeof LANGUAGE_LABELS
 }
 
 export function ResponseForm(props: ResponseFormProps) {
-  const { value, error, busy, saved, responseRef, onChange, onSubmit } = props
+  const { value, error, busy, saved, responseRef, onChange, onSubmit, language } = props
   const responseId = useId()
   const errorId = `${responseId}-error`
 
@@ -38,16 +40,23 @@ export function ResponseForm(props: ResponseFormProps) {
 
   return (
     <form className="flex min-w-0 flex-col gap-3" onSubmit={handleSubmit}>
-      <label htmlFor={responseId}>Your response and reasoning</label>
+      <label htmlFor={responseId}>
+        {language === undefined
+          ? 'Your response and reasoning'
+          : `Your ${LANGUAGE_LABELS[language]} program`}
+      </label>
       <Textarea
         ref={responseRef}
         id={responseId}
-        className="min-h-64 flex-1"
+        className={language === undefined ? 'min-h-64 flex-1' : 'min-h-64 flex-1 font-mono'}
+        spellCheck={language === undefined ? undefined : false}
         value={value}
         readOnly={busy}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
-        placeholder="Explain your reasoning…"
+        placeholder={
+          language === undefined ? 'Explain your reasoning…' : 'Read stdin, print the answer…'
+        }
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={handleKeyDown}
       />
@@ -62,7 +71,7 @@ export function ResponseForm(props: ResponseFormProps) {
         <MoreMenu disabled={busy} onReveal={props.onReveal} onSkip={props.onSkip} />
         <div className="flex-1" />
         <Button type="submit" disabled={busy}>
-          Submit response
+          {language === undefined ? 'Submit response' : 'Submit and run tests'}
           <Kbd aria-hidden="true">⌘↵</Kbd>
         </Button>
       </div>
