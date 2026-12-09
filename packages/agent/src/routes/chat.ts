@@ -20,7 +20,7 @@ import {
   PracticeProblem,
   PracticeResponse,
 } from '@moko/agent-contract'
-import type { LearningEffect, LearningStore } from '@moko/learning'
+import type { LearningEffect, LearningStore, TestRunEvidence } from '@moko/learning'
 import { selectExplicitGroundingExcerpts, selectGroundingExcerpts } from '@moko/learning/grounding'
 import type { StoredSourcePassage } from '@moko/learning/grounding'
 import {
@@ -36,6 +36,7 @@ import { streamSSE } from 'hono/streaming'
 import { groundingRecipient, groundingTrainingNote } from '../grounding/policy.js'
 import { reusedAttemptConfirmation } from '../grounding/reuse.js'
 import type { PolicyGenerator } from '../policy-generation.js'
+import type { PracticeRunner } from '../runner/practice-tests.js'
 import type { ActiveModelSelection, AgentSession } from '../session.js'
 import { hasAttachedRepo, prepareRepoMode } from './chat/repo-mode.js'
 import type { RepoMode } from './chat/repo-mode.js'
@@ -86,6 +87,7 @@ function resolveMode(
         attemptId: string
         response: string
         solution: string
+        tests?: TestRunEvidence
       }
       skipThisTurn: boolean
       effectsPrelude: LearningEffect[]
@@ -121,6 +123,7 @@ function resolveMode(
     if (solution === undefined) {
       return c.json({ error: 'feedback requires a submitted attempt' }, 409)
     }
+    const tests = learning.tests.evidence(problem.id, problem.attempt.id)
     return {
       mode: 'feedback',
       userText: FEEDBACK_ACTION_USER_TEXT,
@@ -130,6 +133,7 @@ function resolveMode(
         attemptId: problem.attempt.id,
         response: problem.attempt.response,
         solution,
+        ...(tests !== undefined ? { tests } : {}),
       },
       skipThisTurn: false,
       effectsPrelude: [],
@@ -586,6 +590,7 @@ function createChatHandlers(
   session: AgentSession,
   learning: LearningStore,
   generator?: PolicyGenerator,
+  runner?: PracticeRunner,
 ) {
   const inflight = new Set<string>()
 
@@ -707,6 +712,7 @@ function createChatHandlers(
                 problemId: prepared.problemId,
                 allowFocusRevise: prepared.allowFocusRevise,
                 pendingCheck: prepared.pendingCheck,
+                ...(runner !== undefined ? { runner } : {}),
                 announcedAdaptations: () => learning.adaptation.latestAnnounced(chatId),
                 allowTeachingNote: prepared.mode === 'normal' || prepared.mode === 'help',
                 recordedNotes: (effects) =>

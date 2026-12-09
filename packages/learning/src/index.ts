@@ -44,6 +44,13 @@ import {
 import type { LearnerProfileStore } from './learner-profile.js'
 import { createPolicyGenerationRuns, migratePolicyGeneration } from './policy-generation.js'
 import type { PolicyGenerationRuns } from './policy-generation.js'
+import {
+  attemptVerdict,
+  createPracticeTestStore,
+  migratePracticeTests,
+  writeProblemTests,
+} from './practice-tests.js'
+import type { PracticeTestStore, ProblemTests } from './practice-tests.js'
 import { createProjectRepoStore, migrateProjectRepo } from './project-repo.js'
 import type { ProjectRepoStore } from './project-repo.js'
 import {
@@ -74,7 +81,7 @@ import { createTeachingPolicy, migrateTeachingPolicy } from './teaching-policy.j
 import type { TeachingPolicyStore } from './teaching-policy.js'
 
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
-const LEARNING_SCHEMA_VERSION = 21
+const LEARNING_SCHEMA_VERSION = 22
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -89,6 +96,7 @@ type LearningEffect =
       solution: string
       solutionPassageIds?: string[]
       tags?: string[]
+      tests?: ProblemTests
     }
   | {
       kind: 'feedback'
@@ -350,6 +358,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   migrateProfileCategories,
   migrateExecutionSetup,
   migrateProjectRepo,
+  migratePracticeTests,
 ]
 
 function migrateSchema(db: DatabaseSync): void {
@@ -596,6 +605,7 @@ interface LearningStore {
   readonly profile: LearnerProfileStore
   readonly execution: ExecutionSetupStore
   readonly repo: ProjectRepoStore
+  readonly tests: PracticeTestStore
   readonly adaptation: AdaptationStore
   readonly policy: TeachingPolicyStore
   readonly notes: TeachingNotes
@@ -639,6 +649,7 @@ class SqliteLearningStore implements LearningStore {
   readonly profile: LearnerProfileStore
   readonly execution: ExecutionSetupStore
   readonly repo: ProjectRepoStore
+  readonly tests: PracticeTestStore
   readonly adaptation: AdaptationStore
   readonly policy: TeachingPolicyStore
   readonly notes: TeachingNotes
@@ -653,6 +664,7 @@ class SqliteLearningStore implements LearningStore {
     this.profile = createLearnerProfileStore(db)
     this.execution = createExecutionSetupStore(db)
     this.repo = createProjectRepoStore(db)
+    this.tests = createPracticeTestStore(db)
     const profile = this.profile
     this.policy = createTeachingPolicy(db, {
       tags: createScopeTagEdits(db),
@@ -1129,6 +1141,10 @@ class SqliteLearningStore implements LearningStore {
         problem.attempt.corrections = corrections
       }
     }
+    const tests = this.tests.view(row.id, problem.attempt?.id)
+    if (tests !== undefined) {
+      problem.tests = tests
+    }
     return problem
   }
 
@@ -1213,6 +1229,7 @@ class SqliteLearningStore implements LearningStore {
         effect.id,
         effect.tags ?? [],
       )
+      if (effect.tests !== undefined) writeProblemTests(this.#db, effect.id, effect.tests)
       this.#db.prepare(`UPDATE chats SET practice_skipped = 0 WHERE id = ?`).run(chatId)
       return
     }
@@ -1334,11 +1351,12 @@ class SqliteLearningStore implements LearningStore {
       throw new StructuredEffectRejected()
     }
     const assessment = this.#assessment(effect)
+    const verdict = attemptVerdict(this.tests, effect.attemptId, assessment)
     const updated = this.#db
       .prepare(
         `UPDATE practice_attempts
          SET feedback_text = ?, feedback_provider = ?, feedback_account = ?, feedback_model = ?,
-             outcome = ?, misconception = ?
+             outcome = ?, misconception = ?, model_outcome = ?, test_run_id = ?
          WHERE id = ? AND feedback_text IS NULL`,
       )
       .run(
@@ -1346,8 +1364,10 @@ class SqliteLearningStore implements LearningStore {
         reply.provider,
         reply.account,
         reply.model,
-        assessment.outcome ?? null,
+        verdict?.outcome ?? assessment.outcome ?? null,
         assessment.misconception ?? null,
+        assessment.outcome ?? null,
+        verdict?.testRunId ?? null,
         effect.attemptId,
       )
     if (updated.changes === 0) throw new StructuredEffectRejected()
@@ -1452,6 +1472,12 @@ export type {
 export type { ChatLearningState, LearningEffect, LearningStore }
 export type { ExecutionSetupStore } from './execution-setup.js'
 export type { ProjectRepoStore } from './project-repo.js'
+export type {
+  PracticeTestCase,
+  PracticeTestStore,
+  ProblemTests,
+  TestRunEvidence,
+} from './practice-tests.js'
 export type { AdaptationPolicy, AdaptationStore } from './adaptation.js'
 export type { TeachingNoteProposal, TeachingNotes } from './teaching-notes.js'
 export type {

@@ -8,6 +8,7 @@ import {
   renderTagPolicy,
 } from './policy-renderer.js'
 import type { DialLevels } from './policy-renderer.js'
+import type { TestRunEvidence } from './practice-tests.js'
 import type { ReuseAttempt } from './reuse.js'
 import type { ScopeAttempt, ScopeState } from './scope-state.js'
 import { TOOL_PROTOCOL_VERSION, toolProtocolFor, turnDirective } from './tool-protocol.js'
@@ -200,6 +201,7 @@ interface TeachingPromptInput {
     attemptId: string
     response: string
     solution: string
+    tests?: TestRunEvidence
   }
   sourceExcerpts?: {
     id: string

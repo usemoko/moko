@@ -23,6 +23,7 @@ import type { LearningEffect } from '@moko/learning'
 import type { TeachingTurnMode } from '@moko/learning/teaching'
 import type { SSEStreamingApi } from 'hono/streaming'
 
+import type { PracticeRunner } from '../../runner/practice-tests.js'
 import type { ActiveModelSelection, AgentSession } from '../../session.js'
 import { markAccountGroundingIneligible } from '../../session/accounts.js'
 import { modelsForCredential } from '../../session/turn.js'
@@ -59,6 +60,7 @@ interface TurnContext {
   allowTeachingNote?: boolean
   recordedNotes?: (effects: readonly LearningEffect[]) => TeachingNote[]
   repoTools?: AgentTool[]
+  runner?: PracticeRunner
 }
 
 type TurnResult =
@@ -297,6 +299,7 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
     ctx.allowFocusRevise === true,
     ctx.pendingCheck === true,
     ctx.allowTeachingNote === true,
+    ctx.runner,
   )
   const siwc = ctx.selection.provider === 'openai' && ctx.credential.type === 'oauth'
 
