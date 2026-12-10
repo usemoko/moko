@@ -446,6 +446,7 @@ interface ChatRow {
   title: string
   created_at: number
   project_id: string | null
+  last_activity_at?: number | null
 }
 
 interface MessageRow {
@@ -467,6 +468,7 @@ interface ProjectRow {
   path: string
   next_step: string | null
   created_at: number
+  last_activity_at?: number | null
 }
 
 interface PracticeJoinRow {
@@ -502,6 +504,7 @@ function toChatSummary(row: ChatRow): ChatSummary {
     id: row.id,
     title: row.title,
     createdAt: row.created_at,
+    lastActivityAt: row.last_activity_at ?? row.created_at,
     ...(row.project_id !== null ? { projectId: row.project_id } : {}),
   } as ChatSummary
 }
@@ -557,6 +560,7 @@ function toProject(row: ProjectRow, history: { goal: string; changed_at: number 
     path: parsePath(row.path),
     nextStep: row.next_step,
     createdAt: row.created_at,
+    lastActivityAt: row.last_activity_at ?? row.created_at,
     goalHistory: history.map((h) => ({ goal: h.goal, changedAt: h.changed_at })),
   }
 }
@@ -721,7 +725,9 @@ class SqliteLearningStore implements LearningStore {
   listChats(): ChatSummary[] {
     const rows = this.#db
       .prepare(
-        'SELECT id, title, created_at, project_id FROM chats ORDER BY created_at DESC, id DESC',
+        `SELECT id, title, created_at, project_id,
+           COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.chat_id = chats.id), created_at) AS last_activity_at
+         FROM chats ORDER BY last_activity_at DESC, created_at DESC, id DESC`,
       )
       .all() as unknown as ChatRow[]
     return rows.map(toChatSummary)
@@ -906,7 +912,12 @@ class SqliteLearningStore implements LearningStore {
   listProjects(): Project[] {
     const rows = this.#db
       .prepare(
-        'SELECT id, title, goal, path, next_step, created_at FROM projects ORDER BY created_at DESC, id DESC',
+        `SELECT id, title, goal, path, next_step, created_at,
+           COALESCE(
+           (SELECT MAX(m.created_at) FROM messages m JOIN chats c ON c.id = m.chat_id
+            WHERE c.project_id = projects.id),
+           created_at) AS last_activity_at
+         FROM projects ORDER BY last_activity_at DESC, created_at DESC, id DESC`,
       )
       .all() as unknown as ProjectRow[]
     return rows.map((row) => toProject(row, this.#goalHistory(row.id)))
@@ -914,7 +925,14 @@ class SqliteLearningStore implements LearningStore {
 
   readProject(id: string): Project | undefined {
     const row = this.#db
-      .prepare('SELECT id, title, goal, path, next_step, created_at FROM projects WHERE id = ?')
+      .prepare(
+        `SELECT id, title, goal, path, next_step, created_at,
+           COALESCE(
+           (SELECT MAX(m.created_at) FROM messages m JOIN chats c ON c.id = m.chat_id
+            WHERE c.project_id = projects.id),
+           created_at) AS last_activity_at
+         FROM projects WHERE id = ?`,
+      )
       .get(id) as ProjectRow | undefined
     return row === undefined ? undefined : toProject(row, this.#goalHistory(id))
   }

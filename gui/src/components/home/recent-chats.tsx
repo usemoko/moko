@@ -5,20 +5,7 @@ import { MessageSquare } from 'lucide-react'
 
 import type { ChatSummary, Project } from '../../lib/chat'
 import { useAppNavigation } from '../../lib/navigation'
-
-function activityLabel(createdAt: number): string {
-  const days = Math.floor((Date.now() - createdAt) / 86_400_000)
-  if (days <= 0) {
-    return `Today · ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(createdAt)}`
-  }
-  if (days === 1) {
-    return 'Yesterday'
-  }
-  if (days < 7) {
-    return `${days} days ago`
-  }
-  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(createdAt)
-}
+import { activityLabel, lastActive } from './activity-label'
 
 export function RecentChats({ chats, projects }: { chats: ChatSummary[]; projects: Project[] }) {
   const navigation = useAppNavigation()
@@ -26,7 +13,7 @@ export function RecentChats({ chats, projects }: { chats: ChatSummary[]; project
     return null
   }
 
-  const recent = [...chats].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8)
+  const recent = [...chats].sort((a, b) => lastActive(b) - lastActive(a)).slice(0, 8)
   return (
     <section aria-label="Recent chats" className="flex flex-col gap-2">
       <SectionHeader title="Recent chats" />
@@ -52,9 +39,9 @@ export function RecentChats({ chats, projects }: { chats: ChatSummary[]; project
                 ) : null}
                 <time
                   className="shrink-0 text-meta text-muted-foreground"
-                  dateTime={new Date(chat.createdAt).toISOString()}
+                  dateTime={new Date(lastActive(chat)).toISOString()}
                 >
-                  {activityLabel(chat.createdAt)}
+                  {activityLabel(lastActive(chat))}
                 </time>
               </Item>
             </li>

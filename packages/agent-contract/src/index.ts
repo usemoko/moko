@@ -190,6 +190,7 @@ const ChatSummary = type({
   id: ChatId,
   title: 'string',
   createdAt: EpochMs,
+  'lastActivityAt?': EpochMs,
   'projectId?': ProjectId,
 })
 type ChatSummary = typeof ChatSummary.infer
@@ -547,6 +548,7 @@ type ProjectGoalChange = typeof ProjectGoalChange.infer
 const Project = ProjectPlan.and({
   id: ProjectId,
   createdAt: EpochMs,
+  'lastActivityAt?': EpochMs,
   goalHistory: ProjectGoalChange.array(),
 })
 type Project = typeof Project.infer

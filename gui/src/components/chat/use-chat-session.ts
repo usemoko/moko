@@ -191,11 +191,14 @@ export function useChatSession({ chatId, projectId, search, composerStart }: Ses
   const actions = useTurnActions(state, loadPractice, openPractice)
   useChatLoader(chatId, refs, state, loadPractice)
 
-  const { setStreamingChatId } = workspace
+  const { setStreamingChatId, reload: reloadCatalog } = workspace
+  const wasStreaming = useRef(false)
   useEffect(() => {
     setStreamingChatId(streaming ? chatId : undefined)
+    if (wasStreaming.current && !streaming) void reloadCatalog()
+    wasStreaming.current = streaming
     return () => setStreamingChatId(undefined)
-  }, [chatId, setStreamingChatId, streaming])
+  }, [chatId, setStreamingChatId, streaming, reloadCatalog])
 
   const startTurn = useCallback(
     (body: ChatRequest, generation: number) => runTurn(refs, actions, body, generation),
