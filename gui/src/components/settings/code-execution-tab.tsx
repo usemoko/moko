@@ -114,8 +114,11 @@ export function CodeExecutionTab() {
       <section className="flex flex-col gap-3" aria-label="Local runs">
         <SectionHeader as="h3" title="Local runs" />
         <p className="text-body text-muted-foreground">
-          Moko runs practice code and its tests with your own toolchain on this computer, without a
-          sandbox. Code runs with your user's permissions.
+          Moko runs your practice code, its tests and short prediction snippets with your own
+          toolchain on this computer, without a sandbox. Tests and snippets are written by the
+          model. Moko refuses snippets that touch files, the network or other programs, and runs
+          everything without your environment variables, but code still runs with your user's
+          permissions.
         </p>
         {setup !== undefined && (
           <Field orientation="horizontal" className="w-auto">

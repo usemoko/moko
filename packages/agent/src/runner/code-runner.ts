@@ -20,6 +20,29 @@ const CANDIDATES: Toolchain[] = [
 
 export const MAX_OUTPUT_CHARS = 64_000
 
+export const MEMORY_LIMIT_MB = 512
+
+const PASSED_THROUGH = ['PATH', 'LANG', 'LC_ALL', 'SystemRoot', 'ComSpec', 'PATHEXT', 'WINDIR']
+
+export function runEnvironment(cwd: string): NodeJS.ProcessEnv {
+  const kept = Object.fromEntries(
+    PASSED_THROUGH.flatMap((name) => {
+      const value = process.env[name]
+      return value === undefined ? [] : [[name, value]]
+    }),
+  )
+  return {
+    ...kept,
+    HOME: cwd,
+    USERPROFILE: cwd,
+    TMPDIR: cwd,
+    TEMP: cwd,
+    TMP: cwd,
+    PYTHONIOENCODING: 'utf-8',
+    NODE_OPTIONS: `--max-old-space-size=${MEMORY_LIMIT_MB}`,
+  }
+}
+
 export interface ProcessResult {
   code: number | null
   stdout: string
@@ -39,7 +62,11 @@ export async function runProcess(
   let stderr = ''
   let timedOut = false
   let spawnFailed = false
-  const child = spawn(command, args, { cwd: options.cwd, stdio: 'pipe' })
+  const child = spawn(command, args, {
+    cwd: options.cwd,
+    stdio: 'pipe',
+    env: runEnvironment(options.cwd),
+  })
   const timer = setTimeout(() => {
     timedOut = true
     child.kill('SIGKILL')

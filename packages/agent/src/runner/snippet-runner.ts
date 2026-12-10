@@ -5,6 +5,7 @@ import type { PredictionRun } from '@moko/agent-contract/prediction-checks'
 import { runSource } from './code-runner.js'
 import type { ProcessResult } from './code-runner.js'
 import type { PracticeRunner } from './practice-tests.js'
+import { snippetRefusal } from './snippet-guard.js'
 
 const OUTPUT_LIMIT = 4000
 const SNIPPET_TIMEOUT_MS = SNIPPET_TIME_LIMIT_SECONDS * 1000
@@ -33,7 +34,7 @@ async function runSnippet(
   runner: PracticeRunner,
   snippet: { language: ToolchainLanguage; code: string },
 ): Promise<PredictionRun> {
-  if (!runner.isComplete()) return unavailable()
+  if (!runner.isComplete() || snippetRefusal(snippet) !== undefined) return unavailable()
   const result = await runSource({
     setup: runner.runnerSetup(),
     language: snippet.language,

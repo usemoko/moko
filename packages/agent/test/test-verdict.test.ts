@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os'
+
 import {
   combineVerdict,
   hiddenSummary,
@@ -116,5 +118,18 @@ describe('runProcess', () => {
     )
     expect(result.timedOut).toBe(false)
     expect(result.stdout.length + result.stderr.length).toBeLessThanOrEqual(MAX_OUTPUT_CHARS)
+  })
+})
+
+describe('run environment', () => {
+  it('passes no secrets from the sidecar environment', async () => {
+    process.env.MOKO_TEST_SECRET = 'leak'
+    const result = await runProcess(
+      'node',
+      ['-e', 'console.log(process.env.MOKO_TEST_SECRET ?? "none", process.env.HOME)'],
+      { cwd: tmpdir(), stdin: '', timeoutMs: 10_000 },
+    )
+    delete process.env.MOKO_TEST_SECRET
+    expect(result.stdout.trim()).toBe(`none ${tmpdir()}`)
   })
 })

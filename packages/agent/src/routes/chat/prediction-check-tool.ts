@@ -1,6 +1,7 @@
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 import type { PredictionSnippet } from '@moko/learning'
 
+import { snippetRefusal } from '../../runner/snippet-guard.js'
 import type { LearningRunState } from './learning-tools.js'
 
 const PREDICTION_CHECK_TOOL = 'ask_prediction_check'
@@ -57,6 +58,8 @@ function askPredictionCheckTool(state: LearningRunState): AgentTool {
       const question = field(params, 'question') ?? 'What does this print?'
       const snippet = readSnippet(params)
       if (snippet === undefined) return result('Invalid tool arguments.', true)
+      const refusal = snippetRefusal(snippet)
+      if (refusal !== undefined) return result(refusal, true)
       const tag = field(params, 'tag')
       state.effects.push({
         kind: 'check',
