@@ -44,7 +44,11 @@ function createPracticeTestHandlers(learning: LearningStore, runner: PracticeRun
         }
         running.add(attempt.id)
         try {
-          const ready = await validatedTests(problemId, tests, problem.solution ?? '')
+          const ready = await validatedTests(
+            problemId,
+            tests,
+            learning.practiceSolution(problem.chatId, problem.id) ?? '',
+          )
           const run = await runAttemptTests(runner, ready, {
             attemptId: attempt.id,
             source: attempt.response,

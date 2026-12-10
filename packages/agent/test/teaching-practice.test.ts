@@ -577,7 +577,8 @@ describe('standalone practice (#87)', () => {
       response: RESPONSE,
     })
     expect(submitted.status).toBe(200)
-    expect(submitted.body).toMatchObject({ status: 'submitted', solution: SOLUTION })
+    expect(submitted.body).toMatchObject({ status: 'submitted' })
+    expect(submitted.body).not.toHaveProperty('solution')
     const attempt = (submitted.body as { attempt?: { id: string; classification: string } }).attempt
     expect(attempt).toMatchObject({ classification: 'independent' })
     expect(attempt?.id).toBeTruthy()

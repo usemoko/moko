@@ -1,4 +1,5 @@
 import type { PracticeAction, PracticeProblem } from '@moko/agent-contract'
+import { Button } from '@moko/ui/components/button'
 import { useEffect, useRef, useState } from 'react'
 
 import {
@@ -148,6 +149,25 @@ function ProblemLayout({ problem, busy, state, onStart, onBack, testRuns }: Prob
         {tests !== undefined ? <VisibleTests tests={tests} /> : undefined}
         {problem.status !== 'active' && typeof problem.solution === 'string' ? (
           <SolutionSection solution={problem.solution} />
+        ) : undefined}
+        {problem.status === 'submitted' && problem.solution === undefined ? (
+          <div className="mt-4 flex flex-col gap-2">
+            <p className="text-meta text-muted-foreground">
+              The prepared solution appears with feedback. Your attempt is already saved, so looking
+              now doesn&apos;t change it.
+            </p>
+            <div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => state.handleRevealStep({ action: 'reveal' })}
+              >
+                Show solution now
+              </Button>
+            </div>
+          </div>
         ) : undefined}
       </div>
       {problem.status === 'active' ? (

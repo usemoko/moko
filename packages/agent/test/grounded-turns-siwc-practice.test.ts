@@ -503,7 +503,8 @@ async function caseWithholdUntilSubmit(): Promise<void> {
     response: 'majority of voting nodes',
   })
   expect(submitted.status).toBe(200)
-  expect(submitted.body).toMatchObject({ status: 'submitted', solution: HIDDEN_SOLUTION })
+  expect(submitted.body).toMatchObject({ status: 'submitted' })
+  expect(submitted.body).not.toHaveProperty('solution')
   expect(submitted.body).not.toHaveProperty('solutionPassageIds')
   expect(submitted.body).not.toHaveProperty('solution_passage_ids')
   const attempt = submitted.body.attempt as { id?: string } | undefined

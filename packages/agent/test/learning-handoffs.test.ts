@@ -184,9 +184,9 @@ describe('desktop learning handoffs (#103)', () => {
     })
 
     const submitted = await act(app, chat.id, problemId, { action: 'submit', response: RESPONSE })
+    expect(submitted.body).not.toHaveProperty('solution')
     expect(submitted.body).toMatchObject({
       status: 'submitted',
-      solution: SOLUTION,
       attempt: { classification: 'assisted', response: RESPONSE },
     })
     const attemptId = String(submitted.body.attempt.id)
@@ -200,10 +200,16 @@ describe('desktop learning handoffs (#103)', () => {
     const afterFailure = await practiceOf(app, chat.id)
     expect(afterFailure).toMatchObject({
       status: 'submitted',
+      attempt: { id: attemptId, classification: 'assisted' },
+    })
+    expect(afterFailure).not.toHaveProperty('solution')
+    expect(afterFailure.attempt.feedback).toBeUndefined()
+    const shown = await act(app, chat.id, problemId, { action: 'reveal' })
+    expect(shown.body).toMatchObject({
+      status: 'submitted',
       solution: SOLUTION,
       attempt: { id: attemptId, classification: 'assisted' },
     })
-    expect(afterFailure.attempt.feedback).toBeUndefined()
 
     feedbackFails = false
     const retried = await turn(app, { chatId: chat.id, action: 'feedback', problemId })

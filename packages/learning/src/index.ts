@@ -94,7 +94,7 @@ import type { TeachingPolicyStore } from './teaching-policy.js'
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
 
-const LEARNING_SCHEMA_VERSION = 24
+const LEARNING_SCHEMA_VERSION = 25
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -375,6 +375,9 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   migratePracticeTests,
   migratePracticeFormat,
   migratePredictionChecks,
+  (db) => {
+    db.exec('ALTER TABLE practice_problems ADD COLUMN solution_shown_at INTEGER')
+  },
 ]
 
 function migrateSchema(db: DatabaseSync): void {
@@ -473,6 +476,7 @@ interface PracticeJoinRow {
   draft: string
   status: PracticeProblem['status']
   solution: string
+  solution_shown_at: number | null
   attempt_id: string | null
   attempt_response: string | null
   attempt_classification: 'independent' | 'assisted' | null
@@ -485,7 +489,7 @@ interface PracticeJoinRow {
 }
 
 const PRACTICE_SELECT = `
-  SELECT p.id, p.chat_id, p.statement, p.draft, p.status, p.solution,
+  SELECT p.id, p.chat_id, p.statement, p.draft, p.status, p.solution, p.solution_shown_at,
          a.id AS attempt_id, a.response AS attempt_response,
          a.classification AS attempt_classification,
          a.feedback_text, a.feedback_provider, a.feedback_account, a.feedback_model,
@@ -557,6 +561,12 @@ function toProject(row: ProjectRow, history: { goal: string; changed_at: number 
   }
 }
 
+function solutionVisible(row: PracticeJoinRow): boolean {
+  if (row.status === 'revealed') return true
+  if (row.status !== 'submitted') return false
+  return row.feedback_text !== null || row.solution_shown_at !== null
+}
+
 function toPracticeProblem(
   row: PracticeJoinRow,
   help: PracticeHelpEvent[],
@@ -575,7 +585,7 @@ function toPracticeProblem(
   if (hintOfferId !== null && (row.status === 'active' || row.status === 'left')) {
     problem.hintOffer = { id: hintOfferId }
   }
-  if (row.status !== 'active' && row.status !== 'left' && row.status !== 'skipped') {
+  if (solutionVisible(row)) {
     problem.solution = row.solution
   }
   if (
@@ -646,6 +656,7 @@ interface LearningStore {
   updateProject(id: string, plan: ProjectPlan): Project | undefined
   deleteProject(id: string): boolean
   readPractice(chatId: string): PracticeProblem | null
+  practiceSolution(chatId: string, problemId: string): string | undefined
   readPracticeById(chatId: string, problemId: string): PracticeProblem | null
   practiceAction(chatId: string, problemId: string, action: PracticeAction): PracticeProblem | null
   practiceSkipped(chatId: string): boolean
@@ -965,6 +976,13 @@ class SqliteLearningStore implements LearningStore {
     return this.#db.prepare('DELETE FROM projects WHERE id = ?').run(id).changes > 0
   }
 
+  practiceSolution(chatId: string, problemId: string): string | undefined {
+    const row = this.#db
+      .prepare('SELECT solution FROM practice_problems WHERE chat_id = ? AND id = ?')
+      .get(chatId, problemId) as { solution: string } | undefined
+    return row?.solution
+  }
+
   readPractice(chatId: string): PracticeProblem | null {
     const row = this.#db
       .prepare(
@@ -1008,6 +1026,15 @@ class SqliteLearningStore implements LearningStore {
             .run(problemId)
           break
         case 'reveal':
+          if (row.status === 'submitted') {
+            this.#db
+              .prepare(
+                `UPDATE practice_problems SET solution_shown_at = coalesce(solution_shown_at, ?)
+                 WHERE id = ?`,
+              )
+              .run(Date.now(), problemId)
+            break
+          }
           if (row.status !== 'active') return null
           this.#db
             .prepare(`UPDATE practice_problems SET status = 'revealed' WHERE id = ?`)

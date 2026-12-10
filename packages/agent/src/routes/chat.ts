@@ -122,7 +122,7 @@ function resolveMode(
     if (problem.attempt.feedback !== undefined) {
       return c.json({ error: 'feedback was already given for this attempt' }, 409)
     }
-    const solution = problem.solution
+    const solution = learning.practiceSolution(chat.id, problem.id)
     if (solution === undefined) {
       return c.json({ error: 'feedback requires a submitted attempt' }, 409)
     }
@@ -362,7 +362,12 @@ async function resolveTurn(
   }
 
   const teaching = learning.teachingState(chatId)
-  const practice = learning.readPractice(chatId)
+  const learnerPractice = learning.readPractice(chatId)
+  const practice =
+    learnerPractice !== null &&
+    (learnerPractice.status === 'submitted' || learnerPractice.status === 'revealed')
+      ? { ...learnerPractice, solution: learning.practiceSolution(chatId, learnerPractice.id) }
+      : learnerPractice
   const project =
     detail.chat.projectId !== undefined
       ? (learning.readProject(detail.chat.projectId) ?? null)
