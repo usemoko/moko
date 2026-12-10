@@ -1,5 +1,5 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
@@ -108,6 +108,23 @@ describe('Repo reader (#162)', () => {
 })
 
 describe('Repo tools (#162)', () => {
+  it('refuses the filesystem root and the home folder as a project folder', async () => {
+    await rejects(createRepoReader('/'), /not the whole drive or home folder/u)
+    await rejects(createRepoReader(homedir()), /not the whole drive or home folder/u)
+  })
+
+  it('hides credential files and folders', async () => {
+    await mkdir(join(root, '.ssh'))
+    await writeFile(join(root, '.ssh', 'config'), 'Host x\n')
+    await writeFile(join(root, 'id_ed25519'), 'KEY\n')
+    await writeFile(join(root, 'server.pem'), 'KEY\n')
+    await writeFile(join(root, '.npmrc'), '//registry/:_authToken=x\n')
+    expect((await reader.list()).files).toEqual(['blob.dat', 'README.md', 'src/app.js'])
+    await rejects(reader.read('.ssh/config'), /not available/u)
+    await rejects(reader.read('id_ed25519'), /not available/u)
+    await rejects(reader.read('server.pem'), /not available/u)
+  })
+
   it('exposes only read-only tools', () => {
     expect(repoTools(reader).map((tool) => tool.name)).toEqual([
       'list_repo_files',

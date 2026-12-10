@@ -18,6 +18,8 @@ const CANDIDATES: Toolchain[] = [
   { language: 'javascript', command: 'node', args: [], fileName: 'main.js' },
 ]
 
+export const MAX_OUTPUT_CHARS = 64_000
+
 export interface ProcessResult {
   code: number | null
   stdout: string
@@ -42,12 +44,25 @@ export async function runProcess(
     timedOut = true
     child.kill('SIGKILL')
   }, options.timeoutMs)
-  child.stdout.on('data', (chunk: Buffer) => {
-    stdout += chunk.toString()
-  })
-  child.stderr.on('data', (chunk: Buffer) => {
-    stderr += chunk.toString()
-  })
+  const capture = (append: (text: string) => void) => (chunk: Buffer) => {
+    if (stdout.length + stderr.length >= MAX_OUTPUT_CHARS) {
+      child.kill('SIGKILL')
+      return
+    }
+    append(chunk.toString().slice(0, MAX_OUTPUT_CHARS - stdout.length - stderr.length))
+  }
+  child.stdout.on(
+    'data',
+    capture((text) => {
+      stdout += text
+    }),
+  )
+  child.stderr.on(
+    'data',
+    capture((text) => {
+      stderr += text
+    }),
+  )
   child.on('error', () => {
     spawnFailed = true
   })

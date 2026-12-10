@@ -1,5 +1,6 @@
 import { open, readdir, realpath, stat } from 'node:fs/promises'
-import { extname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { homedir } from 'node:os'
+import { extname, isAbsolute, parse, relative, resolve, sep } from 'node:path'
 
 const IGNORED_DIRS: ReadonlySet<string> = new Set([
   '.git',
@@ -54,6 +55,20 @@ const BINARY_EXTENSIONS: ReadonlySet<string> = new Set([
 
 const SECRET_FILE = /^\.env(?:\..+)?$/u
 
+const SECRET_NAMES: ReadonlySet<string> = new Set([
+  '.ssh',
+  '.aws',
+  '.gnupg',
+  '.kube',
+  '.docker',
+  '.netrc',
+  '.npmrc',
+  '.pypirc',
+  '.git-credentials',
+])
+
+const SECRET_KEY_FILE = /^id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?$|\.(?:pem|key|p12|pfx)$/iu
+
 interface RepoLimits {
   maxReadBytes: number
   maxSearchFileBytes: number
@@ -104,7 +119,12 @@ interface RepoReader {
 }
 
 function isIgnoredName(name: string): boolean {
-  return IGNORED_DIRS.has(name) || SECRET_FILE.test(name)
+  return (
+    IGNORED_DIRS.has(name) ||
+    SECRET_NAMES.has(name) ||
+    SECRET_FILE.test(name) ||
+    SECRET_KEY_FILE.test(name)
+  )
 }
 
 function isBinaryName(name: string): boolean {
@@ -132,6 +152,9 @@ async function resolveRoot(rootPath: string): Promise<string> {
   const info = await stat(root)
   if (!info.isDirectory()) {
     throw new RepoAccessError('The project folder is not a directory.')
+  }
+  if (root === parse(root).root || root === (await realpath(homedir()).catch(() => homedir()))) {
+    throw new RepoAccessError('Choose a project folder, not the whole drive or home folder.')
   }
   return root
 }

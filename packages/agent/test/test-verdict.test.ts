@@ -7,7 +7,7 @@ import {
 import type { TestCaseResult, TestRun } from '@moko/learning/test-verdict'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { detectToolchains, runTests } from '../src/runner/code-runner'
+import { detectToolchains, MAX_OUTPUT_CHARS, runProcess, runTests } from '../src/runner/code-runner'
 
 function run(results: Partial<TestCaseResult>[], status: TestRun['status'] = 'completed'): TestRun {
   return {
@@ -100,5 +100,21 @@ describe('runTests', () => {
     })
     expect(r.status).toBe('completed')
     expect(r.results.map((x) => x.passed)).toEqual([true, false])
+  })
+})
+
+describe('runProcess', () => {
+  it('caps captured output and stops a runaway writer', async () => {
+    const result = await runProcess(
+      'node',
+      ['-e', "for(;;)process.stdout.write('x'.repeat(1e4))"],
+      {
+        cwd: '.',
+        stdin: '',
+        timeoutMs: 10_000,
+      },
+    )
+    expect(result.timedOut).toBe(false)
+    expect(result.stdout.length + result.stderr.length).toBeLessThanOrEqual(MAX_OUTPUT_CHARS)
   })
 })
