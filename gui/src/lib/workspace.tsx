@@ -8,6 +8,7 @@ import {
   deleteProject as deleteProjectRequest,
   listChats,
   listProjects,
+  moveChat as moveChatRequest,
   updateProject as updateProjectRequest,
 } from './chat'
 import type { ChatDiscussionReference, ChatSummary, Project, ProjectPlan } from './chat'
@@ -28,6 +29,7 @@ export interface WorkspaceValue {
   setStreamingChatId: (chatId?: string) => void
   createChat: (projectId?: string) => Promise<ChatSummary>
   deleteChat: (chatId: string) => Promise<void>
+  moveChat: (chatId: string, projectId: string | null) => Promise<ChatSummary>
   createProject: (plan: ProjectPlan, options?: { includeChatId?: string }) => Promise<Project>
   updateProject: (projectId: string, plan: ProjectPlan) => Promise<Project>
   deleteProject: (projectId: string) => Promise<void>
@@ -104,7 +106,15 @@ function useCatalogActions(reload: () => Promise<void>) {
     },
     [reload],
   )
-  return { createChat, deleteChat, createProject, updateProject, deleteProject }
+  const moveChat = useCallback(
+    async (chatId: string, projectId: string | null) => {
+      const moved = await moveChatRequest(chatId, projectId)
+      await reload()
+      return moved
+    },
+    [reload],
+  )
+  return { createChat, deleteChat, moveChat, createProject, updateProject, deleteProject }
 }
 
 function useProjectDialogState() {

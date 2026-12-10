@@ -35,3 +35,31 @@ describe('chat and Project activity', () => {
     expect(projects[1]?.lastActivityAt).toBe(2_000)
   })
 })
+
+describe('moving a chat between Projects', () => {
+  it('moves a Standalone chat into a Project and its teaching checks follow', () => {
+    const store = createLearningStore(':memory:')
+    const chat = store.createChat()
+    const project = store.createProject(PLAN)
+    const other = store.createProject({ ...PLAN, title: 'Go' })
+    expect(
+      store.commitTurn(chat.id, 'hi', REPLY, [{ kind: 'check', question: 'What moves?' }]),
+    ).toBe(true)
+    expect(store.teachingState(chat.id).pendingCheck).toBe(true)
+
+    expect(store.moveChat(chat.id, project.id)?.projectId).toBe(project.id)
+    expect(store.teachingState(chat.id).pendingCheck).toBe(true)
+    expect(store.moveChat(chat.id, other.id)?.projectId).toBe(other.id)
+    expect(store.teachingState(chat.id).pendingCheck).toBe(true)
+    expect(store.moveChat(chat.id, null)?.projectId).toBeUndefined()
+    expect(store.teachingState(chat.id).pendingCheck).toBe(true)
+  })
+
+  it('rejects unknown chats and Projects', () => {
+    const store = createLearningStore(':memory:')
+    const chat = store.createChat()
+    expect(store.moveChat(chat.id, '550e8400-e29b-41d4-a716-446655440099')).toBeUndefined()
+    expect(store.moveChat('550e8400-e29b-41d4-a716-446655440098', null)).toBeUndefined()
+    expect(store.listChats()[0]?.projectId).toBeUndefined()
+  })
+})

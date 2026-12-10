@@ -12,6 +12,7 @@ import type {
 import {
   ChatDetail,
   ChatIdParams,
+  ChatMoveRequest,
   ChatListResponse,
   ChatRequest,
   ChatSummary,
@@ -636,6 +637,20 @@ function createChatHandlers(
       }
       return noContent()
     }),
+
+    move: factory.createHandlers(
+      arktypeValidator('param', ChatIdParams, failOnInvalid),
+      arktypeValidator('json', ChatMoveRequest, failOnInvalid),
+      (c) => {
+        const { chatId } = c.req.valid('param')
+        const { projectId } = c.req.valid('json')
+        const moved = learning.moveChat(chatId, projectId)
+        if (moved === undefined) {
+          return c.json({ error: `unknown chat or project: ${chatId}` }, 404)
+        }
+        return c.json(checked(ChatSummary, moved), 200)
+      },
+    ),
 
     practice: factory.createHandlers(
       arktypeValidator('param', ChatIdParams, failOnInvalid),

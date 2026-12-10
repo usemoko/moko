@@ -188,6 +188,15 @@ async function createProject(
   return Project.assert(await response.json())
 }
 
+async function moveChat(chatId: string, projectId: string | null): Promise<ChatSummary> {
+  const response = await agentClient.chats[':chatId'].$patch({
+    param: { chatId },
+    json: { projectId },
+  })
+  if (response.status !== 200) throw await sidecarError(response)
+  return response.json()
+}
+
 async function updateProject(projectId: string, plan: ProjectPlan): Promise<Project> {
   const response = await agentClient.projects[':projectId'].$patch({
     param: { projectId },
@@ -246,6 +255,7 @@ export {
   confirmProjectGrounding,
   createChat,
   createProject,
+  moveChat,
   deleteChat,
   deleteProject,
   draftProject,

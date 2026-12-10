@@ -195,6 +195,9 @@ const ChatSummary = type({
 })
 type ChatSummary = typeof ChatSummary.infer
 
+const ChatMoveRequest = type({ projectId: ProjectId.or(type.null) })
+type ChatMoveRequest = typeof ChatMoveRequest.infer
+
 const ChatListResponse = type({ chats: ChatSummary.array() })
 type ChatListResponse = typeof ChatListResponse.infer
 
@@ -625,6 +628,7 @@ export {
   ChatIdParams,
   ChatLearningState,
   ChatListResponse,
+  ChatMoveRequest,
   ChatMessage,
   ChatNotedPayload,
   ChatPracticePayload,

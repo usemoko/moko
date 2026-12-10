@@ -647,6 +647,7 @@ interface LearningStore {
   hasChat(chatId: string): boolean
   readChat(chatId: string, options?: { forProvider: true }): ChatDetail | undefined
   deleteChat(chatId: string): boolean
+  moveChat(chatId: string, projectId: string | null): ChatSummary | undefined
   commitTurn(
     chatId: string,
     text: string,
@@ -790,6 +791,35 @@ class SqliteLearningStore implements LearningStore {
 
   deleteChat(chatId: string): boolean {
     return this.#db.prepare('DELETE FROM chats WHERE id = ?').run(chatId).changes > 0
+  }
+
+  moveChat(chatId: string, projectId: string | null): ChatSummary | undefined {
+    const moved = this.#transaction(() => {
+      if (this.#db.prepare('SELECT 1 FROM chats WHERE id = ?').get(chatId) === undefined) {
+        return false
+      }
+      if (
+        projectId !== null &&
+        this.#db.prepare('SELECT 1 FROM projects WHERE id = ?').get(projectId) === undefined
+      ) {
+        return false
+      }
+      this.#rescopeChat(chatId, projectId)
+      return true
+    })
+    if (!moved) return undefined
+    return this.listChats().find((chat) => chat.id === chatId)
+  }
+
+  #rescopeChat(chatId: string, projectId: string | null): void {
+    this.#db.prepare('UPDATE chats SET project_id = ? WHERE id = ?').run(projectId, chatId)
+    this.#db
+      .prepare('UPDATE teaching_checks SET scope_key = ? WHERE chat_id = ?')
+      .run(projectId ?? chatId, chatId)
+    this.#db
+      .prepare('UPDATE adaptations SET scope_kind = ?, scope_id = ? WHERE chat_id = ?')
+      .run(projectId === null ? 'chat' : 'project', projectId ?? chatId, chatId)
+    if (projectId === null) this.policy.current({ kind: 'chat', id: chatId })
   }
 
   commitTurn(
@@ -960,10 +990,7 @@ class SqliteLearningStore implements LearningStore {
         if (chat.project_id !== null) {
           throw new Error(`chat already belongs to a project: ${includeChatId}`)
         }
-        this.#db.prepare('UPDATE chats SET project_id = ? WHERE id = ?').run(id, includeChatId)
-        this.#db
-          .prepare('UPDATE teaching_checks SET scope_key = ? WHERE chat_id = ?')
-          .run(id, includeChatId)
+        this.#rescopeChat(includeChatId, id)
       }
     })
     return this.readProject(id)!
