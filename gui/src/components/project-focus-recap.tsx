@@ -12,6 +12,7 @@ import { ClaimItem, PRACTICE_BLOCK_REASON } from './focus/claim-item'
 import { claimKind } from './focus/claim-kind'
 import { FocusSkeleton } from './focus/focus-skeleton'
 import { ProgressHeader } from './focus/progress-header'
+import { ReturnOffers } from './focus/return-offers'
 import { useAttemptInspection } from './focus/use-attempt-inspection'
 import { InlineError } from './inline-error'
 import { NextStepCard } from './next-step-card'
@@ -28,6 +29,7 @@ interface ProjectFocusRecapProps {
   projectId: string
   onDiscussClaim?: (payload: ProjectFocusDiscussPayload) => void
   onPractice?: () => void
+  onReturn?: (tag: string) => void
   onResume?: (chatId: string) => void
   onReuseConfirmation?: (payload: ProjectFocusReuseConfirmation) => void
   onEditGoal?: () => void
@@ -180,6 +182,7 @@ function ProjectFocusRecap({
   projectId,
   onDiscussClaim,
   onPractice,
+  onReturn,
   onResume,
   onReuseConfirmation,
   onEditGoal,
@@ -206,6 +209,11 @@ function ProjectFocusRecap({
           onResume={onResume}
         />
       ) : undefined}
+      <ReturnOffers
+        offers={visibleRecap?.returnOffers}
+        onReturn={onReturn}
+        disabled={blockedByPractice}
+      />
       <ProgressSection
         recap={visibleRecap}
         busy={busy}

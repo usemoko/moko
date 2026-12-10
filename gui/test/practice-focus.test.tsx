@@ -330,6 +330,25 @@ describe('PracticeFocus left / revealed / submitted', () => {
     expect(onBack).toHaveBeenCalledTimes(1)
   })
 
+  it('submitted without feedback hides the solution until asked', () => {
+    const onAction = vi.fn()
+    render(
+      <PracticeFocus
+        problem={activeProblem({
+          status: 'submitted',
+          attempt: { id: 'att-1', response: 'My answer', classification: 'independent' },
+        })}
+        busy={false}
+        onStart={vi.fn()}
+        onAction={onAction}
+        onBack={vi.fn()}
+      />,
+    )
+    expect(screen.queryByRole('region', { name: 'Solution' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show solution now' }))
+    expect(onAction).toHaveBeenCalledWith(PROBLEM_ID, { action: 'reveal' })
+  })
+
   it('submitted shows solution, independent label, and return to chat', () => {
     const onBack = vi.fn()
     render(

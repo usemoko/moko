@@ -2,6 +2,7 @@ import { Button } from '@moko/ui/components/button'
 import { createRoute, useParams } from '@tanstack/react-router'
 
 import { FocusRecap } from '../components/focus-recap'
+import { returnRequest } from '../components/focus/return-offers'
 import { ScreenHeader } from '../components/screen-header'
 import { useAppNavigation } from '../lib/navigation'
 import { useWorkspace } from '../lib/workspace'
@@ -20,6 +21,8 @@ function FocusScreen() {
 
   const handleBack = (): void => void navigation.chat(chatId)
   const handlePractice = (): void => void navigation.practice(chatId)
+  const handleReturn = (tag: string): void =>
+    void navigation.chat(chatId, undefined, { message: returnRequest(tag) })
   const handleTurnIntoProject = (): void => openProjectDialog(null, { id: chatId, title })
   const handleDiscussClaim = (payload: { claimText: string; attemptIds: string[] }): void => {
     if (payload.attemptIds.length === 0) {
@@ -36,7 +39,12 @@ function FocusScreen() {
   return (
     <>
       <ScreenHeader crumbs={[{ label: title, onClick: handleBack }]} title="Focus" />
-      <FocusRecap chatId={chatId} onDiscussClaim={handleDiscussClaim} onPractice={handlePractice} />
+      <FocusRecap
+        chatId={chatId}
+        onDiscussClaim={handleDiscussClaim}
+        onPractice={handlePractice}
+        onReturn={handleReturn}
+      />
       <div>
         <Button type="button" variant="ghost" size="sm" onClick={handleTurnIntoProject}>
           Turn this chat into a Project

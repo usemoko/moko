@@ -4,6 +4,7 @@ import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 import type { AttemptOutcome } from '@moko/agent-contract'
 import type { LearningEffect } from '@moko/learning'
 import { DIAL_ORDER, TEACHING_DIALS } from '@moko/learning/policy-renderer'
+import type { FormatPlan } from '@moko/learning/practice-format'
 import {
   isAttemptOutcome,
   normalizeConceptTags,
@@ -11,6 +12,10 @@ import {
 } from '@moko/learning/scope-state'
 import type { TeachingTurnMode } from '@moko/learning/teaching'
 
+import type { PracticeRunner } from '../../runner/practice-tests.js'
+import { checkProposedFormat, FORMAT_PROPERTY } from './practice-format-tool.js'
+import { prepareProposedTests, readProposedTests, TEST_PROPERTIES } from './practice-tests-tool.js'
+import { askPredictionCheckTool } from './prediction-check-tool.js'
 import {
   isProfileNoteKind,
   parseProfileNote,
@@ -39,6 +44,8 @@ interface LearningRunState {
   allowFocusRevise: boolean
   pendingCheck: boolean
   allowTeachingNote: boolean
+  runner: PracticeRunner | undefined
+  formatPlan?: FormatPlan
 }
 
 function textResult(
@@ -171,6 +178,8 @@ function proposePracticeProblemTool(state: LearningRunState): AgentTool {
         solution: { type: 'string' },
         solutionPassageIds: { type: 'array', items: { type: 'string' } },
         tags: { type: 'array', items: { type: 'string' } },
+        ...TEST_PROPERTIES,
+        ...FORMAT_PROPERTY,
       },
     },
     execute: async (_id, params) => {
@@ -199,6 +208,21 @@ function proposePracticeProblemTool(state: LearningRunState): AgentTool {
       if (tags === undefined) {
         return textResult(ERR_MALFORMED, { isError: true })
       }
+      const format = checkProposedFormat(
+        state.formatPlan,
+        tags,
+        readParam(params, 'format'),
+        solution,
+      )
+      if (!format.ok) {
+        return textResult(format.error, { isError: true })
+      }
+      const proposed = readProposedTests(readParam(params, 'language'), readParam(params, 'tests'))
+      if (proposed === undefined) {
+        return textResult(ERR_MALFORMED, { isError: true })
+      }
+      const tests =
+        proposed === null ? undefined : await prepareProposedTests(state.runner, proposed, solution)
       const id = randomUUID()
       state.effects.push({
         kind: 'problem',
@@ -207,6 +231,8 @@ function proposePracticeProblemTool(state: LearningRunState): AgentTool {
         solution,
         ...(passageIds.length > 0 ? { solutionPassageIds: passageIds } : {}),
         ...(tags.length > 0 ? { tags } : {}),
+        ...(tests !== undefined ? { tests } : {}),
+        ...(format.format !== undefined ? { format: format.format } : {}),
       })
       state.practice = { id, statement }
       return textResult('Practice problem recorded.')
@@ -510,7 +536,11 @@ function withTeachingNote(state: LearningRunState, tools: AgentTool[]): AgentToo
 function toolsForMode(state: LearningRunState): AgentTool[] {
   switch (state.mode) {
     case 'normal': {
-      const tools = [askCheckQuestionTool(state), correctFeedbackTool(state)]
+      const tools = [
+        askCheckQuestionTool(state),
+        askPredictionCheckTool(state),
+        correctFeedbackTool(state),
+      ]
       if (state.pendingCheck) {
         tools.push(recordCheckOutcomeTool(state))
       }
@@ -540,6 +570,8 @@ function createLearningRunState(
   allowFocusRevise = false,
   pendingCheck = false,
   allowTeachingNote = false,
+  runner?: PracticeRunner,
+  formatPlan?: FormatPlan,
 ): LearningRunState {
   return {
     mode,
@@ -553,6 +585,8 @@ function createLearningRunState(
     allowFocusRevise,
     pendingCheck,
     allowTeachingNote,
+    runner,
+    ...(formatPlan !== undefined ? { formatPlan } : {}),
   }
 }
 

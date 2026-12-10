@@ -1,6 +1,8 @@
 import { type } from 'arktype'
 
 import { ProfileTeachingNote } from './learner-profile.js'
+import { PracticeFormatSchema } from './practice-format.js'
+import { PracticeTests } from './practice-tests.js'
 import { TeachingDialId, TeachingDialLevel } from './teaching-dials.js'
 
 const AuthType = type("'oauth' | 'api_key'")
@@ -370,6 +372,8 @@ const PracticeProblemFields = {
   'help?': PracticeHelpEvent.array(),
   'hintOffer?': PracticeHintOffer,
   'tags?': 'string[]',
+  'tests?': PracticeTests,
+  'format?': PracticeFormatSchema,
 } as const
 
 const PracticeProblem = type({

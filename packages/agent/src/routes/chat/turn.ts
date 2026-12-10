@@ -1,5 +1,5 @@
 import { Agent } from '@earendil-works/pi-agent-core'
-import type { AgentMessage } from '@earendil-works/pi-agent-core'
+import type { AgentMessage, AgentTool } from '@earendil-works/pi-agent-core'
 import type { Api, Credential, Message, Model } from '@earendil-works/pi-ai'
 import type {
   AdaptationNote,
@@ -20,15 +20,18 @@ import {
   ChatSolutionSeenPayload,
 } from '@moko/agent-contract'
 import type { LearningEffect } from '@moko/learning'
+import type { FormatPlan } from '@moko/learning/practice-format'
 import type { TeachingTurnMode } from '@moko/learning/teaching'
 import type { SSEStreamingApi } from 'hono/streaming'
 
+import type { PracticeRunner } from '../../runner/practice-tests.js'
 import type { ActiveModelSelection, AgentSession } from '../../session.js'
 import { markAccountGroundingIneligible } from '../../session/accounts.js'
 import { modelsForCredential } from '../../session/turn.js'
 import { checked } from '../shared.js'
 import { createLearningRunState, TEACHING_NOTE_TOOL, toolsForMode } from './learning-tools.js'
 import type { LearningRunState } from './learning-tools.js'
+import { isRepoTool, MAX_REPO_ROUNDS } from './repo-tools.js'
 
 type PersistCompletedTurn = (
   reply: ChatDonePayload,
@@ -57,6 +60,9 @@ interface TurnContext {
   announcedAdaptations?: () => AdaptationNote[]
   allowTeachingNote?: boolean
   recordedNotes?: (effects: readonly LearningEffect[]) => TeachingNote[]
+  repoTools?: AgentTool[]
+  runner?: PracticeRunner
+  formatPlan?: FormatPlan
 }
 
 type TurnResult =
@@ -272,6 +278,9 @@ function turnOutcome(message: AgentMessage, siwc: boolean, run: LearningRunState
   if (run.mode === 'problem' && run.practice === undefined) {
     return { outcome: 'error', message: 'No practice problem was created.' }
   }
+  if (run.sawToolCall && text.trim().length === 0 && run.effects.length === 0) {
+    return { outcome: 'error', message: 'The tutor could not finish that reply. Try again.' }
+  }
   if (run.mode === 'feedback' && run.replyText === undefined) {
     return { outcome: 'error', message: 'No attempt feedback was produced.' }
   }
@@ -284,6 +293,8 @@ function turnOutcome(message: AgentMessage, siwc: boolean, run: LearningRunState
   }
 }
 
+const MAX_TOOL_RETRIES = 1
+
 async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResult> {
   let text = ''
   let outcome = undefined as TurnResult | undefined
@@ -295,34 +306,60 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
     ctx.allowFocusRevise === true,
     ctx.pendingCheck === true,
     ctx.allowTeachingNote === true,
+    ctx.runner,
+    ctx.formatPlan,
   )
   const siwc = ctx.selection.provider === 'openai' && ctx.credential.type === 'oauth'
 
   let providerCalls = 0
+  let repoRounds = 0
+  let toolRetries = 0
   let lockFurtherProviderCalls = isStructuredMode(ctx.mode)
   const models = modelsForCredential(ctx.session.models, ctx.selection.provider, ctx.credential)
 
+  const modeTools = toolsForMode(run)
+  const retryable = new Set(modeTools.map((tool) => tool.name))
   const agent = new Agent({
     initialState: {
       model: ctx.model,
       systemPrompt: ctx.systemPrompt,
-      tools: toolsForMode(run),
+      tools: [...modeTools, ...(ctx.repoTools ?? [])],
       ...(ctx.reasoning !== undefined ? { thinkingLevel: ctx.reasoning } : {}),
     },
     streamFn: (model, context, options) => {
-      if (lockFurtherProviderCalls && providerCalls >= 1) {
+      if (lockFurtherProviderCalls && providerCalls >= 1 + repoRounds + toolRetries) {
         throw new Error('provider request blocked after structured tool turn')
       }
       providerCalls += 1
       return models.streamSimple(model, context, { ...options, transport: 'sse' })
     },
     finishTurn: async (turn) => {
+      const repoOnly =
+        turn.toolResults.length > 0 &&
+        turn.toolResults.every((result) => isRepoTool(result.toolName))
+      if (repoOnly && repoRounds < MAX_REPO_ROUNDS) {
+        repoRounds += 1
+        return undefined
+      }
+      const refusedOnly =
+        turn.toolResults.length > 0 &&
+        turn.toolResults.every((result) => result.isError && retryable.has(result.toolName)) &&
+        run.effects.length === 0 &&
+        run.replyText === undefined
+      if (refusedOnly && toolRetries < MAX_TOOL_RETRIES) {
+        toolRetries += 1
+        return undefined
+      }
       if (turn.toolResults.length > 0 || lockFurtherProviderCalls) {
         return { action: 'end' }
       }
       return undefined
     },
-    afterToolCall: async () => ({ terminate: true }),
+    afterToolCall: async ({ toolCall, isError }) => ({
+      terminate:
+        !isRepoTool(toolCall.name) &&
+        !(isError && retryable.has(toolCall.name) && toolRetries < MAX_TOOL_RETRIES),
+    }),
     toolExecution: 'sequential',
   })
   const abortAgent = () => agent.abort()
@@ -330,6 +367,7 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
 
   const unsubscribe = agent.subscribe(async (event) => {
     if (event.type === 'tool_execution_start') {
+      if (isRepoTool(event.toolName)) return
       if (event.toolName !== TEACHING_NOTE_TOOL) run.sawToolCall = true
       lockFurtherProviderCalls = true
     } else if (

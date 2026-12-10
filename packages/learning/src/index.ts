@@ -20,6 +20,9 @@ import type {
   Project,
   ProjectPlan,
 } from '@moko/agent-contract'
+import type { ProjectIndependence } from '@moko/agent-contract/independence'
+import type { PracticeFormat } from '@moko/agent-contract/practice-format'
+import type { TeachingDialLevelOf } from '@moko/agent-contract/teaching-dials'
 
 import { createAdaptationStore, migrateAdaptation, policyAdaptation } from './adaptation.js'
 import type { AdaptationStore } from './adaptation.js'
@@ -28,10 +31,13 @@ import {
   loadCorrections,
   migrateFeedbackCorrections,
 } from './attempt-projection.js'
+import { createExecutionSetupStore, migrateExecutionSetup } from './execution-setup.js'
+import type { ExecutionSetupStore } from './execution-setup.js'
 import { createFocusStore, migrateFocus, migrateProjectFocus } from './focus.js'
 import type { FocusStore } from './focus.js'
 import { createGroundingStore, migrateGrounding } from './grounding.js'
 import type { GroundingStore } from './grounding.js'
+import { projectIndependence } from './independence.js'
 import {
   createLearnerProfileStore,
   migrateLearnerProfile,
@@ -40,6 +46,24 @@ import {
 import type { LearnerProfileStore } from './learner-profile.js'
 import { createPolicyGenerationRuns, migratePolicyGeneration } from './policy-generation.js'
 import type { PolicyGenerationRuns } from './policy-generation.js'
+import {
+  migratePracticeFormat,
+  planFormats,
+  readProblemFormat,
+  writeProblemFormat,
+} from './practice-format.js'
+import type { FormatPlan } from './practice-format.js'
+import {
+  attemptVerdict,
+  createPracticeTestStore,
+  migratePracticeTests,
+  writeProblemTests,
+} from './practice-tests.js'
+import type { PracticeTestStore, ProblemTests } from './practice-tests.js'
+import { createPredictionCheckStore, migratePredictionChecks } from './prediction-checks.js'
+import type { PredictionCheckStore, PredictionSnippet } from './prediction-checks.js'
+import { createProjectRepoStore, migrateProjectRepo } from './project-repo.js'
+import type { ProjectRepoStore } from './project-repo.js'
 import {
   createProjectSources,
   migrateProjectSourceImports,
@@ -68,12 +92,14 @@ import { createTeachingPolicy, migrateTeachingPolicy } from './teaching-policy.j
 import type { TeachingPolicyStore } from './teaching-policy.js'
 
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
-const LEARNING_SCHEMA_VERSION = 19
+type FormatGuidance = TeachingDialLevelOf<'guidance'>
+
+const LEARNING_SCHEMA_VERSION = 25
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
 type LearningEffect =
-  | { kind: 'check'; question: string; tag?: string }
+  | { kind: 'check'; question: string; tag?: string; snippet?: PredictionSnippet }
   | { kind: 'skip' }
   | { kind: 'answered-check'; outcome?: 'missed' }
   | {
@@ -83,6 +109,8 @@ type LearningEffect =
       solution: string
       solutionPassageIds?: string[]
       tags?: string[]
+      tests?: ProblemTests
+      format?: PracticeFormat
     }
   | {
       kind: 'feedback'
@@ -342,6 +370,14 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   migrateLearnerProfile,
   migratePolicyGeneration,
   migrateProfileCategories,
+  migrateExecutionSetup,
+  migrateProjectRepo,
+  migratePracticeTests,
+  migratePracticeFormat,
+  migratePredictionChecks,
+  (db) => {
+    db.exec('ALTER TABLE practice_problems ADD COLUMN solution_shown_at INTEGER')
+  },
 ]
 
 function migrateSchema(db: DatabaseSync): void {
@@ -440,6 +476,7 @@ interface PracticeJoinRow {
   draft: string
   status: PracticeProblem['status']
   solution: string
+  solution_shown_at: number | null
   attempt_id: string | null
   attempt_response: string | null
   attempt_classification: 'independent' | 'assisted' | null
@@ -452,7 +489,7 @@ interface PracticeJoinRow {
 }
 
 const PRACTICE_SELECT = `
-  SELECT p.id, p.chat_id, p.statement, p.draft, p.status, p.solution,
+  SELECT p.id, p.chat_id, p.statement, p.draft, p.status, p.solution, p.solution_shown_at,
          a.id AS attempt_id, a.response AS attempt_response,
          a.classification AS attempt_classification,
          a.feedback_text, a.feedback_provider, a.feedback_account, a.feedback_model,
@@ -524,6 +561,12 @@ function toProject(row: ProjectRow, history: { goal: string; changed_at: number 
   }
 }
 
+function solutionVisible(row: PracticeJoinRow): boolean {
+  if (row.status === 'revealed') return true
+  if (row.status !== 'submitted') return false
+  return row.feedback_text !== null || row.solution_shown_at !== null
+}
+
 function toPracticeProblem(
   row: PracticeJoinRow,
   help: PracticeHelpEvent[],
@@ -542,7 +585,7 @@ function toPracticeProblem(
   if (hintOfferId !== null && (row.status === 'active' || row.status === 'left')) {
     problem.hintOffer = { id: hintOfferId }
   }
-  if (row.status !== 'active' && row.status !== 'left' && row.status !== 'skipped') {
+  if (solutionVisible(row)) {
     problem.solution = row.solution
   }
   if (
@@ -586,6 +629,10 @@ interface LearningStore {
   readonly grounding: GroundingStore
   readonly reuse: ReuseStore
   readonly profile: LearnerProfileStore
+  readonly execution: ExecutionSetupStore
+  readonly repo: ProjectRepoStore
+  readonly tests: PracticeTestStore
+  readonly predictions: PredictionCheckStore
   readonly adaptation: AdaptationStore
   readonly policy: TeachingPolicyStore
   readonly notes: TeachingNotes
@@ -609,14 +656,17 @@ interface LearningStore {
   updateProject(id: string, plan: ProjectPlan): Project | undefined
   deleteProject(id: string): boolean
   readPractice(chatId: string): PracticeProblem | null
+  practiceSolution(chatId: string, problemId: string): string | undefined
   readPracticeById(chatId: string, problemId: string): PracticeProblem | null
   practiceAction(chatId: string, problemId: string, action: PracticeAction): PracticeProblem | null
   practiceSkipped(chatId: string): boolean
   teachingState(chatId: string): ChatLearningState
   scopeState(chatId: string, reused?: readonly ReuseAttempt[]): ScopeState
   conceptTags(problemIds: readonly string[]): string[]
+  formatPlan(chatId: string): FormatPlan
   isSourceBackedPractice(chatId: string, problemId: string): boolean
   withheldSolutionPassageIds(projectId: string): string[]
+  independence(projectId: string): ProjectIndependence | undefined
 }
 
 class SqliteLearningStore implements LearningStore {
@@ -626,6 +676,10 @@ class SqliteLearningStore implements LearningStore {
   readonly grounding: GroundingStore
   readonly reuse: ReuseStore
   readonly profile: LearnerProfileStore
+  readonly execution: ExecutionSetupStore
+  readonly repo: ProjectRepoStore
+  readonly tests: PracticeTestStore
+  readonly predictions: PredictionCheckStore
   readonly adaptation: AdaptationStore
   readonly policy: TeachingPolicyStore
   readonly notes: TeachingNotes
@@ -638,6 +692,10 @@ class SqliteLearningStore implements LearningStore {
     this.grounding = createGroundingStore(db)
     this.reuse = createReuseStore(db)
     this.profile = createLearnerProfileStore(db)
+    this.execution = createExecutionSetupStore(db)
+    this.repo = createProjectRepoStore(db)
+    this.tests = createPracticeTestStore(db)
+    this.predictions = createPredictionCheckStore(db)
     const profile = this.profile
     this.policy = createTeachingPolicy(db, {
       tags: createScopeTagEdits(db),
@@ -918,6 +976,13 @@ class SqliteLearningStore implements LearningStore {
     return this.#db.prepare('DELETE FROM projects WHERE id = ?').run(id).changes > 0
   }
 
+  practiceSolution(chatId: string, problemId: string): string | undefined {
+    const row = this.#db
+      .prepare('SELECT solution FROM practice_problems WHERE chat_id = ? AND id = ?')
+      .get(chatId, problemId) as { solution: string } | undefined
+    return row?.solution
+  }
+
   readPractice(chatId: string): PracticeProblem | null {
     const row = this.#db
       .prepare(
@@ -961,6 +1026,15 @@ class SqliteLearningStore implements LearningStore {
             .run(problemId)
           break
         case 'reveal':
+          if (row.status === 'submitted') {
+            this.#db
+              .prepare(
+                `UPDATE practice_problems SET solution_shown_at = coalesce(solution_shown_at, ?)
+                 WHERE id = ?`,
+              )
+              .run(Date.now(), problemId)
+            break
+          }
           if (row.status !== 'active') return null
           this.#db
             .prepare(`UPDATE practice_problems SET status = 'revealed' WHERE id = ?`)
@@ -1058,6 +1132,15 @@ class SqliteLearningStore implements LearningStore {
     return conceptTagsFor(this.#db, problemIds)
   }
 
+  formatPlan(chatId: string): FormatPlan {
+    const scope = scopeOfChat(this.#db, chatId) ?? { kind: 'chat' as const, id: chatId }
+    return planFormats(
+      this.#db,
+      scope,
+      (tag) => this.policy.resolve(scope, 'guidance', tag).level as FormatGuidance,
+    )
+  }
+
   isSourceBackedPractice(chatId: string, problemId: string): boolean {
     return (
       this.#db
@@ -1068,6 +1151,11 @@ class SqliteLearningStore implements LearningStore {
         )
         .get(chatId, problemId) !== undefined
     )
+  }
+
+  independence(projectId: string): ProjectIndependence | undefined {
+    if (this.readProject(projectId) === undefined) return undefined
+    return projectIndependence(this.#db, projectId)
   }
 
   withheldSolutionPassageIds(projectId: string): string[] {
@@ -1108,6 +1196,14 @@ class SqliteLearningStore implements LearningStore {
       if (corrections.length > 0) {
         problem.attempt.corrections = corrections
       }
+    }
+    const tests = this.tests.view(row.id, problem.attempt?.id)
+    if (tests !== undefined) {
+      problem.tests = tests
+    }
+    const format = readProblemFormat(this.#db, row.id)
+    if (format !== undefined) {
+      problem.format = format
     }
     return problem
   }
@@ -1193,6 +1289,8 @@ class SqliteLearningStore implements LearningStore {
         effect.id,
         effect.tags ?? [],
       )
+      if (effect.tests !== undefined) writeProblemTests(this.#db, effect.id, effect.tests)
+      if (effect.format !== undefined) writeProblemFormat(this.#db, effect.id, effect.format)
       this.#db.prepare(`UPDATE chats SET practice_skipped = 0 WHERE id = ?`).run(chatId)
       return
     }
@@ -1314,11 +1412,12 @@ class SqliteLearningStore implements LearningStore {
       throw new StructuredEffectRejected()
     }
     const assessment = this.#assessment(effect)
+    const verdict = attemptVerdict(this.tests, effect.attemptId, assessment)
     const updated = this.#db
       .prepare(
         `UPDATE practice_attempts
          SET feedback_text = ?, feedback_provider = ?, feedback_account = ?, feedback_model = ?,
-             outcome = ?, misconception = ?
+             outcome = ?, misconception = ?, model_outcome = ?, test_run_id = ?
          WHERE id = ? AND feedback_text IS NULL`,
       )
       .run(
@@ -1326,8 +1425,10 @@ class SqliteLearningStore implements LearningStore {
         reply.provider,
         reply.account,
         reply.model,
-        assessment.outcome ?? null,
+        verdict?.outcome ?? assessment.outcome ?? null,
         assessment.misconception ?? null,
+        assessment.outcome ?? null,
+        verdict?.testRunId ?? null,
         effect.attemptId,
       )
     if (updated.changes === 0) throw new StructuredEffectRejected()
@@ -1376,12 +1477,15 @@ class SqliteLearningStore implements LearningStore {
         settle.run('answered', scope.id)
         const tag = normalizeConceptTag(effect.tag)
         const known = tag !== undefined && scopeTags(this.#db, scope).includes(tag)
-        this.#db
+        const inserted = this.#db
           .prepare(
             `INSERT INTO teaching_checks (chat_id, scope_key, tag, question, outcome, created_at)
              VALUES (?, ?, ?, ?, 'pending', ?)`,
           )
           .run(chatId, scope.id, known ? tag : null, effect.question, Date.now())
+        if (effect.snippet !== undefined) {
+          this.predictions.attach(Number(inserted.lastInsertRowid), effect.snippet)
+        }
         return
       }
       case 'skip':
@@ -1430,6 +1534,15 @@ export type {
   PromptProfileEntry,
 } from './learner-profile.js'
 export type { ChatLearningState, LearningEffect, LearningStore }
+export type { ExecutionSetupStore } from './execution-setup.js'
+export type { ProjectRepoStore } from './project-repo.js'
+export type { PredictionCheckStore, PredictionSnippet } from './prediction-checks.js'
+export type {
+  PracticeTestCase,
+  PracticeTestStore,
+  ProblemTests,
+  TestRunEvidence,
+} from './practice-tests.js'
 export type { AdaptationPolicy, AdaptationStore } from './adaptation.js'
 export type { TeachingNoteProposal, TeachingNotes } from './teaching-notes.js'
 export type {

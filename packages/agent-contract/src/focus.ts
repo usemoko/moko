@@ -50,12 +50,20 @@ const ProjectFocusNextStep = type({
 )
 type ProjectFocusNextStep = typeof ProjectFocusNextStep.infer
 
+const FocusReturnOffer = type({
+  '+': 'reject',
+  tag: NonBlankString,
+  attemptIds: type('string.uuid').array(),
+})
+type FocusReturnOffer = typeof FocusReturnOffer.infer
+
 const FocusRecap = type({
   '+': 'reject',
   chatId: ChatId,
   activity: FocusActivity,
   claims: FocusClaim.array(),
   nextStep: FocusNextStep.or(type.null),
+  'returnOffers?': FocusReturnOffer.array(),
   generatedAt: EpochMs.or(type.null),
 })
 type FocusRecap = typeof FocusRecap.infer
@@ -114,6 +122,7 @@ const ProjectFocusRecap = type({
   activity: FocusActivity,
   claims: ProjectFocusClaim.array(),
   nextStep: ProjectFocusNextStep.or(type.null),
+  'returnOffers?': FocusReturnOffer.array(),
   generatedAt: EpochMs.or(type.null),
 })
 type ProjectFocusRecap = typeof ProjectFocusRecap.infer
@@ -203,6 +212,7 @@ export {
   FocusNextStepKind,
   FocusRecap,
   FocusResponse,
+  FocusReturnOffer,
   ProjectFocusClaim,
   ProjectFocusModelClaim,
   ProjectFocusModelOutput,

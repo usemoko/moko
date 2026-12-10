@@ -289,7 +289,12 @@ describe('teaching system prompt and tools (#86)', () => {
     expect(system.toLowerCase()).toMatch(/skip|quiz|question|check/)
 
     const names = learningTools(first!)
-    expect(names).toEqual(['ask_check_question', 'correct_feedback', 'record_teaching_note'])
+    expect(names).toEqual([
+      'ask_check_question',
+      'ask_prediction_check',
+      'correct_feedback',
+      'record_teaching_note',
+    ])
     expectNoDesktopTools(names)
   })
 
@@ -390,6 +395,7 @@ describe('standalone practice (#87)', () => {
       expect(bodyHas(request, SOLUTION)).toBe(false)
       expect(learningTools(request)).toEqual([
         'ask_check_question',
+        'ask_prediction_check',
         'correct_feedback',
         'record_teaching_note',
       ])
@@ -460,6 +466,7 @@ describe('standalone practice (#87)', () => {
     const leaveOutbound = api.messages.at(-1)!
     expect(learningTools(leaveOutbound)).toEqual([
       'ask_check_question',
+      'ask_prediction_check',
       'correct_feedback',
       'record_teaching_note',
     ])
@@ -570,7 +577,8 @@ describe('standalone practice (#87)', () => {
       response: RESPONSE,
     })
     expect(submitted.status).toBe(200)
-    expect(submitted.body).toMatchObject({ status: 'submitted', solution: SOLUTION })
+    expect(submitted.body).toMatchObject({ status: 'submitted' })
+    expect(submitted.body).not.toHaveProperty('solution')
     const attempt = (submitted.body as { attempt?: { id: string; classification: string } }).attempt
     expect(attempt).toMatchObject({ classification: 'independent' })
     expect(attempt?.id).toBeTruthy()

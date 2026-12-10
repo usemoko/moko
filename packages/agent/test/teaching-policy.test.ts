@@ -547,7 +547,12 @@ describe('sticky chat override via the teaching note (#136)', () => {
 
     await app.request(`http://127.0.0.1/chats/${chat.id}/focus/refresh`, { method: 'POST' })
 
-    expect(toolNames(api.messages[0]!)).toEqual(['ask_check_question', 'correct_feedback', NOTE])
+    expect(toolNames(api.messages[0]!)).toEqual([
+      'ask_check_question',
+      'ask_prediction_check',
+      'correct_feedback',
+      NOTE,
+    ])
     for (const request of api.messages.slice(1)) {
       expect(toolNames(request)).not.toContain(NOTE)
     }

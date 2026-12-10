@@ -20,9 +20,11 @@ import {
   PracticeProblem,
   PracticeResponse,
 } from '@moko/agent-contract'
-import type { LearningEffect, LearningStore } from '@moko/learning'
+import type { LearningEffect, LearningStore, TestRunEvidence } from '@moko/learning'
 import { selectExplicitGroundingExcerpts, selectGroundingExcerpts } from '@moko/learning/grounding'
 import type { StoredSourcePassage } from '@moko/learning/grounding'
+import { formatGuidance } from '@moko/learning/practice-format'
+import type { FormatPlan } from '@moko/learning/practice-format'
 import {
   buildTeachingPrompt,
   hasUnfinishedPractice,
@@ -36,7 +38,10 @@ import { streamSSE } from 'hono/streaming'
 import { groundingRecipient, groundingTrainingNote } from '../grounding/policy.js'
 import { reusedAttemptConfirmation } from '../grounding/reuse.js'
 import type { PolicyGenerator } from '../policy-generation.js'
+import type { PracticeRunner } from '../runner/practice-tests.js'
 import type { ActiveModelSelection, AgentSession } from '../session.js'
+import { hasAttachedRepo, prepareRepoMode } from './chat/repo-mode.js'
+import type { RepoMode } from './chat/repo-mode.js'
 import { streamChat, writeError } from './chat/turn.js'
 import type { TurnContext } from './chat/turn.js'
 import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from './shared.js'
@@ -65,6 +70,8 @@ interface PreparedChat {
   grounding?: ChatDoneGrounding
   offeredPassageIds?: ReadonlySet<string>
   reasoning?: ReasoningLevel
+  repoTools?: RepoMode['tools']
+  formatPlan?: FormatPlan
 }
 
 function resolveMode(
@@ -83,6 +90,7 @@ function resolveMode(
         attemptId: string
         response: string
         solution: string
+        tests?: TestRunEvidence
       }
       skipThisTurn: boolean
       effectsPrelude: LearningEffect[]
@@ -114,10 +122,11 @@ function resolveMode(
     if (problem.attempt.feedback !== undefined) {
       return c.json({ error: 'feedback was already given for this attempt' }, 409)
     }
-    const solution = problem.solution
+    const solution = learning.practiceSolution(chat.id, problem.id)
     if (solution === undefined) {
       return c.json({ error: 'feedback requires a submitted attempt' }, 409)
     }
+    const tests = learning.tests.evidence(problem.id, problem.attempt.id)
     return {
       mode: 'feedback',
       userText: FEEDBACK_ACTION_USER_TEXT,
@@ -127,6 +136,7 @@ function resolveMode(
         attemptId: problem.attempt.id,
         response: problem.attempt.response,
         solution,
+        ...(tests !== undefined ? { tests } : {}),
       },
       skipThisTurn: false,
       effectsPrelude: [],
@@ -352,7 +362,12 @@ async function resolveTurn(
   }
 
   const teaching = learning.teachingState(chatId)
-  const practice = learning.readPractice(chatId)
+  const learnerPractice = learning.readPractice(chatId)
+  const practice =
+    learnerPractice !== null &&
+    (learnerPractice.status === 'submitted' || learnerPractice.status === 'revealed')
+      ? { ...learnerPractice, solution: learning.practiceSolution(chatId, learnerPractice.id) }
+      : learnerPractice
   const project =
     detail.chat.projectId !== undefined
       ? (learning.readProject(detail.chat.projectId) ?? null)
@@ -407,7 +422,7 @@ async function resolveTurn(
           projectId: detail.chat.projectId,
           query,
           body,
-          required: sourceBackedFeedback,
+          required: sourceBackedFeedback || hasAttachedRepo(learning, detail.chat.projectId),
         })
   if (
     grounding.invalidSources ||
@@ -531,6 +546,16 @@ async function resolveTurn(
     ...(discussionContext !== undefined ? { discussion: discussionContext } : {}),
   })
 
+  const formatPlan = modeResult.mode === 'problem' ? learning.formatPlan(chatId) : undefined
+  const formatSection = formatPlan !== undefined ? formatGuidance(formatPlan) : undefined
+  const formattedPrompt =
+    formatSection !== undefined ? `${systemPrompt}\n\n${formatSection}` : systemPrompt
+
+  const repoMode =
+    project !== null && grounding.grounding?.kind === 'grounded'
+      ? await prepareRepoMode(learning, project.id)
+      : undefined
+
   const history: ChatMessage[] = [
     ...projectProviderHistory(detail.messages, omitGrounded),
     { role: 'user', text: modeResult.userText, createdAt: Date.now() },
@@ -544,7 +569,10 @@ async function resolveTurn(
     accountRowId: preparation.accountRowId,
     credential: preparation.credential,
     mode: modeResult.mode,
-    systemPrompt,
+    systemPrompt:
+      repoMode !== undefined ? `${formattedPrompt}\n\n${repoMode.guidance}` : formattedPrompt,
+    ...(formatPlan !== undefined ? { formatPlan } : {}),
+    ...(repoMode !== undefined ? { repoTools: repoMode.tools } : {}),
     ...(reasoning !== undefined ? { reasoning } : {}),
     expectedAttemptId: modeResult.expectedAttemptId,
     problemId: modeResult.problemId,
@@ -577,6 +605,7 @@ function createChatHandlers(
   session: AgentSession,
   learning: LearningStore,
   generator?: PolicyGenerator,
+  runner?: PracticeRunner,
 ) {
   const inflight = new Set<string>()
 
@@ -692,11 +721,14 @@ function createChatHandlers(
                 persistCompletedTurn: prepared.persistCompletedTurn,
                 mode: prepared.mode,
                 systemPrompt: prepared.systemPrompt,
+                ...(prepared.repoTools !== undefined ? { repoTools: prepared.repoTools } : {}),
                 ...(prepared.reasoning !== undefined ? { reasoning: prepared.reasoning } : {}),
                 expectedAttemptId: prepared.expectedAttemptId,
                 problemId: prepared.problemId,
                 allowFocusRevise: prepared.allowFocusRevise,
                 pendingCheck: prepared.pendingCheck,
+                ...(runner !== undefined ? { runner } : {}),
+                ...(prepared.formatPlan !== undefined ? { formatPlan: prepared.formatPlan } : {}),
                 announcedAdaptations: () => learning.adaptation.latestAnnounced(chatId),
                 allowTeachingNote: prepared.mode === 'normal' || prepared.mode === 'help',
                 recordedNotes: (effects) =>

@@ -16,6 +16,14 @@ A conversation outside a **Project** with its own learning and practice history.
 **Project source**:
 Material the learner adds to a **Project** for reuse across its conversations and practice.
 
+**Project folder**:
+A folder on the learner's machine holding their own code, attached to a **Project** so the tutor can read it but never change or run it.
+_Avoid_: Workspace, repo source, codebase
+
+**Repo mode**:
+Teaching in a **Project** with a **Project folder**: the tutor reads the folder, plans the work as steps and poses each step as a **Practice problem**, and the learner writes the code. Each step's attempt is an **Independent attempt** or **Assisted attempt** like any other.
+_Avoid_: Agent mode, pair programming, coding mode
+
 **Grounded turn**:
 A learning request that sends relevant excerpts from **Project sources** to a **Provider account** permitted to receive them.
 _Avoid_: Source-grounded request, RAG turn
@@ -61,6 +69,10 @@ _Avoid_: quiz item, exercise card
 **Prepared solution**:
 The solution the teaching model supplies with a **Practice problem**, kept out of Focus reads, SSE frames, and outbound model requests while the problem is active or left, and available after submit or reveal.
 _Avoid_: answer key (client-owned), spoiler text
+
+**Problem format**:
+The shape a **Practice problem** is posed in: worked example, Parsons problem (reorder the given lines), completion problem (fill the blanks in a partial solution), or blank problem. It is derived per **Concept tag** by fixed rules from the tag's guidance level and attempts.
+_Avoid_: problem type, difficulty
 
 **Hint**:
 Help with how to solve a **Practice problem**, shown only if the learner accepts the offer. Receiving a hint before submission makes the response an **Assisted attempt**.
@@ -119,8 +131,16 @@ A short name for a concept a **Practice problem** or check question exercises, d
 _Avoid_: skill, knowledge component, topic label
 
 **Attempt outcome**:
-How a submitted attempt went, recorded with its feedback as solved, partial or not yet, with an optional note on the misconception it showed. A **Correction** can amend it.
+How a submitted attempt went, recorded with its feedback as solved, partial or not yet, with an optional note on the misconception it showed. A **Correction** can amend it. On a problem with tests, the latest **Test run** caps it and the feedback can only lower it with a misconception note.
 _Avoid_: score, grade, correctness
+
+**Test run**:
+One run of a submitted attempt's code against its **Practice problem**'s tests on the learner's own toolchain. Runs are appended, and only the latest counts. A run that could not start because setup is unfinished is unavailable and never counts against the learner.
+_Avoid_: grading, judge, execution result
+
+**Prediction check**:
+A check question that shows a short program and asks what it prints. The learner commits to a prediction before Moko runs the program on their own toolchain. A fixed rule compares the prediction with the real output and records the check as answered or missed. It is never a **Practice problem** attempt, and the model never sees the output before the learner predicts.
+_Avoid_: quiz, code-tracing exercise, output question
 
 **Adaptation**:
 A one-step change to a **Teaching dial** for one **Concept tag**, made by fixed rules when the attempts on that tag reach a **Sticking point** or show the concept **Demonstrated**. It never picks a level only the learner can choose and never moves a dial the learner has set.
@@ -129,6 +149,10 @@ _Avoid_: personalisation, re-planning, policy update
 **Sticking point**:
 A **Concept tag** where at least two of the latest three attempts in this **Project** or **Standalone chat** ended partial or not yet. It is a fact about recent attempts that adds support, never a label on the learner.
 _Avoid_: weakness, struggle, gap
+
+**Return offer**:
+An offer in the **Focus recap** to try a fresh problem on a **Concept tag** that is still a **Sticking point** after the learner has moved on to other work. It is derived from recent attempts, has no date and is never due; only the learner starts it.
+_Avoid_: review, reminder, due item, spaced repetition schedule
 
 **Demonstrated**:
 Said of a **Concept tag** whose latest two attempts in this **Project** or **Standalone chat** were both Independent and solved. It is enough to reduce support by one step, and it is never a claim of mastery.

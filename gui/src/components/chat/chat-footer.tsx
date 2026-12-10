@@ -11,7 +11,9 @@ import { InlineError } from '../inline-error'
 import { needsFeedback } from './grounding'
 import { GroundingDecision } from './grounding-decision'
 import { HintOffer } from './hint-offer'
+import { PredictionCheck } from './prediction-check'
 import type { ChatSession } from './use-chat-session'
+import { usePredictionCheck } from './use-prediction-check'
 
 function discussionAttachment(
   discussion: ChatDiscussionReference | undefined,
@@ -143,6 +145,19 @@ function ReconnectAlert() {
   )
 }
 
+function PredictionNotice({ session }: { session: ChatSession }) {
+  const navigate = useNavigate()
+  const { state } = session
+  const controls = usePredictionCheck(state.selected?.chat.id, state.streaming)
+  if (controls === undefined) return undefined
+  return (
+    <PredictionCheck
+      controls={controls}
+      onSetup={() => void navigate({ to: '/settings', search: { tab: 'execution' } })}
+    />
+  )
+}
+
 export function ChatFooter({ session }: { session: ChatSession }) {
   const { state } = session
   const prompt = state.groundingPrompt
@@ -150,6 +165,7 @@ export function ChatFooter({ session }: { session: ChatSession }) {
     <div className="flex flex-col gap-3">
       <ChatErrors session={session} />
       <PracticeNotices session={session} />
+      <PredictionNotice key={state.selected?.chat.id} session={session} />
       {session.auth.reLogin.length > 0 ? <ReconnectAlert /> : undefined}
       {prompt === undefined ? (
         <ComposerArea session={session} />
