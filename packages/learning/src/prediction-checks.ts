@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 
 import type { ToolchainLanguage } from '@moko/agent-contract/execution-setup'
+import { NEVER_FINISHES } from '@moko/agent-contract/prediction-checks'
 import type {
   PredictionCheck,
   PredictionCheckOutcome,
@@ -45,7 +46,7 @@ function migratePredictionChecks(db: DatabaseSync): void {
       code TEXT NOT NULL,
       prediction TEXT,
       predicted_at INTEGER,
-      run_status TEXT CHECK (run_status IN ('completed', 'unavailable')),
+      run_status TEXT CHECK (run_status IN ('completed', 'timed_out', 'unavailable')),
       output TEXT,
       exit_code INTEGER,
       ran_at INTEGER
@@ -62,8 +63,13 @@ function normalizeOutput(text: string): string {
     .replace(/^\n+|\n+$/gu, '')
 }
 
-function predictionMatches(prediction: string, output: string): boolean {
-  return normalizeOutput(prediction) === normalizeOutput(output)
+function predictionMatches(
+  prediction: string,
+  run: Pick<PredictionRun, 'status' | 'output'>,
+): boolean {
+  const predicted = normalizeOutput(prediction)
+  if (run.status === 'timed_out') return predicted.toLowerCase() === NEVER_FINISHES.toLowerCase()
+  return predicted === normalizeOutput(run.output)
 }
 
 const SELECT_CHECK = `
@@ -136,8 +142,8 @@ function createPredictionCheckStore(db: DatabaseSync): PredictionCheckStore {
         `UPDATE prediction_checks SET run_status = ?, output = ?, exit_code = ?, ran_at = ?
          WHERE check_id = ?`,
       ).run(run.status, run.output, run.exitCode, run.ranAt, checkId)
-      if (run.status === 'completed') {
-        const outcome = predictionMatches(found.prediction, run.output) ? 'answered' : 'missed'
+      if (run.status !== 'unavailable') {
+        const outcome = predictionMatches(found.prediction, run) ? 'answered' : 'missed'
         db.prepare(
           `UPDATE teaching_checks SET outcome = ? WHERE id = ? AND outcome = 'pending'`,
         ).run(outcome, checkId)

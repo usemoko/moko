@@ -1,3 +1,4 @@
+import { NEVER_FINISHES } from '@moko/agent-contract/prediction-checks'
 import type { PredictionCheck as Check } from '@moko/agent-contract/prediction-checks'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -47,6 +48,23 @@ describe('PredictionCheck', () => {
     )
     expect(screen.getByText('Different from your prediction')).toBeTruthy()
     expect(screen.getByText('Actual output')).toBeTruthy()
+  })
+
+  it('offers never-finishes as a prediction and shows a stopped run', () => {
+    const c = controls(OPEN)
+    render(<PredictionCheck controls={c} onSetup={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: NEVER_FINISHES }))
+    expect(c.onPredict).toHaveBeenCalledWith(NEVER_FINISHES)
+    cleanup()
+    const run = { status: 'timed_out' as const, output: '', exitCode: null, ranAt: 1 }
+    render(
+      <PredictionCheck
+        controls={controls({ ...OPEN, outcome: 'answered', prediction: NEVER_FINISHES, run })}
+        onSetup={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('Matched')).toBeTruthy()
+    expect(screen.getByText(/still running after 5 seconds/u)).toBeTruthy()
   })
 
   it('shows the setup prompt when the snippet could not run', () => {

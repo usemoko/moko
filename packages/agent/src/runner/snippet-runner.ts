@@ -1,4 +1,5 @@
 import type { ToolchainLanguage } from '@moko/agent-contract/execution-setup'
+import { SNIPPET_TIME_LIMIT_SECONDS } from '@moko/agent-contract/prediction-checks'
 import type { PredictionRun } from '@moko/agent-contract/prediction-checks'
 
 import { runSource } from './code-runner.js'
@@ -6,7 +7,7 @@ import type { ProcessResult } from './code-runner.js'
 import type { PracticeRunner } from './practice-tests.js'
 
 const OUTPUT_LIMIT = 4000
-const SNIPPET_TIMEOUT_MS = 5000
+const SNIPPET_TIMEOUT_MS = SNIPPET_TIME_LIMIT_SECONDS * 1000
 
 const ERROR_LINE = /^[\w.]*(?:Error|Exception)\b/u
 
@@ -39,10 +40,10 @@ async function runSnippet(
     source: snippet.code,
     timeoutMs: SNIPPET_TIMEOUT_MS,
   })
-  if (result === undefined || result.spawnFailed || result.timedOut) return unavailable()
+  if (result === undefined || result.spawnFailed) return unavailable()
   return {
-    status: 'completed',
-    output: visibleOutput(result),
+    status: result.timedOut ? 'timed_out' : 'completed',
+    output: result.timedOut ? result.stdout.slice(0, OUTPUT_LIMIT) : visibleOutput(result),
     exitCode: result.code,
     ranAt: Date.now(),
   }

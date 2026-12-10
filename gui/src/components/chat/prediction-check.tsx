@@ -1,3 +1,4 @@
+import { NEVER_FINISHES, SNIPPET_TIME_LIMIT_SECONDS } from '@moko/agent-contract/prediction-checks'
 import type { PredictionCheck as Check } from '@moko/agent-contract/prediction-checks'
 import { Badge } from '@moko/ui/components/badge'
 import { Button } from '@moko/ui/components/button'
@@ -28,6 +29,13 @@ function OutputBlock({ label, text }: { label: string; text: string }) {
   )
 }
 
+function actualOutput(check: Check): string {
+  const output = check.run?.output ?? ''
+  if (check.run?.status !== 'timed_out') return output
+  const note = `(still running after ${SNIPPET_TIME_LIMIT_SECONDS} seconds, so Moko stopped it)`
+  return output.length > 0 ? `${output}${note}` : note
+}
+
 function Comparison({ check }: { check: Check }) {
   const matched = check.outcome === 'answered'
   return (
@@ -39,7 +47,7 @@ function Comparison({ check }: { check: Check }) {
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
         <OutputBlock label="Your prediction" text={check.prediction ?? ''} />
-        <OutputBlock label="Actual output" text={check.run?.output ?? ''} />
+        <OutputBlock label="Actual output" text={actualOutput(check)} />
       </div>
     </div>
   )
@@ -66,10 +74,19 @@ function PredictionForm(props: { running: boolean; onPredict: (prediction: strin
       <p className="text-meta text-muted-foreground">
         Your prediction is locked in before the code runs.
       </p>
-      <div>
+      <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" disabled={props.running} aria-busy={props.running}>
           {props.running ? <Spinner /> : undefined}
           Lock in and run
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={props.running}
+          onClick={() => props.onPredict(NEVER_FINISHES)}
+        >
+          {NEVER_FINISHES}
         </Button>
       </div>
     </form>
@@ -107,7 +124,9 @@ function Body(props: { controls: PredictionCheckControls; onSetup: () => void })
   if (check.prediction === undefined) {
     return <PredictionForm running={props.controls.running} onPredict={props.controls.onPredict} />
   }
-  if (check.run?.status === 'completed') return <Comparison check={check} />
+  if (check.run !== undefined && check.run.status !== 'unavailable') {
+    return <Comparison check={check} />
+  }
   return <Unavailable {...props} />
 }
 

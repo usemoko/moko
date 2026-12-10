@@ -1,3 +1,4 @@
+import { NEVER_FINISHES } from '@moko/agent-contract/prediction-checks'
 import { createLearningStore } from '@moko/learning'
 import type { LearningStore } from '@moko/learning'
 import { predictionMatches } from '@moko/learning/prediction-checks'
@@ -50,9 +51,17 @@ describe('ask_prediction_check tool', () => {
 
 describe('predictionMatches', () => {
   it('ignores trailing whitespace and line endings only', () => {
-    expect(predictionMatches('1,2,3\r\n', '1,2,3\n')).toBe(true)
-    expect(predictionMatches('  a  \nb', 'a\nb')).toBe(false)
-    expect(predictionMatches('3,1,2', '1,2,3\n')).toBe(false)
+    const done = (output: string) => ({ status: 'completed' as const, output })
+    expect(predictionMatches('1,2,3\r\n', done('1,2,3\n'))).toBe(true)
+    expect(predictionMatches('  a  \nb', done('a\nb'))).toBe(false)
+    expect(predictionMatches('3,1,2', done('1,2,3\n'))).toBe(false)
+  })
+
+  it('matches a timed-out run only against the never-finishes prediction', () => {
+    const hung = { status: 'timed_out' as const, output: 'tick\n' }
+    expect(predictionMatches(NEVER_FINISHES, hung)).toBe(true)
+    expect(predictionMatches('tick', hung)).toBe(false)
+    expect(predictionMatches(NEVER_FINISHES, { status: 'completed', output: 'done' })).toBe(false)
   })
 })
 
@@ -123,6 +132,17 @@ describe('prediction check routes', () => {
     expect(body.check.outcome).toBe('missed')
     expect(body.check.run.output).toMatch(/^start\nTypeError: /u)
   })
+
+  it('settles a snippet that never finishes', async () => {
+    const { app, learning } = await harness(true)
+    const { chatId, checkId } = seed(learning, 'while (true) {}')
+    const res = await postJson(app, `/chats/${chatId}/prediction-checks/${checkId}/prediction`, {
+      prediction: NEVER_FINISHES,
+    })
+    expect(await res.json()).toMatchObject({
+      check: { outcome: 'answered', run: { status: 'timed_out' } },
+    })
+  }, 15_000)
 
   it('keeps the check open while setup is incomplete and runs once setup is done', async () => {
     const { app, learning, services } = await harness(false)

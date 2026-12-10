@@ -2,8 +2,11 @@ import { type } from 'arktype'
 
 import { ToolchainLanguage } from './execution-setup.js'
 
-const PredictionRunStatus = type("'completed' | 'unavailable'")
+const PredictionRunStatus = type("'completed' | 'timed_out' | 'unavailable'")
 type PredictionRunStatus = typeof PredictionRunStatus.infer
+
+const NEVER_FINISHES = 'It never finishes'
+const SNIPPET_TIME_LIMIT_SECONDS = 5
 
 const PredictionCheckOutcome = type("'pending' | 'answered' | 'missed' | 'skipped'")
 type PredictionCheckOutcome = typeof PredictionCheckOutcome.infer
@@ -43,6 +46,8 @@ const PredictionCheckResponse = type({
 type PredictionCheckResponse = typeof PredictionCheckResponse.infer
 
 export {
+  NEVER_FINISHES,
+  SNIPPET_TIME_LIMIT_SECONDS,
   PredictionBody,
   PredictionCheck,
   PredictionCheckOutcome,
