@@ -68,11 +68,17 @@ function feedback(
 
 describe('validateProblemTests (ADR 0010)', () => {
   it('drops tests the hidden solution fails and calibrates performance budgets', async () => {
-    const validated = await validateProblemTests(await nodeRunner(), TESTS, DOUBLE)
+    const steady = () => Promise.resolve([40, 42, 44])
+    const validated = await validateProblemTests(await nodeRunner(), TESTS, DOUBLE, steady)
     expect(validated?.validated).toBe(true)
     expect(validated?.cases.map((t) => t.id)).toEqual(['t1', 't2', 't4'])
-    const perf = validated?.cases.find((t) => t.kind === 'performance')
-    expect(perf?.budgetMs).toBeGreaterThan(0)
+    expect(validated?.cases.find((t) => t.kind === 'performance')?.budgetMs).toBe(210)
+  })
+
+  it('drops performance tests whose baseline is too noisy', async () => {
+    const noisy = () => Promise.resolve([40, 90, 44])
+    const validated = await validateProblemTests(await nodeRunner(), TESTS, DOUBLE, noisy)
+    expect(validated?.cases.map((t) => t.id)).toEqual(['t1', 't2'])
   })
 
   it('leaves tests unvalidated while setup is incomplete', async () => {
@@ -215,7 +221,8 @@ describe('POST /chats/:chatId/practice/:problemId/test-runs', () => {
 
   it('records an unavailable run while setup is incomplete, then re-runs after setup', async () => {
     const { app, learning, services } = await harness(false)
-    const { chatId, problemId } = seed(learning)
+    const correctnessOnly = { ...TESTS, cases: TESTS.cases.filter((t) => t.kind === 'correctness') }
+    const { chatId, problemId } = seed(learning, correctnessOnly)
     submit(learning, chatId, problemId, WRONG)
     const path = `/chats/${chatId}/practice/${problemId}/test-runs`
 
@@ -231,11 +238,11 @@ describe('POST /chats/:chatId/practice/:problemId/test-runs', () => {
     const ran = await postJson(app, path, {})
     const body = (await ran.json()) as { run: { status: string; results: { passed: boolean }[] } }
     expect(body.run.status).toBe('completed')
-    expect(body.run.results.map((r) => r.passed)).toEqual([true, false, false])
+    expect(body.run.results.map((r) => r.passed)).toEqual([true, false])
 
     const problem = learning.readPractice(chatId) as PracticeProblem
     expect(problem.tests?.validated).toBe(true)
-    expect(problem.tests?.hiddenCount).toBe(2)
+    expect(problem.tests?.hiddenCount).toBe(1)
     expect(problem.tests?.latestRun?.status).toBe('completed')
     expect(learning.tests.runs(problem.attempt!.id)).toHaveLength(2)
   })

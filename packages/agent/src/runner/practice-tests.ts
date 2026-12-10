@@ -16,6 +16,7 @@ async function validateProblemTests(
   runner: PracticeRunner,
   tests: ProblemTests,
   solution: string,
+  sampleBaseline: typeof timeBaseline = timeBaseline,
 ): Promise<ProblemTests | undefined> {
   if (!runner.isComplete()) return undefined
   const setup = runner.runnerSetup()
@@ -37,7 +38,7 @@ async function validateProblemTests(
       cases.push(test)
       continue
     }
-    const samples = await timeBaseline({
+    const samples = await sampleBaseline({
       setup,
       language: tests.language,
       solution,
