@@ -15,12 +15,13 @@ const JS_PATTERNS: readonly RegExp[] = [
 ]
 
 const PY_MODULES =
-  'os|sys|subprocess|socket|shutil|pathlib|glob|io|urllib|http|requests|ctypes|multiprocessing|threading|importlib|builtins|signal|pty|tempfile|pickle|marshal|code|runpy'
+  'os|subprocess|socket|shutil|pathlib|glob|io|urllib|http|requests|ctypes|multiprocessing|threading|importlib|builtins|signal|pty|tempfile|pickle|marshal|code|runpy'
 
 const PY_PATTERNS: readonly RegExp[] = [
   new RegExp(String.raw`^\s*import\s+(?:[\w.]+\s*,\s*)*(?:${PY_MODULES})\b`, 'mu'),
   new RegExp(String.raw`^\s*from\s+(?:${PY_MODULES})\b`, 'mu'),
-  /\b(?:__import__|eval|exec|compile|open|breakpoint|globals|getattr)\s*\(/u,
+  /\b(?:__import__|eval|exec|compile|open|breakpoint|globals)\s*\(/u,
+  /\bsys\s*\.\s*(?:modules|path|meta_path|_getframe|settrace|setprofile|addaudithook)\b/u,
   /__(?:builtins|subclasses|globals|code|class|bases|mro)__/u,
 ]
 

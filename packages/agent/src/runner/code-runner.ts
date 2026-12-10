@@ -151,6 +151,23 @@ function usableToolchain(input: Learner): Toolchain | undefined {
   return input.setup.toolchains.find((t) => t.language === input.language)
 }
 
+const PYTHON_LAUNCHER = 'moko_launch.py'
+
+function pythonLauncher(fileName: string): string {
+  const bytes = MEMORY_LIMIT_MB * 1024 * 1024
+  return [
+    'import runpy, sys',
+    'try:',
+    '    import resource',
+    `    resource.setrlimit(resource.RLIMIT_AS, (${bytes}, ${bytes}))`,
+    'except (ImportError, ValueError, OSError):',
+    '    pass',
+    `sys.argv = [${JSON.stringify(fileName)}]`,
+    `runpy.run_path(${JSON.stringify(fileName)}, run_name='__main__')`,
+    '',
+  ].join('\n')
+}
+
 async function withSource<R>(
   toolchain: Toolchain,
   source: string,
@@ -159,8 +176,11 @@ async function withSource<R>(
   const dir = await mkdtemp(join(tmpdir(), 'moko-run-'))
   try {
     await writeFile(join(dir, toolchain.fileName), source)
+    const python = toolchain.language === 'python'
+    if (python) await writeFile(join(dir, PYTHON_LAUNCHER), pythonLauncher(toolchain.fileName))
+    const entry = python ? PYTHON_LAUNCHER : toolchain.fileName
     return await run((stdin, timeoutMs) =>
-      runProcess(toolchain.command, [...toolchain.args, toolchain.fileName], {
+      runProcess(toolchain.command, [...toolchain.args, entry], {
         cwd: dir,
         stdin,
         timeoutMs,

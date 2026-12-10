@@ -278,6 +278,9 @@ function turnOutcome(message: AgentMessage, siwc: boolean, run: LearningRunState
   if (run.mode === 'problem' && run.practice === undefined) {
     return { outcome: 'error', message: 'No practice problem was created.' }
   }
+  if (run.sawToolCall && text.trim().length === 0 && run.effects.length === 0) {
+    return { outcome: 'error', message: 'The tutor could not finish that reply. Try again.' }
+  }
   if (run.mode === 'feedback' && run.replyText === undefined) {
     return { outcome: 'error', message: 'No attempt feedback was produced.' }
   }
@@ -289,6 +292,8 @@ function turnOutcome(message: AgentMessage, siwc: boolean, run: LearningRunState
     practice: run.practice,
   }
 }
+
+const MAX_TOOL_RETRIES = 1
 
 async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResult> {
   let text = ''
@@ -308,18 +313,21 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
 
   let providerCalls = 0
   let repoRounds = 0
+  let toolRetries = 0
   let lockFurtherProviderCalls = isStructuredMode(ctx.mode)
   const models = modelsForCredential(ctx.session.models, ctx.selection.provider, ctx.credential)
 
+  const modeTools = toolsForMode(run)
+  const retryable = new Set(modeTools.map((tool) => tool.name))
   const agent = new Agent({
     initialState: {
       model: ctx.model,
       systemPrompt: ctx.systemPrompt,
-      tools: [...toolsForMode(run), ...(ctx.repoTools ?? [])],
+      tools: [...modeTools, ...(ctx.repoTools ?? [])],
       ...(ctx.reasoning !== undefined ? { thinkingLevel: ctx.reasoning } : {}),
     },
     streamFn: (model, context, options) => {
-      if (lockFurtherProviderCalls && providerCalls >= 1 + repoRounds) {
+      if (lockFurtherProviderCalls && providerCalls >= 1 + repoRounds + toolRetries) {
         throw new Error('provider request blocked after structured tool turn')
       }
       providerCalls += 1
@@ -333,12 +341,25 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
         repoRounds += 1
         return undefined
       }
+      const refusedOnly =
+        turn.toolResults.length > 0 &&
+        turn.toolResults.every((result) => result.isError && retryable.has(result.toolName)) &&
+        run.effects.length === 0 &&
+        run.replyText === undefined
+      if (refusedOnly && toolRetries < MAX_TOOL_RETRIES) {
+        toolRetries += 1
+        return undefined
+      }
       if (turn.toolResults.length > 0 || lockFurtherProviderCalls) {
         return { action: 'end' }
       }
       return undefined
     },
-    afterToolCall: async ({ toolCall }) => ({ terminate: !isRepoTool(toolCall.name) }),
+    afterToolCall: async ({ toolCall, isError }) => ({
+      terminate:
+        !isRepoTool(toolCall.name) &&
+        !(isError && retryable.has(toolCall.name) && toolRetries < MAX_TOOL_RETRIES),
+    }),
     toolExecution: 'sequential',
   })
   const abortAgent = () => agent.abort()

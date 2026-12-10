@@ -9,7 +9,13 @@ import {
 import type { TestCaseResult, TestRun } from '@moko/learning/test-verdict'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { detectToolchains, MAX_OUTPUT_CHARS, runProcess, runTests } from '../src/runner/code-runner'
+import {
+  detectToolchains,
+  MAX_OUTPUT_CHARS,
+  runProcess,
+  runSource,
+  runTests,
+} from '../src/runner/code-runner'
 
 function run(results: Partial<TestCaseResult>[], status: TestRun['status'] = 'completed'): TestRun {
   return {
@@ -131,5 +137,27 @@ describe('run environment', () => {
     )
     delete process.env.MOKO_TEST_SECRET
     expect(result.stdout.trim()).toBe(`none ${tmpdir()}`)
+  })
+})
+
+describe('python runs', () => {
+  it('runs the learner file as main and stops runaway memory', async () => {
+    const toolchains = (await detectToolchains()).filter((t) => t.language === 'python')
+    if (toolchains.length === 0) return
+    const setup = { consented: true, toolchains }
+    const ok = await runSource({
+      setup,
+      language: 'python',
+      source: 'import sys\nprint(__name__, sys.argv[0])\nprint(1 / 0)',
+    })
+    expect(ok?.stdout.trim()).toBe('__main__ main.py')
+    expect(ok?.stderr.trim().split('\n').at(-1)).toBe('ZeroDivisionError: division by zero')
+    const hog = await runSource({
+      setup,
+      language: 'python',
+      source: 'x = bytearray(2 * 1024 ** 3)',
+    })
+    expect(hog?.code).not.toBe(0)
+    expect(hog?.stderr).toContain('MemoryError')
   })
 })

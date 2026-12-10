@@ -14,6 +14,8 @@ describe('snippetRefusal', () => {
     expect(py('print(sorted([3, 1, 2]))')).toBeUndefined()
     expect(py('from collections import Counter\nprint(Counter("aab"))')).toBeUndefined()
     expect(py('import math\nprint(math.floor(2.5))')).toBeUndefined()
+    expect(py('import sys\nprint(sys.getrecursionlimit())')).toBeUndefined()
+    expect(py('class A:\n    x = 1\nprint(getattr(A(), "x"))')).toBeUndefined()
   })
 
   it('refuses files, network, processes, environment and dynamic code', () => {
@@ -28,6 +30,8 @@ describe('snippetRefusal', () => {
     expect(py('from pathlib import Path')).toBeDefined()
     expect(py("open('/etc/passwd').read()")).toBeDefined()
     expect(py("__import__('os')")).toBeDefined()
+    expect(py('import sys\nprint(sys.modules)')).toBeDefined()
+    expect(py("getattr(1, '__class__')")).toBeDefined()
     expect(py('().__class__.__bases__')).toBeDefined()
   })
 })
