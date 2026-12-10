@@ -23,8 +23,10 @@ import { accountLabel, PROVIDER_LABELS } from '../lib/agent-auth'
 import type { ChatMessage } from '../lib/chat'
 import { useAppNavigation } from '../lib/navigation'
 import { openExternal } from '../lib/open-external'
+import type { FilingNotice } from '../lib/workspace'
 import { contentColumn } from './app-shell'
 import { AdaptationNoteView } from './chat/adaptation-note'
+import { FiledCue } from './chat/filed-cue'
 import { GeneratedPolicyCue } from './chat/generated-policy-cue'
 import { NotedCue } from './chat/noted-cue'
 import { CitationChip } from './citation-chip'
@@ -127,6 +129,7 @@ interface ConversationViewProps {
   onNoteChosen?: () => unknown
   onOpenPolicy?: () => void
   onInspectAttempt?: (attemptId: string, ordinal: number) => void
+  filing?: FilingNotice
 }
 
 function AssistantMeta({
@@ -266,6 +269,7 @@ function ConversationView({
   onNoteChosen,
   onOpenPolicy,
   onInspectAttempt,
+  filing,
 }: ConversationViewProps) {
   const navigation = useAppNavigation()
   const markdownLinks = { navigate: navigation.path, openExternal }
@@ -356,6 +360,13 @@ function ConversationView({
                           )}
                         </MessageContent>
                       </Message>
+                    </MessageScrollerItem>,
+                  ]
+                : []),
+              ...(filing !== undefined && filing.chatId === chatId && !streaming
+                ? [
+                    <MessageScrollerItem key="filed" messageId="filed">
+                      <FiledCue filing={filing} />
                     </MessageScrollerItem>,
                   ]
                 : []),

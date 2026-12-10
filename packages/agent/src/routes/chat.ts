@@ -41,6 +41,7 @@ import { reusedAttemptConfirmation } from '../grounding/reuse.js'
 import type { PolicyGenerator } from '../policy-generation.js'
 import type { PracticeRunner } from '../runner/practice-tests.js'
 import type { ActiveModelSelection, AgentSession } from '../session.js'
+import { prepareChatFiling } from './chat/filing-tool.js'
 import { hasAttachedRepo, prepareRepoMode } from './chat/repo-mode.js'
 import type { RepoMode } from './chat/repo-mode.js'
 import { streamChat, writeError } from './chat/turn.js'
@@ -72,6 +73,8 @@ interface PreparedChat {
   offeredPassageIds?: ReadonlySet<string>
   reasoning?: ReasoningLevel
   repoTools?: RepoMode['tools']
+  contextTools?: TurnContext['contextTools']
+  filed?: TurnContext['filed']
   formatPlan?: FormatPlan
 }
 
@@ -557,6 +560,10 @@ async function resolveTurn(
       ? await prepareRepoMode(learning, project.id)
       : undefined
 
+  const filing = modeResult.mode === 'normal' ? prepareChatFiling(learning, detail.chat) : undefined
+  const guidedPrompt =
+    filing !== undefined ? `${formattedPrompt}\n\n${filing.guidance}` : formattedPrompt
+
   const history: ChatMessage[] = [
     ...projectProviderHistory(detail.messages, omitGrounded),
     { role: 'user', text: modeResult.userText, createdAt: Date.now() },
@@ -570,8 +577,8 @@ async function resolveTurn(
     accountRowId: preparation.accountRowId,
     credential: preparation.credential,
     mode: modeResult.mode,
-    systemPrompt:
-      repoMode !== undefined ? `${formattedPrompt}\n\n${repoMode.guidance}` : formattedPrompt,
+    systemPrompt: repoMode !== undefined ? `${guidedPrompt}\n\n${repoMode.guidance}` : guidedPrompt,
+    ...(filing !== undefined ? { contextTools: [filing.tool], filed: filing.apply } : {}),
     ...(formatPlan !== undefined ? { formatPlan } : {}),
     ...(repoMode !== undefined ? { repoTools: repoMode.tools } : {}),
     ...(reasoning !== undefined ? { reasoning } : {}),
@@ -737,6 +744,10 @@ function createChatHandlers(
                 mode: prepared.mode,
                 systemPrompt: prepared.systemPrompt,
                 ...(prepared.repoTools !== undefined ? { repoTools: prepared.repoTools } : {}),
+                ...(prepared.contextTools !== undefined
+                  ? { contextTools: prepared.contextTools }
+                  : {}),
+                ...(prepared.filed !== undefined ? { filed: prepared.filed } : {}),
                 ...(prepared.reasoning !== undefined ? { reasoning: prepared.reasoning } : {}),
                 expectedAttemptId: prepared.expectedAttemptId,
                 problemId: prepared.problemId,

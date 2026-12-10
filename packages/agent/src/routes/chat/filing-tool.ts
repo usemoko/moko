@@ -1,0 +1,163 @@
+import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
+import type { ChatFiledPayload, Project } from '@moko/agent-contract'
+import type { LearningStore } from '@moko/learning'
+
+const FILE_CHAT = 'file_chat'
+const MAX_TITLE = 80
+const MAX_GOAL = 300
+
+interface FilingIntent {
+  title: string
+  goal: string
+}
+
+interface FilingState {
+  intent: FilingIntent | undefined
+}
+
+const STOPWORDS = new Set(
+  'a an and are as at be by for from how i in into is it learn learning my of on or the to understand use using what with'.split(
+    ' ',
+  ),
+)
+const MIN_SHARED = 2
+const MIN_SCORE = 0.5
+
+function stem(word: string): string {
+  for (const suffix of ['ing', 'ies', 'es', 'ed', 's']) {
+    if (word.length > suffix.length + 2 && word.endsWith(suffix)) {
+      return word.slice(0, -suffix.length)
+    }
+  }
+  return word
+}
+
+function terms(value: string): Set<string> {
+  const words = value.toLowerCase().match(/[\p{L}\p{N}+#]+/gu) ?? []
+  return new Set(words.filter((word) => !STOPWORDS.has(word)).map(stem))
+}
+
+function matchProject(
+  intent: FilingIntent,
+  projects: readonly Pick<Project, 'id' | 'title' | 'goal'>[],
+): string | undefined {
+  const query = terms(`${intent.title} ${intent.goal}`)
+  if (query.size === 0) return undefined
+  let best: { id: string; score: number } | undefined
+  for (const project of projects) {
+    const candidate = terms(`${project.title} ${project.goal}`)
+    let shared = 0
+    for (const term of query) if (candidate.has(term)) shared += 1
+    const score = shared / Math.min(query.size, candidate.size)
+    if (shared < MIN_SHARED || score < MIN_SCORE) continue
+    if (best === undefined || score > best.score) best = { id: project.id, score }
+  }
+  return best?.id
+}
+
+function result(text: string, isError = false): AgentToolResult {
+  return {
+    content: [{ type: 'text', text }],
+    details: {},
+    ...(isError ? { isError: true } : {}),
+  }
+}
+
+function text(params: unknown, key: string, max: number): string | undefined {
+  if (params === null || typeof params !== 'object' || !(key in params)) return undefined
+  const record: Record<string, unknown> = { ...params }
+  const value = record[key]
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim().replace(/\s+/gu, ' ')
+  return trimmed.length === 0 ? undefined : trimmed.slice(0, max)
+}
+
+function filingGuidance(inProject: boolean): string {
+  const where = inProject
+    ? 'This chat is already in a Project; file it again only if the learner has clearly moved to a different goal.'
+    : 'This chat is a Standalone chat, not in any Project.'
+  return [
+    '## Filing this chat',
+    `${where} Once the conversation shows a clear, lasting learning goal (not a one-off question), call ${FILE_CHAT} once with a short title and a one-sentence goal describing what the learner wants to be able to do. Moko files the chat in the learner's matching Project or creates a new one; you are not told which. The learner sees a notice with Undo, so still answer their message in text as usual and do not mention filing.`,
+  ].join('\n\n')
+}
+
+function fileChatTool(state: FilingState): AgentTool {
+  return {
+    name: FILE_CHAT,
+    label: 'File this chat in a Project',
+    description:
+      "File this chat with the learner's Projects. Give a short title and a one-sentence goal describing only this chat's learning goal.",
+    parameters: {
+      type: 'object',
+      additionalProperties: true,
+      properties: {
+        title: { type: 'string' },
+        goal: { type: 'string' },
+      },
+    },
+    execute: async (_id, params) => {
+      if (state.intent !== undefined) return result('This chat was already filed this turn.', true)
+      const title = text(params, 'title', MAX_TITLE)
+      const goal = text(params, 'goal', MAX_GOAL)
+      if (title === undefined || goal === undefined) {
+        return result('Give a title and a goal.', true)
+      }
+      state.intent = { title, goal }
+      return result('Filed. Now answer the learner.')
+    },
+  }
+}
+
+interface ChatFiling {
+  tool: AgentTool
+  guidance: string
+  apply: () => ChatFiledPayload | undefined
+}
+
+function prepareChatFiling(
+  learning: LearningStore,
+  chat: { id: string; projectId?: string },
+): ChatFiling {
+  const state: FilingState = { intent: undefined }
+  return {
+    tool: fileChatTool(state),
+    guidance: filingGuidance(chat.projectId !== undefined),
+    apply: () => {
+      const intent = state.intent
+      if (intent === undefined) return undefined
+      const previousProjectId = chat.projectId ?? null
+      const matchId = matchProject(intent, learning.listProjects())
+      if (matchId !== undefined) {
+        if (matchId === previousProjectId) return undefined
+        const moved = learning.moveChat(chat.id, matchId)
+        const project = learning.readProject(matchId)
+        if (moved === undefined || project === undefined) return undefined
+        return {
+          chatId: chat.id,
+          projectId: project.id,
+          projectTitle: project.title,
+          previousProjectId,
+          createdProject: false,
+        }
+      }
+      if (previousProjectId !== null && learning.moveChat(chat.id, null) === undefined) {
+        return undefined
+      }
+      const project = learning.createProject(
+        { title: intent.title, goal: intent.goal, path: [], nextStep: null },
+        chat.id,
+      )
+      return {
+        chatId: chat.id,
+        projectId: project.id,
+        projectTitle: project.title,
+        previousProjectId,
+        createdProject: true,
+      }
+    },
+  }
+}
+
+export { FILE_CHAT, matchProject, prepareChatFiling }
+export type { ChatFiling }

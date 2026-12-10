@@ -499,6 +499,15 @@ type ChatAdaptationPayload = typeof ChatAdaptationPayload.infer
 const ChatNotedPayload = TeachingNote
 type ChatNotedPayload = typeof ChatNotedPayload.infer
 
+const ChatFiledPayload = type({
+  chatId: ChatId,
+  projectId: ProjectId,
+  projectTitle: 'string',
+  previousProjectId: ProjectId.or(type.null),
+  createdProject: 'boolean',
+})
+type ChatFiledPayload = typeof ChatFiledPayload.infer
+
 const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'done'", data: ChatDonePayload })
   .or({ event: "'error'", data: ChatErrorPayload })
@@ -507,6 +516,7 @@ const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'solution-seen'", data: ChatSolutionSeenPayload })
   .or({ event: "'adaptation'", data: ChatAdaptationPayload })
   .or({ event: "'noted'", data: ChatNotedPayload })
+  .or({ event: "'filed'", data: ChatFiledPayload })
   .or({ event: "'confirmation-required'", data: ChatConfirmationRequiredPayload })
   .or({ event: "'grounding-unavailable'", data: ChatGroundingUnavailablePayload })
 type ChatEvent = typeof ChatEvent.infer
@@ -629,6 +639,7 @@ export {
   ChatLearningState,
   ChatListResponse,
   ChatMoveRequest,
+  ChatFiledPayload,
   ChatMessage,
   ChatNotedPayload,
   ChatPracticePayload,

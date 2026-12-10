@@ -11,6 +11,7 @@ import {
 } from '@moko/agent-contract'
 import type {
   ChatDetail,
+  ChatFiledPayload,
   ChatMessage,
   ChatDiscussionReference,
   ChatRequest,
@@ -32,6 +33,7 @@ interface ChatHandlers {
   onSolutionSeen?: (payload: { problemId: string }) => void
   onAdaptation?: (note: AdaptationNote) => void
   onNoted?: (note: TeachingNote) => void
+  onFiled?: (filing: ChatFiledPayload) => void
   onConfirmationRequired?: (payload: ChatConfirmationRequiredPayload) => void
   onGroundingUnavailable?: (payload: ChatGroundingUnavailablePayload) => void
   onDone: (text: string, attribution: ActiveModelSelection, grounding?: ChatDoneGrounding) => void
@@ -78,6 +80,9 @@ function handleChatEvent(event: SseEvent, handlers: ChatHandlers): boolean {
       return false
     case 'noted':
       handlers.onNoted?.(decoded.data)
+      return false
+    case 'filed':
+      handlers.onFiled?.(decoded.data)
       return false
     case 'confirmation-required':
       handlers.onConfirmationRequired?.(decoded.data)
