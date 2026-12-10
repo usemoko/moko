@@ -97,6 +97,8 @@ function createApp(services: AgentServices, transportToken?: string) {
     .put('/projects/:projectId/repo', ...handlers.repo.attach)
     .delete('/projects/:projectId/repo', ...handlers.repo.detach)
     .get('/teaching/constitution', ...handlers.teaching.constitution)
+    .get('/chat-sharing', ...handlers.chatSharing.read)
+    .put('/chat-sharing', ...handlers.chatSharing.update)
     .get('/execution-setup', ...handlers.execution.read)
     .post('/execution-setup/detect', ...handlers.execution.detect)
     .put('/execution-setup/consent', ...handlers.execution.consent)

@@ -5,10 +5,17 @@ import type { LearningStore } from '@moko/learning'
 const FILE_CHAT = 'file_chat'
 const MAX_TITLE = 80
 const MAX_GOAL = 300
+const MAX_KEYWORDS = 12
+const MAX_KEYWORD = 40
 
 interface FilingIntent {
   title: string
   goal: string
+  keywords: string[]
+}
+
+interface MatchCandidate extends Pick<Project, 'id' | 'title' | 'goal'> {
+  keywords?: readonly string[]
 }
 
 interface FilingState {
@@ -22,6 +29,7 @@ const STOPWORDS = new Set(
 )
 const MIN_SHARED = 2
 const MIN_SCORE = 0.5
+const STRONG_SHARED = 3
 
 function stem(word: string): string {
   for (const suffix of ['ing', 'ies', 'es', 'ed', 's']) {
@@ -39,18 +47,21 @@ function terms(value: string): Set<string> {
 
 function matchProject(
   intent: FilingIntent,
-  projects: readonly Pick<Project, 'id' | 'title' | 'goal'>[],
+  projects: readonly MatchCandidate[],
 ): string | undefined {
-  const query = terms(`${intent.title} ${intent.goal}`)
+  const query = terms(`${intent.title} ${intent.goal} ${intent.keywords.join(' ')}`)
   if (query.size === 0) return undefined
   let best: { id: string; score: number } | undefined
   for (const project of projects) {
-    const candidate = terms(`${project.title} ${project.goal}`)
+    const candidate = terms(
+      `${project.title} ${project.goal} ${(project.keywords ?? []).join(' ')}`,
+    )
     let shared = 0
     for (const term of query) if (candidate.has(term)) shared += 1
     const score = shared / Math.min(query.size, candidate.size)
-    if (shared < MIN_SHARED || score < MIN_SCORE) continue
-    if (best === undefined || score > best.score) best = { id: project.id, score }
+    if (shared < MIN_SHARED || (score < MIN_SCORE && shared < STRONG_SHARED)) continue
+    const rank = score + shared
+    if (best === undefined || rank > best.score) best = { id: project.id, score: rank }
   }
   return best?.id
 }
@@ -72,13 +83,28 @@ function text(params: unknown, key: string, max: number): string | undefined {
   return trimmed.length === 0 ? undefined : trimmed.slice(0, max)
 }
 
+function keywords(params: unknown): string[] {
+  if (params === null || typeof params !== 'object' || !('keywords' in params)) return []
+  const record: Record<string, unknown> = { ...params }
+  const value = record.keywords
+  const list = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : []
+  return [
+    ...new Set(
+      list
+        .filter((item): item is string => typeof item === 'string')
+        .map((item) => item.trim().toLowerCase().slice(0, MAX_KEYWORD))
+        .filter((item) => item !== ''),
+    ),
+  ].slice(0, MAX_KEYWORDS)
+}
+
 function filingGuidance(inProject: boolean): string {
   const where = inProject
     ? 'This chat is already in a Project; file it again only if the learner has clearly moved to a different goal.'
     : 'This chat is a Standalone chat, not in any Project.'
   return [
     '## Filing this chat',
-    `${where} Once the conversation shows a clear, lasting learning goal (not a one-off question), call ${FILE_CHAT} once with a short title and a one-sentence goal describing what the learner wants to be able to do. Moko files the chat in the learner's matching Project or creates a new one; you are not told which. The learner sees a notice with Undo, so still answer their message in text as usual and do not mention filing.`,
+    `${where} Once the conversation shows a clear, lasting learning goal (not a one-off question), call ${FILE_CHAT} once with a short title, a one-sentence goal describing what the learner wants to be able to do, and 5-10 keywords: the broader subject, synonyms and closely related concepts (e.g. "rust, ownership, borrowing, borrow checker, lifetimes"). Moko files the chat in the learner's matching Project or creates a new one; you are not told which. The learner sees a notice with Undo, so still answer their message in text as usual and do not mention filing.`,
   ].join('\n\n')
 }
 
@@ -87,13 +113,14 @@ function fileChatTool(state: FilingState): AgentTool {
     name: FILE_CHAT,
     label: 'File this chat in a Project',
     description:
-      "File this chat with the learner's Projects. Give a short title and a one-sentence goal describing only this chat's learning goal.",
+      "File this chat with the learner's Projects. Give a short title, a one-sentence goal and 5-10 keywords (subject, synonyms, related concepts) describing only this chat's learning goal.",
     parameters: {
       type: 'object',
       additionalProperties: true,
       properties: {
         title: { type: 'string' },
         goal: { type: 'string' },
+        keywords: { type: 'array', items: { type: 'string' } },
       },
     },
     execute: async (_id, params) => {
@@ -103,7 +130,7 @@ function fileChatTool(state: FilingState): AgentTool {
       if (title === undefined || goal === undefined) {
         return result('Give a title and a goal.', true)
       }
-      state.intent = { title, goal }
+      state.intent = { title, goal, keywords: keywords(params) }
       return result('Filed. Now answer the learner.')
     },
   }
@@ -127,8 +154,14 @@ function prepareChatFiling(
       const intent = state.intent
       if (intent === undefined) return undefined
       const previousProjectId = chat.projectId ?? null
-      const matchId = matchProject(intent, learning.listProjects())
+      const stored = learning.projectMatchTerms()
+      const candidates = learning.listProjects().map((project) => ({
+        ...project,
+        keywords: [...project.path, ...(stored.get(project.id) ?? [])],
+      }))
+      const matchId = matchProject(intent, candidates)
       if (matchId !== undefined) {
+        learning.addProjectMatchTerms(matchId, intent.keywords)
         if (matchId === previousProjectId) return undefined
         const moved = learning.moveChat(chat.id, matchId)
         const project = learning.readProject(matchId)
@@ -148,6 +181,7 @@ function prepareChatFiling(
         { title: intent.title, goal: intent.goal, path: [], nextStep: null },
         chat.id,
       )
+      learning.addProjectMatchTerms(project.id, intent.keywords)
       return {
         chatId: chat.id,
         projectId: project.id,

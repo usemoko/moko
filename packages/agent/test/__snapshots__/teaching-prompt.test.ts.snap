@@ -135,7 +135,7 @@ Turn mode: normal teaching. You may call ask_check_question when a single check 
 
 ## Filing this chat
 
-This chat is a Standalone chat, not in any Project. Once the conversation shows a clear, lasting learning goal (not a one-off question), call file_chat once with a short title and a one-sentence goal describing what the learner wants to be able to do. Moko files the chat in the learner's matching Project or creates a new one; you are not told which. The learner sees a notice with Undo, so still answer their message in text as usual and do not mention filing."
+This chat is a Standalone chat, not in any Project. Once the conversation shows a clear, lasting learning goal (not a one-off question), call file_chat once with a short title, a one-sentence goal describing what the learner wants to be able to do, and 5-10 keywords: the broader subject, synonyms and closely related concepts (e.g. "rust, ownership, borrowing, borrow checker, lifetimes"). Moko files the chat in the learner's matching Project or creates a new one; you are not told which. The learner sees a notice with Undo, so still answer their message in text as usual and do not mention filing."
 `;
 
 exports[`teaching prompt snapshots (#135) > assembles constitution, tool protocol, policy, data and directive per turn mode > problem 1`] = `
@@ -403,7 +403,7 @@ Turn mode: normal teaching. You may call ask_check_question when a single check 
 
 ## Filing this chat
 
-This chat is a Standalone chat, not in any Project. Once the conversation shows a clear, lasting learning goal (not a one-off question), call file_chat once with a short title and a one-sentence goal describing what the learner wants to be able to do. Moko files the chat in the learner's matching Project or creates a new one; you are not told which. The learner sees a notice with Undo, so still answer their message in text as usual and do not mention filing."
+This chat is a Standalone chat, not in any Project. Once the conversation shows a clear, lasting learning goal (not a one-off question), call file_chat once with a short title, a one-sentence goal describing what the learner wants to be able to do, and 5-10 keywords: the broader subject, synonyms and closely related concepts (e.g. "rust, ownership, borrowing, borrow checker, lifetimes"). Moko files the chat in the learner's matching Project or creates a new one; you are not told which. The learner sees a notice with Undo, so still answer their message in text as usual and do not mention filing."
 `;
 
 exports[`teaching prompt snapshots (#135) > places the scope state after the topic and before the turn directive with active tags > problem with active tags 1`] = `

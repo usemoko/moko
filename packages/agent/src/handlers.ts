@@ -3,6 +3,7 @@ import { HealthResponse } from '@moko/agent-contract'
 import { createPolicyGenerator } from './policy-generation.js'
 import { createAdaptationHandlers } from './routes/adaptation.js'
 import { createAuthHandlers } from './routes/auth.js'
+import { createChatSharingHandlers } from './routes/chat-sharing.js'
 import { createChatHandlers } from './routes/chat.js'
 import { createExecutionSetupHandlers } from './routes/execution-setup.js'
 import { createFocusHandlers } from './routes/focus.js'
@@ -37,6 +38,7 @@ function createHandlers(services: AgentServices) {
     adaptation: createAdaptationHandlers(learning),
     policy: createPolicyHandlers(learning),
     execution: createExecutionSetupHandlers(execution),
+    chatSharing: createChatSharingHandlers(learning),
     independence: createIndependenceHandlers(learning),
     repo: createProjectRepoHandlers(learning),
   }

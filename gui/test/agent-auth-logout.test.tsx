@@ -69,6 +69,7 @@ interface SidecarOptions {
 function installSidecar(options: SidecarOptions) {
   let accounts = [...options.accounts]
   let loggedOut = false
+  let shared: { provider: string; account: string }[] = []
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = pathOf(input)
@@ -99,6 +100,14 @@ function installSidecar(options: SidecarOptions) {
           { id: 'openrouter', name: 'OpenRouter', authTypes: ['api_key'] },
         ],
       })
+    }
+    if (path === '/chat-sharing' && method === 'GET') {
+      return jsonResponse({ accounts: shared })
+    }
+    if (path === '/chat-sharing' && method === 'PUT') {
+      const body = bodyOf(input, init) as { provider: string; account: string; enabled: boolean }
+      shared = body.enabled ? [{ provider: body.provider, account: body.account }] : []
+      return jsonResponse({ accounts: shared })
     }
     if (path === '/auth/models' && method === 'GET') {
       return jsonResponse({ providers: [] })
@@ -169,5 +178,25 @@ describe('Agent sign-out', () => {
     )
     expect(getAgentAuthState().status).toBe('logged-in')
     expect(getAgentAuthState().accounts).toEqual([ANTHROPIC_ACCOUNT])
+  })
+})
+
+describe('Chat sharing across accounts', () => {
+  it('is off by default and turns on per account', async () => {
+    const { fetchMock } = installSidecar({ accounts: [ANTHROPIC_ACCOUNT] })
+    await refreshAgentAuth()
+    render(<AccountList />)
+
+    const toggle = await screen.findByRole('switch', { name: 'Share chats across accounts' })
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(toggle)
+
+    await vi.waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'))
+    const put = fetchMock.mock.calls.find(([input, init]) => methodOf(input, init) === 'PUT')
+    expect(bodyOf(put![0], put![1])).toEqual({
+      provider: 'anthropic',
+      account: 'acct-1',
+      enabled: true,
+    })
   })
 })

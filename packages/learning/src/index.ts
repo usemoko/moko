@@ -31,6 +31,8 @@ import {
   loadCorrections,
   migrateFeedbackCorrections,
 } from './attempt-projection.js'
+import { createChatSharingStore, migrateChatSharing } from './chat-sharing.js'
+import type { ChatSharingStore } from './chat-sharing.js'
 import { createExecutionSetupStore, migrateExecutionSetup } from './execution-setup.js'
 import type { ExecutionSetupStore } from './execution-setup.js'
 import { createFocusStore, migrateFocus, migrateProjectFocus } from './focus.js'
@@ -94,7 +96,7 @@ import type { TeachingPolicyStore } from './teaching-policy.js'
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
 
-const LEARNING_SCHEMA_VERSION = 25
+const LEARNING_SCHEMA_VERSION = 26
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -378,6 +380,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   (db) => {
     db.exec('ALTER TABLE practice_problems ADD COLUMN solution_shown_at INTEGER')
   },
+  migrateChatSharing,
 ]
 
 function migrateSchema(db: DatabaseSync): void {
@@ -631,6 +634,7 @@ interface LearningStore {
   readonly sources: ProjectSources
   readonly focus: FocusStore
   readonly grounding: GroundingStore
+  readonly chatSharing: ChatSharingStore
   readonly reuse: ReuseStore
   readonly profile: LearnerProfileStore
   readonly execution: ExecutionSetupStore
@@ -660,6 +664,8 @@ interface LearningStore {
   createProject(plan: ProjectPlan, includeChatId?: string): Project
   updateProject(id: string, plan: ProjectPlan): Project | undefined
   deleteProject(id: string): boolean
+  projectMatchTerms(): Map<string, string[]>
+  addProjectMatchTerms(projectId: string, terms: readonly string[]): void
   readPractice(chatId: string): PracticeProblem | null
   practiceSolution(chatId: string, problemId: string): string | undefined
   readPracticeById(chatId: string, problemId: string): PracticeProblem | null
@@ -679,6 +685,7 @@ class SqliteLearningStore implements LearningStore {
   readonly sources: ProjectSources
   readonly focus: FocusStore
   readonly grounding: GroundingStore
+  readonly chatSharing: ChatSharingStore
   readonly reuse: ReuseStore
   readonly profile: LearnerProfileStore
   readonly execution: ExecutionSetupStore
@@ -695,6 +702,7 @@ class SqliteLearningStore implements LearningStore {
     this.sources = createProjectSources(db)
     this.focus = createFocusStore(db)
     this.grounding = createGroundingStore(db)
+    this.chatSharing = createChatSharingStore(db)
     this.reuse = createReuseStore(db)
     this.profile = createLearnerProfileStore(db)
     this.execution = createExecutionSetupStore(db)
@@ -951,6 +959,27 @@ class SqliteLearningStore implements LearningStore {
       )
       .all() as unknown as ProjectRow[]
     return rows.map((row) => toProject(row, this.#goalHistory(row.id)))
+  }
+
+  projectMatchTerms(): Map<string, string[]> {
+    const rows = this.#db
+      .prepare("SELECT id, match_terms FROM projects WHERE match_terms != ''")
+      .all() as unknown as { id: string; match_terms: string }[]
+    return new Map(rows.map((row) => [row.id, row.match_terms.split('\n')]))
+  }
+
+  addProjectMatchTerms(projectId: string, terms: readonly string[]): void {
+    const row = this.#db.prepare('SELECT match_terms FROM projects WHERE id = ?').get(projectId) as
+      | { match_terms: string }
+      | undefined
+    if (row === undefined) return
+    const existing = row.match_terms === '' ? [] : row.match_terms.split('\n')
+    const merged = [...new Set([...existing, ...terms.map((term) => term.trim().toLowerCase())])]
+      .filter((term) => term !== '')
+      .slice(-60)
+    this.#db
+      .prepare('UPDATE projects SET match_terms = ? WHERE id = ?')
+      .run(merged.join('\n'), projectId)
   }
 
   readProject(id: string): Project | undefined {
@@ -1606,3 +1635,4 @@ export type {
   TeachingPolicyStore,
   TurnPolicy,
 } from './teaching-policy.js'
+export type { ChatSharingAccount, ChatSharingStore } from './chat-sharing.js'

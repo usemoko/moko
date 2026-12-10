@@ -27,6 +27,7 @@ describe('project chat context', () => {
     const context = prepareProjectChatContext(store, current, {
       omitGrounded: false,
       newChat: true,
+      ...REPLY,
     })
     expect(context?.guidance).toContain(sibling.id)
     expect(context?.guidance).not.toContain(outside.id)
@@ -44,10 +45,38 @@ describe('project chat context', () => {
     store.createChat(project.id)
     const chat = store.createChat(project.id)
     expect(
-      prepareProjectChatContext(store, chat, { omitGrounded: false, newChat: true }),
+      prepareProjectChatContext(store, chat, { omitGrounded: false, newChat: true, ...REPLY }),
     ).toBeUndefined()
     expect(
-      prepareProjectChatContext(store, store.createChat(), { omitGrounded: false, newChat: true }),
+      prepareProjectChatContext(store, store.createChat(), {
+        omitGrounded: false,
+        newChat: true,
+        ...REPLY,
+      }),
     ).toBeUndefined()
+  })
+
+  it('hides chats held with another account until sharing is allowed for this one', async () => {
+    const store = createLearningStore(':memory:')
+    const project = store.createProject(PLAN)
+    const elsewhere = store.createChat(project.id)
+    store.commitTurn(elsewhere.id, 'What is a lifetime?', {
+      provider: 'openai',
+      account: 'b',
+      model: 'm',
+      text: 'A scope.',
+    })
+    const current = store.createChat(project.id)
+    const options = { omitGrounded: false, newChat: false, ...REPLY }
+
+    const hidden = prepareProjectChatContext(store, current, options)
+    expect(hidden?.tools).toEqual([])
+    expect(hidden?.guidance).not.toContain(elsewhere.id)
+    expect(hidden?.guidance).toContain('1 more chat is in this Project')
+
+    store.chatSharing.set(REPLY.provider, REPLY.account, true)
+    const shared = prepareProjectChatContext(store, current, options)
+    expect(shared?.guidance).toContain(elsewhere.id)
+    expect(shared?.guidance).not.toContain('more chat')
   })
 })

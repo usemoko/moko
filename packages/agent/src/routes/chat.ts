@@ -567,6 +567,8 @@ async function resolveTurn(
       ? prepareProjectChatContext(learning, detail.chat, {
           omitGrounded,
           newChat: detail.messages.length === 0,
+          provider: preparation.selection.provider,
+          account: preparation.selection.account,
         })
       : undefined
   const guidedPrompt = [

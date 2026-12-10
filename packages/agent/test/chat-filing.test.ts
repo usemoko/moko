@@ -17,17 +17,53 @@ async function file(filing: ReturnType<typeof prepareChatFiling>, title: string,
 describe('matchProject', () => {
   it('matches on shared title and goal terms', () => {
     expect(
-      matchProject({ title: 'Rust lifetimes', goal: 'Learn how borrowing works' }, [SQL, RUST]),
+      matchProject({ title: 'Rust lifetimes', goal: 'Learn how borrowing works', keywords: [] }, [
+        SQL,
+        RUST,
+      ]),
     ).toBe('rust')
   })
 
   it('returns nothing for a single shared word or unrelated goals', () => {
-    expect(matchProject({ title: 'Rust macros', goal: 'Write macro_rules' }, [RUST, SQL])).toBe(
-      undefined,
-    )
-    expect(matchProject({ title: 'Orchids', goal: 'Grow orchids indoors' }, [RUST, SQL])).toBe(
-      undefined,
-    )
+    expect(
+      matchProject({ title: 'Rust macros', goal: 'Write macro_rules', keywords: [] }, [RUST, SQL]),
+    ).toBe(undefined)
+    expect(
+      matchProject({ title: 'Orchids', goal: 'Grow orchids indoors', keywords: [] }, [RUST, SQL]),
+    ).toBe(undefined)
+  })
+})
+
+describe('match keywords', () => {
+  it('matches a synonym through keywords the earlier filing stored', async () => {
+    const store = createLearningStore(':memory:')
+    const first = store.createChat()
+    const filing = prepareChatFiling(store, first)
+    await filing.tool.execute('call', {
+      title: 'Rust ownership',
+      goal: 'Know who owns each value',
+      keywords: ['rust', 'ownership', 'borrow checker', 'lifetimes', 'memory safety'],
+    })
+    const created = filing.apply()
+    expect(created).toMatchObject({ createdProject: true })
+
+    const second = store.createChat()
+    const again = prepareChatFiling(store, second)
+    await again.tool.execute('call', {
+      title: 'Fighting the borrow checker',
+      goal: 'Stop getting move errors',
+      keywords: ['borrow checker', 'lifetimes', 'move semantics'],
+    })
+    expect(again.apply()).toMatchObject({ projectId: created?.projectId, createdProject: false })
+  })
+
+  it('matches a hand-made Project on its path steps', () => {
+    expect(
+      matchProject(
+        { title: 'Window functions', goal: 'Rank rows', keywords: ['window', 'partition'] },
+        [{ ...SQL, keywords: ['window functions over partitions'] }],
+      ),
+    ).toBe('sql')
   })
 })
 
