@@ -42,6 +42,7 @@ import type { PolicyGenerator } from '../policy-generation.js'
 import type { PracticeRunner } from '../runner/practice-tests.js'
 import type { ActiveModelSelection, AgentSession } from '../session.js'
 import { prepareChatFiling } from './chat/filing-tool.js'
+import { prepareProjectChatContext } from './chat/project-chat-tools.js'
 import { hasAttachedRepo, prepareRepoMode } from './chat/repo-mode.js'
 import type { RepoMode } from './chat/repo-mode.js'
 import { streamChat, writeError } from './chat/turn.js'
@@ -561,8 +562,22 @@ async function resolveTurn(
       : undefined
 
   const filing = modeResult.mode === 'normal' ? prepareChatFiling(learning, detail.chat) : undefined
-  const guidedPrompt =
-    filing !== undefined ? `${formattedPrompt}\n\n${filing.guidance}` : formattedPrompt
+  const projectContext =
+    modeResult.mode === 'normal'
+      ? prepareProjectChatContext(learning, detail.chat, {
+          omitGrounded,
+          newChat: detail.messages.length === 0,
+        })
+      : undefined
+  const guidedPrompt = [
+    formattedPrompt,
+    ...(projectContext !== undefined ? [projectContext.guidance] : []),
+    ...(filing !== undefined ? [filing.guidance] : []),
+  ].join('\n\n')
+  const contextTools = [
+    ...(projectContext?.tools ?? []),
+    ...(filing !== undefined ? [filing.tool] : []),
+  ]
 
   const history: ChatMessage[] = [
     ...projectProviderHistory(detail.messages, omitGrounded),
@@ -578,7 +593,8 @@ async function resolveTurn(
     credential: preparation.credential,
     mode: modeResult.mode,
     systemPrompt: repoMode !== undefined ? `${guidedPrompt}\n\n${repoMode.guidance}` : guidedPrompt,
-    ...(filing !== undefined ? { contextTools: [filing.tool], filed: filing.apply } : {}),
+    ...(contextTools.length > 0 ? { contextTools } : {}),
+    ...(filing !== undefined ? { filed: filing.apply } : {}),
     ...(formatPlan !== undefined ? { formatPlan } : {}),
     ...(repoMode !== undefined ? { repoTools: repoMode.tools } : {}),
     ...(reasoning !== undefined ? { reasoning } : {}),
