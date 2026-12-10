@@ -95,4 +95,4 @@ function ChatSharingPrompt({ onAllow, onDismiss }: { onAllow: () => void; onDism
   )
 }
 
-export { ChatSharingPrompt, ChatSharingSwitch, keyOf, useChatSharing, useNewAccounts }
+export { ChatSharingPrompt, ChatSharingSwitch, keyOf, SHARING_COPY, useChatSharing, useNewAccounts }

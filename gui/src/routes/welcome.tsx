@@ -1,8 +1,20 @@
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@moko/ui/components/alert-dialog'
 import { createRoute, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
 
+import { SHARING_COPY } from '../components/chat-sharing-toggle'
 import { ProviderList } from '../components/provider-list'
 import { useAgentAuthSnapshot } from '../components/use-agent-auth/snapshot'
+import { setChatSharing } from '../lib/chat-sharing'
 import { Route as rootRoute } from './__root'
 
 function WelcomeScreen() {
@@ -16,11 +28,19 @@ function WelcomeScreen() {
     heading.current?.focus()
   }, [])
 
+  const account = loggedIn ? auth.accounts[0] : undefined
+  const finish = async (share: boolean) => {
+    if (share && account !== undefined) {
+      await setChatSharing(account.provider, account.key, true).catch(() => undefined)
+    }
+    void navigate({ to: '/', replace: true })
+  }
+
   useEffect(() => {
-    if (loggedIn) {
+    if (loggedIn && account === undefined) {
       void navigate({ to: '/', replace: true })
     }
-  }, [loggedIn, navigate])
+  }, [loggedIn, account, navigate])
 
   return (
     <main className="grid min-h-svh grid-cols-[minmax(0,1fr)] place-items-center px-4 py-6">
@@ -34,6 +54,21 @@ function WelcomeScreen() {
         </p>
         <ProviderList />
       </div>
+      <AlertDialog open={account !== undefined}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Share chats across accounts?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {SHARING_COPY} Text already sent can&apos;t be recalled. You can change this anytime
+              in Settings → Accounts.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => void finish(false)}>Not now</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void finish(true)}>Allow</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </main>
   )
 }
