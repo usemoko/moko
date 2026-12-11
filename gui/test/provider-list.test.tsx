@@ -169,7 +169,7 @@ describe('AccountList', () => {
     groundingEligible: false,
   }
 
-  it('shows Selected badge and removes an account', async () => {
+  it('highlights the selected account and removes it', async () => {
     seed({
       status: 'logged-in',
       accounts: [account],
@@ -178,7 +178,8 @@ describe('AccountList', () => {
     render(<AccountList />)
     expect(screen.getByRole('img', { name: 'Selected' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /Claude/u }))
-    expect(await screen.findByText('Selected')).toBeTruthy()
+    const remove = await screen.findByRole('button', { name: 'Remove me@example.com' })
+    expect(remove.closest('li')?.getAttribute('aria-current')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: 'Remove me@example.com' }))
     expect(removeAgentAccount).toHaveBeenCalledWith('anthropic', 'a1')
   })

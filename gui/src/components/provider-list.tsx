@@ -1,5 +1,4 @@
 import { Alert, AlertDescription, AlertTitle } from '@moko/ui/components/alert'
-import { Badge } from '@moko/ui/components/badge'
 import { Button } from '@moko/ui/components/button'
 import { Card } from '@moko/ui/components/card'
 import {
@@ -12,7 +11,7 @@ import {
   DialogTrigger,
 } from '@moko/ui/components/dialog'
 import { Input } from '@moko/ui/components/input'
-import { Eye, EyeOff, Plus, Search } from 'lucide-react'
+import { Eye, EyeOff, Plus, Search, Trash2 } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { Ref } from 'react'
 
@@ -148,8 +147,11 @@ function ConnectedAccount({
 }: { account: ProviderAccount; selected: boolean } & Reveal) {
   const title = accountLabel(account)
   return (
-    <li className="flex items-center gap-2 px-3 py-3">
-      <div className="flex min-w-0 flex-1 flex-col">
+    <li
+      aria-current={selected || undefined}
+      className="flex items-start justify-between gap-2 px-3 py-3 aria-[current=true]:bg-success/10"
+    >
+      <div className="flex min-w-0 flex-col">
         <span className="flex min-w-0 items-center gap-1 text-ui">
           <span className="truncate">
             {account.type === 'oauth' ? accountLabel(account, { masked: !reveal }) : 'API key'}
@@ -162,16 +164,15 @@ function ConnectedAccount({
           <span className="text-meta text-muted-foreground">Subscription</span>
         ) : undefined}
       </div>
-      {selected ? <Badge variant="secondary">Selected</Badge> : undefined}
       <Button
         type="button"
-        size="sm"
+        size="icon-sm"
         variant="secondary"
         className="text-destructive"
         aria-label={`Remove ${title}`}
         onClick={() => void removeAgentAccount(account.provider, account.key)}
       >
-        Remove
+        <Trash2 aria-hidden="true" />
       </Button>
     </li>
   )
@@ -238,7 +239,7 @@ function TileStatus({
         <span
           role="img"
           aria-label="Selected"
-          className="size-1.5 shrink-0 rounded-full bg-primary"
+          className="size-1.5 shrink-0 rounded-full bg-success"
         />
       ) : undefined}
       <span className="truncate">{summary}</span>

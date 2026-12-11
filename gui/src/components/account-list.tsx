@@ -21,7 +21,7 @@ import {
   useChatSharing,
   useNewAccounts,
 } from './chat-sharing-toggle'
-import { ProviderList, RevealButton } from './provider-list'
+import { ProviderList } from './provider-list'
 import { SettingsSection } from './settings/settings-section'
 import { useAgentAuthSnapshot } from './use-agent-auth/snapshot'
 
@@ -67,9 +67,7 @@ export function AccountList() {
   const sharing = useChatSharing()
   const fresh = useNewAccounts(auth.accounts)
   const [dismissed, setDismissed] = useState(false)
-  const [reveal, setReveal] = useState(false)
   const [signOutError, setSignOutError] = useState<string>()
-  const hasEmail = auth.accounts.some((account) => account.email !== undefined)
   const prompting =
     !dismissed && sharing.enabled === false && fresh.size > 0 && auth.accounts.length > 1
   return (
@@ -78,12 +76,9 @@ export function AccountList() {
         title="Accounts"
         description="Moko sends your turns to the selected account. Pick a provider to connect or manage it."
         action={
-          <div className="flex shrink-0 items-center gap-1">
-            {hasEmail ? <RevealButton reveal={reveal} onRevealChange={setReveal} /> : undefined}
-            {auth.accounts.length + auth.reLogin.length > 0 ? (
-              <SignOutAll onError={setSignOutError} />
-            ) : undefined}
-          </div>
+          auth.accounts.length + auth.reLogin.length > 0 ? (
+            <SignOutAll onError={setSignOutError} />
+          ) : undefined
         }
       >
         {signOutError ? (
@@ -91,7 +86,7 @@ export function AccountList() {
             <AlertDescription>{signOutError}</AlertDescription>
           </Alert>
         ) : undefined}
-        <ProviderList reveal={reveal} onRevealChange={setReveal} />
+        <ProviderList />
       </SettingsSection>
       <SettingsSection title="Chats across accounts">
         {prompting ? (
