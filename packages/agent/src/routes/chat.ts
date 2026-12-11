@@ -27,9 +27,11 @@ import type { StoredSourcePassage } from '@moko/learning/grounding'
 import { formatGuidance } from '@moko/learning/practice-format'
 import type { FormatPlan } from '@moko/learning/practice-format'
 import {
+  acceptsOffer,
   buildTeachingPrompt,
   hasUnfinishedPractice,
   isCheckSkipText,
+  offersPracticeProblem,
   requestsPracticeProblem,
 } from '@moko/learning/teaching'
 import type { TeachingTurnMode } from '@moko/learning/teaching'
@@ -41,6 +43,7 @@ import { reusedAttemptConfirmation } from '../grounding/reuse.js'
 import type { PolicyGenerator } from '../policy-generation.js'
 import type { PracticeRunner } from '../runner/practice-tests.js'
 import type { ActiveModelSelection, AgentSession } from '../session.js'
+import { attachmentGuidance, resolveAttachments, saveAttachmentTool } from './chat/attachments.js'
 import { prepareChatFiling } from './chat/filing-tool.js'
 import { prepareProjectChatContext } from './chat/project-chat-tools.js'
 import { hasAttachedRepo, prepareRepoMode } from './chat/repo-mode.js'
@@ -84,6 +87,7 @@ function resolveMode(
   learning: LearningStore,
   body: ChatRequestBody,
   chat: { id: string; projectId?: string },
+  history: readonly ChatMessage[],
 ):
   | {
       mode: TeachingTurnMode
@@ -170,7 +174,10 @@ function resolveMode(
     }
   }
 
-  if (!hasUnfinishedPractice(latest) && requestsPracticeProblem(text)) {
+  const lastReply = history.findLast((message) => message.role === 'assistant')
+  const acceptedOffer =
+    lastReply !== undefined && offersPracticeProblem(lastReply.text) && acceptsOffer(text)
+  if (!hasUnfinishedPractice(latest) && (requestsPracticeProblem(text) || acceptedOffer)) {
     return {
       mode: 'problem',
       userText: text,
@@ -294,12 +301,24 @@ async function omitGroundedHistory(input: {
   return !learning.grounding.isConfirmed(projectId, selection.provider, selection.account)
 }
 
+function isEmptyReply(message: ChatMessage | undefined): boolean {
+  return message?.role === 'assistant' && message.text.trim() === ''
+}
+
+function withoutEmptyExchanges(messages: readonly ChatMessage[]): ChatMessage[] {
+  return messages.filter(
+    (message, index) =>
+      !isEmptyReply(message) && !(message.role === 'user' && isEmptyReply(messages[index + 1])),
+  )
+}
+
 function projectProviderHistory(
   messages: readonly ChatMessage[],
   omitGrounded: boolean,
 ): readonly ChatMessage[] {
-  if (!omitGrounded) return messages
-  return messages.filter(
+  const answered = withoutEmptyExchanges(messages)
+  if (!omitGrounded) return answered
+  return answered.filter(
     (message) => message.role !== 'assistant' || message.grounding?.kind !== 'grounded',
   )
 }
@@ -334,6 +353,12 @@ async function resolveTurn(
     return c.json({ error: `unknown chat: ${chatId}` }, 404)
   }
 
+  const uploads = 'text' in body ? (body.attachments ?? []) : []
+  const attachments = uploads.length > 0 ? await resolveAttachments(uploads) : []
+  if (!Array.isArray(attachments)) {
+    return c.json({ error: attachments.error }, attachments.status)
+  }
+
   const preparation = await session.prepareTurn()
   if (preparation.status === 'no-account') {
     return c.json({ error: 'sign in before chatting' }, 401)
@@ -361,7 +386,7 @@ async function resolveTurn(
     return c.json({ error: `unknown chat: ${chatId}` }, 404)
   }
 
-  const modeResult = resolveMode(c, learning, body, detail.chat)
+  const modeResult = resolveMode(c, learning, body, detail.chat, detail.messages)
   if (modeResult instanceof Response) {
     return modeResult
   }
@@ -575,15 +600,26 @@ async function resolveTurn(
     formattedPrompt,
     ...(projectContext !== undefined ? [projectContext.guidance] : []),
     ...(filing !== undefined ? [filing.guidance] : []),
+    ...(attachments.length > 0 && detail.chat.projectId !== undefined
+      ? [attachmentGuidance(attachments)]
+      : []),
   ].join('\n\n')
   const contextTools = [
     ...(projectContext?.tools ?? []),
     ...(filing !== undefined ? [filing.tool] : []),
+    ...(attachments.length > 0 && detail.chat.projectId !== undefined
+      ? [saveAttachmentTool(learning, detail.chat.projectId, attachments)]
+      : []),
   ]
 
   const history: ChatMessage[] = [
     ...projectProviderHistory(detail.messages, omitGrounded),
-    { role: 'user', text: modeResult.userText, createdAt: Date.now() },
+    {
+      role: 'user',
+      text: modeResult.userText,
+      createdAt: Date.now(),
+      ...(attachments.length > 0 ? { attachments } : {}),
+    },
   ]
 
   const prelude = modeResult.effectsPrelude
@@ -617,6 +653,7 @@ async function resolveTurn(
           reuseAttemptIds: [...new Set(reuseDependencies.map(({ attemptId }) => attemptId))],
           ...(includeDiscussion && reference !== undefined ? { discussion: reference } : {}),
           trace,
+          ...(attachments.length > 0 ? { attachments } : {}),
         })
       ) {
         return learning.hasChat(chatId)

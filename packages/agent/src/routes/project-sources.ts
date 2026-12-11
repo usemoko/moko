@@ -447,4 +447,4 @@ function createProjectSourceHandlers(learning: LearningStore) {
   }
 }
 
-export { createProjectSourceHandlers }
+export { createProjectSourceHandlers, decodePdfBase64, extractPdfPassages, PdfLimitError }

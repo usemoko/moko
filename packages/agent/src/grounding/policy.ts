@@ -8,14 +8,16 @@ interface GroundingRoute {
   trainingNote: string
 }
 
+const CHATGPT: GroundingRoute = {
+  eligible: true,
+  recipient: (account) => (account.email === undefined ? 'ChatGPT' : `ChatGPT (${account.email})`),
+  trainingNote:
+    'Only relevant source excerpts are sent. This uses your ChatGPT plan allowance. Training and data controls follow your ChatGPT account settings.',
+}
+
 const GROUNDING_ROUTES: Record<string, GroundingRoute> = {
-  'openai\0oauth': {
-    eligible: true,
-    recipient: (account) =>
-      account.email === undefined ? 'ChatGPT' : `ChatGPT (${account.email})`,
-    trainingNote:
-      'Only relevant source excerpts are sent. This uses your ChatGPT plan allowance. Training and data controls follow your ChatGPT account settings.',
-  },
+  'openai\0oauth': CHATGPT,
+  'openai-codex\0oauth': CHATGPT,
   'kimi-coding\0api_key': {
     eligible: true,
     recipient: () => 'Kimi For Coding',

@@ -126,6 +126,23 @@ function requestsPracticeProblem(text: string): boolean {
   return patterns.some((re) => re.test(t))
 }
 
+function offersPracticeProblem(text: string): boolean {
+  const tail = text.trim().slice(-280).toLowerCase()
+  return tail.includes('?') && /\b(?:problem|exercise|challenge)s?\b/u.test(tail)
+}
+
+function acceptsOffer(text: string): boolean {
+  const t = text
+    .trim()
+    .toLowerCase()
+    .replace(/[.!]+$/u, '')
+    .replace(/\u2019/gu, "'")
+  if (t.length === 0 || t.length > 60) return false
+  return /^(?:yes|yeah|yep|yup|sure|ok|okay|ready|i'?m ready|go ahead|sounds good|hit me|let'?s (?:go|do it|try it|try one|do one|start)|bring it on|give it to me|why not)\b/u.test(
+    t,
+  )
+}
+
 function hasUnfinishedPractice(problem: PracticeProblem | null | undefined): boolean {
   return (
     problem !== null &&
@@ -574,6 +591,8 @@ export {
   buildTeachingPrompt,
   hasUnfinishedPractice,
   isCheckSkipText,
+  acceptsOffer,
+  offersPracticeProblem,
   requestsPracticeProblem,
   safePracticeExcerpt,
 }

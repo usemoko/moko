@@ -115,10 +115,33 @@ const TeachingConstitutionSummary = type({
 })
 type TeachingConstitutionSummary = typeof TeachingConstitutionSummary.infer
 
+const MessageAttachment = type({
+  '+': 'reject',
+  name: 'string > 0',
+  kind: "'text' | 'pdf'",
+  text: 'string',
+  'sourceId?': 'string > 0',
+})
+type MessageAttachment = typeof MessageAttachment.infer
+
+const ChatAttachmentUpload = type({
+  '+': 'reject',
+  name: 'string > 0',
+  kind: "'text'",
+  text: 'string',
+}).or({
+  '+': 'reject',
+  name: 'string > 0',
+  kind: "'pdf'",
+  dataBase64: 'string > 0',
+})
+type ChatAttachmentUpload = typeof ChatAttachmentUpload.infer
+
 const ChatMessage = type({
   role: "'user'",
   text: 'string',
   createdAt: EpochMs,
+  'attachments?': MessageAttachment.array(),
 }).or({
   role: "'assistant'",
   text: 'string',
@@ -156,12 +179,19 @@ type ReasoningLevel = typeof ReasoningLevel.infer
 const ChatRequest = type({
   '+': 'reject',
   chatId: ChatId,
-  text: NonBlankString,
+  text: 'string',
+  'attachments?': ChatAttachmentUpload.array(),
   'grounding?': "'general-help'",
   'discussion?': ChatDiscussionReference,
   'sourceIds?': ChatId.array(),
   'reasoning?': ReasoningLevel,
 })
+  .narrow(
+    (value, ctx) =>
+      value.text.trim() !== '' ||
+      (value.attachments?.length ?? 0) > 0 ||
+      ctx.reject({ expected: 'a message or an attachment', actual: 'neither', path: ['text'] }),
+  )
   .or({
     '+': 'reject',
     chatId: ChatId,
@@ -648,7 +678,9 @@ export {
   ChatSharingSettings,
   ChatSharingUpdate,
   ChatFiledPayload,
+  ChatAttachmentUpload,
   ChatMessage,
+  MessageAttachment,
   ChatNotedPayload,
   ChatPracticePayload,
   ChatRequest,
