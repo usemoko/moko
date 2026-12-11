@@ -89,14 +89,14 @@ describe('ProviderList', () => {
       },
     })
     render(<ProviderList />)
-    const login = within(screen.getByRole('region', { name: 'Sign in to Claude' }))
+    const login = within(screen.getByRole('region', { name: 'Signing in to Claude' }))
     expect(login.getByText('ABCD-1234')).toBeTruthy()
     expect(login.getByRole('link', { name: 'Open verification page' })).toBeTruthy()
     fireEvent.click(login.getByRole('button', { name: 'Cancel' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Search providers' }), {
       target: { value: 'OpenRouter' },
     })
-    expect(screen.getByRole('region', { name: 'Sign in to Claude' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Signing in to Claude' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /OpenRouter/u }))
     const otherAction = await screen.findByRole<HTMLButtonElement>('button', {
       name: 'Use an API key',

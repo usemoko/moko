@@ -435,9 +435,8 @@ export function ProviderList({ reveal: controlled, onRevealChange }: Partial<Rev
         <ProviderLogin
           key={auth.login.provider}
           login={auth.login}
-          provider={
-            tiles.find(({ id }) => id === auth.login?.provider)?.label ?? auth.login.provider
-          }
+          provider={auth.login.provider}
+          label={tiles.find(({ id }) => id === auth.login?.provider)?.label ?? auth.login.provider}
         />
       ) : null}
       {tiles.length > SEARCH_THRESHOLD ? (

@@ -8,6 +8,8 @@ import { refreshAgentAuth } from './refresh'
 import type { AgentAuthState } from './state'
 import { getAgentAuthState, setAgentAuthState } from './state'
 
+const BROWSER_METHOD = 'browser'
+
 let loginAbort: AbortController | undefined
 
 function abortPendingLogin(): void {
@@ -55,6 +57,12 @@ async function handleLoginEvent(event: SseEvent, id: number): Promise<boolean> {
       await openUrl(decoded.data.verificationUri).catch(() => undefined)
       break
     case 'select':
+      if (decoded.data.options.some((option) => option.id === BROWSER_METHOD)) {
+        await ensureOk(agentClient.auth.login.select.$post({ json: { option: BROWSER_METHOD } }))
+      } else {
+        updateLogin({ prompt: { ...decoded, id } })
+      }
+      break
     case 'paste':
       updateLogin({ prompt: { ...decoded, id } })
       break
