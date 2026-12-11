@@ -1,9 +1,9 @@
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 import type { ChatAttachmentUpload, ChatMessage, MessageAttachment } from '@moko/agent-contract'
 import type { CodeAttachment, LearningStore } from '@moko/learning'
-import { structuredPatch } from 'diff'
 
 import { decodePdfBase64, extractPdfPassages, PdfLimitError } from '../project-sources.js'
+import { codeHunks, codeLines } from './code-diff.js'
 
 const SAVE_ATTACHMENT = 'save_attachment_as_source'
 
@@ -46,14 +46,13 @@ async function resolveAttachments(
 }
 
 function numberedLines(text: string): string {
-  const lines = text.replace(/\n$/, '').split('\n')
+  const lines = codeLines(text)
   const width = String(lines.length).length
   return lines.map((line, index) => `${String(index + 1).padStart(width)} | ${line}`).join('\n')
 }
 
 function codeDiff(previous: CodeAttachment, current: CodeAttachment): string {
-  const patch = structuredPatch('', '', previous.text, current.text, '', '', { context: 2 })
-  const hunks = patch.hunks.map((hunk) =>
+  const hunks = codeHunks(previous.text, current.text, 2).map((hunk) =>
     [
       `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`,
       ...hunk.lines,

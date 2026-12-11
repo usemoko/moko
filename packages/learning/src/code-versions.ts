@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 
 import type { CodeLanguage, CodeNote, CodeVersion, MessageAttachment } from '@moko/agent-contract'
+import { CODE_LANGUAGES, CODE_NOTE_KINDS } from '@moko/agent-contract/code-notes'
 
 type CodeAttachment = Extract<MessageAttachment, { kind: 'code' }>
 type CodeNoteDraft = Omit<CodeNote, 'id'>
@@ -12,6 +13,7 @@ interface CodeVersions {
   read: (chatId: string, codeVersionId: string) => CodeVersion | undefined
   record: (chatId: string, messageId: number, attachment: CodeAttachment) => void
   addNotes: (codeVersionId: string, notes: readonly CodeNoteDraft[]) => CodeNote[]
+  dismissNotes: (chatId: string, noteIds: readonly string[]) => void
 }
 
 interface VersionRow {
@@ -33,6 +35,11 @@ interface NoteRow {
   nudge: string
   why: string | null
   ref: string | null
+  dismissed_at: number | null
+}
+
+function sqlList(values: readonly string[]): string {
+  return values.map((value) => `'${value}'`).join(', ')
 }
 
 function migrateCodeVersions(db: DatabaseSync): void {
@@ -43,7 +50,7 @@ function migrateCodeVersions(db: DatabaseSync): void {
       message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
       version INTEGER NOT NULL,
       name TEXT NOT NULL,
-      language TEXT NOT NULL CHECK (language IN ('python', 'javascript', 'pseudocode')),
+      language TEXT NOT NULL CHECK (language IN (${sqlList(CODE_LANGUAGES)})),
       text TEXT NOT NULL,
       created_at INTEGER NOT NULL,
       UNIQUE (chat_id, version)
@@ -52,7 +59,7 @@ function migrateCodeVersions(db: DatabaseSync): void {
       id TEXT PRIMARY KEY NOT NULL,
       code_version_id TEXT NOT NULL REFERENCES code_versions(id) ON DELETE CASCADE,
       ordinal INTEGER NOT NULL,
-      kind TEXT NOT NULL CHECK (kind IN ('mistake', 'improve', 'question', 'good')),
+      kind TEXT NOT NULL CHECK (kind IN (${sqlList(CODE_NOTE_KINDS)})),
       from_line INTEGER NOT NULL,
       to_line INTEGER NOT NULL,
       anchor_text TEXT NOT NULL,
@@ -65,6 +72,10 @@ function migrateCodeVersions(db: DatabaseSync): void {
   `)
 }
 
+function migrateCodeNoteDismissals(db: DatabaseSync): void {
+  db.exec('ALTER TABLE code_notes ADD COLUMN dismissed_at INTEGER')
+}
+
 function toNote(row: NoteRow): CodeNote {
   return {
     id: row.id,
@@ -75,6 +86,7 @@ function toNote(row: NoteRow): CodeNote {
     nudge: row.nudge,
     ...(row.why !== null ? { why: row.why } : {}),
     ...(row.ref !== null ? { ref: JSON.parse(row.ref) as NonNullable<CodeNote['ref']> } : {}),
+    ...(row.dismissed_at !== null ? { dismissed: true as const } : {}),
   }
 }
 
@@ -83,7 +95,7 @@ function createCodeVersions(db: DatabaseSync): CodeVersions {
     if (row === undefined) return undefined
     const notes = db
       .prepare(
-        `SELECT id, kind, from_line, to_line, anchor_text, nudge, why, ref FROM code_notes
+        `SELECT id, kind, from_line, to_line, anchor_text, nudge, why, ref, dismissed_at FROM code_notes
          WHERE code_version_id = ? ORDER BY ordinal`,
       )
       .all(row.id) as unknown as NoteRow[]
@@ -162,8 +174,17 @@ function createCodeVersions(db: DatabaseSync): CodeVersions {
         return note
       })
     },
+    dismissNotes: (chatId, noteIds) => {
+      const dismiss = db.prepare(
+        `UPDATE code_notes SET dismissed_at = ?
+         WHERE id = ? AND dismissed_at IS NULL
+           AND code_version_id IN (SELECT id FROM code_versions WHERE chat_id = ?)`,
+      )
+      const now = Date.now()
+      for (const id of noteIds) dismiss.run(now, id, chatId)
+    },
   }
 }
 
-export { createCodeVersions, migrateCodeVersions }
+export { createCodeVersions, migrateCodeNoteDismissals, migrateCodeVersions }
 export type { CodeAttachment, CodeNoteDraft, CodeVersions }

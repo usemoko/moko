@@ -102,6 +102,24 @@ describe('Tutor opens the code editor', () => {
     expect(events.at(-2)?.event).toBe('code-editor-open')
   })
 
+  it('gives one retry after a refusal and no more, like annotate_code', async () => {
+    const { app, learning } = await harness('kimi')
+    const chat = learning.createChat()
+    const tooLong = { language: 'python', starter: 'def f(a):\n    b = a\n    return b' }
+    const requests = mockSequence([
+      toolReply('open_code_editor', tooLong),
+      toolReply('open_code_editor', tooLong),
+      toolReply('open_code_editor', { language: 'python' }),
+      kimiChatReply('Write it in the chat instead.'),
+    ])
+
+    const events = await collect(app, chat.id, 'Let me write it.')
+    expect(JSON.stringify(requests[1]?.messages)).not.toContain('No more retries')
+    expect(JSON.stringify(requests[2]?.messages)).toContain('No more retries')
+    expect(JSON.stringify(requests[3]?.messages)).toContain('No more retries')
+    expect(events.map((event) => event.event)).not.toContain('code-editor-open')
+  })
+
   it('tells the tutor to open the editor when it invites the learner to write code', async () => {
     const { app, learning } = await harness('kimi')
     const chat = learning.createChat()

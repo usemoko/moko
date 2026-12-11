@@ -263,7 +263,19 @@ function CodeVersionChip({
     </>
   )
   const className = 'h-7 max-w-full px-2.5 text-ui'
-  if (onOpen === undefined || attachment.codeVersionId === '') {
+  if (attachment.codeVersionId === '') {
+    return (
+      <Badge
+        variant="outline"
+        className={`${className} text-muted-foreground`}
+        aria-busy="true"
+        title={`Saving v${attachment.version}…`}
+      >
+        {content}
+      </Badge>
+    )
+  }
+  if (onOpen === undefined) {
     return (
       <Badge variant="outline" className={className}>
         {content}

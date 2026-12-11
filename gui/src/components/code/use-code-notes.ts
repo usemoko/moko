@@ -73,20 +73,15 @@ function fresh(chatId: string): NotesState {
 }
 
 function received(chatId: string, on: NotesOn): NotesState {
-  return {
-    chatId,
-    on,
-    dismissed: [],
-    anchors: {},
-    ...(on.notes[0] ? { openId: on.notes[0].id } : {}),
-  }
+  const dismissed = on.notes.filter((note) => note.dismissed === true).map((note) => note.id)
+  const first = on.notes.find((note) => note.dismissed !== true)
+  return { chatId, on, dismissed, anchors: {}, ...(first ? { openId: first.id } : {}) }
 }
 
 export function useCodeNotes(chatId: string, messages: readonly ChatMessage[] | undefined) {
   const [state, setState] = useState<NotesState>(() => fresh(chatId))
   const current = state.chatId === chatId ? state : fresh(chatId)
   if (state.chatId !== chatId) setState(current)
-  const reported = useRef(new Set<string>())
   const fetched = useRef(new Set<string>())
   const positions = useRef(new Map<string, { from: number; to: number }>())
   const latest = latestSentCode(messages)
@@ -96,10 +91,13 @@ export function useCodeNotes(chatId: string, messages: readonly ChatMessage[] | 
   stateRef.current = current
 
   useEffect(() => {
-    reported.current = new Set()
     fetched.current = new Set()
     positions.current = new Map()
   }, [chatId])
+
+  const forgetPositions = useCallback(() => {
+    positions.current = new Map()
+  }, [])
 
   const loadedVersion = current.on?.version ?? 0
   useEffect(() => {
@@ -110,7 +108,7 @@ export function useCodeNotes(chatId: string, messages: readonly ChatMessage[] | 
     getCodeVersion(chatId, latest.codeVersionId).then(
       (version) => {
         if (!live || version.notes.length === 0) return
-        positions.current = new Map()
+        forgetPositions()
         setState((prev) =>
           prev.chatId !== chatId || (prev.on?.version ?? 0) >= version.version
             ? prev
@@ -127,28 +125,25 @@ export function useCodeNotes(chatId: string, messages: readonly ChatMessage[] | 
     return () => {
       live = false
     }
-  }, [chatId, latest?.codeVersionId, latest?.version, loadedVersion])
+  }, [chatId, forgetPositions, latest?.codeVersionId, latest?.version, loadedVersion])
 
   const receive = useCallback(
     (payload: ChatCodeNotesPayload) => {
       const sent = latestRef.current
       const text = sent?.version === payload.version ? sent.text : ''
-      positions.current = new Map()
+      forgetPositions()
       setState(received(chatId, { ...payload, text }))
     },
-    [chatId],
+    [chatId, forgetPositions],
   )
 
   const on =
     current.on !== undefined && current.on.version === latest?.version ? current.on : undefined
 
-  const takeDismissedNoteIds = useCallback((): string[] => {
+  const dismissedNoteIds = useCallback((): string[] => {
     const { on: notesOn, dismissed } = stateRef.current
-    const latestVersion = latestRef.current?.version
-    if (notesOn === undefined || notesOn.version !== latestVersion) return []
-    const ids = dismissed.filter((id) => !reported.current.has(id))
-    for (const id of ids) reported.current.add(id)
-    return ids
+    if (notesOn === undefined || notesOn.version !== latestRef.current?.version) return []
+    return [...dismissed]
   }, [])
 
   const dismiss = useCallback((id: string) => {
@@ -228,7 +223,8 @@ export function useCodeNotes(chatId: string, messages: readonly ChatMessage[] | 
     flashRequest: current.flash,
     positions: positions.current,
     receive,
-    takeDismissedNoteIds,
+    dismissedNoteIds,
+    forgetPositions,
     dismiss,
     open,
     flash,

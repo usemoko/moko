@@ -37,6 +37,7 @@ import { userContents } from './attachments.js'
 import { createLearningRunState, TEACHING_NOTE_TOOL, toolsForMode } from './learning-tools.js'
 import type { LearningRunState } from './learning-tools.js'
 import { isRepoTool, MAX_REPO_ROUNDS } from './repo-tools.js'
+import { MAX_TOOL_RETRIES } from './tool-refusals.js'
 
 type PersistCompletedTurn = (
   reply: ChatDonePayload,
@@ -337,8 +338,6 @@ function turnOutcome(message: AgentMessage, siwc: boolean, run: LearningRunState
     practice: run.practice,
   }
 }
-
-const MAX_TOOL_RETRIES = 1
 
 async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResult> {
   let text = ''

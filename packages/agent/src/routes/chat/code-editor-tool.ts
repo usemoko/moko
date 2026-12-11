@@ -1,8 +1,10 @@
-import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
+import type { AgentTool } from '@earendil-works/pi-agent-core'
 import type { ChatCodeEditorOpenPayload, CodeLanguage } from '@moko/agent-contract'
+import { CODE_LANGUAGES } from '@moko/agent-contract/code-notes'
+
+import { createRefusals, toolResult } from './tool-refusals.js'
 
 const OPEN_CODE_EDITOR = 'open_code_editor'
-const LANGUAGES: readonly CodeLanguage[] = ['python', 'javascript', 'pseudocode']
 const MAX_NAME = 80
 const MAX_STARTER_LINES = 3
 
@@ -10,27 +12,19 @@ interface EditorState {
   open: ChatCodeEditorOpenPayload | undefined
 }
 
-function result(text: string, isError = false): AgentToolResult {
-  return {
-    content: [{ type: 'text', text }],
-    details: {},
-    ...(isError ? { isError: true } : {}),
-  }
-}
-
-function field(params: unknown, key: string): unknown {
+function argument(params: unknown, key: string): unknown {
   if (params === null || typeof params !== 'object' || !(key in params)) return undefined
   const record: Record<string, unknown> = { ...params }
   return record[key]
 }
 
-function language(params: unknown): CodeLanguage | undefined {
-  const value = field(params, 'language')
-  return LANGUAGES.find((item) => item === value)
+function languageArgument(params: unknown): CodeLanguage | undefined {
+  const value = argument(params, 'language')
+  return CODE_LANGUAGES.find((item) => item === value)
 }
 
-function name(params: unknown): string | undefined {
-  const value = field(params, 'name')
+function fileNameArgument(params: unknown): string | undefined {
+  const value = argument(params, 'name')
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim()
   return trimmed === '' ? undefined : trimmed.slice(0, MAX_NAME)
@@ -53,6 +47,7 @@ function isSignatureOnly(starter: string): boolean {
 }
 
 function openCodeEditorTool(state: EditorState): AgentTool {
+  const refusals = createRefusals('Answer the learner without opening the editor.')
   return {
     name: OPEN_CODE_EDITOR,
     label: "Open the learner's code editor",
@@ -62,35 +57,36 @@ function openCodeEditorTool(state: EditorState): AgentTool {
       type: 'object',
       additionalProperties: true,
       properties: {
-        language: { type: 'string', enum: [...LANGUAGES] },
+        language: { type: 'string', enum: [...CODE_LANGUAGES] },
         name: { type: 'string' },
         starter: { type: 'string' },
       },
       required: ['language'],
     },
     execute: async (_id, params) => {
-      const lang = language(params)
-      if (lang === undefined) {
-        return result('Give language as python, javascript or pseudocode.', true)
+      const exhausted = refusals.exhausted()
+      if (exhausted !== undefined) return exhausted
+      const language = languageArgument(params)
+      if (language === undefined) {
+        return refusals.refuse(`Give language as ${CODE_LANGUAGES.join(', ')}.`)
       }
-      const starterValue = field(params, 'starter')
+      const starterValue = argument(params, 'starter')
       const starter =
         typeof starterValue === 'string' && starterValue.trim() !== ''
           ? starterValue.replace(/\s+$/u, '')
           : undefined
       if (starter !== undefined && !isSignatureOnly(starter)) {
-        return result(
+        return refusals.refuse(
           'Starter refused: give at most 3 lines with one function signature, a comment line and pass/..., or leave it out.',
-          true,
         )
       }
-      const file = name(params)
+      const file = fileNameArgument(params)
       state.open = {
-        language: lang,
+        language,
         ...(file !== undefined ? { name: file } : {}),
         ...(starter !== undefined ? { starter } : {}),
       }
-      return result('The editor will open when your reply ends. Now answer the learner.')
+      return toolResult('The editor will open when your reply ends. Now answer the learner.')
     },
   }
 }

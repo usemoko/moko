@@ -5,6 +5,7 @@ export interface CodeDraft {
   name: string
   language: CodeLanguage
   text: string
+  copiedFrom?: number
 }
 
 export const LANGUAGE_LABELS: Record<CodeLanguage, string> = {
@@ -36,13 +37,14 @@ function readDraft(chatId: string): CodeDraft {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(storageKey(chatId)) ?? 'null')
     if (typeof parsed !== 'object' || parsed === null) return emptyDraft()
-    const { name, language, text } = parsed as Record<string, unknown>
+    const { name, language, text, copiedFrom } = parsed as Record<string, unknown>
     if (typeof text !== 'string' || !CodeLanguage.allows(language)) return emptyDraft()
     const fallback = DEFAULT_NAMES[language]
     return {
       name: typeof name === 'string' && name.trim() !== '' ? name : fallback,
       language,
       text,
+      ...(typeof copiedFrom === 'number' ? { copiedFrom } : {}),
     }
   } catch {
     return emptyDraft()

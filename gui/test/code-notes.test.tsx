@@ -67,6 +67,8 @@ const NOTES = [
 interface Turn {
   frames?: string[]
   reply?: string
+  fail?: boolean
+  hang?: boolean
 }
 
 interface Sidecar {
@@ -101,6 +103,12 @@ function codeAttachment(id: string, version: number, text: string) {
 function commitTurn(sidecar: Sidecar, body: Record<string, unknown>): Response {
   sidecar.chatPosts.push(body)
   const turn = sidecar.turns.shift() ?? {}
+  if (turn.hang === true)
+    return new Response(new ReadableStream(), {
+      status: 200,
+      headers: { 'content-type': 'text/event-stream' },
+    })
+  if (turn.fail === true) return sseResponse(sseFrame('error', { message: 'The model is busy.' }))
   const uploads = (body.attachments ?? []) as Record<string, unknown>[]
   const reply = turn.reply ?? 'Let me look.'
   const versionId = sidecar.chatPosts.length === 1 ? V1_ID : V2_ID
@@ -369,6 +377,101 @@ describe('Code notes (#178)', () => {
         .getAttribute('aria-expanded'),
     ).toBe('true')
     expect(within(strip).queryByRole('button', { name: 'Got it' })).toBeNull()
+  })
+})
+
+describe('Code notes after review fixes (#173)', () => {
+  it('keeps a note dismissed after a reload', async () => {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(DRAFT))
+    installSidecar({
+      messages: [
+        {
+          role: 'user',
+          text: 'Is this right?',
+          createdAt: CREATED_AT,
+          attachments: [codeAttachment(V1_ID, 1, CODE)],
+        },
+        { role: 'assistant', text: 'See [①].', createdAt: CREATED_AT + 1, ...SELECTION_OPENAI },
+      ],
+      versions: {
+        [V1_ID]: versionRecord(V1_ID, 1, CODE, [{ ...NOTES[0], dismissed: true }, NOTES[1]]),
+      },
+    })
+    await openChat()
+    fireEvent.click(screen.getByRole('button', { name: 'Open code editor' }))
+    const panel = await screen.findByRole('complementary', { name: 'Code editor' })
+    const strip = await within(panel).findByRole('region', { name: 'Notes on v1' })
+    expect(within(strip).queryByRole('button', { name: /^Note ①/u })).toBeNull()
+    expect(within(strip).getByRole('button', { name: /^Note ②/u })).toBeTruthy()
+  })
+
+  it('sends a dismissal again when the send that carried it fails', async () => {
+    const { sidecar, panel } = await sendDraftAndGetNotes()
+    sidecar.turns.push({ fail: true }, {})
+    const strip = within(panel).getByRole('region', { name: 'Notes on v1' })
+    fireEvent.click(within(strip).getByRole('button', { name: 'Got it' }))
+
+    const messageBox = screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
+    await waitFor(() => expect(messageBox.disabled).toBe(false))
+    fireEvent.change(messageBox, { target: { value: 'Thanks' } })
+    fireEvent.keyDown(messageBox, { key: 'Enter' })
+    await screen.findByText('The model is busy.')
+    await waitFor(() => expect(messageBox.value).toBe('Thanks'))
+    fireEvent.keyDown(messageBox, { key: 'Enter' })
+
+    await waitFor(() => expect(sidecar.chatPosts).toHaveLength(3))
+    expect(sidecar.chatPosts[2]).toMatchObject({ codeFeedback: { dismissedNoteIds: ['note-a'] } })
+  })
+
+  it('does not lay the latest notes over an edited copy of an older version', async () => {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(DRAFT))
+    const older = CODE.replace('    seen = {}\n', '')
+    installSidecar({
+      messages: [
+        {
+          role: 'user',
+          text: 'First go',
+          createdAt: CREATED_AT,
+          attachments: [codeAttachment(V1_ID, 1, older)],
+        },
+        { role: 'assistant', text: 'Hm.', createdAt: CREATED_AT + 1, ...SELECTION_OPENAI },
+        {
+          role: 'user',
+          text: 'Second go',
+          createdAt: CREATED_AT + 2,
+          attachments: [codeAttachment(V2_ID, 2, CODE)],
+        },
+        { role: 'assistant', text: 'See [①].', createdAt: CREATED_AT + 3, ...SELECTION_OPENAI },
+      ],
+      versions: {
+        [V1_ID]: versionRecord(V1_ID, 1, older, []),
+        [V2_ID]: versionRecord(V2_ID, 2, CODE, NOTES),
+      },
+    })
+    await openChat()
+    fireEvent.click(screen.getByRole('button', { name: 'Open code editor' }))
+    const panel = await screen.findByRole('complementary', { name: 'Code editor' })
+    await within(panel).findByRole('region', { name: 'Notes on v2' })
+
+    fireEvent.click(screen.getByTitle('Open two_sum.py as sent (v1)'))
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Edit a copy' }))
+    await within(panel).findByRole('button', { name: 'Send to chat' })
+    expect(within(panel).queryByRole('region', { name: /^Notes on/u })).toBeNull()
+  })
+
+  it('shows a just-sent code chip as pending until its version is saved', async () => {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(DRAFT))
+    installSidecar({ turns: [{ hang: true }] })
+    await openChat()
+    fireEvent.click(screen.getByRole('button', { name: 'Open code editor' }))
+    const panel = await screen.findByRole('complementary', { name: 'Code editor' })
+    fireEvent.click(within(panel).getByRole('button', { name: 'Send to chat' }))
+
+    const conversation = screen.getByRole('group', { name: 'Conversation' })
+    const chip = await within(conversation).findByText('two_sum.py')
+    const badge = chip.closest('[data-slot="badge"]')
+    expect(badge?.getAttribute('aria-busy')).toBe('true')
+    expect(badge?.tagName).not.toBe('BUTTON')
   })
 })
 

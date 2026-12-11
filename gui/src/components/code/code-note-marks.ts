@@ -10,24 +10,9 @@ import {
 } from '@codemirror/view'
 import type { DecorationSet } from '@codemirror/view'
 import type { CodeNoteKind } from '@moko/agent-contract'
+import { noteNumeral } from '@moko/agent-contract/code-notes'
 
-export const KIND_GLYPHS: Record<CodeNoteKind, string> = {
-  mistake: '●',
-  improve: '◆',
-  question: '?',
-  good: '✓',
-}
-
-export const KIND_LABELS: Record<CodeNoteKind, string> = {
-  mistake: 'Mistake',
-  improve: 'Could be better',
-  question: 'Question',
-  good: 'Good',
-}
-
-export function noteNumeral(number: number): string {
-  return String.fromCodePoint(0x245f + number)
-}
+import { NOTE_KIND_STYLES } from './code-note-kinds'
 
 export interface MarkedNote {
   id: string
@@ -61,21 +46,14 @@ export interface NoteMarksOptions {
 
 export const flashNote = StateEffect.define<string | undefined>()
 
-const KIND_TOKENS: Record<CodeNoteKind, string> = {
-  mistake: 'var(--destructive)',
-  improve: 'var(--primary)',
-  question: 'var(--muted-foreground)',
-  good: 'var(--success)',
-}
-
 const kindRules = Object.fromEntries(
-  (Object.keys(KIND_TOKENS) as CodeNoteKind[]).flatMap((kind) => [
-    [`.cm-code-note-${kind}`, { color: KIND_TOKENS[kind] }],
+  (Object.keys(NOTE_KIND_STYLES) as CodeNoteKind[]).flatMap((kind) => [
+    [`.cm-code-note-${kind}`, { color: NOTE_KIND_STYLES[kind].color }],
     [
       `.cm-code-note.cm-code-note-${kind}`,
       {
         color: 'inherit',
-        textDecoration: `underline 1px color-mix(in oklab, ${KIND_TOKENS[kind]} 70%, transparent)`,
+        textDecoration: `underline 1px color-mix(in oklab, ${NOTE_KIND_STYLES[kind].color} 70%, transparent)`,
         textUnderlineOffset: '3px',
       },
     ],
@@ -114,24 +92,33 @@ function initialAnchor(state: EditorState, note: MarkedNote, saved?: { from: num
   return { ...note, from, to, stale: doc.sliceString(from, to) !== note.original }
 }
 
+function noteElement(note: Anchored, part: 'badge' | 'marker', text: string): HTMLElement {
+  const element = document.createElement('span')
+  element.className = `cm-code-note-${part} cm-code-note-${note.kind}`
+  if (note.stale) element.classList.add('cm-code-note-stale')
+  element.dataset.codeNoteId = note.id
+  element.title = `Note ${noteNumeral(note.number)} · ${NOTE_KIND_STYLES[note.kind].label}`
+  element.setAttribute('aria-hidden', 'true')
+  element.textContent = text
+  return element
+}
+
+function sameNote(a: Anchored, b: Anchored): boolean {
+  return a.id === b.id && a.stale === b.stale
+}
+
 class NumberBadge extends WidgetType {
   constructor(readonly note: Anchored) {
     super()
   }
 
   override eq(other: NumberBadge): boolean {
-    return other.note.id === this.note.id && other.note.stale === this.note.stale
+    return sameNote(other.note, this.note)
   }
 
   toDOM(): HTMLElement {
-    const badge = document.createElement('span')
-    badge.className = `cm-code-note-badge cm-code-note-${this.note.kind}`
-    if (this.note.stale) badge.classList.add('cm-code-note-stale')
-    badge.dataset.codeNoteId = this.note.id
+    const badge = noteElement(this.note, 'badge', noteNumeral(this.note.number))
     badge.dataset.codeNoteBadge = ''
-    badge.title = `Note ${noteNumeral(this.note.number)} · ${KIND_LABELS[this.note.kind]}`
-    badge.setAttribute('aria-hidden', 'true')
-    badge.textContent = noteNumeral(this.note.number)
     return badge
   }
 
@@ -146,18 +133,12 @@ class KindMarker extends GutterMarker {
   }
 
   override eq(other: KindMarker): boolean {
-    return other.note.id === this.note.id && other.note.stale === this.note.stale
+    return sameNote(other.note, this.note)
   }
 
   override toDOM(): Node {
-    const marker = document.createElement('span')
-    marker.className = `cm-code-note-marker cm-code-note-${this.note.kind}`
-    if (this.note.stale) marker.classList.add('cm-code-note-stale')
+    const marker = noteElement(this.note, 'marker', NOTE_KIND_STYLES[this.note.kind].glyph)
     marker.dataset.codeNoteMarker = this.note.kind
-    marker.dataset.codeNoteId = this.note.id
-    marker.title = `Note ${noteNumeral(this.note.number)} · ${KIND_LABELS[this.note.kind]}`
-    marker.setAttribute('aria-hidden', 'true')
-    marker.textContent = KIND_GLYPHS[this.note.kind]
     return marker
   }
 }

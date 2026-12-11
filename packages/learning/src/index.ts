@@ -40,7 +40,11 @@ import {
   migrateGlobalChatSharing,
 } from './chat-sharing.js'
 import type { ChatSharingStore } from './chat-sharing.js'
-import { createCodeVersions, migrateCodeVersions } from './code-versions.js'
+import {
+  createCodeVersions,
+  migrateCodeNoteDismissals,
+  migrateCodeVersions,
+} from './code-versions.js'
 import type { CodeVersions } from './code-versions.js'
 import { createExecutionSetupStore, migrateExecutionSetup } from './execution-setup.js'
 import type { ExecutionSetupStore } from './execution-setup.js'
@@ -107,7 +111,7 @@ import type { TeachingPolicyStore } from './teaching-policy.js'
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
 
-const LEARNING_SCHEMA_VERSION = 30
+const LEARNING_SCHEMA_VERSION = 31
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -398,6 +402,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   },
   migratePathRevisions,
   migrateCodeVersions,
+  migrateCodeNoteDismissals,
 ]
 
 function migrateSchema(db: DatabaseSync): void {

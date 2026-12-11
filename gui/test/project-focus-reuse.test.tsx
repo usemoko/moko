@@ -145,7 +145,7 @@ describe('ProjectFocusRecap reused evidence', () => {
       { method: 'GET', path: `/projects/${PROJECT_ID}/focus/attempts/${REUSED_ATTEMPT_ID}` },
     ])
     fireEvent.click(screen.getByRole('button', { name: 'Close panel' }))
-    expect(screen.queryByTestId('focus-attempt-inspect')).toBeNull()
+    await waitFor(() => expect(screen.queryByTestId('focus-attempt-inspect')).toBeNull())
   })
 })
 

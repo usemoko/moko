@@ -1,20 +1,13 @@
-import type { CodeNoteKind } from '@moko/agent-contract'
+import { noteNumeral } from '@moko/agent-contract/code-notes'
 import { Button } from '@moko/ui/components/button'
 import { Item, ItemContent, ItemMedia } from '@moko/ui/components/item'
 import { SectionHeader } from '@moko/ui/components/section-header'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useState } from 'react'
 
 import { transition } from '../../lib/motion'
-import { KIND_GLYPHS, KIND_LABELS, noteNumeral } from './code-note-marks'
+import { NOTE_KIND_STYLES } from './code-note-kinds'
 import type { ShownNote } from './use-code-notes'
-
-const KIND_TONES: Record<CodeNoteKind, string> = {
-  mistake: 'text-destructive',
-  improve: 'text-primary',
-  question: 'text-muted-foreground',
-  good: 'text-success',
-}
 
 export interface CodeNotesStripProps {
   version: number
@@ -40,11 +33,12 @@ function NoteBody({
   onAsk?: (note: ShownNote) => void
 }) {
   const [whyOpen, setWhyOpen] = useState(false)
+  const still = useReducedMotion() === true
   return (
     <motion.div
-      initial={{ height: 0, opacity: 0 }}
+      initial={still ? false : { height: 0, opacity: 0 }}
       animate={{ height: 'auto', opacity: 1 }}
-      exit={{ height: 0, opacity: 0 }}
+      exit={still ? { opacity: 0, transition: { duration: 0 } } : { height: 0, opacity: 0 }}
       transition={transition.base}
       className="overflow-hidden"
     >
@@ -113,7 +107,8 @@ function NoteRow({
   onDismiss?: (id: string) => void
   onAsk?: (note: ShownNote) => void
 }) {
-  const label = `Note ${noteNumeral(note.number)} · ${lineLabel(note)} · ${KIND_LABELS[note.kind]}`
+  const kind = NOTE_KIND_STYLES[note.kind]
+  const label = `Note ${noteNumeral(note.number)} · ${lineLabel(note)} · ${kind.label}`
   return (
     <li
       className={note.stale ? 'rounded-lg border opacity-60' : 'rounded-lg border'}
@@ -127,13 +122,13 @@ function NoteRow({
         aria-label={note.stale ? `${label} · edited since v${version}` : label}
         onClick={() => onToggle(open ? undefined : note.id)}
       >
-        <ItemMedia className={`w-4 ${KIND_TONES[note.kind]}`} aria-hidden="true">
-          {KIND_GLYPHS[note.kind]}
+        <ItemMedia className={`w-4 ${kind.textClass}`} aria-hidden="true">
+          {kind.glyph}
         </ItemMedia>
         <ItemContent className="min-w-0 flex-row items-baseline gap-2">
           <span className="shrink-0 text-foreground">{noteNumeral(note.number)}</span>
           <span className="shrink-0 text-muted-foreground">
-            {lineLabel(note)} · {KIND_LABELS[note.kind]}
+            {lineLabel(note)} · {kind.label}
             {note.stale ? ` · edited since v${version}` : ''}
           </span>
           {open ? undefined : (

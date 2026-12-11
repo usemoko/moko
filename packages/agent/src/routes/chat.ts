@@ -375,6 +375,9 @@ async function resolveTurn(
     return c.json({ error: attachments.error }, attachments.status)
   }
   const sourceFiles = sourceCandidates(attachments)
+  if ('text' in body && body.codeFeedback !== undefined) {
+    learning.codeVersions.dismissNotes(chatId, body.codeFeedback.dismissedNoteIds)
+  }
 
   const preparation = await session.prepareTurn()
   if (preparation.status === 'no-account') {
@@ -614,7 +617,6 @@ async function resolveTurn(
           attachments,
           practice: learnerPractice,
           hintStart: turnPolicy.levels.hint_start,
-          dismissedNoteIds: 'text' in body ? (body.codeFeedback?.dismissedNoteIds ?? []) : [],
         })
       : undefined
   const editor = modeResult.mode === 'normal' ? prepareCodeEditorOpening() : undefined

@@ -11,9 +11,11 @@ import {
 } from '@moko/ui/components/select'
 import { Spinner } from '@moko/ui/components/spinner'
 import { RotateCcw } from 'lucide-react'
+import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { getCodeVersion } from '../../lib/code-versions'
+import { fadeSwap } from '../../lib/motion'
 import { TeachingCue } from '../chat/teaching-cue'
 import { ContextPanel } from '../context-panel'
 import { InlineError } from '../inline-error'
@@ -24,7 +26,7 @@ import { CodeNotesStrip } from './code-notes-strip'
 import { LANGUAGE_LABELS, withLanguage } from './use-code-draft'
 import type { CodeDraft } from './use-code-draft'
 import { markedNotes } from './use-code-notes'
-import type { ShownNote } from './use-code-notes'
+import type { CodeNotes, ShownNote } from './use-code-notes'
 
 const LANGUAGES = Object.keys(LANGUAGE_LABELS) as CodeLanguage[]
 const PANEL_WIDTH = '30rem'
@@ -36,19 +38,6 @@ type VersionLoad =
   | { status: 'error'; id: string; message: string }
 
 type FlashRequest = { id: string; nonce: number }
-
-export interface PanelNotes {
-  version: number
-  notes: readonly ShownNote[]
-  marked: readonly MarkedNote[]
-  positions: ReadonlyMap<string, { from: number; to: number }>
-  openId: string | undefined
-  flashRequest: FlashRequest | undefined
-  onToggle: (id: string | undefined) => void
-  onDismiss: (id: string) => void
-  onAsk: (note: ShownNote) => void
-  onAnchors: (anchors: NoteAnchor[]) => void
-}
 
 export interface StarterOffer {
   onReplace: () => void
@@ -68,13 +57,15 @@ export interface CodeEditorPanelProps {
   viewingVersionId?: string
   viewingNoteNumber?: number
   onBackToDraft: () => void
-  notes?: PanelNotes
+  onEditCopy: (version: CodeVersion) => void
+  notes?: CodeNotes
+  onAskAboutNote: (note: ShownNote) => void
   starterOffer?: StarterOffer
 }
 
 function useVersion(chatId: string, id: string | undefined) {
   const [load, setLoad] = useState<VersionLoad | undefined>(undefined)
-  const [attempt, setAttempt] = useState(0)
+  const [loadRequest, setLoadRequest] = useState(0)
   useEffect(() => {
     if (id === undefined) {
       setLoad(undefined)
@@ -95,8 +86,8 @@ function useVersion(chatId: string, id: string | undefined) {
     return () => {
       live = false
     }
-  }, [attempt, chatId, id])
-  return { load: load?.id === id ? load : undefined, retry: () => setAttempt((n) => n + 1) }
+  }, [loadRequest, chatId, id])
+  return { load: load?.id === id ? load : undefined, retry: () => setLoadRequest((n) => n + 1) }
 }
 
 function useNoteEditor(
@@ -206,17 +197,24 @@ function DraftBody({
   onSend,
   sendBlockedReason,
   notes,
+  onAskAboutNote,
   starterOffer,
 }: Pick<
   CodeEditorPanelProps,
-  'draft' | 'onDraftChange' | 'onSend' | 'sendBlockedReason' | 'notes' | 'starterOffer'
+  | 'draft'
+  | 'onDraftChange'
+  | 'onSend'
+  | 'sendBlockedReason'
+  | 'notes'
+  | 'onAskAboutNote'
+  | 'starterOffer'
 >) {
   const empty = draft.text.trim() === ''
   const reason = sendBlockedReason ?? (empty ? 'Write some code to send it.' : undefined)
   const editor = useNoteEditor(notes?.marked ?? NO_NOTES, {
     ...(notes === undefined ? {} : { positions: notes.positions }),
-    onOpen: (id) => notes?.onToggle(id),
-    onAnchors: (anchors) => notes?.onAnchors(anchors),
+    onOpen: (id) => notes?.open(id),
+    onAnchors: (anchors) => notes?.setAnchors(anchors),
     flashRequest: notes?.flashRequest,
   })
   return (
@@ -232,14 +230,14 @@ function DraftBody({
           onView={editor.onView}
         />
       </div>
-      {notes === undefined ? undefined : (
+      {notes?.version === undefined ? undefined : (
         <CodeNotesStrip
           version={notes.version}
           notes={notes.notes}
           openId={notes.openId}
-          onToggle={notes.onToggle}
-          onDismiss={notes.onDismiss}
-          onAsk={notes.onAsk}
+          onToggle={notes.open}
+          onDismiss={notes.dismiss}
+          onAsk={onAskAboutNote}
         />
       )}
       <div className="flex shrink-0 items-center justify-end gap-3">
@@ -338,10 +336,6 @@ export function CodeEditorPanel(props: CodeEditorPanelProps) {
   const { load, retry } = useVersion(chatId, viewingVersionId)
   const viewing = viewingVersionId !== undefined
   const shown = load?.status === 'ready' ? load.version : undefined
-  const handleEditCopy = (version: CodeVersion): void => {
-    onDraftChange({ name: version.name, language: version.language, text: version.text })
-    props.onBackToDraft()
-  }
   const heading = viewing ? (
     <Heading
       name={shown?.name ?? 'Sent code'}
@@ -381,27 +375,32 @@ export function CodeEditorPanel(props: CodeEditorPanelProps) {
       width={PANEL_WIDTH}
       onClose={onClose}
     >
-      {viewing ? (
-        <VersionBody
-          load={load}
-          {...(props.viewingNoteNumber === undefined
-            ? {}
-            : { noteNumber: props.viewingNoteNumber })}
-          onRetry={retry}
-          onEditCopy={handleEditCopy}
-        />
-      ) : (
-        <DraftBody
-          draft={draft}
-          onDraftChange={onDraftChange}
-          onSend={props.onSend}
-          {...(props.sendBlockedReason === undefined
-            ? {}
-            : { sendBlockedReason: props.sendBlockedReason })}
-          {...(props.notes === undefined ? {} : { notes: props.notes })}
-          {...(props.starterOffer === undefined ? {} : { starterOffer: props.starterOffer })}
-        />
-      )}
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div key={viewing ? 'version' : 'draft'} className="h-full min-h-0" {...fadeSwap}>
+          {viewing ? (
+            <VersionBody
+              load={load}
+              {...(props.viewingNoteNumber === undefined
+                ? {}
+                : { noteNumber: props.viewingNoteNumber })}
+              onRetry={retry}
+              onEditCopy={props.onEditCopy}
+            />
+          ) : (
+            <DraftBody
+              draft={draft}
+              onDraftChange={onDraftChange}
+              onSend={props.onSend}
+              {...(props.sendBlockedReason === undefined
+                ? {}
+                : { sendBlockedReason: props.sendBlockedReason })}
+              {...(props.notes === undefined ? {} : { notes: props.notes })}
+              onAskAboutNote={props.onAskAboutNote}
+              {...(props.starterOffer === undefined ? {} : { starterOffer: props.starterOffer })}
+            />
+          )}
+        </motion.div>
+      </AnimatePresence>
     </ContextPanel>
   )
 }
