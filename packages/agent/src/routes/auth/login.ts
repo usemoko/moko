@@ -73,6 +73,7 @@ interface LoginStreamContext {
 
 async function runLoginStream(context: LoginStreamContext): Promise<void> {
   const { stream, session, login, state, request } = context
+  stream.onAbort(() => state.controller.abort())
   try {
     const account: ProviderAccount = await session.login({
       provider: request.provider,
