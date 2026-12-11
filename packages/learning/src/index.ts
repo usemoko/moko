@@ -1731,4 +1731,4 @@ export type {
 } from './teaching-policy.js'
 export type { ChatSharingStore } from './chat-sharing.js'
 export type { PathDraft } from './path-revisions.js'
-export type { CodeAttachment, CodeVersions } from './code-versions.js'
+export type { CodeAttachment, CodeNoteDraft, CodeVersions } from './code-versions.js'

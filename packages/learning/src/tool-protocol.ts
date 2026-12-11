@@ -3,7 +3,7 @@ import type { TeachingTurnMode } from '@moko/agent-contract'
 import { testRunSection } from './practice-test-prompt.js'
 import type { TestRunEvidence } from './practice-tests.js'
 
-const TOOL_PROTOCOL_VERSION = 'tool-protocol-v4'
+const TOOL_PROTOCOL_VERSION = 'tool-protocol-v5'
 
 const SHARED_PROTOCOL = [
   '- You have only the learning tools listed for this turn. No filesystem, shell, browser, or app-control tools exist.',

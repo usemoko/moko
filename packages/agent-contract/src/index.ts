@@ -626,6 +626,13 @@ const ChatFiledPayload = type({
 })
 type ChatFiledPayload = typeof ChatFiledPayload.infer
 
+const ChatCodeNotesPayload = type({
+  codeVersionId: 'string.uuid',
+  version: 'number.integer >= 1',
+  notes: CodeNote.array(),
+})
+type ChatCodeNotesPayload = typeof ChatCodeNotesPayload.infer
+
 const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'done'", data: ChatDonePayload })
   .or({ event: "'error'", data: ChatErrorPayload })
@@ -636,6 +643,7 @@ const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'noted'", data: ChatNotedPayload })
   .or({ event: "'filed'", data: ChatFiledPayload })
   .or({ event: "'path-proposed'", data: ChatPathProposedPayload })
+  .or({ event: "'code-notes'", data: ChatCodeNotesPayload })
   .or({ event: "'confirmation-required'", data: ChatConfirmationRequiredPayload })
   .or({ event: "'grounding-unavailable'", data: ChatGroundingUnavailablePayload })
 type ChatEvent = typeof ChatEvent.infer
@@ -748,6 +756,7 @@ export {
   ChatMoveRequest,
   ChatSharingSettings,
   ChatSharingUpdate,
+  ChatCodeNotesPayload,
   ChatFiledPayload,
   ChatPathProposedPayload,
   ChatAttachmentUpload,
