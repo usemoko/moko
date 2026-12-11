@@ -20,27 +20,22 @@ pub struct AgentConnection {
 struct AgentSidecar {
     child: Child,
     stdin: ChildStdin,
+    connection: AgentConnection,
 }
 
 pub struct AgentState {
-    connection: Option<AgentConnection>,
+    app: AppHandle,
     sidecar: Mutex<Option<AgentSidecar>>,
 }
 
 impl AgentState {
     pub fn spawn(app: &AppHandle) -> Self {
-        match AgentSidecar::launch(app) {
-            Ok((sidecar, connection)) => Self {
-                connection: Some(connection),
-                sidecar: Mutex::new(Some(sidecar)),
-            },
-            Err(error) => {
-                eprintln!("agent sidecar failed to start: {error}");
-                Self {
-                    connection: None,
-                    sidecar: Mutex::new(None),
-                }
-            }
+        let sidecar = AgentSidecar::launch(app)
+            .inspect_err(|error| eprintln!("agent sidecar failed to start: {error}"))
+            .ok();
+        Self {
+            app: app.clone(),
+            sidecar: Mutex::new(sidecar),
         }
     }
 
@@ -49,20 +44,19 @@ impl AgentState {
             .sidecar
             .lock()
             .map_err(|_| "agent unavailable".to_string())?;
-        let child = sidecar
-            .as_mut()
-            .ok_or_else(|| "agent unavailable".to_string())?;
-        match child.child.try_wait() {
-            Ok(None) => self
-                .connection
-                .clone()
-                .ok_or_else(|| "agent unavailable".to_string()),
-            Ok(Some(_)) => {
-                sidecar.take();
-                Err("agent exited".to_string())
+        if let Some(running) = sidecar.as_mut() {
+            match running.child.try_wait() {
+                Ok(None) => return Ok(running.connection.clone()),
+                Ok(Some(_)) => {
+                    sidecar.take();
+                }
+                Err(_) => return Err("unable to check agent process".to_string()),
             }
-            Err(_) => Err("unable to check agent process".to_string()),
         }
+        let relaunched = AgentSidecar::launch(&self.app)?;
+        let connection = relaunched.connection.clone();
+        *sidecar = Some(relaunched);
+        Ok(connection)
     }
 
     pub fn shutdown(&self) {
@@ -79,7 +73,7 @@ impl Drop for AgentState {
 }
 
 impl AgentSidecar {
-    fn launch(app: &AppHandle) -> Result<(Self, AgentConnection), String> {
+    fn launch(app: &AppHandle) -> Result<Self, String> {
         let (program, script) = agent_paths(app)?;
         let mut child = Command::new(program)
             .arg(script)
@@ -97,7 +91,11 @@ impl AgentSidecar {
                     token,
                 };
                 let stdin = child.stdin.take().expect("stdin was piped");
-                Ok((Self { child, stdin }, connection))
+                Ok(Self {
+                    child,
+                    stdin,
+                    connection,
+                })
             }
             Err(error) => {
                 let _ = child.kill();

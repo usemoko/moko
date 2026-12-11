@@ -351,7 +351,7 @@ function CatalogAlert({
       </AlertTitle>
       <AlertDescription>
         {sessionFailed
-          ? 'Retry the connection. If it still fails, quit and reopen Moko.'
+          ? 'Retry to restart it. If it still fails, quit and reopen Moko.'
           : 'Retry to check for providers again.'}
       </AlertDescription>
       <Button

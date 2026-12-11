@@ -6,7 +6,7 @@ use tauri::Manager;
 
 #[cfg(desktop)]
 #[tauri::command]
-fn agent_connection(
+async fn agent_connection(
     state: tauri::State<'_, sidecar::AgentState>,
 ) -> Result<sidecar::AgentConnection, String> {
     state.connection()
