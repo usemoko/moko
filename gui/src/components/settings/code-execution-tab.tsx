@@ -45,6 +45,28 @@ function SetupStatus({ setup }: { setup: ExecutionSetup }) {
   return <span>Running code stays off until a toolchain is found and you allow local runs.</span>
 }
 
+const RUN_DETAILS = [
+  'Moko runs your practice code, its tests and short prediction snippets. The model writes the tests and snippets.',
+  'Snippets that touch files, the network or other programs are refused.',
+  'Code runs without your environment variables, but with your user’s permissions.',
+]
+
+function RunDetails() {
+  return (
+    <ul className="flex flex-col gap-1.5 px-1 text-meta text-muted-foreground">
+      {RUN_DETAILS.map((detail) => (
+        <li key={detail} className="flex gap-2">
+          <span
+            aria-hidden
+            className="mt-[0.55em] size-1 shrink-0 rounded-full bg-muted-foreground/60"
+          />
+          {detail}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export function CodeExecutionTab() {
   const [setup, setSetup] = useState<ExecutionSetup>()
   const [busy, setBusy] = useState(false)
@@ -103,9 +125,9 @@ export function CodeExecutionTab() {
             }
           />
           <SettingsRow
-            title="Allow running code on this computer"
+            title="Run code on this computer"
             htmlFor={switchId}
-            description="Moko runs your practice code, its tests and short prediction snippets with your own toolchain on this computer, without a sandbox. Tests and snippets are written by the model. Moko refuses snippets that touch files, the network or other programs, and runs everything without your environment variables, but code still runs with your user's permissions."
+            description="With your own toolchain, outside a sandbox."
             control={
               setup === undefined ? undefined : (
                 <Switch
@@ -119,6 +141,7 @@ export function CodeExecutionTab() {
             }
           />
         </SettingsCard>
+        <RunDetails />
       </SettingsSection>
     </div>
   )
