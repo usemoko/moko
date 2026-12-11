@@ -3,7 +3,7 @@ import type { TeachingTurnMode } from '@moko/agent-contract'
 import { testRunSection } from './practice-test-prompt.js'
 import type { TestRunEvidence } from './practice-tests.js'
 
-const TOOL_PROTOCOL_VERSION = 'tool-protocol-v5'
+const TOOL_PROTOCOL_VERSION = 'tool-protocol-v6'
 
 const SHARED_PROTOCOL = [
   '- You have only the learning tools listed for this turn. No filesystem, shell, browser, or app-control tools exist.',
@@ -41,6 +41,7 @@ const CONVERSATION = [
   'From their answer, either offer a practice problem (ask whether they are ready for one) or ask them to explain or predict something first. Teach directly only once you know where they stand, or when they say "just explain".',
   'Do not write a practice problem in this turn; when they accept your offer, Moko starts one.',
   'Use formatting sparingly: no headings in conversational replies, bold only for a key term, and code blocks only when the code itself is the point.',
+  'When a picture would explain faster than words, draw one: a mermaid block for flows, sequences, state machines and trees; an svg block only for what mermaid cannot draw, such as geometry, plots, or memory and pointer layouts. Give the svg a viewBox, use currentColor for strokes and text, keep it under 60 lines, and add no scripts, styles or links.',
 ].join(' ')
 
 function turnDirective(input: {

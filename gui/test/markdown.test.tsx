@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { Markdown } from '../../platform/ui/src/components/markdown'
 import { resolveMarkdownLink } from '../../platform/ui/src/lib/resolve-markdown-link'
-import { sanitizeMermaidSvg } from '../../platform/ui/src/lib/sanitize-mermaid-svg'
+import { sanitizeSvg } from '../../platform/ui/src/lib/sanitize-svg'
 
 afterEach(() => {
   cleanup()
@@ -100,7 +100,7 @@ describe('Markdown', () => {
   })
 
   it('removes active content and foreignObject from Mermaid SVG', () => {
-    const svg = sanitizeMermaidSvg(
+    const svg = sanitizeSvg(
       '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><style>.x{fill:red}</style><foreignObject><p>HTML</p></foreignObject><image href="https://evil.test/x.png" /><circle onclick="alert(1)" /></svg>',
     )
     expect(svg).toContain('<circle')
@@ -109,6 +109,25 @@ describe('Markdown', () => {
     expect(svg).not.toContain('onclick')
     expect(svg).not.toContain('<style')
     expect(svg).not.toContain('href=')
+  })
+
+  it('draws an svg block as a sanitized diagram once streaming ends', () => {
+    const text =
+      '```svg\n<svg viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><circle cx="5" cy="5" r="4" onclick="alert(1)" /></svg>\n```'
+    const { rerender, container } = render(<Markdown text={text} streaming />)
+    expect(container.querySelector('figure svg')).toBeNull()
+
+    rerender(<Markdown text={text} />)
+    const svg = container.querySelector('figure svg')
+    expect(svg?.querySelector('circle')).toBeTruthy()
+    expect(container.querySelector('script')).toBeNull()
+    expect(container.querySelector('[onclick]')).toBeNull()
+  })
+
+  it('shows the source when an svg block is not an svg', () => {
+    render(<Markdown text={'```svg\n<p>not a drawing</p>\n```'} />)
+    expect(screen.getByText('Diagram could not be rendered.')).toBeTruthy()
+    expect(screen.getByText('<p>not a drawing</p>')).toBeTruthy()
   })
 
   it('strips disallowed raw HTML elements and style attributes', () => {

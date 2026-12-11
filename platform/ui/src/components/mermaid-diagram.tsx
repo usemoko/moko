@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 
-import { sanitizeMermaidSvg } from '../lib/sanitize-mermaid-svg'
+import { sanitizeSvg } from '../lib/sanitize-svg'
 import { MarkdownCodeBlock } from './markdown-code-block'
 
 let renderQueue: Promise<void> = Promise.resolve()
@@ -36,7 +36,7 @@ function renderMermaid(source: string, id: string) {
     })
     await mermaid.parse(source)
     const { svg } = await mermaid.render(id, source)
-    return sanitizeMermaidSvg(svg)
+    return sanitizeSvg(svg)
   })
   renderQueue = task.then(
     () => {},

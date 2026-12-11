@@ -43,7 +43,7 @@ describe('message trace (#135)', () => {
       trace: {
         constitutionVersion: 'constitution-v1',
         rendererVersion: 'policy-renderer-v1',
-        toolProtocolVersion: 'tool-protocol-v5',
+        toolProtocolVersion: 'tool-protocol-v6',
         policySnapshotId: expect.any(String),
         mode: 'normal',
         activeTags: [],
@@ -307,7 +307,7 @@ describe('teaching prompt section caps (#135)', () => {
     expect(trace).toEqual({
       constitutionVersion: TUTOR_CONSTITUTION_VERSION,
       rendererVersion: POLICY_RENDERER_VERSION,
-      toolProtocolVersion: 'tool-protocol-v5',
+      toolProtocolVersion: 'tool-protocol-v6',
       policySnapshotId: null,
       mode: 'help',
       activeTags: [],
