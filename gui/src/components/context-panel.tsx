@@ -63,15 +63,15 @@ export function ContextPanel({ open, title, onClose, children }: ContextPanelPro
   return (
     <aside
       aria-label={title}
-      className="flex w-80 shrink-0 flex-col border-l border-border bg-card"
+      className="flex w-80 shrink-0 flex-col bg-sidebar py-2 pr-2 text-sidebar-foreground"
     >
-      <div className="flex h-12 items-center justify-between gap-2 border-b border-border px-4">
+      <div className="flex h-12 shrink-0 items-center justify-between gap-2 px-2">
         <h2 className="text-heading">{title}</h2>
         <Button variant="ghost" size="icon-sm" aria-label="Close panel" onClick={onClose}>
           <X size={16} strokeWidth={1.5} aria-hidden="true" />
         </Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">{children}</div>
     </aside>
   )
 }

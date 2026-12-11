@@ -14,7 +14,7 @@ import {
 } from '@moko/ui/components/message-scroller'
 import { Popover, PopoverContent, PopoverTrigger } from '@moko/ui/components/popover'
 import { Spinner } from '@moko/ui/components/spinner'
-import { ArrowDown, Info } from 'lucide-react'
+import { ArrowDown, FileText, Info } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 
@@ -80,14 +80,7 @@ function GroundingFooter({
   grounding: ChatDoneGrounding
   onOpenSource?: (source: CitedSource) => void
 }) {
-  if (grounding.kind === 'general-help') {
-    return (
-      <p className="text-meta" aria-label="General help">
-        General help — Project sources were not used for this reply.
-      </p>
-    )
-  }
-  if (grounding.sources.length === 0) {
+  if (grounding.kind === 'general-help' || grounding.sources.length === 0) {
     return undefined
   }
   return (
@@ -115,6 +108,7 @@ interface ConversationViewProps {
   onNoteChosen?: () => unknown
   onOpenPolicy?: () => void
   onInspectAttempt?: (attemptId: string, ordinal: number) => void
+  onResend?: (text: string) => void
   filing?: FilingNotice
 }
 
@@ -244,6 +238,70 @@ function OpenAtEnd({
   return null
 }
 
+function SentAttachments({
+  attachments,
+}: {
+  attachments: Extract<ChatMessage, { role: 'user' }>['attachments']
+}) {
+  if (attachments === undefined || attachments.length === 0) return undefined
+  return (
+    <ul
+      className="flex max-w-[85%] flex-wrap justify-end gap-1.5 self-end"
+      aria-label="Attachments"
+    >
+      {attachments.map((attachment) => (
+        <li
+          key={attachment.name}
+          className="flex min-w-0 items-center gap-2 rounded-xl border bg-card px-3 py-2 text-ui"
+        >
+          <FileText
+            size={16}
+            strokeWidth={1.5}
+            aria-hidden="true"
+            className="shrink-0 text-muted-foreground"
+          />
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate">{attachment.name}</span>
+            <span className="text-meta text-muted-foreground">
+              {attachment.kind === 'pdf' ? 'PDF' : 'Text'}
+              {attachment.sourceId === undefined ? '' : ' · Saved to Sources'}
+            </span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function isEmptyReply(message: ChatMessage | undefined): boolean {
+  return message?.role === 'assistant' && message.text.trim() === ''
+}
+
+function hiddenExchange(messages: ChatMessage[], index: number): boolean {
+  const reply = messages[index]?.role === 'user' ? index + 1 : index
+  return isEmptyReply(messages[reply]) && reply < messages.length - 1
+}
+
+function EmptyReply({
+  prompt,
+  onResend,
+}: {
+  prompt: ChatMessage | undefined
+  onResend: ((text: string) => void) | undefined
+}) {
+  const resendable = prompt?.role === 'user' && onResend !== undefined
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-ui text-muted-foreground">
+      <span>This reply came back empty.</span>
+      {resendable ? (
+        <Button type="button" variant="secondary" size="sm" onClick={() => onResend(prompt.text)}>
+          Send again
+        </Button>
+      ) : undefined}
+    </div>
+  )
+}
+
 function ConversationView({
   chatId,
   messages,
@@ -255,6 +313,7 @@ function ConversationView({
   onNoteChosen,
   onOpenPolicy,
   onInspectAttempt,
+  onResend,
   filing,
 }: ConversationViewProps) {
   const navigation = useAppNavigation()
@@ -287,51 +346,69 @@ function ConversationView({
             className={`${contentColumn} gap-5 py-8`}
           >
             {[
-              ...messages.map((message, index) => (
-                <MessageScrollerItem
-                  key={index}
-                  messageId={String(index)}
-                  scrollAnchor={message.role === 'user' && index >= opened.count}
-                >
-                  <Message
-                    align={message.role === 'user' ? 'end' : 'start'}
-                    className={message.role === 'assistant' ? 'group/message' : undefined}
+              ...messages.map((message, index) =>
+                hiddenExchange(messages, index) ? undefined : (
+                  <MessageScrollerItem
+                    key={index}
+                    messageId={String(index)}
+                    scrollAnchor={message.role === 'user' && index >= opened.count}
                   >
-                    <MessageContent className="gap-2 text-body">
-                      {message.role === 'user' ? (
-                        <p className="max-w-[85%] self-end rounded-2xl bg-muted px-4 py-3 whitespace-pre-wrap">
-                          {message.text}
-                        </p>
-                      ) : (
-                        <div className="flex w-full flex-col gap-3 py-1">
-                          {message.adaptations?.map((note) => (
-                            <AdaptationNoteView
-                              key={note.id}
+                    <Message
+                      align={message.role === 'user' ? 'end' : 'start'}
+                      className={message.role === 'assistant' ? 'group/message' : undefined}
+                    >
+                      <MessageContent className="gap-2 text-body">
+                        {message.role === 'user' ? (
+                          <>
+                            <SentAttachments attachments={message.attachments} />
+                            {message.text.trim() === '' ? undefined : (
+                              <p className="max-w-[85%] self-end rounded-2xl bg-muted px-4 py-3 whitespace-pre-wrap">
+                                {message.text}
+                              </p>
+                            )}
+                          </>
+                        ) : (
+                          <div className="flex w-full flex-col gap-3 py-1">
+                            {message.adaptations?.map((note) => (
+                              <AdaptationNoteView
+                                key={note.id}
+                                chatId={chatId}
+                                note={note}
+                                {...(onInspectAttempt ? { onInspectAttempt } : {})}
+                              />
+                            ))}
+                            {message.text.trim() === '' ? (
+                              <EmptyReply
+                                prompt={
+                                  index === messages.length - 1 && !streaming
+                                    ? messages[index - 1]
+                                    : undefined
+                                }
+                                onResend={onResend}
+                              />
+                            ) : (
+                              <Markdown text={message.text} linkCallbacks={markdownLinks} />
+                            )}
+                          </div>
+                        )}
+                        {message.role === 'assistant' && message.text.trim() !== '' ? (
+                          <div className="max-w-full pt-1">
+                            <AssistantMeta
                               chatId={chatId}
-                              note={note}
-                              {...(onInspectAttempt ? { onInspectAttempt } : {})}
+                              message={message}
+                              accounts={accounts}
+                              onOpenSource={onOpenSource}
+                              onUndoNote={onUndoNote}
+                              onNoteChosen={onNoteChosen}
+                              onOpenPolicy={onOpenPolicy}
                             />
-                          ))}
-                          <Markdown text={message.text} linkCallbacks={markdownLinks} />
-                        </div>
-                      )}
-                      {message.role === 'assistant' ? (
-                        <div className="max-w-full pt-1">
-                          <AssistantMeta
-                            chatId={chatId}
-                            message={message}
-                            accounts={accounts}
-                            onOpenSource={onOpenSource}
-                            onUndoNote={onUndoNote}
-                            onNoteChosen={onNoteChosen}
-                            onOpenPolicy={onOpenPolicy}
-                          />
-                        </div>
-                      ) : undefined}
-                    </MessageContent>
-                  </Message>
-                </MessageScrollerItem>
-              )),
+                          </div>
+                        ) : undefined}
+                      </MessageContent>
+                    </Message>
+                  </MessageScrollerItem>
+                ),
+              ),
               ...(streaming
                 ? [
                     <MessageScrollerItem key={messages.length} messageId={String(messages.length)}>

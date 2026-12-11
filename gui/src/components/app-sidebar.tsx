@@ -1,11 +1,6 @@
 import { Button } from '@moko/ui/components/button'
 import { Card } from '@moko/ui/components/card'
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@moko/ui/components/collapsible'
-import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuTrigger,
@@ -26,13 +21,10 @@ import {
   SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubItem,
   SidebarSeparator,
 } from '@moko/ui/components/sidebar'
-import { ChevronRight, Ellipsis, Folder, House, Plus, Search } from 'lucide-react'
+import { Ellipsis, Folder, House, Plus, Search } from 'lucide-react'
 import { AnimatePresence, motion, useIsPresent } from 'motion/react'
-import { useEffect, useState } from 'react'
 import type { ComponentProps, ComponentType, ReactNode } from 'react'
 
 import { listItemMotion } from '../lib/motion'
@@ -109,14 +101,9 @@ function RowMenus({
 }
 
 const MotionItem = motion.create(SidebarMenuItem)
-const MotionSubItem = motion.create(SidebarMenuSubItem)
 
 function AnimatedItem(props: ComponentProps<typeof MotionItem>) {
   return <MotionItem {...listItemMotion} {...props} />
-}
-
-function AnimatedSubItem(props: ComponentProps<typeof MotionSubItem>) {
-  return <MotionSubItem {...listItemMotion} {...props} />
 }
 
 const collapse = {
@@ -165,25 +152,19 @@ function EmptyGroupCard({ label, onClick }: { label: string; onClick: () => void
   )
 }
 
-function ProjectLine({ children }: { children?: ReactNode }) {
-  return <div className="group/menu-item relative flex items-center gap-1">{children}</div>
-}
-
 function ChatRow({
   chat,
   active,
-  nested,
   props,
 }: {
   chat: SidebarChat
   active: boolean
-  nested: boolean
   props: AppSidebarProps
 }) {
   const title = chat.title.trim() || 'Untitled chat'
   return (
     <RowMenus
-      rowAs={nested ? AnimatedSubItem : AnimatedItem}
+      rowAs={AnimatedItem}
       actionLabel={`Actions for ${title}`}
       entries={chatMenuEntries(chat, props.projects, props)}
     >
@@ -209,83 +190,40 @@ function ChatRow({
   )
 }
 
-function ProjectRow({
-  project,
-  chats,
-  props,
-}: {
-  project: SidebarProject
-  chats: SidebarChat[]
-  props: AppSidebarProps
-}) {
-  const containsActive = chats.some((chat) => chat.id === props.activeChatId)
+function ProjectRow({ project, props }: { project: SidebarProject; props: AppSidebarProps }) {
   const isActive = props.activeProjectId === project.id
-  const [open, setOpen] = useState(containsActive || isActive)
-  useEffect(() => {
-    if (containsActive || isActive) {
-      setOpen(true)
-    }
-  }, [containsActive, isActive])
   const title = project.title.trim() || 'Untitled project'
-
   return (
-    <Collapsible open={open} onOpenChange={setOpen} render={<motion.li {...listItemMotion} />}>
-      <RowMenus
-        rowAs={ProjectLine}
-        actionLabel={`Actions for ${title}`}
-        entries={[
-          { label: 'Open', onSelect: () => props.onOpenProject(project.id) },
-          { label: 'New chat', onSelect: () => props.onNewChat(project.id) },
-          { label: 'Sources', onSelect: () => props.onOpenSources(project.id) },
-          { label: 'Edit goal', onSelect: () => props.onEditProjectGoal(project.id) },
-          {
-            label: 'Delete',
-            onSelect: () => props.onDeleteProject(project.id),
-            destructive: true,
-            separatorBefore: true,
-          },
-        ]}
+    <RowMenus
+      rowAs={AnimatedItem}
+      actionLabel={`Actions for ${title}`}
+      entries={[
+        { label: 'Open', onSelect: () => props.onOpenProject(project.id) },
+        { label: 'New chat', onSelect: () => props.onNewChat(project.id) },
+        { label: 'Sources', onSelect: () => props.onOpenSources(project.id) },
+        { label: 'Edit goal', onSelect: () => props.onEditProjectGoal(project.id) },
+        {
+          label: 'Delete',
+          onSelect: () => props.onDeleteProject(project.id),
+          destructive: true,
+          separatorBefore: true,
+        },
+      ]}
+    >
+      <SidebarMenuButton
+        className="rounded-md"
+        isActive={isActive}
+        aria-current={isActive ? 'page' : undefined}
+        onClick={() => props.onOpenProject(project.id)}
       >
-        <CollapsibleTrigger
-          render={<Button variant="ghost" size="icon-xs" aria-label={`Toggle ${title}`} />}
-        >
-          <ChevronRight
-            {...ICON}
-            className={open ? 'rotate-90 transition-transform' : 'transition-transform'}
-          />
-        </CollapsibleTrigger>
-        <SidebarMenuButton
-          className="rounded-md"
-          isActive={isActive}
-          aria-current={isActive ? 'page' : undefined}
-          onClick={() => props.onOpenProject(project.id)}
-        >
-          <Folder {...ICON} />
-          <span className="min-w-0 flex-1 truncate text-ui">{title}</span>
-        </SidebarMenuButton>
-      </RowMenus>
-      <CollapsibleContent>
-        <SidebarMenuSub>
-          <AnimatePresence initial={false}>
-            {chats.map((chat) => (
-              <ChatRow
-                key={chat.id}
-                chat={chat}
-                active={chat.id === props.activeChatId}
-                nested
-                props={props}
-              />
-            ))}
-          </AnimatePresence>
-        </SidebarMenuSub>
-      </CollapsibleContent>
-    </Collapsible>
+        <Folder {...ICON} />
+        <span className="min-w-0 flex-1 truncate text-ui">{title}</span>
+      </SidebarMenuButton>
+    </RowMenus>
   )
 }
 
 export function AppSidebar(props: AppSidebarProps) {
-  const standalone = props.chats.filter((chat) => !chat.projectId)
-
   return (
     <>
       <SidebarHeader>
@@ -327,12 +265,7 @@ export function AppSidebar(props: AppSidebarProps) {
           <SidebarMenu>
             <AnimatePresence initial={false}>
               {props.projects.map((project) => (
-                <ProjectRow
-                  key={project.id}
-                  project={project}
-                  chats={props.chats.filter((chat) => chat.projectId === project.id)}
-                  props={props}
-                />
+                <ProjectRow key={project.id} project={project} props={props} />
               ))}
             </AnimatePresence>
           </SidebarMenu>
@@ -343,10 +276,10 @@ export function AppSidebar(props: AppSidebarProps) {
           <NewAction
             label="New Chat"
             onClick={() => props.onNewChat()}
-            hidden={standalone.length === 0}
+            hidden={props.chats.length === 0}
           />
           <AnimatePresence initial={false}>
-            {standalone.length === 0 ? (
+            {props.chats.length === 0 ? (
               <motion.div key="empty" {...collapse}>
                 <EmptyGroupCard label="New Chat" onClick={() => props.onNewChat()} />
               </motion.div>
@@ -354,12 +287,11 @@ export function AppSidebar(props: AppSidebarProps) {
           </AnimatePresence>
           <SidebarMenu>
             <AnimatePresence initial={false}>
-              {standalone.map((chat) => (
+              {props.chats.map((chat) => (
                 <ChatRow
                   key={chat.id}
                   chat={chat}
                   active={chat.id === props.activeChatId}
-                  nested={false}
                   props={props}
                 />
               ))}
