@@ -1,9 +1,10 @@
 import type { ReasoningLevel } from '@moko/agent-contract'
 import { Button } from '@moko/ui/components/button'
 import { MessageSquare, Target } from 'lucide-react'
-import type { CSSProperties } from 'react'
-import { useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import { useEffect, useRef, useState } from 'react'
 
+import { riseItem, stagger, transition } from '../../lib/motion'
 import { useAppNavigation } from '../../lib/navigation'
 import { useWorkspace } from '../../lib/workspace'
 import { DockComposer } from '../dock-composer'
@@ -21,6 +22,11 @@ export function HomeComposer({ suggestions = [] }: { suggestions?: Suggestion[] 
   const { createChat, projects } = useWorkspace()
   const navigation = useAppNavigation()
   const [draft, setDraft] = useState('')
+  const [lit, setLit] = useState({ hover: false, focus: false })
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+  }, [])
   const [sourceIds, setSourceIds] = useState<string[]>([])
   const [starting, setStarting] = useState(false)
   const startingRef = useRef(false)
@@ -60,6 +66,7 @@ export function HomeComposer({ suggestions = [] }: { suggestions?: Suggestion[] 
     <div className="flex flex-col gap-2">
       {error && <InlineError message={error} />}
       <DockComposer
+        typeToFocus
         value={draft}
         onChange={setDraft}
         onSubmit={handleSubmit}
@@ -88,34 +95,53 @@ export function HomeComposer({ suggestions = [] }: { suggestions?: Suggestion[] 
           />
         }
       />
-      {suggestions.length > 0 && draft === '' ? (
-        <ul
-          aria-label="Suggested prompts"
-          className="grid gap-2 pt-2 opacity-60 transition-opacity duration-(--duration-base) ease-(--ease-out) focus-within:opacity-100 hover:opacity-100 sm:grid-cols-2"
-        >
-          {suggestions.map((suggestion, index) => (
-            <li
-              key={suggestion.prompt}
-              className="home-rise"
-              style={{ '--i': index + 2 } as CSSProperties}
+      <AnimatePresence>
+        {suggestions.length > 0 && draft === '' ? (
+          <motion.div
+            key="suggestions"
+            className="-mx-1 overflow-hidden px-1 pb-1"
+            initial={mounted.current ? { height: 0, opacity: 0 } : false}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ height: transition.move, opacity: transition.fast }}
+          >
+            <motion.ul
+              aria-label="Suggested prompts"
+              className="grid gap-2 pt-2 sm:grid-cols-2"
+              variants={stagger}
+              initial="hidden"
+              animate="shown"
+              onHoverStart={() => setLit((lit) => ({ ...lit, hover: true }))}
+              onHoverEnd={() => setLit((lit) => ({ ...lit, hover: false }))}
+              onFocus={() => setLit((lit) => ({ ...lit, focus: true }))}
+              onBlur={() => setLit((lit) => ({ ...lit, focus: false }))}
             >
-              <Button
-                type="button"
-                variant="outline"
-                className="h-auto w-full justify-start gap-2.5 bg-card px-3 py-2.5 text-start font-normal text-foreground hover:bg-muted dark:bg-card dark:hover:bg-muted [&_svg]:text-muted-foreground"
-                onClick={() => setDraft(suggestion.prompt)}
-              >
-                {suggestion.kind === 'goal' ? (
-                  <Target strokeWidth={1.5} aria-hidden="true" />
-                ) : (
-                  <MessageSquare strokeWidth={1.5} aria-hidden="true" />
-                )}
-                <span className="truncate text-ui font-normal">{suggestion.prompt}</span>
-              </Button>
-            </li>
-          ))}
-        </ul>
-      ) : undefined}
+              {suggestions.map((suggestion) => (
+                <motion.li key={suggestion.prompt} variants={riseItem}>
+                  <motion.div
+                    animate={{ opacity: lit.hover || lit.focus ? 1 : 0.6 }}
+                    transition={transition.base}
+                  >
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-auto w-full justify-start gap-2.5 bg-card px-3 py-2.5 text-start font-normal text-foreground hover:bg-muted dark:bg-card dark:hover:bg-muted [&_svg]:text-muted-foreground"
+                      onClick={() => setDraft(suggestion.prompt)}
+                    >
+                      {suggestion.kind === 'goal' ? (
+                        <Target strokeWidth={1.5} aria-hidden="true" />
+                      ) : (
+                        <MessageSquare strokeWidth={1.5} aria-hidden="true" />
+                      )}
+                      <span className="truncate text-ui font-normal">{suggestion.prompt}</span>
+                    </Button>
+                  </motion.div>
+                </motion.li>
+              ))}
+            </motion.ul>
+          </motion.div>
+        ) : undefined}
+      </AnimatePresence>
     </div>
   )
 }

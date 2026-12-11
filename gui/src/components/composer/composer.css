@@ -1,5 +1,4 @@
 .dock-composer {
-  view-transition-name: composer;
   position: relative;
   width: 100%;
   min-width: 0;
@@ -109,40 +108,5 @@
 @media (max-height: 590px) {
   .composer-message-input {
     max-height: min(120px, 22dvh);
-  }
-}
-
-::view-transition-group(composer) {
-  animation-duration: var(--duration-panel);
-  animation-timing-function: var(--ease-drawer);
-}
-
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: var(--duration-base);
-  animation-timing-function: var(--ease-out);
-}
-
-.home-rise {
-  animation: home-rise 420ms var(--ease-out) both;
-  animation-delay: calc(var(--i, 0) * 70ms);
-}
-
-@keyframes home-rise {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none;
-  }
-
-  .home-rise {
-    animation: none;
   }
 }

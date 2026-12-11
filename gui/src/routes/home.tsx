@@ -1,8 +1,8 @@
 import { Alert, AlertDescription } from '@moko/ui/components/alert'
 import { Button } from '@moko/ui/components/button'
 import { createRoute } from '@tanstack/react-router'
+import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
-import type { CSSProperties } from 'react'
 
 import { AsciiField } from '../components/home/ascii-field'
 import { AsciiMark } from '../components/home/ascii-mark'
@@ -15,6 +15,7 @@ import { InlineError } from '../components/inline-error'
 import { ScreenHeader } from '../components/screen-header'
 import { ShellSlot } from '../components/shell-slots'
 import { useAgentAuthSnapshot } from '../components/use-agent-auth/snapshot'
+import { fadeSwap, Rise, Stagger } from '../lib/motion'
 import { useAppNavigation } from '../lib/navigation'
 import { useWorkspace } from '../lib/workspace'
 import { Route as appRoute } from './app-layout'
@@ -51,23 +52,31 @@ const SUGGESTIONS: Suggestion[] = [
   { kind: 'question', prompt: 'Quiz me on Big-O notation' },
 ]
 
-const rise = (i: number) => ({ '--i': i }) as CSSProperties
+function Greeting({ text }: { text: string }) {
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.p key={text} className="text-display text-balance" {...fadeSwap}>
+        {text}
+      </motion.p>
+    </AnimatePresence>
+  )
+}
 
 function CenteredHome({ relogin, greeting }: { relogin: boolean; greeting: string }) {
   return (
-    <div
+    <Stagger
       data-slot="home-center"
       className="flex flex-1 flex-col items-center justify-center gap-6 pb-[12vh]"
     >
-      <div className="home-rise flex flex-col items-center gap-3" style={rise(0)}>
+      <Rise className="flex flex-col items-center gap-3 text-center">
         <AsciiMark />
-        <p className="text-display">{greeting}</p>
-      </div>
+        <Greeting text={greeting} />
+      </Rise>
       {relogin ? <ReconnectAlert /> : undefined}
-      <div className="home-rise w-full max-w-2xl" style={rise(1)}>
+      <Rise className="w-full max-w-2xl">
         <HomeComposer suggestions={SUGGESTIONS} />
-      </div>
-    </div>
+      </Rise>
+    </Stagger>
   )
 }
 
@@ -86,16 +95,16 @@ function HomeScreen() {
         <CenteredHome relogin={relogin} greeting={greeting} />
       ) : (
         <>
-          <div className="flex flex-col gap-6">
-            <div className="home-rise flex flex-col items-start gap-3" style={rise(0)}>
+          <Stagger className="flex flex-col gap-6">
+            <Rise className="flex flex-col items-start gap-3">
               <AsciiMark />
-              <p className="text-display">{greeting}</p>
-            </div>
+              <Greeting text={greeting} />
+            </Rise>
             {relogin ? <ReconnectAlert /> : undefined}
-            <div className="home-rise flex flex-col gap-6" style={rise(1)}>
+            <Rise className="flex flex-col gap-6">
               <HomeBody />
-            </div>
-          </div>
+            </Rise>
+          </Stagger>
           <ShellSlot name="footer">
             <HomeComposer />
           </ShellSlot>
