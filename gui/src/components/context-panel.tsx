@@ -1,8 +1,11 @@
 import { Button } from '@moko/ui/components/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@moko/ui/components/sheet'
 import { X } from 'lucide-react'
+import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+
+import { transition } from '../lib/motion'
 
 export interface ContextPanelProps {
   open: boolean
@@ -58,20 +61,29 @@ export function ContextPanel({ open, title, onClose, children }: ContextPanelPro
     )
   }
 
-  if (!open) return null
-
   return (
-    <aside
-      aria-label={title}
-      className="flex w-80 shrink-0 flex-col bg-sidebar py-2 pr-2 text-sidebar-foreground"
-    >
-      <div className="flex h-12 shrink-0 items-center justify-between gap-2 px-2">
-        <h2 className="text-heading">{title}</h2>
-        <Button variant="ghost" size="icon-sm" aria-label="Close panel" onClick={onClose}>
-          <X size={16} strokeWidth={1.5} aria-hidden="true" />
-        </Button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">{children}</div>
-    </aside>
+    <AnimatePresence initial={false}>
+      {open ? (
+        <motion.aside
+          key="context-panel"
+          aria-label={title}
+          className="shrink-0 overflow-hidden bg-sidebar text-sidebar-foreground"
+          initial={{ width: 0, opacity: 0 }}
+          animate={{ width: '20rem', opacity: 1 }}
+          exit={{ width: 0, opacity: 0 }}
+          transition={transition.panel}
+        >
+          <div className="flex h-full w-80 flex-col py-2 pr-2">
+            <div className="flex h-12 shrink-0 items-center justify-between gap-2 px-2">
+              <h2 className="text-heading">{title}</h2>
+              <Button variant="ghost" size="icon-sm" aria-label="Close panel" onClick={onClose}>
+                <X size={16} strokeWidth={1.5} aria-hidden="true" />
+              </Button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">{children}</div>
+          </div>
+        </motion.aside>
+      ) : undefined}
+    </AnimatePresence>
   )
 }

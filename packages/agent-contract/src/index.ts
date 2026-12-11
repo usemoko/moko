@@ -535,6 +535,36 @@ type ChatAdaptationPayload = typeof ChatAdaptationPayload.infer
 const ChatNotedPayload = TeachingNote
 type ChatNotedPayload = typeof ChatNotedPayload.infer
 
+const ProjectPath = NonBlankString.array().narrow(
+  (path, ctx) =>
+    path.length <= 5 ||
+    ctx.reject({ expected: 'at most 5 path steps', actual: `${path.length} steps` }),
+)
+
+const ProposedPath = NonBlankString.array().narrow(
+  (path, ctx) =>
+    (path.length >= 1 && path.length <= 5) ||
+    ctx.reject({ expected: '1 to 5 non-blank path steps', actual: `${path.length} steps` }),
+)
+
+const PathProposal = type({
+  id: 'string',
+  path: ProposedPath,
+  nextStep: NonBlankString.or(type.null),
+  reason: NonBlankString,
+  proposedAt: EpochMs,
+})
+type PathProposal = typeof PathProposal.infer
+
+const ChatPathProposedPayload = type({ projectId: ProjectId, proposal: PathProposal })
+type ChatPathProposedPayload = typeof ChatPathProposedPayload.infer
+
+const PathDecision = type("'accept' | 'dismiss'")
+type PathDecision = typeof PathDecision.infer
+
+const PathProposalDecision = type({ proposalId: 'string' })
+type PathProposalDecision = typeof PathProposalDecision.infer
+
 const ChatFiledPayload = type({
   chatId: ChatId,
   projectId: ProjectId,
@@ -553,15 +583,10 @@ const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'adaptation'", data: ChatAdaptationPayload })
   .or({ event: "'noted'", data: ChatNotedPayload })
   .or({ event: "'filed'", data: ChatFiledPayload })
+  .or({ event: "'path-proposed'", data: ChatPathProposedPayload })
   .or({ event: "'confirmation-required'", data: ChatConfirmationRequiredPayload })
   .or({ event: "'grounding-unavailable'", data: ChatGroundingUnavailablePayload })
 type ChatEvent = typeof ChatEvent.infer
-
-const ProjectPath = NonBlankString.array().narrow(
-  (path, ctx) =>
-    path.length <= 5 ||
-    ctx.reject({ expected: 'at most 5 path steps', actual: `${path.length} steps` }),
-)
 
 const ProjectPlan = type({
   title: NonBlankString,
@@ -579,14 +604,7 @@ type ProjectCreateRequest = typeof ProjectCreateRequest.infer
 const ProjectDraftResult = type({
   title: NonBlankString,
   goal: NonBlankString,
-  path: NonBlankString.array().narrow(
-    (path, ctx) =>
-      (path.length >= 1 && path.length <= 5) ||
-      ctx.reject({
-        expected: '1 to 5 non-blank path steps',
-        actual: `${path.length} steps`,
-      }),
-  ),
+  path: ProposedPath,
   nextStep: NonBlankString,
 })
 type ProjectDraftResult = typeof ProjectDraftResult.infer
@@ -599,6 +617,7 @@ const Project = ProjectPlan.and({
   createdAt: EpochMs,
   'lastActivityAt?': EpochMs,
   goalHistory: ProjectGoalChange.array(),
+  'pathProposal?': PathProposal,
 })
 type Project = typeof Project.infer
 
@@ -678,6 +697,7 @@ export {
   ChatSharingSettings,
   ChatSharingUpdate,
   ChatFiledPayload,
+  ChatPathProposedPayload,
   ChatAttachmentUpload,
   ChatMessage,
   MessageAttachment,
@@ -706,6 +726,9 @@ export {
   ModelOption,
   NonBlankString,
   PasteBody,
+  PathDecision,
+  PathProposal,
+  PathProposalDecision,
   PolicyScopeKind,
   FeedbackCorrection,
   PracticeAction,

@@ -12,6 +12,7 @@ import { PracticeBanner } from '../components/focus/practice-banner'
 import { ProjectChats } from '../components/focus/project-chats'
 import { ProjectHeaderActions } from '../components/focus/project-header-actions'
 import { ProjectIndependence } from '../components/focus/project-independence'
+import { ProjectPath } from '../components/focus/project-path'
 import { returnRequest } from '../components/focus/return-offers'
 import { lastActive } from '../components/home/activity-label'
 import { InlineError } from '../components/inline-error'
@@ -105,6 +106,7 @@ function ProjectScreen() {
       <ShellSlot name="panel">
         <TeachingPolicyPanel
           scope={{ kind: 'project', projectId }}
+          {...(project === undefined ? {} : { project })}
           open={policyOpen}
           onClose={() => setPolicyOpen(false)}
         />
@@ -213,6 +215,7 @@ function ProjectBody({ projectId, project }: { projectId: string; project: Proje
           </Button>
         </div>
       </section>
+      {project ? <ProjectPath project={project} onEdit={handleEditGoal} /> : undefined}
       {blocked ? <PracticeBanner onReturn={handleReturn} /> : undefined}
       {reuse.error ? <InlineError message={reuse.error} /> : undefined}
       {reuse.prompt ? (

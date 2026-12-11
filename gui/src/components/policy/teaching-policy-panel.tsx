@@ -7,6 +7,7 @@ import type {
 import { Spinner } from '@moko/ui/components/spinner'
 import { useCallback, useEffect, useState } from 'react'
 
+import type { Project } from '../../lib/chat'
 import {
   getTeachingPolicy,
   mergePolicyTags,
@@ -15,7 +16,10 @@ import {
   setPolicyOverride,
 } from '../../lib/teaching-policy'
 import type { PolicyScopeRef } from '../../lib/teaching-policy'
+import { useWorkspace } from '../../lib/workspace'
 import { ContextPanel } from '../context-panel'
+import { ProjectIndependence } from '../focus/project-independence'
+import { ProjectPath } from '../focus/project-path'
 import { TeachingPolicyView } from './teaching-policy-view'
 
 interface TeachingPolicyPanelProps {
@@ -23,13 +27,21 @@ interface TeachingPolicyPanelProps {
   open: boolean
   onClose: () => void
   refreshKey?: number
+  project?: Project
 }
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function TeachingPolicyPanel({ scope, open, onClose, refreshKey = 0 }: TeachingPolicyPanelProps) {
+function TeachingPolicyPanel({
+  scope,
+  open,
+  onClose,
+  refreshKey = 0,
+  project,
+}: TeachingPolicyPanelProps) {
+  const { openProjectDialog } = useWorkspace()
   const kind = scope.kind
   const scopeId = scope.kind === 'chat' ? scope.chatId : scope.projectId
   const [view, setView] = useState<PolicyView | undefined>(undefined)
@@ -78,7 +90,13 @@ function TeachingPolicyPanel({ scope, open, onClose, refreshKey = 0 }: TeachingP
     run(() => mergePolicyTags(scope, from, into))
 
   return (
-    <ContextPanel open={open} title="Teaching policy" onClose={onClose}>
+    <ContextPanel open={open} title="Teaching" onClose={onClose}>
+      {project === undefined ? undefined : (
+        <div className="mb-6 flex flex-col gap-6">
+          <ProjectPath project={project} onEdit={() => openProjectDialog(project)} />
+          <ProjectIndependence projectId={project.id} />
+        </div>
+      )}
       {view === undefined ? (
         error === undefined ? (
           <p className="flex items-center gap-2 text-meta" aria-busy="true">

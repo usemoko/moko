@@ -79,6 +79,8 @@ function createApp(services: AgentServices, transportToken?: string) {
     .post('/projects', ...handlers.projects.create)
     .patch('/projects/:projectId', ...handlers.projects.update)
     .delete('/projects/:projectId', ...handlers.projects.delete)
+    .post('/projects/:projectId/path-proposal/accept', ...handlers.projects.acceptPath)
+    .post('/projects/:projectId/path-proposal/dismiss', ...handlers.projects.dismissPath)
     .post('/projects/:projectId/chats', ...handlers.projects.createChat)
     .get('/projects/:projectId/focus', ...handlers.focus.readProject)
     .get('/projects/:projectId/focus/attempts/:attemptId', ...handlers.focus.inspectProject)

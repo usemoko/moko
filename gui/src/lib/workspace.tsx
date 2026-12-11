@@ -1,10 +1,11 @@
-import type { ChatFiledPayload } from '@moko/agent-contract'
+import type { ChatFiledPayload, PathDecision } from '@moko/agent-contract'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import {
   createChat as createChatRequest,
   createProject as createProjectRequest,
+  decidePathProposal,
   deleteChat as deleteChatRequest,
   deleteProject as deleteProjectRequest,
   listChats,
@@ -36,6 +37,7 @@ export interface WorkspaceValue {
   createProject: (plan: ProjectPlan, options?: { includeChatId?: string }) => Promise<Project>
   updateProject: (projectId: string, plan: ProjectPlan) => Promise<Project>
   deleteProject: (projectId: string) => Promise<void>
+  decidePath: (projectId: string, proposalId: string, decision: PathDecision) => Promise<void>
   filing?: FilingNotice
   setFiling: (filing?: FilingNotice) => void
   projectDialog?: ProjectDialogState
@@ -119,7 +121,22 @@ function useCatalogActions(reload: () => Promise<void>) {
     },
     [reload],
   )
-  return { createChat, deleteChat, moveChat, createProject, updateProject, deleteProject }
+  const decidePath = useCallback(
+    async (projectId: string, proposalId: string, decision: PathDecision) => {
+      await decidePathProposal(projectId, proposalId, decision)
+      await reload()
+    },
+    [reload],
+  )
+  return {
+    createChat,
+    deleteChat,
+    moveChat,
+    createProject,
+    updateProject,
+    deleteProject,
+    decidePath,
+  }
 }
 
 function useProjectDialogState() {

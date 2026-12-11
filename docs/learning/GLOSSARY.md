@@ -8,6 +8,14 @@ The terms Moko uses for the learner's experience of learning and practice.
 A space for pursuing a learning goal across conversations, with a shared record of learning activity and **learning evidence**.
 _Avoid_: Workspace
 
+**Suggested path**:
+A **Project**'s short plan toward its goal: one to five ordered steps, each naming something the learner will be able to do or show, plus one next step. A suggestion only: it never blocks or gates the learner, and the learner can edit it at any time. It carries no status; a step is never marked done or mastered.
+_Avoid_: Curriculum, syllabus, roadmap
+
+**Path revision**:
+A change to a **Suggested path** that the tutor proposes and the learner accepts or dismisses. Nothing changes until the learner accepts, and every change to the path, by learner or tutor, is kept in the path's history.
+_Avoid_: Re-planning, Adaptation
+
 **Project progress**:
 An account of what a learner has demonstrated toward a **Project**’s current goal, grounded in **learning evidence** and bounded by the problems attempted and the help received.
 

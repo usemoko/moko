@@ -18,6 +18,8 @@ import type {
   PracticeAction,
   PracticeHelpEvent,
   PracticeProblem,
+  PathDecision,
+  PathProposal,
   Project,
   ProjectPlan,
 } from '@moko/agent-contract'
@@ -51,6 +53,8 @@ import {
   migrateProfileCategories,
 } from './learner-profile.js'
 import type { LearnerProfileStore } from './learner-profile.js'
+import { createPathRevisions, migratePathRevisions } from './path-revisions.js'
+import type { PathDraft, PathRevisions } from './path-revisions.js'
 import { createPolicyGenerationRuns, migratePolicyGeneration } from './policy-generation.js'
 import type { PolicyGenerationRuns } from './policy-generation.js'
 import {
@@ -101,7 +105,7 @@ import type { TeachingPolicyStore } from './teaching-policy.js'
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
 
-const LEARNING_SCHEMA_VERSION = 28
+const LEARNING_SCHEMA_VERSION = 29
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -390,6 +394,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   (db) => {
     db.exec('ALTER TABLE messages ADD COLUMN attachments TEXT')
   },
+  migratePathRevisions,
 ]
 
 function migrateSchema(db: DatabaseSync): void {
@@ -572,7 +577,11 @@ function parsePath(raw: string): string[] {
   return value as string[]
 }
 
-function toProject(row: ProjectRow, history: { goal: string; changed_at: number }[]): Project {
+function toProject(
+  row: ProjectRow,
+  history: { goal: string; changed_at: number }[],
+  pathProposal: PathProposal | undefined,
+): Project {
   return {
     id: row.id,
     title: row.title,
@@ -582,6 +591,7 @@ function toProject(row: ProjectRow, history: { goal: string; changed_at: number 
     createdAt: row.created_at,
     lastActivityAt: row.last_activity_at ?? row.created_at,
     goalHistory: history.map((h) => ({ goal: h.goal, changedAt: h.changed_at })),
+    ...(pathProposal !== undefined ? { pathProposal } : {}),
   }
 }
 
@@ -682,6 +692,13 @@ interface LearningStore {
   createProject(plan: ProjectPlan, includeChatId?: string): Project
   updateProject(id: string, plan: ProjectPlan): Project | undefined
   deleteProject(id: string): boolean
+  proposePath(projectId: string, draft: PathDraft): PathProposal
+  hasPathProposals(projectId: string): boolean
+  decidePathProposal(
+    projectId: string,
+    proposalId: string,
+    decision: PathDecision,
+  ): Project | 'stale' | undefined
   projectMatchTerms(): Map<string, string[]>
   addProjectMatchTerms(projectId: string, terms: readonly string[]): void
   readPractice(chatId: string): PracticeProblem | null
@@ -714,6 +731,7 @@ class SqliteLearningStore implements LearningStore {
   readonly policy: TeachingPolicyStore
   readonly notes: TeachingNotes
   readonly generation: PolicyGenerationRuns
+  readonly #paths: PathRevisions
 
   private constructor(db: DatabaseSync) {
     this.#db = db
@@ -725,6 +743,7 @@ class SqliteLearningStore implements LearningStore {
     this.profile = createLearnerProfileStore(db)
     this.execution = createExecutionSetupStore(db)
     this.repo = createProjectRepoStore(db)
+    this.#paths = createPathRevisions(db)
     this.tests = createPracticeTestStore(db)
     this.predictions = createPredictionCheckStore(db)
     const profile = this.profile
@@ -985,7 +1004,7 @@ class SqliteLearningStore implements LearningStore {
          FROM projects ORDER BY last_activity_at DESC, created_at DESC, id DESC`,
       )
       .all() as unknown as ProjectRow[]
-    return rows.map((row) => toProject(row, this.#goalHistory(row.id)))
+    return rows.map((row) => toProject(row, this.#goalHistory(row.id), this.#paths.pending(row.id)))
   }
 
   projectMatchTerms(): Map<string, string[]> {
@@ -1020,7 +1039,9 @@ class SqliteLearningStore implements LearningStore {
          FROM projects WHERE id = ?`,
       )
       .get(id) as ProjectRow | undefined
-    return row === undefined ? undefined : toProject(row, this.#goalHistory(id))
+    return row === undefined
+      ? undefined
+      : toProject(row, this.#goalHistory(id), this.#paths.pending(id))
   }
 
   createProject(plan: ProjectPlan, includeChatId?: string): Project {
@@ -1035,6 +1056,7 @@ class SqliteLearningStore implements LearningStore {
       this.#db
         .prepare('INSERT INTO project_goal_history (project_id, goal, changed_at) VALUES (?, ?, ?)')
         .run(id, plan.goal, createdAt)
+      if (plan.path.length > 0) this.#paths.record(id, plan.path, plan.nextStep, 'learner')
       this.policy.current({ kind: 'project', id })
       if (includeChatId !== undefined) {
         const chat = this.#db
@@ -1054,10 +1076,14 @@ class SqliteLearningStore implements LearningStore {
 
   updateProject(id: string, plan: ProjectPlan): Project | undefined {
     return this.#transaction(() => {
-      const existing = this.#db.prepare('SELECT goal FROM projects WHERE id = ?').get(id) as
-        | { goal: string }
-        | undefined
+      const existing = this.#db
+        .prepare('SELECT goal, path, next_step FROM projects WHERE id = ?')
+        .get(id) as { goal: string; path: string; next_step: string | null } | undefined
       if (existing === undefined) return undefined
+      if (existing.path !== JSON.stringify(plan.path) || existing.next_step !== plan.nextStep) {
+        this.#paths.record(id, plan.path, plan.nextStep, 'learner')
+        this.#paths.supersede(id)
+      }
       this.#db
         .prepare('UPDATE projects SET title = ?, goal = ?, path = ?, next_step = ? WHERE id = ?')
         .run(plan.title, plan.goal, JSON.stringify(plan.path), plan.nextStep, id)
@@ -1075,6 +1101,36 @@ class SqliteLearningStore implements LearningStore {
 
   deleteProject(id: string): boolean {
     return this.#db.prepare('DELETE FROM projects WHERE id = ?').run(id).changes > 0
+  }
+
+  proposePath(projectId: string, draft: PathDraft): PathProposal {
+    const proposal = this.#transaction(() => this.#paths.propose(projectId, draft))
+    if (proposal === undefined) throw new Error(`unknown project: ${projectId}`)
+    return proposal
+  }
+
+  hasPathProposals(projectId: string): boolean {
+    return this.#paths.everProposed(projectId)
+  }
+
+  decidePathProposal(
+    projectId: string,
+    proposalId: string,
+    decision: PathDecision,
+  ): Project | 'stale' | undefined {
+    return this.#transaction(() => {
+      if (this.readProject(projectId) === undefined) return undefined
+      const proposal = this.#paths.pending(projectId)
+      if (proposal === undefined || proposal.id !== proposalId) return 'stale'
+      this.#paths.settle(projectId, proposalId, decision === 'accept' ? 'accepted' : 'dismissed')
+      if (decision === 'accept') {
+        this.#db
+          .prepare('UPDATE projects SET path = ?, next_step = ? WHERE id = ?')
+          .run(JSON.stringify(proposal.path), proposal.nextStep, projectId)
+        this.#paths.record(projectId, proposal.path, proposal.nextStep, 'tutor')
+      }
+      return this.readProject(projectId)
+    })
   }
 
   practiceSolution(chatId: string, problemId: string): string | undefined {
@@ -1663,3 +1719,4 @@ export type {
   TurnPolicy,
 } from './teaching-policy.js'
 export type { ChatSharingStore } from './chat-sharing.js'
+export type { PathDraft } from './path-revisions.js'
