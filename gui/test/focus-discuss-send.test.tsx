@@ -149,7 +149,10 @@ function installSidecar({
       return jsonResponse({ chats: [chat, otherChat] })
     }
     if (path === `/chats/${CHAT_A}` && method === 'GET') {
-      return jsonResponse({ chat, messages: [] })
+      return jsonResponse({
+        chat,
+        messages: [{ role: 'user', text: 'What is a derivative?', createdAt: CREATED_AT }],
+      })
     }
     if (path === `/chats/${CHAT_B}` && method === 'GET') {
       return jsonResponse({ chat: otherChat, messages: [] })
@@ -290,7 +293,7 @@ describe('Chat Focus discuss attach and send', () => {
       refreshFrames: [REUSE_GATE, DONE],
     })
     const recap = await openFocus(true)
-    fireEvent.click(within(recap).getByRole('button', { name: 'Refresh' }))
+    fireEvent.click(within(recap).getByRole('button', { name: 'Refresh progress' }))
     const reuse = await screen.findByRole('region', { name: 'Reuse confirmation' })
     const refreshPath = `/projects/${PROJECT.id}/focus/refresh`
     expect(focusRefreshPaths).toEqual([refreshPath])
@@ -307,7 +310,7 @@ describe('Chat Focus discuss attach and send', () => {
     expect(chatPosts).toHaveLength(0)
   })
 
-  it.each(['Use sources and send', 'Answer without sources'])(
+  it.each(['Use sources and send', 'Edit without sources'])(
     'keeps the Project practice request when choosing %s',
     async (choice) => {
       const { chatPosts, confirmationPosts } = installSidecar({

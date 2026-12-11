@@ -189,7 +189,7 @@ it('blocks refresh while a practice draft is active', async () => {
   const calls = installProjectFocusFetch()
   render(<ProjectFocusRecap projectId={PROJECT_ID} blockedByPractice />)
   await screen.findByText('Named replication lag as a cause of stale reads.')
-  expect(screen.getByRole('button', { name: 'Refresh' })).toHaveProperty('disabled', true)
+  expect(screen.getByRole('button', { name: 'Refresh progress' })).toHaveProperty('disabled', true)
   expect(calls).toEqual([{ method: 'GET', path: `/projects/${PROJECT_ID}/focus` }])
 })
 
@@ -210,7 +210,7 @@ describe('ProjectFocusRecap reuse confirmation from refresh SSE', () => {
     const onReuseConfirmation = vi.fn()
     render(<ProjectFocusRecap projectId={PROJECT_ID} onReuseConfirmation={onReuseConfirmation} />)
     await screen.findByText('Named replication lag as a cause of stale reads.')
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh progress' }))
     await waitFor(() => {
       expect(onReuseConfirmation).toHaveBeenCalledTimes(1)
     })

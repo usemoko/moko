@@ -81,7 +81,9 @@ describe('sources screen', () => {
   it('shows only the fields of the active add tab', async () => {
     stubFetch([])
     renderScreen()
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Add source' }))[0]!)
+    fireEvent.click(
+      (await screen.findAllByRole('button', { name: /^(Add source|Add a link or notes)$/u }))[0]!,
+    )
     const dialog = await screen.findByRole('dialog')
 
     expect(within(dialog).getByLabelText('Choose a file')).toBeTruthy()

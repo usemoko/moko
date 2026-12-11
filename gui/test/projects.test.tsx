@@ -364,28 +364,27 @@ describe('Projects sidebar and dialog', () => {
     setAgentAuthState({ status: 'unknown', accounts: [], reLogin: [] })
   })
 
-  it('lists project folders with nested chats and standalone separately', async () => {
+  it('lists projects under Projects and every chat under Chats', async () => {
     installSidecar({ chats: seedChats, projects: seedProjects })
     await bootstrapAuth()
     renderApp()
 
     const sidebar = await findSidebar()
-    expect(await within(sidebar).findByText('Stale reads')).toBeTruthy()
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Toggle Stale reads' }))
+    const group = (label: string): HTMLElement =>
+      within(sidebar).getByText(label).closest('[data-slot="sidebar-group"]') as HTMLElement
     expect(
-      await within(sidebar).findByRole('button', { name: 'Diagnose replica lag' }),
+      await within(group('Projects')).findByRole('button', { name: 'Stale reads' }),
     ).toBeTruthy()
-    expect(within(sidebar).getByRole('button', { name: 'Compare read guarantees' })).toBeTruthy()
-
-    const standalone = within(sidebar).getByText('Chats').closest('[data-slot="sidebar-group"]')
-    expect(standalone).toBeTruthy()
+    const chats = group('Chats')
+    for (const name of [
+      'Why did the replica return stale data?',
+      'Diagnose replica lag',
+      'Compare read guarantees',
+    ]) {
+      expect(within(chats).getByRole('button', { name })).toBeTruthy()
+    }
     expect(
-      within(standalone as HTMLElement).getByRole('button', {
-        name: 'Why did the replica return stale data?',
-      }),
-    ).toBeTruthy()
-    expect(
-      within(standalone as HTMLElement).queryByRole('button', { name: 'Diagnose replica lag' }),
+      within(group('Projects')).queryByRole('button', { name: 'Diagnose replica lag' }),
     ).toBeNull()
   })
 

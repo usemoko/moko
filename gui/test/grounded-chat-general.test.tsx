@@ -81,7 +81,7 @@ describe('Grounded chat general help and citations', () => {
     setAgentAuthState({ status: 'unknown', accounts: [], reLogin: [] })
   })
 
-  it('offers general help on grounding-unavailable without switching accounts', async () => {
+  it('returns the prompt to the composer and sends it without sources', async () => {
     const { posts } = installGroundedSidecar({
       selection: SELECTION_ANTHROPIC,
       accounts: [ANTHROPIC, OPENAI_OAUTH, KIMI],
@@ -94,14 +94,17 @@ describe('Grounded chat general help and citations', () => {
     expect(within(panel).queryByRole('button', { name: /switch/iu })).toBeNull()
     expect(posts.some((p) => p.path === '/auth/selection')).toBe(false)
 
-    fireEvent.click(within(panel).getByRole('button', { name: 'Answer without sources' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Edit without sources' }))
+    const box = screen.getByLabelText<HTMLTextAreaElement>('Message')
+    await waitFor(() => expect(box.value).toBe('Explain basis without my PDF'))
+    expect(posts.filter((p) => p.path === '/chat')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
 
     await waitFor(() => {
       expect(screen.getByText(/Generally, a basis spans and is independent/u)).toBeTruthy()
     })
 
     expectGeneralHelpPosts(posts)
-    expect(screen.getByText(/general help/iu)).toBeTruthy()
   })
 
   it('renders grounded citations and general-help label on done without a prior gate', async () => {

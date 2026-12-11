@@ -1,4 +1,6 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import type { ChatAttachmentUpload } from '@moko/agent-contract'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 
 import { Composer } from '../src/components/composer'
@@ -27,30 +29,32 @@ it('dismisses empty suggestions before Enter can send', () => {
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith(value)
 })
 
-function startReadingFile() {
-  const reading = Promise.withResolvers<string>()
-  const onChange = vi.fn()
-  const file = Object.assign(new File(['Notes'], 'notes.md'), { text: () => reading.promise })
-  const { container } = render(
-    <Composer value="Draft" onChange={onChange} onSubmit={() => {}} textFiles />,
-  )
-  const input = container.querySelector('input[type="file"]')!
-  fireEvent.change(input, { target: { files: [file] } })
-  return { reading, onChange }
+function AttachingComposer({ onSubmit }: { onSubmit: (text: string) => void }) {
+  const [items, change] = useState<ChatAttachmentUpload[]>([])
+  return <Composer value="" onChange={() => {}} onSubmit={onSubmit} files={{ items, change }} />
 }
 
-it('communicates file loading while Send is blocked', async () => {
-  const { reading, onChange } = startReadingFile()
+it('blocks Send while a file is read, then sends the attachment without text', async () => {
+  const reading = Promise.withResolvers<string>()
+  const onSubmit = vi.fn()
+  render(<AttachingComposer onSubmit={onSubmit} />)
   const send = screen.getByRole<HTMLButtonElement>('button', { name: 'Send' })
-  const busy = screen.getByRole('button', { name: 'Reading text files…', busy: true })
-  expect(busy.querySelector('[data-slot="spinner"]')).toBeTruthy()
+  expect(send.disabled).toBe(true)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Attach files' }))
+  const file = Object.assign(new File(['Notes'], 'notes.md', { type: 'text/markdown' }), {
+    text: () => reading.promise,
+  })
+  fireEvent.change(await screen.findByLabelText('Choose files'), { target: { files: [file] } })
   expect(send.disabled).toBe(true)
 
   await act(async () => {
     reading.resolve('Notes')
     await reading.promise
   })
-  expect(onChange).toHaveBeenCalledExactlyOnceWith('Draft\n\nFile: notes.md\nNotes')
-  expect(screen.getByRole('button', { name: 'Insert text from files', busy: false })).toBeTruthy()
+  const attached = screen.getByRole('list', { name: 'Attached files' })
+  expect(within(attached).getByText('notes.md')).toBeTruthy()
   expect(send.disabled).toBe(false)
+  fireEvent.click(send)
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith('')
 })

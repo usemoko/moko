@@ -56,12 +56,11 @@ afterEach(() => {
 })
 
 describe('Project screen', () => {
-  it('renders the goal in the Goal section and starts practice from Next step', async () => {
+  it('starts practice from Next step', async () => {
     installFetch()
     const onPractice = vi.fn()
     renderWithPanel(<ProjectFocusRecap projectId={PROJECT_ID} onPractice={onPractice} />)
-    const goal = await screen.findByRole('region', { name: 'Goal' })
-    expect(within(goal).getByText('Diagonalize matrices.')).toBeTruthy()
+    await screen.findByText(CLAIM_BEFORE)
     fireEvent.click(screen.getByRole('button', { name: 'Start a problem' }))
     expect(onPractice).toHaveBeenCalledTimes(1)
   })
@@ -80,7 +79,7 @@ describe('Project screen', () => {
     installFetch({ holdRefresh: new Promise<void>((resolve) => (release = resolve)) })
     renderWithPanel(<ProjectFocusRecap projectId={PROJECT_ID} />)
     await screen.findByText(CLAIM_BEFORE)
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh progress' }))
     await screen.findByText('Refreshing…')
     expect(screen.getByText(CLAIM_BEFORE)).toBeTruthy()
     release()
@@ -98,7 +97,10 @@ describe('Project screen', () => {
     await screen.findByText(CLAIM_BEFORE)
     expect(screen.getByText('Practice in progress')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Return to problem' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Refresh' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: 'Refresh progress' })).toHaveProperty(
+      'disabled',
+      true,
+    )
     expandClaim()
     const discuss = screen.getByRole('button', { name: 'Discuss claim' })
     expect(discuss).toHaveProperty('disabled', true)

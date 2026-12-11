@@ -753,7 +753,7 @@ describe('Chat practice Focus reachability', () => {
             createdAt: CREATED_AT,
             projectId: PROJECT_ID,
           },
-          messages: [],
+          messages: [{ role: 'user', text: 'What is a tree?', createdAt: CREATED_AT }],
         })
       }
       if (path === `/projects/${PROJECT_ID}/sources` && method === 'GET') {
@@ -768,7 +768,6 @@ describe('Chat practice Focus reachability', () => {
     renderApp()
 
     const sidebar = await findSidebar()
-    fireEvent.click(await within(sidebar).findByRole('button', { name: 'Toggle Trees' }))
     fireEvent.click(await within(sidebar).findByRole('button', { name: 'Project chat' }))
 
     await findMessageBox()

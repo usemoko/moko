@@ -282,7 +282,9 @@ function renderSources() {
 }
 
 async function openAddDialog(tab?: string): Promise<HTMLElement> {
-  fireEvent.click((await screen.findAllByRole('button', { name: 'Add source' }))[0]!)
+  fireEvent.click(
+    (await screen.findAllByRole('button', { name: /^(Add source|Add a link or notes)$/u }))[0]!,
+  )
   const dialog = await screen.findByRole('dialog')
   if (tab) fireEvent.click(within(dialog).getByRole('tab', { name: tab }))
   return dialog
@@ -621,7 +623,7 @@ describe('ProjectSources HTTP seams', () => {
     installSourcesFetch()
     renderSources()
     const notice = await screen.findByTestId('sources-eligibility-notice')
-    expect(notice.textContent).toMatch(/can’t use Project sources/i)
+    expect(notice.textContent).toMatch(/can’t read Project sources/i)
     expect(notice.textContent).toMatch(/gpt@example.com/)
     expect(notice.textContent).toMatch(/OpenAI/)
   })
