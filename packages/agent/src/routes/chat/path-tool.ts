@@ -1,0 +1,128 @@
+import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
+import type { ChatPathProposedPayload, Project } from '@moko/agent-contract'
+import type { LearningStore, PathDraft } from '@moko/learning'
+
+const PROPOSE_PATH_UPDATE = 'propose_path_update'
+const MAX_STEPS = 5
+const MAX_STEP = 160
+const MAX_REASON = 240
+
+interface PathState {
+  draft: PathDraft | undefined
+}
+
+function result(text: string, isError = false): AgentToolResult {
+  return {
+    content: [{ type: 'text', text }],
+    details: {},
+    ...(isError ? { isError: true } : {}),
+  }
+}
+
+function clean(value: unknown, max: number): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim().replace(/\s+/gu, ' ')
+  return trimmed === '' ? undefined : trimmed.slice(0, max)
+}
+
+function field(params: unknown, key: string): unknown {
+  if (params === null || typeof params !== 'object' || !(key in params)) return undefined
+  const record: Record<string, unknown> = { ...params }
+  return record[key]
+}
+
+function steps(params: unknown): string[] | undefined {
+  const value = field(params, 'path')
+  if (!Array.isArray(value)) return undefined
+  const cleaned = value.map((step) => clean(step, MAX_STEP))
+  if (cleaned.some((step) => step === undefined)) return undefined
+  const list = cleaned.filter((step): step is string => step !== undefined)
+  return list.length >= 1 && list.length <= MAX_STEPS ? list : undefined
+}
+
+function pathTool(state: PathState): AgentTool {
+  return {
+    name: PROPOSE_PATH_UPDATE,
+    label: "Suggest a change to this Project's path",
+    description:
+      'Suggest a new Suggested path for this Project. The learner sees it as a suggestion to accept or dismiss; the current path stays until they accept. Give 1-5 steps, each something the learner will be able to do or show, one nextStep (or null), and a one-sentence reason citing what the learner said or did.',
+    parameters: {
+      type: 'object',
+      additionalProperties: true,
+      properties: {
+        path: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: MAX_STEPS },
+        nextStep: { type: ['string', 'null'] },
+        reason: { type: 'string' },
+      },
+      required: ['path', 'reason'],
+    },
+    execute: async (_id, params) => {
+      if (state.draft !== undefined) return result('A path was already suggested this turn.', true)
+      const path = steps(params)
+      if (path === undefined) return result('Give 1-5 non-blank path steps.', true)
+      const reason = clean(field(params, 'reason'), MAX_REASON)
+      if (reason === undefined) return result('Give a one-sentence reason.', true)
+      state.draft = { path, nextStep: clean(field(params, 'nextStep'), MAX_STEP) ?? null, reason }
+      return result('Suggested. The learner will accept or dismiss it. Now answer the learner.')
+    },
+  }
+}
+
+function numbered(path: readonly string[]): string {
+  return path.map((step, i) => `${i + 1}. ${step}`).join('\n')
+}
+
+function pathGuidance(project: Project, planned: boolean): string {
+  const parts = [
+    '## Planning this Project',
+    `The Suggested path is your short plan toward the goal; the learner sees it on the Project page. It is a suggestion only: never block or gate the learner on it, and honour any request that leaves it.`,
+  ]
+  if (!planned) {
+    parts.push(
+      `You have not yet suggested a path from what the learner told you. If you have not asked where they stand, do that before teaching, with a short, open conversation: ask them to describe the gap between what they can do now and the goal, and any weak spots they already know about, or to rate themselves in their own words. One or two questions, not quiz questions. Wait for their answer. Once they have answered, or said skip or just start, call ${PROPOSE_PATH_UPDATE} with a path shaped by what they told you.`,
+    )
+  } else if (project.path.length === 0) {
+    parts.push(
+      `This Project has no path yet. Once you know where the learner stands, call ${PROPOSE_PATH_UPDATE}.`,
+    )
+  }
+  if (project.pathProposal !== undefined) {
+    parts.push(
+      `A suggestion is already waiting for the learner to accept or dismiss:\n${numbered(project.pathProposal.path)}\nDo not suggest another unless something new has come up since.`,
+    )
+  }
+  parts.push(
+    `Call ${PROPOSE_PATH_UPDATE} without being asked whenever the plan should change: the learner already knows a step, a sticking point shows a missing prerequisite, or the goal has shifted. Give 1-5 steps, each naming something the learner will be able to do or show (e.g. "Parse two flags with clap and print usage on bad input"), one next step, and a one-sentence reason addressed to the learner that cites what they said or did. The learner accepts or dismisses it, so still answer their message in text and do not restate the path.`,
+  )
+  return parts.join('\n\n')
+}
+
+interface PathPlanning {
+  tool: AgentTool
+  guidance: string
+  apply: () => ChatPathProposedPayload | undefined
+}
+
+function preparePathPlanning(
+  learning: LearningStore,
+  chat: { projectId?: string },
+): PathPlanning | undefined {
+  const projectId = chat.projectId
+  if (projectId === undefined) return undefined
+  const project = learning.readProject(projectId)
+  if (project === undefined) return undefined
+  const state: PathState = { draft: undefined }
+  return {
+    tool: pathTool(state),
+    guidance: pathGuidance(project, learning.hasPathProposals(projectId)),
+    apply: () => {
+      if (state.draft === undefined || learning.readProject(projectId) === undefined) {
+        return undefined
+      }
+      return { projectId, proposal: learning.proposePath(projectId, state.draft) }
+    },
+  }
+}
+
+export { PROPOSE_PATH_UPDATE, preparePathPlanning }
+export type { PathPlanning }

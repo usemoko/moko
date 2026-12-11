@@ -1,4 +1,4 @@
-import type { ChatDoneGrounding } from '@moko/agent-contract'
+import type { ChatDoneGrounding, PathProposal } from '@moko/agent-contract'
 import { Button } from '@moko/ui/components/button'
 import { CopyButton } from '@moko/ui/components/copy-button'
 import { Markdown } from '@moko/ui/components/markdown'
@@ -29,6 +29,7 @@ import { AdaptationNoteView } from './chat/adaptation-note'
 import { FiledCue } from './chat/filed-cue'
 import { GeneratedPolicyCue } from './chat/generated-policy-cue'
 import { NotedCue } from './chat/noted-cue'
+import { PathProposalCue } from './chat/path-proposal-cue'
 import { CitationChip } from './citation-chip'
 
 export interface CitedSource {
@@ -110,6 +111,7 @@ interface ConversationViewProps {
   onInspectAttempt?: (attemptId: string, ordinal: number) => void
   onResend?: (text: string) => void
   filing?: FilingNotice
+  pathProposal?: { projectId: string; proposal: PathProposal }
 }
 
 function AssistantMeta({
@@ -315,6 +317,7 @@ function ConversationView({
   onInspectAttempt,
   onResend,
   filing,
+  pathProposal,
 }: ConversationViewProps) {
   const navigation = useAppNavigation()
   const markdownLinks = { navigate: navigation.path, openExternal }
@@ -430,6 +433,16 @@ function ConversationView({
                 ? [
                     <MessageScrollerItem key="filed" messageId="filed">
                       <FiledCue filing={filing} />
+                    </MessageScrollerItem>,
+                  ]
+                : []),
+              ...(pathProposal !== undefined && !streaming
+                ? [
+                    <MessageScrollerItem key="path-proposal" messageId="path-proposal">
+                      <PathProposalCue
+                        projectId={pathProposal.projectId}
+                        proposal={pathProposal.proposal}
+                      />
                     </MessageScrollerItem>,
                   ]
                 : []),

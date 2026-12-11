@@ -17,6 +17,7 @@ import {
   ChatFiledPayload,
   ChatHintOfferedPayload,
   ChatNotedPayload,
+  ChatPathProposedPayload,
   ChatPracticePayload,
   ChatSolutionSeenPayload,
 } from '@moko/agent-contract'
@@ -65,6 +66,7 @@ interface TurnContext {
   repoTools?: AgentTool[]
   contextTools?: AgentTool[]
   filed?: () => ChatFiledPayload | undefined
+  pathProposed?: () => ChatPathProposedPayload | undefined
   runner?: PracticeRunner
   formatPlan?: FormatPlan
 }
@@ -204,6 +206,13 @@ async function writeDone(
     await ctx.stream.writeSSE({
       event: 'filed',
       data: JSON.stringify(checked(ChatFiledPayload, filed)),
+    })
+  }
+  const proposed = ctx.pathProposed?.()
+  if (proposed !== undefined) {
+    await ctx.stream.writeSSE({
+      event: 'path-proposed',
+      data: JSON.stringify(checked(ChatPathProposedPayload, proposed)),
     })
   }
   await ctx.stream.writeSSE({

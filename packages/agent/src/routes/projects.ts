@@ -1,8 +1,12 @@
 import type { Api, Credential, Model } from '@earendil-works/pi-ai'
 import { arktypeValidator } from '@hono/arktype-validator'
-import type { ProjectDraftResult as ProjectDraftResultShape } from '@moko/agent-contract'
+import type {
+  PathDecision,
+  ProjectDraftResult as ProjectDraftResultShape,
+} from '@moko/agent-contract'
 import {
   ChatSummary,
+  PathProposalDecision,
   Project,
   ProjectDraftRequest,
   ProjectDraftResult,
@@ -23,6 +27,9 @@ const DRAFT_SYSTEM_PROMPT = [
   'You draft a learning Project plan for an adult learner.',
   'Call draft_project exactly once with a concise non-blank title, a clear goal,',
   'a short ordered path of 1–5 non-blank steps, and one non-blank nextStep.',
+  'Phrase each step as something the learner will be able to do or show,',
+  'e.g. "Parse two flags with clap and print usage on bad input", not a topic name.',
+  'Keep every step on the way to the goal; skip anything the learner says they already know.',
   'Do not browse files, run commands, or use any other tool.',
 ].join(' ')
 
@@ -54,11 +61,16 @@ async function runDraftTurn(
   model: Model<Api>,
   credential: Credential,
   body: { goal: string; title?: string },
+  stated: readonly string[],
 ): Promise<DraftTurnResult> {
-  const hint =
-    body.title === undefined
-      ? `Draft a learning project plan.\nGoal: ${body.goal}`
-      : `Draft a learning project plan.\nTitle hint: ${body.title}\nGoal: ${body.goal}`
+  const hint = [
+    'Draft a learning project plan.',
+    ...(body.title === undefined ? [] : [`Title hint: ${body.title}`]),
+    `Goal: ${body.goal}`,
+    ...(stated.length === 0
+      ? []
+      : ['What the learner has told Moko about themselves:', ...stated.map((text) => `- ${text}`)]),
+  ].join('\n')
 
   const reply = await modelsForCredential(
     session.models,
@@ -105,6 +117,24 @@ async function runDraftTurn(
   return { ok: true, plan }
 }
 
+function pathDecision(learning: LearningStore, decision: PathDecision) {
+  return factory.createHandlers(
+    arktypeValidator('param', ProjectIdParams, failOnInvalid),
+    normalizeJsonBody,
+    arktypeValidator('json', PathProposalDecision, failOnInvalid),
+    (c) => {
+      const { projectId } = c.req.valid('param')
+      const { proposalId } = c.req.valid('json')
+      const result = learning.decidePathProposal(projectId, proposalId, decision)
+      if (result === undefined) return c.json({ error: `unknown project: ${projectId}` }, 404)
+      if (result === 'stale') {
+        return c.json({ error: 'this path suggestion is no longer pending' }, 409)
+      }
+      return c.json(checked(Project, result))
+    },
+  )
+}
+
 function createProjectHandlers(
   session: AgentSession,
   learning: LearningStore,
@@ -137,6 +167,10 @@ function createProjectHandlers(
             preparation.model,
             preparation.credential,
             body,
+            learning.profile
+              .promptEntries()
+              .filter((entry) => entry.kind === 'stated')
+              .map((entry) => entry.text),
           )
           if (!result.ok) {
             return c.json({ error: result.error }, 502)
@@ -189,6 +223,9 @@ function createProjectHandlers(
         return c.json(checked(Project, updated))
       },
     ),
+
+    acceptPath: pathDecision(learning, 'accept'),
+    dismissPath: pathDecision(learning, 'dismiss'),
 
     delete: factory.createHandlers(
       arktypeValidator('param', ProjectIdParams, failOnInvalid),

@@ -45,6 +45,7 @@ import type { PracticeRunner } from '../runner/practice-tests.js'
 import type { ActiveModelSelection, AgentSession } from '../session.js'
 import { attachmentGuidance, resolveAttachments, saveAttachmentTool } from './chat/attachments.js'
 import { prepareChatFiling } from './chat/filing-tool.js'
+import { preparePathPlanning } from './chat/path-tool.js'
 import { prepareProjectChatContext } from './chat/project-chat-tools.js'
 import { hasAttachedRepo, prepareRepoMode } from './chat/repo-mode.js'
 import type { RepoMode } from './chat/repo-mode.js'
@@ -79,6 +80,7 @@ interface PreparedChat {
   repoTools?: RepoMode['tools']
   contextTools?: TurnContext['contextTools']
   filed?: TurnContext['filed']
+  pathProposed?: TurnContext['pathProposed']
   formatPlan?: FormatPlan
 }
 
@@ -587,6 +589,8 @@ async function resolveTurn(
       : undefined
 
   const filing = modeResult.mode === 'normal' ? prepareChatFiling(learning, detail.chat) : undefined
+  const planning =
+    modeResult.mode === 'normal' ? preparePathPlanning(learning, detail.chat) : undefined
   const projectContext =
     modeResult.mode === 'normal'
       ? prepareProjectChatContext(learning, detail.chat, {
@@ -599,6 +603,7 @@ async function resolveTurn(
   const guidedPrompt = [
     formattedPrompt,
     ...(projectContext !== undefined ? [projectContext.guidance] : []),
+    ...(planning !== undefined ? [planning.guidance] : []),
     ...(filing !== undefined ? [filing.guidance] : []),
     ...(attachments.length > 0 && detail.chat.projectId !== undefined
       ? [attachmentGuidance(attachments)]
@@ -606,6 +611,7 @@ async function resolveTurn(
   ].join('\n\n')
   const contextTools = [
     ...(projectContext?.tools ?? []),
+    ...(planning !== undefined ? [planning.tool] : []),
     ...(filing !== undefined ? [filing.tool] : []),
     ...(attachments.length > 0 && detail.chat.projectId !== undefined
       ? [saveAttachmentTool(learning, detail.chat.projectId, attachments)]
@@ -633,6 +639,7 @@ async function resolveTurn(
     systemPrompt: repoMode !== undefined ? `${guidedPrompt}\n\n${repoMode.guidance}` : guidedPrompt,
     ...(contextTools.length > 0 ? { contextTools } : {}),
     ...(filing !== undefined ? { filed: filing.apply } : {}),
+    ...(planning !== undefined ? { pathProposed: planning.apply } : {}),
     ...(formatPlan !== undefined ? { formatPlan } : {}),
     ...(repoMode !== undefined ? { repoTools: repoMode.tools } : {}),
     ...(reasoning !== undefined ? { reasoning } : {}),
@@ -803,6 +810,9 @@ function createChatHandlers(
                   ? { contextTools: prepared.contextTools }
                   : {}),
                 ...(prepared.filed !== undefined ? { filed: prepared.filed } : {}),
+                ...(prepared.pathProposed !== undefined
+                  ? { pathProposed: prepared.pathProposed }
+                  : {}),
                 ...(prepared.reasoning !== undefined ? { reasoning: prepared.reasoning } : {}),
                 expectedAttemptId: prepared.expectedAttemptId,
                 problemId: prepared.problemId,

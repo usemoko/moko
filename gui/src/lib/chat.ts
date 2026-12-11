@@ -16,6 +16,7 @@ import type {
   ChatDiscussionReference,
   ChatRequest,
   ChatSummary,
+  PathDecision,
   PracticeAction,
   ProjectDraftRequest,
   TeachingNote,
@@ -83,6 +84,8 @@ function handleChatEvent(event: SseEvent, handlers: ChatHandlers): boolean {
       return false
     case 'filed':
       handlers.onFiled?.(decoded.data)
+      return false
+    case 'path-proposed':
       return false
     case 'confirmation-required':
       handlers.onConfirmationRequired?.(decoded.data)
@@ -211,6 +214,17 @@ async function updateProject(projectId: string, plan: ProjectPlan): Promise<Proj
   return Project.assert(await response.json())
 }
 
+async function decidePathProposal(
+  projectId: string,
+  proposalId: string,
+  decision: PathDecision,
+): Promise<Project> {
+  const route = agentClient.projects[':projectId']['path-proposal'][decision]
+  const response = await route.$post({ param: { projectId }, json: { proposalId } })
+  if (!response.ok) throw await sidecarError(response)
+  return Project.assert(await response.json())
+}
+
 async function deleteProject(projectId: string): Promise<void> {
   await ensureOk(agentClient.projects[':projectId'].$delete({ param: { projectId } }))
 }
@@ -260,6 +274,7 @@ export {
   confirmProjectGrounding,
   createChat,
   createProject,
+  decidePathProposal,
   moveChat,
   deleteChat,
   deleteProject,

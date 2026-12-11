@@ -131,7 +131,7 @@ function ChatScreen() {
     state.setSelected(await getChat(chatId))
     setPolicyKey((key) => key + 1)
   }
-  const { filing } = useWorkspace()
+  const { filing, projects } = useWorkspace()
   const selected = state.selected
   const loaded =
     selected === undefined
@@ -150,6 +150,11 @@ function ChatScreen() {
     composerStart?.chatId !== chatId &&
     search.start === undefined
   useDiscardWhenEmpty(chatId, loaded)
+  const chatProject = projects.find((project) => project.id === selected?.chat.projectId)
+  const proposal =
+    chatProject?.pathProposal === undefined
+      ? undefined
+      : { projectId: chatProject.id, proposal: chatProject.pathProposal }
   const handleNoteChosen = async (): Promise<void> => {
     state.setSelected(await getChat(chatId))
     setPolicyKey((key) => key + 1)
@@ -175,6 +180,7 @@ function ChatScreen() {
           onInspectAttempt={handleInspectAttempt}
           onResend={session.sendMessage}
           {...(filing === undefined ? {} : { filing })}
+          {...(proposal === undefined ? {} : { pathProposal: proposal })}
         />
       ) : undefined}
       <ShellSlot name="footer">
