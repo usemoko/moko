@@ -12,7 +12,7 @@ describe('isGroundingEligible (#97)', () => {
     expect(isGroundingEligible('kimi-coding', 'oauth')).toBe(false)
     expect(isGroundingEligible('anthropic', 'oauth')).toBe(false)
     expect(isGroundingEligible('anthropic', 'api_key')).toBe(false)
-    expect(isGroundingEligible('openai-codex', 'oauth')).toBe(false)
+    expect(isGroundingEligible('openai-codex', 'oauth')).toBe(true)
     expect(isGroundingEligible('groq', 'api_key')).toBe(false)
   })
 })

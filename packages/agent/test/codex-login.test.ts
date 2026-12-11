@@ -25,7 +25,7 @@ import { expectDoneAccount, expectError, expectEvent, expectSseOk, startLoginStr
 
 installCodexStoreCleanup()
 
-const CODEX_OAUTH_ACCOUNT = { ...CODEX_ACCOUNT, groundingEligible: false }
+const CODEX_OAUTH_ACCOUNT = { ...CODEX_ACCOUNT, groundingEligible: true }
 
 let releaseLoopback: (() => Promise<void>) | undefined
 beforeAll(async () => {
