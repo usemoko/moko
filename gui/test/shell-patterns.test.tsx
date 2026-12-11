@@ -127,7 +127,7 @@ describe('AppSidebar', () => {
     expect(within(loose).getByText('Practice in progress').className).toContain('sr-only')
     fireEvent.click(loose)
     expect(props.onOpenChat).toHaveBeenCalledWith('c2')
-    expect(screen.getByRole('button', { name: 'Toggle Spanish' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Spanish' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'New Chat' }))
     expect(props.onNewChat).toHaveBeenCalledWith()
   })

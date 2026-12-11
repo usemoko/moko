@@ -61,7 +61,7 @@ function beforeRefreshMap(): Map<string, FocusPayload> {
 }
 
 function clickRefresh(root: HTMLElement): void {
-  fireEvent.click(within(root).getByRole('button', { name: 'Refresh' }))
+  fireEvent.click(within(root).getByRole('button', { name: 'Refresh progress' }))
 }
 
 function expectSuccessfulRefreshCalls(calls: { method: string; path: string }[]): void {

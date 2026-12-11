@@ -200,8 +200,9 @@ async function bootstrapAuth(): Promise<void> {
   await refreshAgentAuth()
 }
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
+  await new Promise((resolve) => setTimeout(resolve))
   vi.unstubAllGlobals()
   setAgentAuthState({ status: 'unknown', accounts: [], reLogin: [] })
 })

@@ -3,6 +3,7 @@ import type { RenderResult } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { FocusRecap } from '../src/components/focus-recap'
+import { activityLabel } from '../src/components/home/activity-label'
 import {
   ACTIVITY_AT,
   baseRecap,
@@ -29,8 +30,8 @@ function expectMountedRecap(root: HTMLElement): void {
   expect(within(root).getByText(/You differentiated a polynomial independently/u)).toBeTruthy()
   expect(within(root).getByText(/Try a fresh product-rule problem/u)).toBeTruthy()
   expect(within(root).queryByText(/fresh problem/iu)).toBeNull()
-  expect(within(root).getByText(new Date(ACTIVITY_AT).toLocaleString())).toBeTruthy()
-  expect(root.textContent).toContain(new Date(GENERATED_AT).toLocaleString())
+  expect(root.textContent).toContain(activityLabel(ACTIVITY_AT))
+  expect(root.textContent).toContain(`Updated ${activityLabel(GENERATED_AT).toLowerCase()}`)
 }
 
 function emptyChatB(): FocusPayload {
@@ -62,7 +63,7 @@ async function switchToEmptyChatB(
   view.rerender(<FocusRecap chatId={CHAT_B} />)
   const rootB = await screen.findByTestId('focus-recap')
   await waitFor(() => {
-    expect(within(rootB).getByRole('heading', { name: 'No activity yet' })).toBeTruthy()
+    expect(within(rootB).getByText(/^No activity yet ·/u)).toBeTruthy()
   })
   expect(within(rootB).getByText('No activity yet.')).toBeTruthy()
   expect(screen.queryByText(/Try a fresh product-rule problem/u)).toBeNull()

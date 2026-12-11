@@ -9,7 +9,7 @@ import { chooseBrowserLogin, completeCodexLoopbackRedirect, expectBrowserAuthUrl
 
 const CODEX_MEMBERS: Record<string, { account: Record<string, unknown>; email: string }> = {
   'code-ada': {
-    account: { ...CODEX_ACCOUNT, groundingEligible: false },
+    account: { ...CODEX_ACCOUNT, groundingEligible: true },
     email: 'ada@example.com',
   },
   'code-grace': {
@@ -19,7 +19,7 @@ const CODEX_MEMBERS: Record<string, { account: Record<string, unknown>; email: s
       key: 'email:grace@example.com|org:chatgpt-acc-1',
       email: 'grace@example.com',
       orgName: 'plus',
-      groundingEligible: false,
+      groundingEligible: true,
     },
     email: 'grace@example.com',
   },
