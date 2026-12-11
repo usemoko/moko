@@ -1,120 +1,414 @@
 import { Alert, AlertDescription, AlertTitle } from '@moko/ui/components/alert'
 import { Badge } from '@moko/ui/components/badge'
 import { Button } from '@moko/ui/components/button'
-import { Input } from '@moko/ui/components/input'
-import { Item, ItemContent, ItemDescription, ItemTitle } from '@moko/ui/components/item'
-import { ChevronDown, ChevronRight, Search } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
-
-import type { ProviderDescriptor } from '../lib/agent-auth'
+import { Card } from '@moko/ui/components/card'
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@moko/ui/components/dialog'
+import { Input } from '@moko/ui/components/input'
+import { Eye, EyeOff, Plus, Search } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import type { Ref } from 'react'
+
+import type { AgentAuthState, ProviderAccount, ReLoginAccount } from '../lib/agent-auth'
+import {
+  accountLabel,
+  censorEmail,
   PROVIDER_LABELS,
   refreshAgentAuth,
   refreshAgentProviders,
+  removeAgentAccount,
   startAgentLogin,
 } from '../lib/agent-auth'
+import { ProviderIcon } from './provider-icon'
 import { ProviderLogin } from './provider-login'
 import { useAgentAuthSnapshot } from './use-agent-auth/snapshot'
 
-function providerDescription(provider: ProviderDescriptor): string {
-  const oauth = provider.authTypes.includes('oauth')
-  const apiKey = provider.authTypes.includes('api_key')
-  if (oauth && apiKey) {
-    return 'Sign in with your subscription or an API key'
-  }
-  return oauth ? 'Sign in with your subscription' : 'Use an API key'
+const SEARCH_THRESHOLD = 8
+
+interface ProviderTile {
+  id: string
+  label: string
+  authTypes: readonly string[]
+  accounts: ProviderAccount[]
+  reLogin: ReLoginAccount[]
 }
 
-function ProviderActions({ provider, busy }: { provider: ProviderDescriptor; busy: boolean }) {
-  const oauth = provider.authTypes.includes('oauth')
-  const apiKey = provider.authTypes.includes('api_key')
+function buildTiles(auth: AgentAuthState): ProviderTile[] {
+  const tiles = new Map<string, ProviderTile>()
+  const tileFor = (id: string, name = id, authTypes: readonly string[] = []) => {
+    let tile = tiles.get(id)
+    if (tile === undefined) {
+      tile = { id, label: PROVIDER_LABELS[id] ?? name, authTypes, accounts: [], reLogin: [] }
+      tiles.set(id, tile)
+    }
+    return tile
+  }
+  for (const provider of auth.providers ?? []) {
+    tileFor(provider.id, provider.name, provider.authTypes)
+  }
+  for (const account of auth.accounts) tileFor(account.provider).accounts.push(account)
+  for (const entry of auth.reLogin) tileFor(entry.provider).reLogin.push(entry)
+  const connected = (tile: ProviderTile) => tile.accounts.length + tile.reLogin.length > 0
+  return [...tiles.values()].sort((a, b) => Number(connected(b)) - Number(connected(a)))
+}
+
+interface ConnectProps {
+  tile: ProviderTile
+  busy: boolean
+  onDone: () => void
+}
+
+function ConnectActions({ tile, busy, onDone }: ConnectProps) {
+  const oauth = tile.authTypes.includes('oauth')
+  const apiKey = tile.authTypes.includes('api_key')
+  if (!oauth && !apiKey) return undefined
+  const start = (type: 'oauth' | 'api_key') => {
+    onDone()
+    void startAgentLogin(tile.id, type)
+  }
   return (
-    <div className="flex flex-wrap gap-2 px-2 pb-2">
-      {oauth ? (
-        <Button
-          type="button"
-          disabled={busy}
-          onClick={() => void startAgentLogin(provider.id, 'oauth')}
-        >
-          Continue in browser
-        </Button>
-      ) : undefined}
+    <DialogFooter>
       {apiKey ? (
         <Button
           type="button"
+          variant={oauth ? 'outline' : 'secondary'}
           disabled={busy}
-          variant={oauth ? 'outline' : 'default'}
-          onClick={() => void startAgentLogin(provider.id, 'api_key')}
+          onClick={() => start('api_key')}
         >
           Use an API key
         </Button>
       ) : undefined}
+      {oauth ? (
+        <Button type="button" variant="secondary" disabled={busy} onClick={() => start('oauth')}>
+          Continue in browser
+        </Button>
+      ) : undefined}
+    </DialogFooter>
+  )
+}
+
+function AddAccountCard({ tile, busy, onDone }: ConnectProps) {
+  const [choosing, setChoosing] = useState(false)
+  if (choosing) return <ConnectActions tile={tile} busy={busy} onDone={onDone} />
+  const [only] = tile.authTypes
+  const single = tile.authTypes.length === 1 && (only === 'oauth' || only === 'api_key')
+  return (
+    <Card
+      size="sm"
+      render={<button type="button" disabled={busy} />}
+      className="flex-row items-center justify-center gap-2 border-dashed px-3 text-ui text-muted-foreground"
+      onClick={() => {
+        if (single) {
+          onDone()
+          void startAgentLogin(tile.id, only)
+        } else {
+          setChoosing(true)
+        }
+      }}
+    >
+      <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
+      Add another account
+    </Card>
+  )
+}
+
+interface Reveal {
+  reveal: boolean
+  onRevealChange: (reveal: boolean) => void
+}
+
+export function RevealButton({ reveal, onRevealChange }: Reveal) {
+  const Icon = reveal ? EyeOff : Eye
+  return (
+    <Button
+      type="button"
+      size="icon-sm"
+      variant="secondary"
+      aria-label={reveal ? 'Hide emails' : 'Show emails'}
+      aria-pressed={reveal}
+      onClick={() => onRevealChange(!reveal)}
+    >
+      <Icon size={14} strokeWidth={1.5} aria-hidden="true" />
+    </Button>
+  )
+}
+
+function ConnectedAccount({
+  account,
+  selected,
+  reveal,
+  onRevealChange,
+}: { account: ProviderAccount; selected: boolean } & Reveal) {
+  const title = accountLabel(account)
+  return (
+    <li className="flex items-center gap-2 px-3 py-3">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="flex min-w-0 items-center gap-1 text-ui">
+          <span className="truncate">
+            {account.type === 'oauth' ? accountLabel(account, { masked: !reveal }) : 'API key'}
+          </span>
+          {account.email === undefined ? undefined : (
+            <RevealButton reveal={reveal} onRevealChange={onRevealChange} />
+          )}
+        </span>
+        {account.type === 'oauth' ? (
+          <span className="text-meta text-muted-foreground">Subscription</span>
+        ) : undefined}
+      </div>
+      {selected ? <Badge variant="secondary">Selected</Badge> : undefined}
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        className="text-destructive"
+        aria-label={`Remove ${title}`}
+        onClick={() => void removeAgentAccount(account.provider, account.key)}
+      >
+        Remove
+      </Button>
+    </li>
+  )
+}
+
+function ReLoginEntry({
+  entry,
+  busy,
+  onDone,
+  reveal,
+}: {
+  entry: ReLoginAccount
+  busy: boolean
+  onDone: () => void
+  reveal: boolean
+}) {
+  const email = entry.email === undefined || reveal ? entry.email : censorEmail(entry.email)
+  const identity = [email, entry.orgName].filter(Boolean).join(' · ')
+  return (
+    <li className="flex items-center gap-2 bg-warning/10 px-3 py-3">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-ui">{identity || 'Subscription'}</span>
+        <span className="text-meta text-muted-foreground">Needs sign-in</span>
+      </div>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={busy}
+        onClick={() => {
+          onDone()
+          void startAgentLogin(entry.provider, 'oauth')
+        }}
+      >
+        Reconnect
+      </Button>
+    </li>
+  )
+}
+
+function TileStatus({
+  tile,
+  selected,
+  reveal,
+}: {
+  tile: ProviderTile
+  selected: boolean
+  reveal: boolean
+}) {
+  if (tile.reLogin.length > 0) {
+    return <span className="text-meta text-warning">Needs sign-in</span>
+  }
+  const [first] = tile.accounts
+  if (first === undefined) return undefined
+  const summary =
+    tile.accounts.length > 1
+      ? `${tile.accounts.length} accounts`
+      : first.type === 'oauth'
+        ? accountLabel(first, { masked: !reveal })
+        : 'API key'
+  return (
+    <span className="flex max-w-full min-w-0 items-center gap-1.5 text-meta text-muted-foreground">
+      {selected ? (
+        <span
+          role="img"
+          aria-label="Selected"
+          className="size-1.5 shrink-0 rounded-full bg-primary"
+        />
+      ) : undefined}
+      <span className="truncate">{summary}</span>
+    </span>
+  )
+}
+
+function ProviderTileCard({
+  tile,
+  busy,
+  selection,
+  reveal,
+  onRevealChange,
+}: {
+  tile: ProviderTile
+  busy: boolean
+  selection: AgentAuthState['selection']
+} & Reveal) {
+  const [open, setOpen] = useState(false)
+  const close = () => setOpen(false)
+  const isSelected = (account: ProviderAccount) =>
+    selection?.provider === account.provider && selection.account === account.key
+  const connected = tile.accounts.length + tile.reLogin.length > 0
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger
+        render={
+          <Card
+            size="sm"
+            id={`provider-${tile.id}`}
+            render={<button type="button" />}
+            className="min-w-0 flex-row items-center gap-3 px-3"
+          />
+        }
+      >
+        <ProviderIcon provider={tile.id} label={tile.label} />
+        <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+          <span className="max-w-full truncate text-ui">{tile.label}</span>
+          <TileStatus tile={tile} selected={tile.accounts.some(isSelected)} reveal={reveal} />
+        </span>
+      </DialogTrigger>
+      <DialogContent className="gap-5 sm:max-w-md">
+        <DialogHeader className="flex-row items-center gap-3">
+          <ProviderIcon provider={tile.id} label={tile.label} className="size-10" />
+          <div className="flex flex-col gap-0.5">
+            <DialogTitle className="text-heading">{tile.label}</DialogTitle>
+            <DialogDescription className="text-ui">
+              {connected ? 'Your connected accounts.' : 'Connect an account to chat with it.'}
+            </DialogDescription>
+          </div>
+        </DialogHeader>
+        {connected ? (
+          <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-lg border bg-card">
+            {tile.reLogin.map((entry) => (
+              <ReLoginEntry
+                key={`relogin:${entry.email ?? ''}:${entry.orgName ?? ''}`}
+                entry={entry}
+                busy={busy}
+                onDone={close}
+                reveal={reveal}
+              />
+            ))}
+            {tile.accounts.map((account) => (
+              <ConnectedAccount
+                key={account.key}
+                account={account}
+                selected={isSelected(account)}
+                reveal={reveal}
+                onRevealChange={onRevealChange}
+              />
+            ))}
+          </ul>
+        ) : undefined}
+        {connected ? (
+          <AddAccountCard tile={tile} busy={busy} onDone={close} />
+        ) : (
+          <ConnectActions tile={tile} busy={busy} onDone={close} />
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function CatalogAlert({
+  sessionFailed,
+  catalogFailed,
+}: {
+  sessionFailed: boolean
+  catalogFailed: boolean
+}) {
+  const [retrying, setRetrying] = useState(false)
+  async function retry() {
+    if (retrying) return
+    setRetrying(true)
+    try {
+      if (sessionFailed) await refreshAgentAuth()
+      else await refreshAgentProviders()
+    } finally {
+      setRetrying(false)
+    }
+  }
+  return (
+    <Alert variant={sessionFailed || catalogFailed ? 'destructive' : 'default'}>
+      <AlertTitle>
+        {sessionFailed
+          ? 'Couldn’t connect to Moko’s local agent.'
+          : catalogFailed
+            ? 'Couldn’t load providers.'
+            : 'No providers are available.'}
+      </AlertTitle>
+      <AlertDescription>
+        {sessionFailed
+          ? 'Retry the connection. If it still fails, quit and reopen Moko.'
+          : 'Retry to check for providers again.'}
+      </AlertDescription>
+      <Button
+        type="button"
+        variant="outline"
+        className="mt-2 w-fit"
+        aria-disabled={retrying || undefined}
+        onClick={() => void retry()}
+      >
+        {retrying ? 'Retrying…' : 'Retry'}
+      </Button>
+    </Alert>
+  )
+}
+
+function ProviderSearch({
+  value,
+  onChange,
+  inputRef,
+}: {
+  value: string
+  onChange: (value: string) => void
+  inputRef: Ref<HTMLInputElement>
+}) {
+  const searchId = useId()
+  return (
+    <div className="relative">
+      <label htmlFor={searchId} className="sr-only">
+        Search providers
+      </label>
+      <Search
+        size={16}
+        strokeWidth={1.5}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+      />
+      <Input
+        id={searchId}
+        ref={inputRef}
+        placeholder="Search providers…"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="ps-9"
+      />
     </div>
   )
 }
 
-interface ProviderRowProps {
-  provider: ProviderDescriptor
-  expanded: boolean
-  busy: boolean
-  onToggle: () => void
-}
-
-function ProviderRow({ provider, expanded, busy, onToggle }: ProviderRowProps) {
-  const label = PROVIDER_LABELS[provider.id] ?? provider.name
-  const Chevron = expanded ? ChevronDown : ChevronRight
-  const actionsId = `provider-actions-${provider.id}`
-  const rowId = `provider-${provider.id}`
-  return (
-    <Item variant="outline" className="flex-col items-stretch">
-      <Button
-        type="button"
-        variant="ghost"
-        id={rowId}
-        className="h-auto w-full items-start justify-start py-3 text-start whitespace-normal hover:bg-muted/50"
-        aria-expanded={expanded}
-        aria-controls={actionsId}
-        onClick={onToggle}
-      >
-        <Chevron size={16} strokeWidth={1.5} className="mt-2" aria-hidden="true" />
-        <span
-          aria-hidden="true"
-          className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-xs font-semibold text-muted-foreground"
-        >
-          {label.slice(0, 1).toUpperCase()}
-        </span>
-        <ItemContent className="min-w-0">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <ItemTitle className="line-clamp-none text-ui wrap-anywhere">{label}</ItemTitle>
-            {provider.authTypes.includes('oauth') ? (
-              <Badge variant="outline">Subscription</Badge>
-            ) : null}
-            {provider.authTypes.includes('api_key') ? (
-              <Badge variant="outline">API key</Badge>
-            ) : null}
-          </div>
-          <ItemDescription className="line-clamp-none text-start text-meta wrap-anywhere">
-            {providerDescription(provider)}
-          </ItemDescription>
-        </ItemContent>
-      </Button>
-      <div id={actionsId} hidden={!expanded}>
-        {expanded ? <ProviderActions provider={provider} busy={busy} /> : null}
-      </div>
-    </Item>
-  )
-}
-
-export function ProviderList() {
+export function ProviderList({ reveal: controlled, onRevealChange }: Partial<Reveal> = {}) {
   const auth = useAgentAuthSnapshot()
-  const [expandedId, setExpandedId] = useState<string>()
+  const [uncontrolled, setUncontrolled] = useState(false)
+  const reveal = controlled ?? uncontrolled
+  const setReveal = onRevealChange ?? setUncontrolled
   const [query, setQuery] = useState('')
-  const [retrying, setRetrying] = useState(false)
-  const searchId = useId()
   const search = useRef<HTMLInputElement>(null)
   const activeProvider = auth.login?.provider
   const previousProvider = useRef<string | undefined>(undefined)
-  const providers = auth.providers ?? []
   const sessionFailed = auth.status === 'error'
   const catalogFailed = auth.providersError === true
   const loading = !sessionFailed && !catalogFailed && auth.providers === undefined
@@ -128,29 +422,13 @@ export function ProviderList() {
     }
   }, [activeProvider])
 
-  async function retry() {
-    if (retrying) return
-    setRetrying(true)
-    try {
-      if (sessionFailed) await refreshAgentAuth()
-      else await refreshAgentProviders()
-    } finally {
-      setRetrying(false)
-    }
-  }
+  const tiles = buildTiles(auth)
   const normalizedQuery = query.trim().toLocaleLowerCase()
-  const filteredProviders = providers.filter((provider) => {
-    if (normalizedQuery.length === 0) return true
-    const label = PROVIDER_LABELS[provider.id] ?? provider.name
-    const searchable = [
-      label,
-      provider.name,
-      provider.id,
-      providerDescription(provider),
-      ...provider.authTypes,
-    ]
-    return searchable.some((value) => value.toLocaleLowerCase().includes(normalizedQuery))
-  })
+  const filteredTiles = tiles.filter(
+    (tile) =>
+      normalizedQuery.length === 0 ||
+      [tile.label, tile.id].some((value) => value.toLocaleLowerCase().includes(normalizedQuery)),
+  )
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {auth.login ? (
@@ -158,80 +436,33 @@ export function ProviderList() {
           key={auth.login.provider}
           login={auth.login}
           provider={
-            PROVIDER_LABELS[auth.login.provider] ??
-            providers.find(({ id }) => id === auth.login?.provider)?.name ??
-            auth.login.provider
+            tiles.find(({ id }) => id === auth.login?.provider)?.label ?? auth.login.provider
           }
         />
       ) : null}
-      {providers.length > 0 ? (
-        <>
-          <p className="text-meta text-muted-foreground">
-            Choose a provider you already use. Sign in with a subscription, or connect with an API
-            key when you have one.
-          </p>
-          <div className="relative">
-            <label htmlFor={searchId} className="sr-only">
-              Search providers
-            </label>
-            <Search
-              size={16}
-              strokeWidth={1.5}
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              id={searchId}
-              ref={search}
-              placeholder="Search providers…"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              className="ps-9"
-            />
-          </div>
-        </>
+      {tiles.length > SEARCH_THRESHOLD ? (
+        <ProviderSearch value={query} onChange={setQuery} inputRef={search} />
       ) : null}
-      {filteredProviders.map((provider) => (
-        <ProviderRow
-          key={provider.id}
-          provider={provider}
-          expanded={expandedId === provider.id}
-          busy={auth.login !== undefined}
-          onToggle={() =>
-            setExpandedId((current) => (current === provider.id ? undefined : provider.id))
-          }
-        />
-      ))}
+      <div className="grid grid-cols-1 gap-2 min-[28rem]:grid-cols-2 sm:grid-cols-3">
+        {filteredTiles.map((tile) => (
+          <ProviderTileCard
+            key={tile.id}
+            tile={tile}
+            busy={auth.login !== undefined}
+            selection={auth.selection}
+            reveal={reveal}
+            onRevealChange={setReveal}
+          />
+        ))}
+      </div>
       <p role="status" className="px-1 text-meta wrap-anywhere empty:sr-only">
         {loading ? 'Loading providers…' : null}
-        {providers.length > 0 && filteredProviders.length === 0
+        {tiles.length > 0 && filteredTiles.length === 0
           ? `No providers match “${query.trim()}”. Clear the search to see all providers.`
           : null}
       </p>
       {sessionFailed || catalogFailed || auth.providers?.length === 0 ? (
-        <Alert variant={sessionFailed || catalogFailed ? 'destructive' : 'default'}>
-          <AlertTitle>
-            {sessionFailed
-              ? 'Couldn’t connect to Moko’s local agent.'
-              : catalogFailed
-                ? 'Couldn’t load providers.'
-                : 'No providers are available.'}
-          </AlertTitle>
-          <AlertDescription>
-            {sessionFailed
-              ? 'Retry the connection. If it still fails, quit and reopen Moko.'
-              : 'Retry to check for providers again.'}
-          </AlertDescription>
-          <Button
-            type="button"
-            variant="outline"
-            className="mt-2 w-fit"
-            aria-disabled={retrying || undefined}
-            onClick={() => void retry()}
-          >
-            {retrying ? 'Retrying…' : 'Retry'}
-          </Button>
-        </Alert>
+        <CatalogAlert sessionFailed={sessionFailed} catalogFailed={catalogFailed} />
       ) : null}
       {auth.error ? (
         <Alert variant="destructive">

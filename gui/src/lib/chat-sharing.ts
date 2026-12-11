@@ -6,15 +6,8 @@ function getChatSharing(): Promise<ChatSharingSettings> {
   return readChecked(agentClient['chat-sharing'].$get(), ChatSharingSettings)
 }
 
-function setChatSharing(
-  provider: string,
-  account: string,
-  enabled: boolean,
-): Promise<ChatSharingSettings> {
-  return readChecked(
-    agentClient['chat-sharing'].$put({ json: { provider, account, enabled } }),
-    ChatSharingSettings,
-  )
+function setChatSharing(enabled: boolean): Promise<ChatSharingSettings> {
+  return readChecked(agentClient['chat-sharing'].$put({ json: { enabled } }), ChatSharingSettings)
 }
 
 export { getChatSharing, setChatSharing }

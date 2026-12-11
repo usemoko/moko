@@ -19,7 +19,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 
 import type { ActiveModelSelection, ProviderAccount } from '../lib/agent-auth'
-import { accountLabel, PROVIDER_LABELS } from '../lib/agent-auth'
+import { accountLabel, censorEmail, PROVIDER_LABELS } from '../lib/agent-auth'
 import type { ChatMessage } from '../lib/chat'
 import { useAppNavigation } from '../lib/navigation'
 import { openExternal } from '../lib/open-external'
@@ -35,20 +35,6 @@ export interface CitedSource {
   sourceId: string
   name: string
   page?: number
-}
-
-function censorEmail(email: string): string {
-  const separator = email.lastIndexOf('@')
-  if (separator < 0) {
-    return email
-  }
-  const localPart = email.slice(0, separator)
-  const domain = email.slice(separator)
-  const censoredLocalPart =
-    localPart.length > 3
-      ? `${localPart.slice(0, 2)}${'*'.repeat(localPart.length - 3)}${localPart.slice(-1)}`
-      : localPart
-  return `${censoredLocalPart}${domain}`
 }
 
 function AttributionLine({

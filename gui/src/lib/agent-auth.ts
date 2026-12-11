@@ -9,6 +9,7 @@ export { setActiveSelection } from './agent-auth/selection'
 export { removeAgentAccount, restoreAgentSession, signOutAgent } from './agent-auth/session'
 export {
   accountLabel,
+  censorEmail,
   getAgentAuthState,
   PROVIDER_LABELS,
   subscribeAgentAuth,

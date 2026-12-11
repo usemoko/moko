@@ -53,24 +53,31 @@ afterEach(() => {
 })
 
 describe('ProviderList', () => {
-  it('renders providers with descriptions', () => {
+  it('renders a tile per provider', () => {
     seed({})
     render(<ProviderList />)
-    expect(screen.getByText('Claude')).toBeTruthy()
-    expect(screen.getByText('Sign in with your subscription or an API key')).toBeTruthy()
-    expect(screen.getByText('Use an API key')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Claude/u })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /OpenRouter/u })).toBeTruthy()
   })
 
-  it('expands a row and starts oauth login', () => {
+  it('opens a provider and starts oauth login', async () => {
     seed({})
     render(<ProviderList />)
     fireEvent.click(screen.getByRole('button', { name: /Claude/u }))
-    fireEvent.click(screen.getByRole('button', { name: 'Continue in browser' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue in browser' }))
     expect(startAgentLogin).toHaveBeenCalledWith('anthropic', 'oauth')
   })
 
-  it('keeps the device code under the initiating provider when filtering', () => {
+  it('keeps the device code under the initiating provider when filtering', async () => {
     seed({
+      providers: [
+        ...PROVIDERS!,
+        ...['groq', 'deepseek', 'xai', 'google', 'mistral', 'together', 'openai'].map((id) => ({
+          id,
+          name: id,
+          authTypes: ['api_key' as const],
+        })),
+      ],
       login: {
         provider: 'anthropic',
         progress: 'Waiting',
@@ -82,16 +89,19 @@ describe('ProviderList', () => {
       },
     })
     render(<ProviderList />)
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search providers' }), {
-      target: { value: 'OpenRouter' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: /OpenRouter/u }))
     const login = within(screen.getByRole('region', { name: 'Sign in to Claude' }))
     expect(login.getByText('ABCD-1234')).toBeTruthy()
     expect(login.getByRole('link', { name: 'Open verification page' })).toBeTruthy()
-    const otherAction = screen.getByRole<HTMLButtonElement>('button', { name: 'Use an API key' })
-    expect(otherAction.disabled).toBe(true)
     fireEvent.click(login.getByRole('button', { name: 'Cancel' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search providers' }), {
+      target: { value: 'OpenRouter' },
+    })
+    expect(screen.getByRole('region', { name: 'Sign in to Claude' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /OpenRouter/u }))
+    const otherAction = await screen.findByRole<HTMLButtonElement>('button', {
+      name: 'Use an API key',
+    })
+    expect(otherAction.disabled).toBe(true)
     expect(cancelAgentLogin).toHaveBeenCalled()
   })
 
@@ -166,25 +176,27 @@ describe('AccountList', () => {
       selection: { provider: 'anthropic', account: 'a1', model: 'm' },
     })
     render(<AccountList />)
-    expect(screen.getByText('Selected')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /Actions for/u }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }))
+    expect(screen.getByRole('img', { name: 'Selected' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Claude/u }))
+    expect(await screen.findByText('Selected')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove me@example.com' }))
     expect(removeAgentAccount).toHaveBeenCalledWith('anthropic', 'a1')
   })
 
-  it('shows Reconnect for re-login accounts', () => {
+  it('shows Reconnect for re-login accounts', async () => {
     seed({
       status: 'logged-in',
       reLogin: [{ provider: 'anthropic', email: 'me@example.com', cause: 'expired' }],
     })
     render(<AccountList />)
     expect(screen.getByText('Needs sign-in')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }))
+    fireEvent.click(screen.getByRole('button', { name: /Claude/u }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Reconnect' }))
     expect(startAgentLogin).toHaveBeenCalledWith('anthropic', 'oauth')
   })
 
   it('signs out after confirming', async () => {
-    seed({ status: 'logged-in' })
+    seed({ status: 'logged-in', accounts: [account] })
     render(<AccountList />)
     fireEvent.click(screen.getByRole('button', { name: 'Sign out of all accounts' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))

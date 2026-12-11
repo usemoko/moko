@@ -31,7 +31,11 @@ import {
   loadCorrections,
   migrateFeedbackCorrections,
 } from './attempt-projection.js'
-import { createChatSharingStore, migrateChatSharing } from './chat-sharing.js'
+import {
+  createChatSharingStore,
+  migrateChatSharing,
+  migrateGlobalChatSharing,
+} from './chat-sharing.js'
 import type { ChatSharingStore } from './chat-sharing.js'
 import { createExecutionSetupStore, migrateExecutionSetup } from './execution-setup.js'
 import type { ExecutionSetupStore } from './execution-setup.js'
@@ -96,7 +100,7 @@ import type { TeachingPolicyStore } from './teaching-policy.js'
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
 
-const LEARNING_SCHEMA_VERSION = 26
+const LEARNING_SCHEMA_VERSION = 27
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -381,6 +385,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
     db.exec('ALTER TABLE practice_problems ADD COLUMN solution_shown_at INTEGER')
   },
   migrateChatSharing,
+  migrateGlobalChatSharing,
 ]
 
 function migrateSchema(db: DatabaseSync): void {
@@ -1635,4 +1640,4 @@ export type {
   TeachingPolicyStore,
   TurnPolicy,
 } from './teaching-policy.js'
-export type { ChatSharingAccount, ChatSharingStore } from './chat-sharing.js'
+export type { ChatSharingStore } from './chat-sharing.js'

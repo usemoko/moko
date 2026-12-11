@@ -242,13 +242,10 @@ const GroundingConfirmationBody = type({
 })
 type GroundingConfirmationBody = typeof GroundingConfirmationBody.infer
 
-const ChatSharingAccount = type({ provider: 'string > 0', account: 'string > 0' })
-type ChatSharingAccount = typeof ChatSharingAccount.infer
-
-const ChatSharingSettings = type({ accounts: ChatSharingAccount.array() })
+const ChatSharingSettings = type({ '+': 'reject', enabled: 'boolean' })
 type ChatSharingSettings = typeof ChatSharingSettings.infer
 
-const ChatSharingUpdate = ChatSharingAccount.merge({ enabled: 'boolean' })
+const ChatSharingUpdate = ChatSharingSettings
 type ChatSharingUpdate = typeof ChatSharingUpdate.infer
 
 const ActiveModelSelection = type({
@@ -648,7 +645,6 @@ export {
   ChatLearningState,
   ChatListResponse,
   ChatMoveRequest,
-  ChatSharingAccount,
   ChatSharingSettings,
   ChatSharingUpdate,
   ChatFiledPayload,

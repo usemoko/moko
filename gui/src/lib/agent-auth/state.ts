@@ -113,15 +113,31 @@ const PROVIDER_LABELS: Record<string, string> = {
   together: 'Together',
 }
 
-function accountLabel(account: ProviderAccount): string {
+function censorEmail(email: string): string {
+  const separator = email.lastIndexOf('@')
+  if (separator < 0) {
+    return email
+  }
+  const localPart = email.slice(0, separator)
+  const domain = email.slice(separator)
+  const censoredLocalPart =
+    localPart.length > 3
+      ? `${localPart.slice(0, 2)}${'*'.repeat(localPart.length - 3)}${localPart.slice(-1)}`
+      : localPart
+  return `${censoredLocalPart}${domain}`
+}
+
+function accountLabel(account: ProviderAccount, { masked = false } = {}): string {
   if (account.type === 'api_key') {
     return `${PROVIDER_LABELS[account.provider] ?? account.provider} API key`
   }
-  return account.email ?? account.orgName ?? PROVIDER_LABELS[account.provider] ?? account.provider
+  const email = account.email === undefined || !masked ? account.email : censorEmail(account.email)
+  return email ?? account.orgName ?? PROVIDER_LABELS[account.provider] ?? account.provider
 }
 
 export {
   accountLabel,
+  censorEmail,
   getAgentAuthState,
   loopbackAgentUrl,
   PROVIDER_LABELS,

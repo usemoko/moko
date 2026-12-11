@@ -69,7 +69,7 @@ interface SidecarOptions {
 function installSidecar(options: SidecarOptions) {
   let accounts = [...options.accounts]
   let loggedOut = false
-  let shared: { provider: string; account: string }[] = []
+  let shared = false
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = pathOf(input)
@@ -102,12 +102,11 @@ function installSidecar(options: SidecarOptions) {
       })
     }
     if (path === '/chat-sharing' && method === 'GET') {
-      return jsonResponse({ accounts: shared })
+      return jsonResponse({ enabled: shared })
     }
     if (path === '/chat-sharing' && method === 'PUT') {
-      const body = bodyOf(input, init) as { provider: string; account: string; enabled: boolean }
-      shared = body.enabled ? [{ provider: body.provider, account: body.account }] : []
-      return jsonResponse({ accounts: shared })
+      shared = (bodyOf(input, init) as { enabled: boolean }).enabled
+      return jsonResponse({ enabled: shared })
     }
     if (path === '/auth/models' && method === 'GET') {
       return jsonResponse({ providers: [] })
@@ -138,15 +137,15 @@ describe('Agent sign-out', () => {
     await refreshAgentAuth()
     render(<AccountList />)
 
-    expect(screen.getByText(/learner@example\.com/)).toBeTruthy()
+    expect(screen.getByText(/@example\.com/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Sign out of all accounts' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
 
     expect((await screen.findByRole('alert', { hidden: true })).textContent).toContain(
       'credential store unavailable',
     )
-    expect(screen.getByText(/learner@example\.com/)).toBeTruthy()
-    expect(screen.getByText(/OpenRouter API key/)).toBeTruthy()
+    expect(screen.getByText(/@example\.com/)).toBeTruthy()
+    expect(screen.getByText('OpenRouter')).toBeTruthy()
     expect(getAgentAuthState().status).toBe('logged-in')
     expect(getAgentAuthState().accounts).toHaveLength(2)
   })
@@ -182,7 +181,7 @@ describe('Agent sign-out', () => {
 })
 
 describe('Chat sharing across accounts', () => {
-  it('is off by default and turns on per account', async () => {
+  it('is off by default and turns on for every account', async () => {
     const { fetchMock } = installSidecar({ accounts: [ANTHROPIC_ACCOUNT] })
     await refreshAgentAuth()
     render(<AccountList />)
@@ -193,10 +192,6 @@ describe('Chat sharing across accounts', () => {
 
     await vi.waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'))
     const put = fetchMock.mock.calls.find(([input, init]) => methodOf(input, init) === 'PUT')
-    expect(bodyOf(put![0], put![1])).toEqual({
-      provider: 'anthropic',
-      account: 'acct-1',
-      enabled: true,
-    })
+    expect(bodyOf(put![0], put![1])).toEqual({ enabled: true })
   })
 })
