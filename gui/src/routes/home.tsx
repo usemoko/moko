@@ -69,7 +69,7 @@ function CenteredHome({ relogin, greeting }: { relogin: boolean; greeting: strin
       className="flex flex-1 flex-col items-center justify-center gap-6 pb-[12vh]"
     >
       <Rise className="flex flex-col items-center gap-3 text-center">
-        <AsciiMark />
+        <AsciiMark speaks />
         <Greeting text={greeting} />
       </Rise>
       {relogin ? <ReconnectAlert /> : undefined}
@@ -97,7 +97,7 @@ function HomeScreen() {
         <>
           <Stagger className="flex flex-col gap-6">
             <Rise className="flex flex-col items-start gap-3">
-              <AsciiMark />
+              <AsciiMark speaks />
               <Greeting text={greeting} />
             </Rise>
             {relogin ? <ReconnectAlert /> : undefined}
