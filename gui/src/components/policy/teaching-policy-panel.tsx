@@ -34,6 +34,16 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+function ProjectProgress({ project }: { project: Project }) {
+  const { openProjectDialog } = useWorkspace()
+  return (
+    <div className="mb-6 flex flex-col gap-6">
+      <ProjectPath project={project} onEdit={() => openProjectDialog(project)} />
+      <ProjectIndependence projectId={project.id} />
+    </div>
+  )
+}
+
 function TeachingPolicyPanel({
   scope,
   open,
@@ -41,7 +51,6 @@ function TeachingPolicyPanel({
   refreshKey = 0,
   project,
 }: TeachingPolicyPanelProps) {
-  const { openProjectDialog } = useWorkspace()
   const kind = scope.kind
   const scopeId = scope.kind === 'chat' ? scope.chatId : scope.projectId
   const [view, setView] = useState<PolicyView | undefined>(undefined)
@@ -91,12 +100,7 @@ function TeachingPolicyPanel({
 
   return (
     <ContextPanel open={open} title="Teaching" onClose={onClose}>
-      {project === undefined ? undefined : (
-        <div className="mb-6 flex flex-col gap-6">
-          <ProjectPath project={project} onEdit={() => openProjectDialog(project)} />
-          <ProjectIndependence projectId={project.id} />
-        </div>
-      )}
+      {project === undefined ? undefined : <ProjectProgress project={project} />}
       {view === undefined ? (
         error === undefined ? (
           <p className="flex items-center gap-2 text-meta" aria-busy="true">
