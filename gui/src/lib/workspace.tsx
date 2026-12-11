@@ -15,7 +15,7 @@ import {
 } from './chat'
 import type { ChatDiscussionReference, ChatSummary, Project, ProjectPlan } from './chat'
 
-export type FilingNotice = ChatFiledPayload & { undone?: boolean }
+export type FilingNotice = ChatFiledPayload
 
 export interface ProjectDialogState {
   project: Project | null

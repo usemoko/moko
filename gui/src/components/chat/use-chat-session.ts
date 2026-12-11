@@ -224,7 +224,7 @@ export function useChatSession({ chatId, projectId, search, composerStart, code 
     if (wasStreaming.current && !streaming) {
       void reloadCatalog()
       const filed = workspace.filing
-      if (filed?.chatId === chatId && filed.undone !== true && filed.projectId !== projectId) {
+      if (filed?.chatId === chatId && filed.projectId !== projectId) {
         void navigation.chat(chatId, filed.projectId)
       }
     }
@@ -306,6 +306,7 @@ export function useChatSession({ chatId, projectId, search, composerStart, code 
         return
       }
       state.setCrudError(undefined)
+      workspace.setFiling(undefined)
       const discussion = workspace.discussion
       const sourceIds = discussion?.scope === 'project-focus' ? [] : state.sourceIds
       const generalHelp = withoutSources.current && sourceIds.length === 0
@@ -335,6 +336,7 @@ export function useChatSession({ chatId, projectId, search, composerStart, code 
       startTurn,
       state,
       workspace.discussion,
+      workspace.setFiling,
     ],
   )
 
