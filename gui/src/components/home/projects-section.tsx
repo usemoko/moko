@@ -81,7 +81,7 @@ function NewProjectCard() {
     <HomeCard
       onClick={handleClick}
       icon={<Plus strokeWidth={1.5} />}
-      className="border-dashed bg-transparent"
+      className="w-full border-dashed bg-transparent"
     >
       <span className="text-heading">New Project</span>
     </HomeCard>
@@ -95,20 +95,39 @@ export function ProjectsSection({
   projects: Project[]
   chats: ChatSummary[]
 }) {
-  const ordered = [...projects].sort((a, b) => lastActive(b) - lastActive(a))
+  const { openProjectDialog } = useWorkspace()
+  const latest = [...projects].sort((a, b) => lastActive(b) - lastActive(a)).slice(0, 4)
+  const showCard = latest.length % 2 === 1 || latest.length === 0
   return (
     <section aria-label="Projects" className="flex flex-col gap-2">
-      <SectionHeader title="Projects" />
+      <SectionHeader
+        title="Projects"
+        action={
+          showCard ? undefined : (
+            <Button
+              size="xs"
+              variant="outline"
+              className="rounded-full"
+              onClick={() => openProjectDialog(null)}
+            >
+              <Plus data-icon="inline-start" />
+              New Project
+            </Button>
+          )
+        }
+      />
       <div className="grid gap-3 sm:grid-cols-2">
         <AnimatePresence initial={false}>
-          {ordered.map((project) => (
+          {latest.map((project) => (
             <motion.div key={project.id} {...listItemMotion}>
               <ProjectCard project={project} chats={chats} />
             </motion.div>
           ))}
-          <motion.div key="new" {...listItemMotion}>
-            <NewProjectCard />
-          </motion.div>
+          {showCard ? (
+            <motion.div key="new" {...listItemMotion}>
+              <NewProjectCard />
+            </motion.div>
+          ) : undefined}
         </AnimatePresence>
       </div>
     </section>
