@@ -91,10 +91,10 @@ describe('Settings screen', () => {
     renderApp('/settings')
     fireEvent.click(await screen.findByRole('tab', { name: 'Teaching' }))
     expect(await screen.findByRole('heading', { name: 'How Moko always teaches' })).toBeTruthy()
-    const fixed = (await screen.findByText(/never claims you have mastered/)).closest('li')!
-    expect(within(fixed).queryByText('You can waive this')).toBeNull()
-    const waivable = screen.getByText(/recall before it explains/).closest('li')!
-    expect(within(waivable).getByText('You can waive this')).toBeTruthy()
+    const fixed = await screen.findByRole('list', { name: 'Always' })
+    expect(within(fixed).getByText(/never claims you have mastered/)).toBeTruthy()
+    const waivable = screen.getByRole('list', { name: /Ask in a chat to set one aside/ })
+    expect(within(waivable).getByText(/recall before it explains/)).toBeTruthy()
   })
 
   it('links the chat footer reconnect prompt to settings', async () => {
