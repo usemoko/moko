@@ -87,6 +87,7 @@ function handleChatEvent(event: SseEvent, handlers: ChatHandlers): boolean {
       return false
     case 'path-proposed':
     case 'code-notes':
+    case 'code-editor-open':
       return false
     case 'confirmation-required':
       handlers.onConfirmationRequired?.(decoded.data)

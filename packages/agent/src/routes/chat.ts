@@ -51,6 +51,7 @@ import {
   saveAttachmentTool,
   sourceCandidates,
 } from './chat/attachments.js'
+import { prepareCodeEditorOpening } from './chat/code-editor-tool.js'
 import { prepareCodeNotes } from './chat/code-notes-tool.js'
 import { prepareChatFiling } from './chat/filing-tool.js'
 import { preparePathPlanning } from './chat/path-tool.js'
@@ -90,6 +91,7 @@ interface PreparedChat {
   filed?: TurnContext['filed']
   pathProposed?: TurnContext['pathProposed']
   codeNotes?: TurnContext['codeNotes']
+  codeEditorOpened?: TurnContext['codeEditorOpened']
   formatPlan?: FormatPlan
 }
 
@@ -615,6 +617,7 @@ async function resolveTurn(
           dismissedNoteIds: 'text' in body ? (body.codeFeedback?.dismissedNoteIds ?? []) : [],
         })
       : undefined
+  const editor = modeResult.mode === 'normal' ? prepareCodeEditorOpening() : undefined
   const projectContext =
     modeResult.mode === 'normal'
       ? prepareProjectChatContext(learning, detail.chat, {
@@ -630,6 +633,7 @@ async function resolveTurn(
     ...(planning !== undefined ? [planning.guidance] : []),
     ...(filing !== undefined ? [filing.guidance] : []),
     ...(codeNotes !== undefined ? [codeNotes.guidance] : []),
+    ...(editor !== undefined ? [editor.guidance] : []),
     ...(sourceFiles.length > 0 && detail.chat.projectId !== undefined
       ? [attachmentGuidance(sourceFiles)]
       : []),
@@ -639,6 +643,7 @@ async function resolveTurn(
     ...(planning !== undefined ? [planning.tool] : []),
     ...(filing !== undefined ? [filing.tool] : []),
     ...(codeNotes?.tool !== undefined ? [codeNotes.tool] : []),
+    ...(editor !== undefined ? [editor.tool] : []),
     ...(sourceFiles.length > 0 && detail.chat.projectId !== undefined
       ? [saveAttachmentTool(learning, detail.chat.projectId, sourceFiles)]
       : []),
@@ -667,6 +672,7 @@ async function resolveTurn(
     ...(filing !== undefined ? { filed: filing.apply } : {}),
     ...(planning !== undefined ? { pathProposed: planning.apply } : {}),
     ...(codeNotes !== undefined ? { codeNotes: codeNotes.apply } : {}),
+    ...(editor !== undefined ? { codeEditorOpened: editor.apply } : {}),
     ...(formatPlan !== undefined ? { formatPlan } : {}),
     ...(repoMode !== undefined ? { repoTools: repoMode.tools } : {}),
     ...(reasoning !== undefined ? { reasoning } : {}),
@@ -853,6 +859,9 @@ function createChatHandlers(
                   ? { pathProposed: prepared.pathProposed }
                   : {}),
                 ...(prepared.codeNotes !== undefined ? { codeNotes: prepared.codeNotes } : {}),
+                ...(prepared.codeEditorOpened !== undefined
+                  ? { codeEditorOpened: prepared.codeEditorOpened }
+                  : {}),
                 ...(prepared.reasoning !== undefined ? { reasoning: prepared.reasoning } : {}),
                 expectedAttemptId: prepared.expectedAttemptId,
                 problemId: prepared.problemId,
