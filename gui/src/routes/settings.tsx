@@ -1,5 +1,7 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@moko/ui/components/tabs'
 import { createRoute, useNavigate } from '@tanstack/react-router'
+import { motion } from 'motion/react'
+import type { ReactNode } from 'react'
 
 import { AccountList } from '../components/account-list'
 import { ScreenHeader } from '../components/screen-header'
@@ -14,6 +16,14 @@ type SettingsTab = (typeof TABS)[number]
 
 function parseTab(value: unknown): SettingsTab {
   return TABS.find((tab) => tab === value) ?? 'accounts'
+}
+
+function TabPanel({ children }: { children: ReactNode }) {
+  return (
+    <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }}>
+      {children}
+    </motion.div>
+  )
 }
 
 function SettingsScreen() {
@@ -34,19 +44,29 @@ function SettingsScreen() {
           <TabsTrigger value="shortcuts">Shortcuts</TabsTrigger>
         </TabsList>
         <TabsContent value="accounts">
-          <AccountList />
+          <TabPanel>
+            <AccountList />
+          </TabPanel>
         </TabsContent>
         <TabsContent value="teaching">
-          <TeachingTab />
+          <TabPanel>
+            <TeachingTab />
+          </TabPanel>
         </TabsContent>
         <TabsContent value="execution">
-          <CodeExecutionTab />
+          <TabPanel>
+            <CodeExecutionTab />
+          </TabPanel>
         </TabsContent>
         <TabsContent value="appearance">
-          <AppearanceTab />
+          <TabPanel>
+            <AppearanceTab />
+          </TabPanel>
         </TabsContent>
         <TabsContent value="shortcuts">
-          <ShortcutsTab />
+          <TabPanel>
+            <ShortcutsTab />
+          </TabPanel>
         </TabsContent>
       </Tabs>
     </>

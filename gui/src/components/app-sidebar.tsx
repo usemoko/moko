@@ -31,9 +31,11 @@ import {
   SidebarSeparator,
 } from '@moko/ui/components/sidebar'
 import { ChevronRight, Ellipsis, Folder, House, Plus, Search } from 'lucide-react'
+import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import { useEffect, useState } from 'react'
-import type { ComponentType, ReactNode } from 'react'
+import type { ComponentProps, ComponentType, ReactNode } from 'react'
 
+import { listItemMotion } from '../lib/motion'
 import { chatMenuEntries, ContextEntries, DropdownEntries } from './chat-menu'
 import type { MenuEntry } from './chat-menu'
 
@@ -106,12 +108,39 @@ function RowMenus({
   )
 }
 
-function NewAction({ label, onClick }: { label: string; onClick: () => void }) {
+const MotionItem = motion.create(SidebarMenuItem)
+const MotionSubItem = motion.create(SidebarMenuSubItem)
+
+function AnimatedItem(props: ComponentProps<typeof MotionItem>) {
+  return <MotionItem {...listItemMotion} {...props} />
+}
+
+function AnimatedSubItem(props: ComponentProps<typeof MotionSubItem>) {
+  return <MotionSubItem {...listItemMotion} {...props} />
+}
+
+const collapse = {
+  className: 'flex flex-col overflow-hidden',
+  initial: { height: 0, opacity: 0 },
+  animate: { height: 'auto', opacity: 1 },
+  exit: { height: 0, opacity: 0 },
+} as const
+
+function NewAction({
+  label,
+  onClick,
+  hidden,
+}: {
+  label: string
+  onClick: () => void
+  hidden: boolean
+}) {
   return (
     <SidebarGroupAction
       className="aspect-auto w-auto gap-1 rounded-md bg-sidebar-accent/50 px-2 py-1"
       aria-label={label}
       onClick={onClick}
+      hidden={hidden}
     >
       <Plus {...ICON} />
       <span className="text-meta">New</span>
@@ -120,11 +149,14 @@ function NewAction({ label, onClick }: { label: string; onClick: () => void }) {
 }
 
 function EmptyGroupCard({ label, onClick }: { label: string; onClick: () => void }) {
+  const present = useIsPresent()
   return (
     <Card
       size="sm"
       render={<button type="button" />}
       onClick={onClick}
+      inert={!present}
+      aria-hidden={present ? undefined : true}
       className="mx-2 flex-row items-center gap-2 border-dashed bg-transparent px-3 text-muted-foreground hover:text-foreground"
     >
       <Plus {...ICON} />
@@ -151,7 +183,7 @@ function ChatRow({
   const title = chat.title.trim() || 'Untitled chat'
   return (
     <RowMenus
-      rowAs={nested ? SidebarMenuSubItem : SidebarMenuItem}
+      rowAs={nested ? AnimatedSubItem : AnimatedItem}
       actionLabel={`Actions for ${title}`}
       entries={chatMenuEntries(chat, props.projects, props)}
     >
@@ -197,7 +229,7 @@ function ProjectRow({
   const title = project.title.trim() || 'Untitled project'
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} render={<li />}>
+    <Collapsible open={open} onOpenChange={setOpen} render={<motion.li {...listItemMotion} />}>
       <RowMenus
         rowAs={ProjectLine}
         actionLabel={`Actions for ${title}`}
@@ -234,15 +266,17 @@ function ProjectRow({
       </RowMenus>
       <CollapsibleContent>
         <SidebarMenuSub>
-          {chats.map((chat) => (
-            <ChatRow
-              key={chat.id}
-              chat={chat}
-              active={chat.id === props.activeChatId}
-              nested
-              props={props}
-            />
-          ))}
+          <AnimatePresence initial={false}>
+            {chats.map((chat) => (
+              <ChatRow
+                key={chat.id}
+                chat={chat}
+                active={chat.id === props.activeChatId}
+                nested
+                props={props}
+              />
+            ))}
+          </AnimatePresence>
         </SidebarMenuSub>
       </CollapsibleContent>
     </Collapsible>
@@ -278,40 +312,58 @@ export function AppSidebar(props: AppSidebarProps) {
         <SidebarSeparator className="max-w-[90%] mx-auto bg-sidebar-border/50" />
         <SidebarGroup>
           <SidebarGroupLabel className="mb-1">Projects</SidebarGroupLabel>
-          {props.projects.length === 0 ? (
-            <EmptyGroupCard label="New Project" onClick={props.onNewProject} />
-          ) : (
-            <NewAction label="New Project" onClick={props.onNewProject} />
-          )}
+          <NewAction
+            label="New Project"
+            onClick={props.onNewProject}
+            hidden={props.projects.length === 0}
+          />
+          <AnimatePresence initial={false}>
+            {props.projects.length === 0 ? (
+              <motion.div key="empty" {...collapse}>
+                <EmptyGroupCard label="New Project" onClick={props.onNewProject} />
+              </motion.div>
+            ) : undefined}
+          </AnimatePresence>
           <SidebarMenu>
-            {props.projects.map((project) => (
-              <ProjectRow
-                key={project.id}
-                project={project}
-                chats={props.chats.filter((chat) => chat.projectId === project.id)}
-                props={props}
-              />
-            ))}
+            <AnimatePresence initial={false}>
+              {props.projects.map((project) => (
+                <ProjectRow
+                  key={project.id}
+                  project={project}
+                  chats={props.chats.filter((chat) => chat.projectId === project.id)}
+                  props={props}
+                />
+              ))}
+            </AnimatePresence>
           </SidebarMenu>
         </SidebarGroup>
         <SidebarSeparator className="max-w-[90%] mx-auto bg-sidebar-border/50" />
         <SidebarGroup>
           <SidebarGroupLabel className="mb-1">Chats</SidebarGroupLabel>
-          {standalone.length === 0 ? (
-            <EmptyGroupCard label="New Chat" onClick={() => props.onNewChat()} />
-          ) : (
-            <NewAction label="New Chat" onClick={() => props.onNewChat()} />
-          )}
+          <NewAction
+            label="New Chat"
+            onClick={() => props.onNewChat()}
+            hidden={standalone.length === 0}
+          />
+          <AnimatePresence initial={false}>
+            {standalone.length === 0 ? (
+              <motion.div key="empty" {...collapse}>
+                <EmptyGroupCard label="New Chat" onClick={() => props.onNewChat()} />
+              </motion.div>
+            ) : undefined}
+          </AnimatePresence>
           <SidebarMenu>
-            {standalone.map((chat) => (
-              <ChatRow
-                key={chat.id}
-                chat={chat}
-                active={chat.id === props.activeChatId}
-                nested={false}
-                props={props}
-              />
-            ))}
+            <AnimatePresence initial={false}>
+              {standalone.map((chat) => (
+                <ChatRow
+                  key={chat.id}
+                  chat={chat}
+                  active={chat.id === props.activeChatId}
+                  nested={false}
+                  props={props}
+                />
+              ))}
+            </AnimatePresence>
           </SidebarMenu>
         </SidebarGroup>
       </SidebarContent>

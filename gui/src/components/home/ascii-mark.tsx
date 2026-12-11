@@ -1,18 +1,16 @@
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useEffect, useState } from 'react'
+
+import { transition } from '../../lib/motion'
 
 const body = String.raw` {"""}
  -"-"-`
 
-function prefersMotion(): boolean {
-  return (
-    Boolean(window.matchMedia) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  )
-}
-
 function useIdle(min: number, spread: number, hold: number): boolean {
   const [active, setActive] = useState(false)
+  const still = useReducedMotion()
   useEffect(() => {
-    if (!prefersMotion()) return
+    if (still) return
     let timer: ReturnType<typeof setTimeout>
     const schedule = (): void => {
       timer = setTimeout(
@@ -28,7 +26,7 @@ function useIdle(min: number, spread: number, hold: number): boolean {
     }
     schedule()
     return () => clearTimeout(timer)
-  }, [min, spread, hold])
+  }, [min, spread, hold, still])
   return active
 }
 
@@ -54,8 +52,9 @@ const LINES = [
 
 function useLine(): string | undefined {
   const [line, setLine] = useState<string>()
+  const still = useReducedMotion()
   useEffect(() => {
-    if (!prefersMotion()) return
+    if (still) return
     let timer: ReturnType<typeof setTimeout>
     let last = -1
     const schedule = (delay: number): void => {
@@ -72,7 +71,7 @@ function useLine(): string | undefined {
     }
     schedule(2500)
     return () => clearTimeout(timer)
-  }, [])
+  }, [still])
   return line
 }
 
@@ -80,24 +79,30 @@ export function AsciiMark() {
   const blinking = useIdle(3000, 4000, 160)
   const tilted = useIdle(8000, 7000, 1400)
   const line = useLine()
-  const [shown, setShown] = useState(line)
-  if (line !== undefined && line !== shown) setShown(line)
   return (
     <div className="relative hidden sm:block" aria-hidden="true">
-      <span
-        className="pointer-events-none absolute top-0 left-full ml-2 whitespace-nowrap rounded-md rounded-bl-none border bg-card px-2 py-1 text-meta transition-[opacity,translate] duration-300 ease-[var(--ease-out)]"
-        style={{ opacity: line ? 1 : 0, translate: line ? '0 0' : '0 4px' }}
-      >
-        {shown}
-      </span>
+      <AnimatePresence>
+        {line === undefined ? undefined : (
+          <motion.span
+            key={line}
+            className="pointer-events-none absolute top-0 left-full ml-2 origin-bottom-left whitespace-nowrap rounded-md rounded-bl-none border bg-card px-2 py-1 text-meta"
+            initial={{ opacity: 0, scale: 0.95, y: 4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, transition: transition.fast }}
+          >
+            {line}
+          </motion.span>
+        )}
+      </AnimatePresence>
       <pre className="pointer-events-none font-mono text-meta leading-tight text-muted-foreground/40 select-none">
-        <span
-          className="inline-block origin-[50%_100%] transition-transform duration-300 ease-[var(--ease-out)]"
-          style={{ transform: tilted ? 'rotate(-12deg)' : 'none' }}
+        <motion.span
+          className="inline-block origin-[50%_100%]"
+          animate={{ rotate: tilted ? -12 : 0 }}
+          transition={{ type: 'spring', duration: 0.5, bounce: 0.2 }}
         >
           {String.raw`  ,_,
  (${blinking ? '-,-' : 'o,o'})`}
-        </span>
+        </motion.span>
         {'\n'}
         {body}
       </pre>

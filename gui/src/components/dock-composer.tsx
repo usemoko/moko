@@ -1,6 +1,8 @@
 import type { ReasoningLevel } from '@moko/agent-contract'
+import { motion } from 'motion/react'
 import { useRef, useState } from 'react'
 
+import { transition } from '../lib/motion'
 import { Composer } from './composer'
 import type { ComposerProps } from './composer'
 import type { ComposerCommand } from './composer/composer-suggestions'
@@ -131,14 +133,23 @@ export function DockComposer({
     ),
   }
 
-  return projectId !== undefined && sourceSelection ? (
-    <ProjectComposer
-      key={projectId}
-      projectId={projectId}
-      selection={sourceSelection}
-      composer={composer}
-    />
-  ) : (
-    <Composer {...composer} textFiles={projectId === undefined} />
+  return (
+    <motion.div
+      layoutId="dock-composer"
+      layout="position"
+      layoutDependency={0}
+      transition={transition.panel}
+    >
+      {projectId !== undefined && sourceSelection ? (
+        <ProjectComposer
+          key={projectId}
+          projectId={projectId}
+          selection={sourceSelection}
+          composer={composer}
+        />
+      ) : (
+        <Composer {...composer} textFiles={projectId === undefined} />
+      )}
+    </motion.div>
   )
 }

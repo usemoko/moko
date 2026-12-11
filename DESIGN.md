@@ -36,7 +36,8 @@
 
 ## Motion
 
-- **Route changes use view transitions.** The composer carries `view-transition-name: composer`, so it glides between Home and chat. Home content rises in with a 70ms stagger (`.home-rise`). All of it is off under reduced motion.
+- **Animate with Motion (`motion/react`) through `gui/src/lib/motion.tsx`.** Use its easing curves, `transition` presets, `Stagger`/`Rise` for entrances, `listItemMotion` for rows that are added or removed (inside `AnimatePresence initial={false}`), and `fadeSwap` for text that changes. `AppMotion` sets `reducedMotion="user"` for the whole app. Don't add CSS keyframes or one-off curves. Base UI popover and dialog transitions stay in CSS.
+- **The dock composer has `layoutId="dock-composer"` with a fixed `layoutDependency`**, so it glides between Home and chat but doesn't re-animate while you type.
 
 - **Open and dismiss composer pickers immediately on keyboard input.** Reserve press scaling for pointer input and remove it under reduced motion.
   <!-- 2026-12-03: "fix all" after the composer motion review -->
