@@ -27,6 +27,8 @@ import { openExternal } from '../lib/open-external'
 import type { FilingNotice } from '../lib/workspace'
 import { contentColumn } from './app-shell'
 import { AdaptationNoteView } from './chat/adaptation-note'
+import { codeNoteChipProps } from './chat/code-note-chip'
+import type { CodeNoteRefHandlers } from './chat/code-note-chip'
 import { FiledCue } from './chat/filed-cue'
 import { GeneratedPolicyCue } from './chat/generated-policy-cue'
 import { NotedCue } from './chat/noted-cue'
@@ -115,6 +117,7 @@ interface ConversationViewProps {
   pathProposal?: { projectId: string; proposal: PathProposal }
   onSuggestPathChange?: () => void
   onOpenCodeVersion?: (codeVersionId: string) => void
+  codeNoteRefs?: CodeNoteRefHandlers
 }
 
 function AssistantMeta({
@@ -381,6 +384,7 @@ function ConversationView({
   pathProposal,
   onSuggestPathChange,
   onOpenCodeVersion,
+  codeNoteRefs,
 }: ConversationViewProps) {
   const navigation = useAppNavigation()
   const markdownLinks = { navigate: navigation.path, openExternal }
@@ -456,7 +460,11 @@ function ConversationView({
                                 onResend={onResend}
                               />
                             ) : (
-                              <Markdown text={message.text} linkCallbacks={markdownLinks} />
+                              <Markdown
+                                text={message.text}
+                                linkCallbacks={markdownLinks}
+                                {...codeNoteChipProps(messages, index, codeNoteRefs)}
+                              />
                             )}
                           </div>
                         )}

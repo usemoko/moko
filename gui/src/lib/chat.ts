@@ -5,6 +5,8 @@ import {
   Project,
   ProjectCreateRequest,
   ProjectPlan,
+  type ChatCodeEditorOpenPayload,
+  type ChatCodeNotesPayload,
   type ChatConfirmationRequiredPayload,
   type ChatDoneGrounding,
   type ChatGroundingUnavailablePayload,
@@ -35,6 +37,8 @@ interface ChatHandlers {
   onAdaptation?: (note: AdaptationNote) => void
   onNoted?: (note: TeachingNote) => void
   onFiled?: (filing: ChatFiledPayload) => void
+  onCodeNotes?: (payload: ChatCodeNotesPayload) => void
+  onCodeEditorOpen?: (payload: ChatCodeEditorOpenPayload) => void
   onConfirmationRequired?: (payload: ChatConfirmationRequiredPayload) => void
   onGroundingUnavailable?: (payload: ChatGroundingUnavailablePayload) => void
   onDone: (text: string, attribution: ActiveModelSelection, grounding?: ChatDoneGrounding) => void
@@ -85,9 +89,13 @@ function handleChatEvent(event: SseEvent, handlers: ChatHandlers): boolean {
     case 'filed':
       handlers.onFiled?.(decoded.data)
       return false
-    case 'path-proposed':
     case 'code-notes':
+      handlers.onCodeNotes?.(decoded.data)
+      return false
     case 'code-editor-open':
+      handlers.onCodeEditorOpen?.(decoded.data)
+      return false
+    case 'path-proposed':
       return false
     case 'confirmation-required':
       handlers.onConfirmationRequired?.(decoded.data)
@@ -289,6 +297,8 @@ export {
   undoAdaptation,
   updateProject,
   type AdaptationNote as AdaptationNoteData,
+  type ChatCodeEditorOpenPayload,
+  type ChatCodeNotesPayload,
   type ChatConfirmationRequiredPayload,
   type ChatDetail,
   type ChatDoneGrounding,

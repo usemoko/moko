@@ -10,6 +10,8 @@ import { refreshAgentAuth } from '../../lib/agent-auth'
 import { getChat, streamChat } from '../../lib/chat'
 import type {
   AdaptationNoteData,
+  ChatCodeEditorOpenPayload,
+  ChatCodeNotesPayload,
   ChatDetail,
   ChatDiscussionReference,
   ChatHandlers,
@@ -46,6 +48,8 @@ export interface TurnActions {
   openPractice: () => void
   refreshList: () => Promise<void>
   onFiled: (filing: ChatFiledPayload) => void
+  onCodeNotes: (payload: ChatCodeNotesPayload) => void
+  onCodeEditorOpen: (payload: ChatCodeEditorOpenPayload) => void
 }
 
 interface TurnState {
@@ -207,6 +211,12 @@ function buildHandlers(state: TurnState): ChatHandlers {
     },
     onFiled: (filing) => {
       if (current()) actions.onFiled(filing)
+    },
+    onCodeNotes: (payload) => {
+      if (current()) actions.onCodeNotes(payload)
+    },
+    onCodeEditorOpen: (payload) => {
+      if (current()) actions.onCodeEditorOpen(payload)
     },
     onAdaptation: (note) => {
       if (current()) {

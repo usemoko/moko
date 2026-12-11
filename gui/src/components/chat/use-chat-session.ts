@@ -1,6 +1,12 @@
-import type { ChatAttachmentUpload, ReasoningLevel } from '@moko/agent-contract'
+import type {
+  ChatAttachmentUpload,
+  ChatCodeEditorOpenPayload,
+  ChatCodeNotesPayload,
+  ReasoningLevel,
+} from '@moko/agent-contract'
 import { useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
+import type { RefObject } from 'react'
 
 import { getAgentAuthState } from '../../lib/agent-auth'
 import { applyPracticeAction, getChat, getPractice } from '../../lib/chat'
@@ -116,10 +122,17 @@ function useChatLoader(
   }, [chatId])
 }
 
+export interface CodeTurnHooks {
+  takeDismissedNoteIds: () => string[]
+  onCodeNotes: (payload: ChatCodeNotesPayload) => void
+  onCodeEditorOpen: (payload: ChatCodeEditorOpenPayload) => void
+}
+
 function useTurnActions(
   state: ChatState,
   loadPractice: ReturnType<typeof usePracticeLoader>,
   openPractice: () => void,
+  code: RefObject<CodeTurnHooks | undefined> | undefined,
 ): TurnActions {
   const workspace = useWorkspace()
   const { setSelected, setStreaming, setStreamText, appendStreamText, setTurnError } = state
@@ -144,6 +157,9 @@ function useTurnActions(
       openPractice,
       refreshList: reload,
       onFiled: setFiling,
+      onCodeNotes: (payload: ChatCodeNotesPayload) => code?.current?.onCodeNotes(payload),
+      onCodeEditorOpen: (payload: ChatCodeEditorOpenPayload) =>
+        code?.current?.onCodeEditorOpen(payload),
     }),
     [
       setSelected,
@@ -162,6 +178,7 @@ function useTurnActions(
       openPractice,
       reload,
       setFiling,
+      code,
     ],
   )
 }
@@ -173,9 +190,10 @@ interface SessionArgs {
   projectId?: string
   search: ChatStart & { message?: string }
   composerStart?: ComposerStart
+  code?: RefObject<CodeTurnHooks | undefined>
 }
 
-export function useChatSession({ chatId, projectId, search, composerStart }: SessionArgs) {
+export function useChatSession({ chatId, projectId, search, composerStart, code }: SessionArgs) {
   const auth = useAgentAuthSnapshot()
   const workspace = useWorkspace()
   const navigation = useAppNavigation()
@@ -196,7 +214,7 @@ export function useChatSession({ chatId, projectId, search, composerStart }: Ses
     () => void navigation.practice(chatId, ownerProjectId ?? undefined),
     [chatId, navigation, ownerProjectId],
   )
-  const actions = useTurnActions(state, loadPractice, openPractice)
+  const actions = useTurnActions(state, loadPractice, openPractice, code)
   useChatLoader(chatId, refs, state, loadPractice)
 
   const { setStreamingChatId, reload: reloadCatalog } = workspace
@@ -278,6 +296,7 @@ export function useChatSession({ chatId, projectId, search, composerStart }: Ses
       const sourceIds = discussion?.scope === 'project-focus' ? [] : state.sourceIds
       const generalHelp = withoutSources.current && sourceIds.length === 0
       withoutSources.current = false
+      const dismissedNoteIds = code?.current?.takeDismissedNoteIds() ?? []
       startTurn(
         {
           chatId,
@@ -287,6 +306,7 @@ export function useChatSession({ chatId, projectId, search, composerStart }: Ses
           ...(generalHelp ? { grounding: 'general-help' as const } : {}),
           ...(files.length > 0 ? { attachments: files } : {}),
           ...(reasoning ? { reasoning } : {}),
+          ...(dismissedNoteIds.length > 0 ? { codeFeedback: { dismissedNoteIds } } : {}),
         },
         bumpGeneration(),
       )
@@ -296,6 +316,7 @@ export function useChatSession({ chatId, projectId, search, composerStart }: Ses
       busy,
       canUseProvider,
       chatId,
+      code,
       confirming,
       startTurn,
       state,
