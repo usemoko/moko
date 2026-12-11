@@ -8,6 +8,8 @@ import { refreshAgentAuth } from './refresh'
 import type { AgentAuthState } from './state'
 import { getAgentAuthState, setAgentAuthState } from './state'
 
+const BROWSER_METHOD = 'browser'
+
 let loginAbort: AbortController | undefined
 
 function abortPendingLogin(): void {
@@ -55,6 +57,12 @@ async function handleLoginEvent(event: SseEvent, id: number): Promise<boolean> {
       await openUrl(decoded.data.verificationUri).catch(() => undefined)
       break
     case 'select':
+      if (decoded.data.options.some((option) => option.id === BROWSER_METHOD)) {
+        await ensureOk(agentClient.auth.login.select.$post({ json: { option: BROWSER_METHOD } }))
+      } else {
+        updateLogin({ prompt: { ...decoded, id } })
+      }
+      break
     case 'paste':
       updateLogin({ prompt: { ...decoded, id } })
       break
@@ -70,15 +78,21 @@ async function handleLoginEvent(event: SseEvent, id: number): Promise<boolean> {
   return false
 }
 
+const STALE_LOGIN_RETRIES = 5
+const STALE_LOGIN_DELAY_MS = 200
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms)
+  })
+}
+
 async function openLoginStream(
   signal: AbortSignal,
   provider: string,
   authType: 'oauth' | 'api_key',
 ): Promise<ReadableStream> {
-  const response = await agentClient.auth.login.$post(
-    { json: { provider, type: authType } },
-    { init: { signal } },
-  )
+  const response = await postLoginReplacingStale(signal, provider, authType, STALE_LOGIN_RETRIES)
   if (!response.ok) {
     throw await sidecarError(response)
   }
@@ -86,6 +100,23 @@ async function openLoginStream(
     throw new Error('login stream unavailable')
   }
   return response.body
+}
+
+async function postLoginReplacingStale(
+  signal: AbortSignal,
+  provider: string,
+  authType: 'oauth' | 'api_key',
+  retries: number,
+): Promise<Response> {
+  const response = await postLogin(signal, provider, authType)
+  if (response.status !== 409 || retries === 0) return response
+  await ensureOk(agentClient.auth.login.cancel.$post({ json: null }))
+  await delay(STALE_LOGIN_DELAY_MS)
+  return postLoginReplacingStale(signal, provider, authType, retries - 1)
+}
+
+function postLogin(signal: AbortSignal, provider: string, authType: 'oauth' | 'api_key') {
+  return agentClient.auth.login.$post({ json: { provider, type: authType } }, { init: { signal } })
 }
 
 type Login = NonNullable<AgentAuthState['login']>

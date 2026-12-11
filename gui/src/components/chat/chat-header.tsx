@@ -34,10 +34,12 @@ function ChatActionsMenu({ chatId, title }: { chatId: string; title: string }) {
 function ChatHeaderActions({
   chatId,
   session,
+  empty,
   onOpenPolicy,
 }: {
   chatId: string
   session: ChatSession
+  empty: boolean
   onOpenPolicy?: () => void
 }) {
   const navigation = useAppNavigation()
@@ -45,20 +47,25 @@ function ChatHeaderActions({
   const { selected, practice } = state
   const standalone = ownerProjectId === undefined
   const handlePractice = (): void => void navigation.practice(chatId, ownerProjectId)
-  const handleFocus = (): void =>
-    void (standalone ? navigation.focus(chatId) : navigation.project(ownerProjectId))
+  const handleFocus = (): void => void navigation.focus(chatId)
   return (
     <>
-      <Button type="button" variant="secondary" size="sm" onClick={handlePractice}>
-        {practice?.status === 'left' ? 'Resume practice' : 'Practice'}
-      </Button>
-      <Button type="button" variant="ghost" size="sm" onClick={handleFocus}>
-        Focus
-      </Button>
-      {onOpenPolicy === undefined ? undefined : (
-        <Button type="button" variant="ghost" size="sm" onClick={onOpenPolicy}>
-          Teaching
-        </Button>
+      {empty ? undefined : (
+        <>
+          <Button type="button" variant="secondary" size="sm" onClick={handlePractice}>
+            {practice?.status === 'left' ? 'Resume practice' : 'Practice'}
+          </Button>
+          {standalone ? (
+            <Button type="button" variant="ghost" size="sm" onClick={handleFocus}>
+              Focus
+            </Button>
+          ) : undefined}
+          {onOpenPolicy === undefined ? undefined : (
+            <Button type="button" variant="ghost" size="sm" onClick={onOpenPolicy}>
+              Teaching
+            </Button>
+          )}
+        </>
       )}
       {standalone && selected ? (
         <ChatActionsMenu chatId={chatId} title={selected.chat.title} />
@@ -70,10 +77,12 @@ function ChatHeaderActions({
 export function ChatHeader({
   chatId,
   session,
+  empty = false,
   onOpenPolicy,
 }: {
   chatId: string
   session: ChatSession
+  empty?: boolean
   onOpenPolicy?: () => void
 }) {
   const navigation = useAppNavigation()
@@ -94,6 +103,7 @@ export function ChatHeader({
         <ChatHeaderActions
           chatId={chatId}
           session={session}
+          empty={empty}
           {...(onOpenPolicy === undefined ? {} : { onOpenPolicy })}
         />
       }

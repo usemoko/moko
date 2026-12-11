@@ -86,21 +86,6 @@
   flex: none;
 }
 
-.composer-suggestion-detail {
-  min-height: 0;
-  max-height: min(144px, 20dvh);
-  padding: 4px 10px;
-  overflow: auto;
-  border-block-start: 1px solid var(--border);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
-.composer-suggestion-detail:focus-visible {
-  outline: 2px solid var(--foreground);
-  outline-offset: -2px;
-}
-
 .composer-message-input {
   max-height: min(180px, 25dvh);
 }

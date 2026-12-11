@@ -1,5 +1,6 @@
 import { Button } from '@moko/ui/components/button'
 import { Input } from '@moko/ui/components/input'
+import { FileUp } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { ChangeEvent, DragEvent } from 'react'
 
@@ -7,9 +8,13 @@ import { SOURCE_FILE_ACCEPT } from './api'
 
 export function Dropzone({
   onFile,
+  onAdd,
+  empty = false,
   busy = false,
 }: {
   onFile: (file: File) => void
+  onAdd: () => void
+  empty?: boolean
   busy?: boolean
 }) {
   const [active, setActive] = useState(false)
@@ -41,15 +46,34 @@ export function Dropzone({
   return (
     <div
       data-testid="sources-dropzone"
+      data-active={active || undefined}
+      data-empty={empty || undefined}
       onDragOver={handleDragOver}
       onDragLeave={() => setActive(false)}
       onDrop={handleDrop}
-      className={`flex flex-col items-center gap-2 rounded-lg border border-dashed p-6 text-center text-ui text-muted-foreground${active ? ' bg-muted' : ''}`}
+      className="flex items-center gap-3 rounded-lg border border-dashed px-4 py-3 text-ui text-muted-foreground transition-colors data-active:border-primary data-active:bg-primary/5 data-empty:flex-col data-empty:py-10 data-empty:text-center"
     >
-      <p>Drop a PDF or text file here, or choose a file.</p>
-      <Button type="button" variant="outline" disabled={busy} onClick={handlePick}>
-        Choose a file
-      </Button>
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-md border bg-muted">
+        <FileUp size={16} strokeWidth={1.5} aria-hidden="true" />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        {empty ? <p className="text-ui text-foreground">No sources yet</p> : undefined}
+        <p className={empty ? 'text-meta' : undefined}>
+          {empty
+            ? 'Drop a PDF or text file here, or add notes and web pages Moko should teach from.'
+            : 'Drop a PDF or text file here to add it.'}
+        </p>
+      </div>
+      <div className="flex shrink-0 gap-2">
+        <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={handlePick}>
+          Choose a file
+        </Button>
+        {empty ? (
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onAdd}>
+            Add a link or notes
+          </Button>
+        ) : undefined}
+      </div>
       <Input
         ref={inputRef}
         hidden
@@ -58,7 +82,6 @@ export function Dropzone({
         disabled={busy}
         onChange={handleChange}
       />
-      <p className="text-meta">For links or pasted notes, use Add source.</p>
     </div>
   )
 }

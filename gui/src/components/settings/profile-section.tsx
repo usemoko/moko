@@ -45,12 +45,16 @@ function ProviderDisclosure({ paused }: { paused: boolean }) {
             candidate.provider === selection.provider && candidate.key === selection.account,
         )
   if (selection === undefined || account === undefined) {
-    return <p>Active entries go to your selected provider account with every turn.</p>
+    return (
+      <p className="text-meta text-muted-foreground">
+        Active entries go to your selected provider account with every turn.
+      </p>
+    )
   }
   const provider = PROVIDER_LABELS[account.provider] ?? account.provider
   const url = trainingSettingsUrl(account.provider)
   return (
-    <p>
+    <p className="text-meta text-muted-foreground">
       {paused
         ? `Paused: no entries go to ${accountLabel(account)} (${provider}). `
         : `Active entries go to ${accountLabel(account)} (${provider}) with every turn. `}
@@ -59,7 +63,7 @@ function ProviderDisclosure({ paused }: { paused: boolean }) {
           type="button"
           variant="link"
           size="xs"
-          className="h-auto p-0"
+          className="h-auto p-0 text-xs font-normal"
           onClick={() => void openExternal(url)}
         >
           {provider} training settings
@@ -85,29 +89,35 @@ function NewEntryForm({
   }
   return (
     <form
-      className="flex flex-wrap items-center gap-2 px-4 py-3"
+      className="flex flex-col gap-2 px-4 py-3"
       onSubmit={(event) => {
         event.preventDefault()
         if (text.trim().length > 0) void submit()
       }}
     >
-      <Input
-        aria-label="New entry"
-        className="min-w-48 flex-1"
-        placeholder="Tell Moko something about you"
-        maxLength={90}
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-      />
-      <CategorySelect label="New entry kind" value={category} onChange={setCategory} />
-      <DialLinkSelect
-        label="New entry Teaching dial level"
-        value={dialLink}
-        onChange={setDialLink}
-      />
-      <Button type="submit" size="sm" disabled={text.trim().length === 0}>
-        Add entry
-      </Button>
+      <div className="flex items-center gap-2">
+        <Input
+          aria-label="New entry"
+          className="min-w-0 flex-1"
+          placeholder="Tell Moko something about you"
+          maxLength={90}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+        />
+        <Button type="submit" size="sm" disabled={text.trim().length === 0}>
+          Add entry
+        </Button>
+      </div>
+      {text.trim().length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <CategorySelect label="New entry kind" value={category} onChange={setCategory} />
+          <DialLinkSelect
+            label="New entry Teaching dial level"
+            value={dialLink}
+            onChange={setDialLink}
+          />
+        </div>
+      )}
     </form>
   )
 }
@@ -150,15 +160,7 @@ export function ProfileSection() {
   return (
     <SettingsSection
       title="Learner profile"
-      description={
-        <div className="flex flex-col gap-1">
-          <p>
-            What you told Moko and what it noticed. Moko uses it only to pitch and frame teaching,
-            never as evidence of what you know.
-          </p>
-          <ProviderDisclosure paused={profile?.paused === true} />
-        </div>
-      }
+      description="What you told Moko and what it noticed. It shapes how Moko explains, never what it thinks you know."
       action={
         profile === undefined ? undefined : (
           <Field orientation="horizontal" className="w-auto shrink-0">
@@ -193,15 +195,6 @@ export function ProfileSection() {
       )}
       {profile !== undefined && (
         <SettingsCard>
-          {profile.entries.length === 0 ? (
-            <p className="px-4 py-3 text-ui text-muted-foreground">No entries yet.</p>
-          ) : (
-            <ul className="flex flex-col divide-y divide-border">
-              {profile.entries.map((entry) => (
-                <ProfileEntryRow key={entry.id} entry={entry} actions={actions} />
-              ))}
-            </ul>
-          )}
           <NewEntryForm
             onAdd={(text, category, value) => {
               const dialLink = dialLinkFor(value)
@@ -214,8 +207,20 @@ export function ProfileSection() {
               )
             }}
           />
+          {profile.entries.length === 0 ? (
+            <p className="px-4 py-3 text-ui text-muted-foreground">
+              Nothing yet. Moko adds entries as it notices things in chat, or add one above.
+            </p>
+          ) : (
+            <ul className="flex flex-col divide-y divide-border">
+              {profile.entries.map((entry) => (
+                <ProfileEntryRow key={entry.id} entry={entry} actions={actions} />
+              ))}
+            </ul>
+          )}
         </SettingsCard>
       )}
+      <ProviderDisclosure paused={profile?.paused === true} />
     </SettingsSection>
   )
 }

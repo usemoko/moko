@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 
 import type { AgentAuthState } from '../lib/agent-auth'
 import { cancelAgentLogin, submitAgentLoginSelect, submitAgentPaste } from '../lib/agent-auth'
+import { ProviderIcon } from './provider-icon'
 
 type Login = NonNullable<AgentAuthState['login']>
 type Prompt = NonNullable<Login['prompt']>
@@ -160,7 +161,15 @@ function SignInForm({ prompt }: { prompt: Exclude<Prompt, { event: 'device_code'
   )
 }
 
-export function ProviderLogin({ login, provider }: { login: Login; provider: string }) {
+export function ProviderLogin({
+  login,
+  provider,
+  label,
+}: {
+  login: Login
+  provider: string
+  label: string
+}) {
   const id = useId()
   const heading = useRef<HTMLHeadingElement>(null)
   const prompt = login.prompt
@@ -170,23 +179,33 @@ export function ProviderLogin({ login, provider }: { login: Login; provider: str
   }, [showHeading])
 
   return (
-    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3 border p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 id={id} tabIndex={-1} ref={heading} className="text-heading wrap-anywhere">
-          Sign in to {provider}
+    <section
+      aria-labelledby={id}
+      className="flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-3"
+    >
+      <div className="flex items-center gap-3">
+        <ProviderIcon provider={provider} label={label} />
+        <h2
+          id={id}
+          tabIndex={-1}
+          ref={heading}
+          className="min-w-0 flex-1 text-heading wrap-anywhere outline-none"
+        >
+          Signing in to {label}
         </h2>
+        <Spinner aria-hidden="true" className="motion-reduce:animate-none" />
         <Button
           type="button"
-          variant="outline"
+          variant="destructive"
+          size="sm"
           aria-disabled={login.cancelling || undefined}
           onClick={() => void cancelAgentLogin()}
         >
           {login.cancelling ? 'Cancelling…' : 'Cancel'}
         </Button>
       </div>
-      <div role="status" className="flex items-center gap-2 text-ui">
-        <Spinner aria-hidden="true" className="motion-reduce:animate-none" />
-        {login.progress ?? 'Starting sign-in…'}
+      <div role="status" className="text-meta text-muted-foreground empty:sr-only">
+        {login.progress}
       </div>
       {login.cancelFailed ? (
         <Alert variant="destructive">

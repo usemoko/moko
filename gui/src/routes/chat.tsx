@@ -4,6 +4,11 @@ import { useEffect, useState } from 'react'
 
 import { ChatFooter } from '../components/chat/chat-footer'
 import { ChatHeader } from '../components/chat/chat-header'
+import {
+  EmptyChatBackdrop,
+  EmptyChatGreeting,
+  useDiscardWhenEmpty,
+} from '../components/chat/empty-chat'
 import { useChatSession } from '../components/chat/use-chat-session'
 import { ContextPanel } from '../components/context-panel'
 import { ConversationView } from '../components/conversation-view'
@@ -11,6 +16,7 @@ import type { CitedSource } from '../components/conversation-view'
 import { loadFocusAttempt, loadProjectAttempt } from '../components/focus-recap-lib'
 import { AttemptInspectPanel } from '../components/focus/attempt-inspect-panel'
 import { useAttemptInspection } from '../components/focus/use-attempt-inspection'
+import { SUGGESTIONS } from '../components/home/suggestions'
 import { TeachingPolicyPanel } from '../components/policy/teaching-policy-panel'
 import { ShellSlot } from '../components/shell-slots'
 import { getChat } from '../lib/chat'
@@ -126,6 +132,24 @@ function ChatScreen() {
     setPolicyKey((key) => key + 1)
   }
   const { filing } = useWorkspace()
+  const selected = state.selected
+  const loaded =
+    selected === undefined
+      ? undefined
+      : {
+          id: selected.chat.id,
+          empty:
+            selected.messages.length === 0 &&
+            !state.streaming &&
+            state.pendingTurn === undefined &&
+            state.practice == null,
+        }
+  const empty =
+    loaded?.id === chatId &&
+    loaded.empty &&
+    composerStart?.chatId !== chatId &&
+    search.start === undefined
+  useDiscardWhenEmpty(chatId, loaded)
   const handleNoteChosen = async (): Promise<void> => {
     state.setSelected(await getChat(chatId))
     setPolicyKey((key) => key + 1)
@@ -133,8 +157,11 @@ function ChatScreen() {
 
   return (
     <>
-      <ChatHeader chatId={chatId} session={session} onOpenPolicy={handleOpenPolicy} />
-      {state.selected ? (
+      <EmptyChatBackdrop shown={empty} />
+      <ChatHeader chatId={chatId} session={session} empty={empty} onOpenPolicy={handleOpenPolicy} />
+      {empty ? (
+        <EmptyChatGreeting />
+      ) : state.selected ? (
         <ConversationView
           chatId={chatId}
           messages={state.selected.messages}
@@ -146,11 +173,12 @@ function ChatScreen() {
           onNoteChosen={handleNoteChosen}
           onOpenPolicy={handleOpenPolicy}
           onInspectAttempt={handleInspectAttempt}
+          onResend={session.sendMessage}
           {...(filing === undefined ? {} : { filing })}
         />
       ) : undefined}
       <ShellSlot name="footer">
-        <ChatFooter session={session} />
+        <ChatFooter session={session} suggestions={empty ? SUGGESTIONS : []} />
       </ShellSlot>
       <ShellSlot name="panel">
         <SourcePanel

@@ -50,11 +50,11 @@ const LINES = [
   'bring me back something you learned. i collect them',
 ]
 
-function useLine(): string | undefined {
+function useLine(enabled: boolean): string | undefined {
   const [line, setLine] = useState<string>()
   const still = useReducedMotion()
   useEffect(() => {
-    if (still) return
+    if (still || !enabled) return
     let timer: ReturnType<typeof setTimeout>
     let last = -1
     const schedule = (delay: number): void => {
@@ -70,15 +70,18 @@ function useLine(): string | undefined {
       }, delay)
     }
     schedule(2500)
-    return () => clearTimeout(timer)
-  }, [still])
+    return () => {
+      clearTimeout(timer)
+      setLine(undefined)
+    }
+  }, [still, enabled])
   return line
 }
 
-export function AsciiMark() {
+export function AsciiMark({ speaks = false }: { speaks?: boolean }) {
   const blinking = useIdle(3000, 4000, 160)
   const tilted = useIdle(8000, 7000, 1400)
-  const line = useLine()
+  const line = useLine(speaks)
   return (
     <div className="relative hidden sm:block" aria-hidden="true">
       <AnimatePresence>

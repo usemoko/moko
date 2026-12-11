@@ -1,6 +1,7 @@
 import { createCredentialStore } from '@moko/agent-auth'
 import { describe, expect, it } from 'vite-plus/test'
 
+import type { AgentApp } from '../src/index'
 import { createAgentServer, createSession } from '../src/index'
 import {
   appWithMockedLogin,
@@ -109,6 +110,26 @@ async function overlappingLoginsClaimTheRegistryOnce(): Promise<void> {
   await expectError(events, 'cancelled')
 }
 
+async function loginOnceReleased(app: AgentApp, retries: number): Promise<Response> {
+  const response = await app.request('http://127.0.0.1/auth/login', { method: 'POST' })
+  if (response.status !== 409 || retries === 0) return response
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  return loginOnceReleased(app, retries - 1)
+}
+
+async function releasesTheLoginWhenTheClientDisconnects(): Promise<void> {
+  await tempStore()
+  mockUnsettledTokenExchange()
+  const app = createAgentServer()
+  const first = await app.request('http://127.0.0.1/auth/login', { method: 'POST' })
+  expectSseOk(first)
+  await first.body?.cancel()
+
+  const next = await loginOnceReleased(app, 20)
+  expectSseOk(next)
+  await next.body?.cancel()
+}
+
 async function cancelsMidFlow(): Promise<void> {
   const { app, stream } = await appWithUnsettledLogin()
   await answerLoginSelect(app, stream.events, 'browser')
@@ -134,6 +155,7 @@ describe('POST /auth/login', () => {
     overlappingLoginsClaimTheRegistryOnce,
   )
   it('can be cancelled mid-flow', cancelsMidFlow)
+  it('releases the login when the client disconnects', releasesTheLoginWhenTheClientDisconnects)
   it('forwards the login-method select with the browser/copy-code options', async () => {
     const { app, stream } = await appWithUnsettledLogin()
     const select = await expectSelect(stream.events, [

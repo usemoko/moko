@@ -1,4 +1,5 @@
 import { ReasoningLevel } from '@moko/agent-contract'
+import type { ChatAttachmentUpload } from '@moko/agent-contract'
 import { useNavigate } from '@tanstack/react-router'
 import { useMemo } from 'react'
 
@@ -12,6 +13,7 @@ export interface ComposerStart {
   chatId: string
   text: string
   sourceIds: string[]
+  files?: ChatAttachmentUpload[]
   reasoning?: ReasoningLevel
 }
 

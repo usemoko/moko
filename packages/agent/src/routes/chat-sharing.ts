@@ -5,15 +5,14 @@ import type { LearningStore } from '@moko/learning'
 import { checked, factory, failOnInvalid, normalizeJsonBody } from './shared.js'
 
 function createChatSharingHandlers(learning: LearningStore) {
-  const read = () => checked(ChatSharingSettings, { accounts: learning.chatSharing.list() })
+  const read = () => checked(ChatSharingSettings, { enabled: learning.chatSharing.isEnabled() })
   return {
     read: factory.createHandlers((c) => c.json(read())),
     update: factory.createHandlers(
       normalizeJsonBody,
       arktypeValidator('json', ChatSharingUpdate, failOnInvalid),
       (c) => {
-        const { provider, account, enabled } = c.req.valid('json')
-        learning.chatSharing.set(provider, account, enabled)
+        learning.chatSharing.set(c.req.valid('json').enabled)
         return c.json(read())
       },
     ),

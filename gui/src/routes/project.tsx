@@ -1,4 +1,6 @@
+import { Button } from '@moko/ui/components/button'
 import { createRoute, useParams } from '@tanstack/react-router'
+import { Plus } from 'lucide-react'
 import { useState } from 'react'
 
 import { isSelectedAccount, runGroundingConfirm } from '../components/chat/grounding'
@@ -11,6 +13,7 @@ import { ProjectChats } from '../components/focus/project-chats'
 import { ProjectHeaderActions } from '../components/focus/project-header-actions'
 import { ProjectIndependence } from '../components/focus/project-independence'
 import { returnRequest } from '../components/focus/return-offers'
+import { lastActive } from '../components/home/activity-label'
 import { InlineError } from '../components/inline-error'
 import { TeachingPolicyPanel } from '../components/policy/teaching-policy-panel'
 import { ProjectFocusRecap } from '../components/project-focus-recap'
@@ -176,8 +179,40 @@ function ProjectBody({ projectId, project }: { projectId: string; project: Proje
     if (project) openProjectDialog(project)
   }
 
+  const latest = [...projectChats].sort((a, b) => lastActive(b) - lastActive(a))[0]
   return (
     <>
+      <section aria-label="Project" className="flex flex-col items-start gap-3">
+        <p className="text-display text-balance">{project?.title ?? 'Project'}</p>
+        {project?.goal.trim() ? (
+          <p className="max-w-2xl text-body text-muted-foreground">{project.goal}</p>
+        ) : project ? (
+          <Button type="button" variant="link" className="h-auto p-0" onClick={handleEditGoal}>
+            Add a goal
+          </Button>
+        ) : undefined}
+        <div className="flex flex-wrap gap-2 pt-1">
+          {latest ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => handleOpenChat(latest.id)}
+            >
+              Continue
+            </Button>
+          ) : undefined}
+          <Button
+            type="button"
+            size="sm"
+            variant={latest ? 'ghost' : 'secondary'}
+            onClick={handleNewChat}
+          >
+            <Plus aria-hidden="true" />
+            New chat
+          </Button>
+        </div>
+      </section>
       {blocked ? <PracticeBanner onReturn={handleReturn} /> : undefined}
       {reuse.error ? <InlineError message={reuse.error} /> : undefined}
       {reuse.prompt ? (
@@ -196,12 +231,11 @@ function ProjectBody({ projectId, project }: { projectId: string; project: Proje
           onResume={handleResume}
           onPractice={() => void handlePractice()}
           onReturn={(tag) => void handleReturnOffer(tag)}
-          onEditGoal={project ? handleEditGoal : undefined}
           blockedByPractice={blocked}
         />
       )}
       <ProjectIndependence projectId={projectId} />
-      <ProjectChats chats={projectChats} onOpen={handleOpenChat} onNew={handleNewChat} />
+      <ProjectChats chats={projectChats} onOpen={handleOpenChat} />
     </>
   )
 }

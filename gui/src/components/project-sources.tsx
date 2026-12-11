@@ -5,6 +5,7 @@ import type { Project } from '../lib/chat'
 import { ContextPanel } from './context-panel'
 import { InlineError } from './inline-error'
 import { ScreenHeader } from './screen-header'
+import { SettingsSection } from './settings/settings-section'
 import { ShellSlot } from './shell-slots'
 import { AddSourceDialog } from './sources/add-source-dialog'
 import { DeleteSourceDialog } from './sources/delete-source-dialog'
@@ -43,34 +44,54 @@ function ProjectSources({ project, onProject, onSwitchAccount }: ProjectSourcesP
   const dialogError = dialogOpen ? core.error : undefined
 
   const handleCloseDetail = (): void => core.setOpen(undefined)
+  const hasSources = core.sources.length > 0
 
   return (
-    <div className="flex flex-col gap-4 p-4" data-testid="project-sources">
+    <div className="flex flex-col gap-8" data-testid="project-sources">
       <ScreenHeader
         crumbs={[{ label: project.title, onClick: onProject }]}
         title="Sources"
         actions={
-          <Button type="button" size="sm" disabled={core.busy} onClick={add.handleOpen}>
-            <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-            Add source
-          </Button>
+          hasSources ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={core.busy}
+              onClick={add.handleOpen}
+            >
+              <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
+              Add source
+            </Button>
+          ) : undefined
         }
       />
       <EligibilityNotice onSwitchAccount={onSwitchAccount} />
       {pageError ? (
         <InlineError message={pageError} onRetry={() => void core.reload()} />
       ) : undefined}
-      <Dropzone busy={core.busy} onFile={(file) => void add.handleDropFile(file)} />
-      <SourceList
-        sources={core.sources}
-        loaded={core.loaded}
-        busy={core.busy}
-        rename={rename}
-        onOpen={(id) => void row.handleOpenSource(id)}
-        onReplace={(source) => void replace.handleStart(source)}
-        onDelete={row.setPending}
-        onAdd={add.handleOpen}
-      />
+      <SettingsSection
+        title="Material"
+        description="Notes, papers and web pages Moko teaches from in this Project."
+      >
+        <SourceList
+          sources={core.sources}
+          loaded={core.loaded}
+          busy={core.busy}
+          rename={rename}
+          onOpen={(id) => void row.handleOpenSource(id)}
+          onReplace={(source) => void replace.handleStart(source)}
+          onDelete={row.setPending}
+        />
+        {core.loaded ? (
+          <Dropzone
+            empty={!hasSources}
+            busy={core.busy}
+            onFile={(file) => void add.handleDropFile(file)}
+            onAdd={add.handleOpen}
+          />
+        ) : undefined}
+      </SettingsSection>
       <ProjectFolder projectId={project.id} />
       <AddSourceDialog add={add} busy={core.busy} error={dialogError} />
       <ReplaceDialog replace={replace} busy={core.busy} error={dialogError} />

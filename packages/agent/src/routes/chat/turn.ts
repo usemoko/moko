@@ -30,6 +30,7 @@ import type { ActiveModelSelection, AgentSession } from '../../session.js'
 import { markAccountGroundingIneligible } from '../../session/accounts.js'
 import { modelsForCredential } from '../../session/turn.js'
 import { checked } from '../shared.js'
+import { userContent } from './attachments.js'
 import { createLearningRunState, TEACHING_NOTE_TOOL, toolsForMode } from './learning-tools.js'
 import type { LearningRunState } from './learning-tools.js'
 import { isRepoTool, MAX_REPO_ROUNDS } from './repo-tools.js'
@@ -92,7 +93,7 @@ function isStructuredMode(mode: TeachingTurnMode): boolean {
 
 function toPiMessage(message: ChatMessage, ctx: TurnContext): Message {
   if (message.role === 'user') {
-    return { role: 'user', content: message.text, timestamp: message.createdAt }
+    return { role: 'user', content: userContent(message), timestamp: message.createdAt }
   }
   const recorded = ctx.session.models.getModel(message.provider, message.model) ?? ctx.model
   return {
@@ -291,6 +292,9 @@ function turnOutcome(message: AgentMessage, siwc: boolean, run: LearningRunState
   if (run.sawToolCall && text.trim().length === 0 && run.effects.length === 0) {
     return { outcome: 'error', message: 'The tutor could not finish that reply. Try again.' }
   }
+  if (text.trim().length === 0 && (run.effects.length === 0 || run.mode === 'normal')) {
+    return { outcome: 'error', message: 'The model sent back an empty reply. Try again.' }
+  }
   if (run.mode === 'feedback' && run.replyText === undefined) {
     return { outcome: 'error', message: 'No attempt feedback was produced.' }
   }
@@ -319,7 +323,9 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
     ctx.runner,
     ctx.formatPlan,
   )
-  const siwc = ctx.selection.provider === 'openai' && ctx.credential.type === 'oauth'
+  const siwc =
+    (ctx.selection.provider === 'openai' || ctx.selection.provider === 'openai-codex') &&
+    ctx.credential.type === 'oauth'
 
   let providerCalls = 0
   let repoRounds = 0
@@ -331,6 +337,7 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
   const freeTools = [...(ctx.repoTools ?? []), ...(ctx.contextTools ?? [])]
   const freeNames = new Set(freeTools.map((tool) => tool.name))
   const isFreeTool = (name: string): boolean => isRepoTool(name) || freeNames.has(name)
+  const continuesTurn = (name: string): boolean => isFreeTool(name) || name === TEACHING_NOTE_TOOL
   const retryable = new Set(modeTools.map((tool) => tool.name))
   const agent = new Agent({
     initialState: {
@@ -349,7 +356,7 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
     finishTurn: async (turn) => {
       const repoOnly =
         turn.toolResults.length > 0 &&
-        turn.toolResults.every((result) => isFreeTool(result.toolName))
+        turn.toolResults.every((result) => continuesTurn(result.toolName))
       if (repoOnly && repoRounds < MAX_REPO_ROUNDS) {
         repoRounds += 1
         return undefined
@@ -370,7 +377,7 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
     },
     afterToolCall: async ({ toolCall, isError }) => ({
       terminate:
-        !isFreeTool(toolCall.name) &&
+        !continuesTurn(toolCall.name) &&
         !(isError && retryable.has(toolCall.name) && toolRetries < MAX_TOOL_RETRIES),
     }),
     toolExecution: 'sequential',
@@ -380,8 +387,8 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
 
   const unsubscribe = agent.subscribe(async (event) => {
     if (event.type === 'tool_execution_start') {
-      if (isFreeTool(event.toolName)) return
-      if (event.toolName !== TEACHING_NOTE_TOOL) run.sawToolCall = true
+      if (continuesTurn(event.toolName)) return
+      run.sawToolCall = true
       lockFurtherProviderCalls = true
     } else if (
       event.type === 'message_update' &&

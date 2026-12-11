@@ -3,7 +3,6 @@ import type {
   ProjectFocusRecap as ProjectFocusRecapData,
 } from '@moko/agent-contract/focus'
 import { Button } from '@moko/ui/components/button'
-import { SectionHeader } from '@moko/ui/components/section-header'
 
 import { loadProjectAttempt } from './focus-recap-lib'
 import { ActivityBlock } from './focus/activity-block'
@@ -32,30 +31,10 @@ interface ProjectFocusRecapProps {
   onReturn?: (tag: string) => void
   onResume?: (chatId: string) => void
   onReuseConfirmation?: (payload: ProjectFocusReuseConfirmation) => void
-  onEditGoal?: () => void
   blockedByPractice?: boolean
 }
 
 type Inspect = ReturnType<typeof useAttemptInspection>
-
-function GoalBlock({ goal, onEdit }: { goal: string; onEdit?: () => void }) {
-  return (
-    <section aria-label="Goal" className="flex flex-col gap-3">
-      <SectionHeader
-        as="p"
-        title="Goal"
-        action={
-          onEdit ? (
-            <Button type="button" variant="ghost" size="sm" onClick={onEdit}>
-              Edit
-            </Button>
-          ) : undefined
-        }
-      />
-      <p className="text-title whitespace-pre-wrap">{goal}</p>
-    </section>
-  )
-}
 
 function NextStepBlock({
   nextStep,
@@ -135,6 +114,7 @@ interface ProgressProps {
   blocked: boolean
   inspect: Inspect
   onRefresh: () => void
+  onPractice?: () => void
   onDiscussClaim?: (payload: ProjectFocusDiscussPayload) => void
 }
 
@@ -144,6 +124,7 @@ function ProgressSection({
   blocked,
   inspect,
   onRefresh,
+  onPractice,
   onDiscussClaim,
 }: ProgressProps) {
   const refreshing = busy && recap !== undefined
@@ -163,7 +144,23 @@ function ProgressSection({
       ) : (
         <div className={refreshing ? 'opacity-60' : undefined}>
           {recap.claims.length === 0 ? (
-            <p className="text-meta">No progress recorded yet.</p>
+            <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed px-4 py-4">
+              <p className="text-ui text-muted-foreground">
+                Nothing recorded yet. Solve a problem or explain an idea in chat, and Moko notes
+                what you showed.
+              </p>
+              {onPractice ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={blocked}
+                  onClick={onPractice}
+                >
+                  Start a problem
+                </Button>
+              ) : undefined}
+            </div>
           ) : (
             <ClaimList
               claims={recap.claims}
@@ -185,7 +182,6 @@ function ProjectFocusRecap({
   onReturn,
   onResume,
   onReuseConfirmation,
-  onEditGoal,
   blockedByPractice = false,
 }: ProjectFocusRecapProps) {
   const { busy, error, visibleRecap, onRefresh } = useProjectFocusRecap(projectId)
@@ -201,7 +197,6 @@ function ProjectFocusRecap({
   return (
     <div className="flex flex-col gap-8" data-testid="project-focus-recap">
       {error ? <InlineError message={error} /> : undefined}
-      {visibleRecap ? <GoalBlock goal={visibleRecap.goal} onEdit={onEditGoal} /> : undefined}
       {visibleRecap?.nextStep ? (
         <NextStepBlock
           nextStep={visibleRecap.nextStep}
@@ -220,10 +215,11 @@ function ProjectFocusRecap({
         blocked={blockedByPractice}
         inspect={inspect}
         onRefresh={() => void handleRefresh()}
+        onPractice={onPractice}
         onDiscussClaim={onDiscussClaim}
       />
       {visibleRecap ? (
-        <ActivityBlock activity={visibleRecap.activity} overline="Recent activity" />
+        <ActivityBlock activity={visibleRecap.activity} overline="Where you left off" />
       ) : undefined}
       <AttemptInspectPanel inspection={inspect.inspection} onClose={inspect.handleClose} />
     </div>

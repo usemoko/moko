@@ -1,15 +1,17 @@
 import { Button } from '@moko/ui/components/button'
 import { Input } from '@moko/ui/components/input'
-import { SectionHeader } from '@moko/ui/components/section-header'
+import { Folder } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { attachProjectRepo, detachProjectRepo, getProjectRepo } from '../../lib/project-repo'
 import type { ProjectRepo } from '../../lib/project-repo'
 import { InlineError } from '../inline-error'
+import { SettingsSection } from '../settings/settings-section'
 
 const EXPLAINER =
-  'In Repo mode Moko reads this folder to plan your work as steps. It never changes files or runs code — you write every line. Files are sent to your provider only after you confirm Project sources for that account.'
+  'In Repo mode Moko reads this folder to plan your work as steps. It never changes files or runs code.'
+const PRIVACY = 'Files go to your provider only after you allow Project sources for that account.'
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -63,40 +65,56 @@ function ProjectFolder({ projectId }: { projectId: string }) {
   }
 
   return (
-    <section aria-label="Project folder" className="flex flex-col gap-2">
-      <SectionHeader as="p" title="Project folder" />
-      <p className="text-ui text-muted-foreground">{EXPLAINER}</p>
-      {folder.repo ? (
-        <div className="flex items-center gap-2">
-          <code className="min-w-0 flex-1 truncate text-meta" title={folder.repo.rootPath}>
-            {folder.repo.rootPath}
-          </code>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={folder.busy}
-            onClick={folder.detach}
-          >
-            Detach
-          </Button>
-        </div>
-      ) : folder.repo === null ? (
-        <form className="flex items-center gap-2" onSubmit={handleSubmit}>
-          <Input
-            aria-label="Project folder path"
-            placeholder="/home/you/code/my-app"
-            value={draft}
-            disabled={folder.busy}
-            onChange={(event) => setDraft(event.target.value)}
-          />
-          <Button type="submit" size="sm" disabled={folder.busy || draft.trim().length === 0}>
-            Attach
-          </Button>
-        </form>
-      ) : undefined}
+    <SettingsSection title="Project folder" description={EXPLAINER}>
+      <div className="rounded-lg border bg-card px-4 py-3">
+        {folder.repo ? (
+          <div className="flex items-center gap-3">
+            <Folder
+              size={16}
+              strokeWidth={1.5}
+              aria-hidden="true"
+              className="shrink-0 text-muted-foreground"
+            />
+            <code className="min-w-0 flex-1 truncate text-ui" title={folder.repo.rootPath}>
+              {folder.repo.rootPath}
+            </code>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="text-destructive"
+              disabled={folder.busy}
+              onClick={folder.detach}
+            >
+              Detach
+            </Button>
+          </div>
+        ) : folder.repo === null ? (
+          <form className="flex items-center gap-2" onSubmit={handleSubmit}>
+            <Input
+              aria-label="Project folder path"
+              placeholder="/home/you/code/my-app"
+              className="font-mono"
+              value={draft}
+              disabled={folder.busy}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+            <Button
+              type="submit"
+              size="sm"
+              variant="secondary"
+              disabled={folder.busy || draft.trim().length === 0}
+            >
+              Attach
+            </Button>
+          </form>
+        ) : (
+          <p className="text-ui text-muted-foreground">Loading…</p>
+        )}
+      </div>
+      <p className="text-meta text-muted-foreground">{PRIVACY}</p>
       {folder.error ? <InlineError message={folder.error} /> : undefined}
-    </section>
+    </SettingsSection>
   )
 }
 

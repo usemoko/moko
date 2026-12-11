@@ -28,7 +28,6 @@ function ProjectCard({ project, chats }: { project: Project; chats: ChatSummary[
   const [busy, setBusy] = useState(false)
   const latest = latestChat(chats, project.id)
   const chatCount = chats.filter((chat) => chat.projectId === project.id).length
-  const nextStep = project.nextStep?.trim()
 
   const handleOpen = (): void => void navigation.project(project.id)
   const startChat = async (): Promise<void> => {
@@ -58,13 +57,6 @@ function ProjectCard({ project, chats }: { project: Project; chats: ChatSummary[
           </span>
         </span>
       </div>
-      <p className="line-clamp-2 text-ui text-muted-foreground">
-        {nextStep !== undefined && nextStep !== ''
-          ? `Next: ${nextStep}`
-          : project.goal.trim() === ''
-            ? 'No goal yet'
-            : project.goal}
-      </p>
       <div className="mt-auto flex flex-wrap items-center gap-2">
         <Button size="sm" disabled={busy} onClick={handleContinue}>
           {latest === undefined ? 'Start learning' : 'Continue'}
@@ -92,9 +84,6 @@ function NewProjectCard() {
       className="border-dashed bg-transparent"
     >
       <span className="text-heading">New Project</span>
-      <span className="text-meta text-muted-foreground">
-        Track a learning goal and keep its chats and sources together.
-      </span>
     </HomeCard>
   )
 }

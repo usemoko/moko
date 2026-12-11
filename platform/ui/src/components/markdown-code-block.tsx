@@ -6,6 +6,7 @@ import {
   CodeBlockActions,
   CodeBlockContent,
   CodeBlockHeader,
+  CodeBlockLine,
   CodeBlockTitle,
 } from '@moko/ui/components/code-block'
 import { useHighlightedCode } from '@moko/ui/hooks/use-highlighted-code'
@@ -48,7 +49,11 @@ function MarkdownCodeBlock({ code, language }: { code: string; language?: string
           <CopyButton value={code} size="icon-xs" variant="ghost" />
         </CodeBlockActions>
       </CodeBlockHeader>
-      <CodeBlockContent wrap={wrap}>{lines}</CodeBlockContent>
+      <CodeBlockContent wrap={wrap}>
+        {lines.map((line, index) => (
+          <CodeBlockLine key={index}>{line}</CodeBlockLine>
+        ))}
+      </CodeBlockContent>
     </CodeBlock>
   )
 }

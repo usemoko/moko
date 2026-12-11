@@ -1,10 +1,15 @@
 import type { FocusActivity } from '@moko/agent-contract/focus'
-import { Card } from '@moko/ui/components/card'
-import { IconTile } from '@moko/ui/components/icon-tile'
-import { SectionHeader } from '@moko/ui/components/section-header'
 import { History } from 'lucide-react'
 
-import { activityKindLabel, formatWhen } from '../focus-recap-lib'
+import { activityKindLabel } from '../focus-recap-lib'
+import { activityLabel } from '../home/activity-label'
+
+function plain(text: string): string {
+  return text
+    .replaceAll(/[*_`#>]+/gu, '')
+    .replaceAll(/\s+/gu, ' ')
+    .trim()
+}
 
 export function ActivityBlock({
   activity,
@@ -15,19 +20,21 @@ export function ActivityBlock({
 }) {
   return (
     <section aria-label="Activity" className="flex flex-col gap-3">
-      <SectionHeader as="p" title={overline} />
-      <Card className="gap-3 px-4">
-        <div className="flex items-center gap-3">
-          <IconTile>
-            <History strokeWidth={1.5} />
-          </IconTile>
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <h3 className="text-heading">{activityKindLabel(activity.kind)}</h3>
-            <p className="text-meta">{formatWhen(activity.createdAt)}</p>
-          </div>
+      <h2 className="text-heading">{overline}</h2>
+      <div className="flex items-start gap-3 rounded-lg border bg-card px-4 py-3">
+        <History
+          size={16}
+          strokeWidth={1.5}
+          aria-hidden="true"
+          className="mt-0.5 shrink-0 text-muted-foreground"
+        />
+        <div className="flex min-w-0 flex-col gap-1">
+          <p className="text-meta text-muted-foreground">
+            {activityKindLabel(activity.kind)} · {activityLabel(activity.createdAt)}
+          </p>
+          <p className="line-clamp-2 text-ui font-normal">{plain(activity.text)}</p>
         </div>
-        <p className="text-body whitespace-pre-wrap">{activity.text}</p>
-      </Card>
+      </div>
     </section>
   )
 }

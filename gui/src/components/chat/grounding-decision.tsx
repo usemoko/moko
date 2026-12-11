@@ -48,7 +48,7 @@ function UnavailableDecision(props: GroundingDecisionProps) {
       <DecisionCard
         title="This account can't receive source excerpts"
         primary={{
-          label: 'Answer without sources',
+          label: 'Edit without sources',
           onClick: props.onGeneralHelp,
           disabled: feedback || props.busy || !props.canUseProvider,
           disabledReason: feedback ? 'Switch to an eligible account to get feedback' : undefined,
@@ -73,7 +73,7 @@ function ConfirmationDecision(props: GroundingDecisionProps) {
   const secondary = isFeedbackBody(prompt.body)
     ? undefined
     : {
-        label: 'Answer without sources',
+        label: 'Edit without sources',
         onClick: props.onGeneralHelp,
         disabled: props.busy || props.confirming || !props.canUseProvider,
       }

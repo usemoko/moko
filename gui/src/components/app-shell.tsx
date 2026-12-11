@@ -25,7 +25,6 @@ export function AppShell({ sidebar, header, panel, footer, children }: AppShellP
               {children}
             </div>
           </main>
-          {panel}
         </div>
         {footer ? (
           <div className="pe-[var(--conversation-gutter,0px)]">
@@ -33,6 +32,7 @@ export function AppShell({ sidebar, header, panel, footer, children }: AppShellP
           </div>
         ) : undefined}
       </SidebarInset>
+      {panel}
     </SidebarProvider>
   )
 }

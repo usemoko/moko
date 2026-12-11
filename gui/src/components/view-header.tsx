@@ -43,7 +43,7 @@ export function ViewHeader({
     <header className="sticky top-0 z-10 flex h-12 items-center gap-2 border-b border-border bg-background px-3">
       <SidebarTrigger />
       <Breadcrumb>
-        <BreadcrumbList>
+        <BreadcrumbList className="text-heading font-normal">
           {crumbs.map((crumb, index) => (
             <Fragment key={`${index}-${crumb.label}`}>
               <BreadcrumbItem>
@@ -59,7 +59,7 @@ export function ViewHeader({
             </Fragment>
           ))}
           <BreadcrumbItem>
-            <BreadcrumbPage className="text-heading">{title}</BreadcrumbPage>
+            <BreadcrumbPage className="font-medium text-foreground">{title}</BreadcrumbPage>
           </BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>

@@ -50,7 +50,12 @@ export async function chooseRowAction(
 }
 
 export async function findMessageBox(): Promise<HTMLTextAreaElement> {
-  await screen.findByRole('group', { name: 'Conversation' })
+  await waitFor(() => {
+    const opened =
+      screen.queryByRole('group', { name: 'Conversation' }) ??
+      screen.queryByRole('list', { name: 'Suggested prompts' })
+    if (opened === null) throw new Error('Chat has not opened')
+  })
   return waitFor(() => {
     const box = screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
     if (box.disabled) {

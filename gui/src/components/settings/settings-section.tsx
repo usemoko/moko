@@ -15,16 +15,16 @@ export function SettingsSection({
   const id = useId()
   return (
     <section className="flex flex-col gap-3" aria-labelledby={id}>
-      <div className="flex items-end justify-between gap-4">
-        <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex flex-col gap-1">
+        <div className="flex min-h-7 items-center justify-between gap-4">
           <h3 id={id} className="text-heading">
             {title}
           </h3>
-          {description === undefined ? undefined : (
-            <div className="text-ui font-normal text-muted-foreground">{description}</div>
-          )}
+          {action}
         </div>
-        {action}
+        {description === undefined ? undefined : (
+          <div className="text-ui font-normal text-muted-foreground">{description}</div>
+        )}
       </div>
       {children}
     </section>

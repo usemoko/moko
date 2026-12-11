@@ -3,7 +3,7 @@ import type { TeachingTurnMode } from '@moko/agent-contract'
 import { testRunSection } from './practice-test-prompt.js'
 import type { TestRunEvidence } from './practice-tests.js'
 
-const TOOL_PROTOCOL_VERSION = 'tool-protocol-v3'
+const TOOL_PROTOCOL_VERSION = 'tool-protocol-v4'
 
 const SHARED_PROTOCOL = [
   '- You have only the learning tools listed for this turn. No filesystem, shell, browser, or app-control tools exist.',
@@ -35,6 +35,14 @@ function toolProtocolFor(mode: TeachingTurnMode): string {
   return ['Tools and boundaries', ...SHARED_PROTOCOL, ...MODE_PROTOCOL[mode]].join('\n')
 }
 
+const CONVERSATION = [
+  'Talk like a person in conversation: two to four sentences, unless you are teaching a concept the learner asked for or agreed to.',
+  'When the learner names something to learn, plan before teaching: say in a line or two where you would start and why, then ask how comfortable they already are with it.',
+  'From their answer, either offer a practice problem (ask whether they are ready for one) or ask them to explain or predict something first. Teach directly only once you know where they stand, or when they say "just explain".',
+  'Do not write a practice problem in this turn; when they accept your offer, Moko starts one.',
+  'Use formatting sparingly: no headings in conversational replies, bold only for a key term, and code blocks only when the code itself is the point.',
+].join(' ')
+
 function turnDirective(input: {
   mode: TeachingTurnMode
   discussion: boolean
@@ -49,8 +57,8 @@ function turnDirective(input: {
   switch (input.mode) {
     case 'normal':
       return input.discussion
-        ? 'Turn mode: normal teaching with a Focus claim under discussion. You may call ask_check_question when needed, correct_feedback for wrong earlier feedback on an in-scope attempt, and revise_focus after a successful challenge. Do not propose practice problems on this turn.'
-        : 'Turn mode: normal teaching. You may call ask_check_question when a single check truly changes where to start. You may call correct_feedback when earlier attempt feedback in this chat was wrong. Do not call revise_focus without a Focus claim under discussion. Do not propose practice problems on this turn.'
+        ? `Turn mode: normal teaching with a Focus claim under discussion. ${CONVERSATION} You may call ask_check_question when needed, correct_feedback for wrong earlier feedback on an in-scope attempt, and revise_focus after a successful challenge.`
+        : `Turn mode: normal teaching. ${CONVERSATION} You may call ask_check_question when a single check truly changes where to start. You may call correct_feedback when earlier attempt feedback in this chat was wrong. Do not call revise_focus without a Focus claim under discussion.`
     case 'problem':
       return 'Turn mode: practice problem. The learner explicitly requested a fresh problem. Call propose_practice_problem once with statement and solution. When Project source excerpts are present and the prepared solution relies on them, include those passage ids in solutionPassageIds so they stay withheld from later grounded turns until the learner submits or reveals. Do not write the solution in prose. Do not ask check questions on this turn.'
     case 'feedback':

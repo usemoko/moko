@@ -43,7 +43,7 @@ function AppLayout() {
       <AppShell
         sidebar={<ShellSidebar onSearch={handleOpenPalette} />}
         header={<div ref={refs.header} />}
-        panel={<div ref={refs.panel} className="flex min-h-0" />}
+        panel={<div ref={refs.panel} className="flex h-svh min-h-0 shrink-0" />}
         footer={<div ref={refs.footer} />}
       >
         {listError ? <p role="alert">{listError}</p> : undefined}

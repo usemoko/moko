@@ -1,21 +1,21 @@
 import { Alert, AlertDescription } from '@moko/ui/components/alert'
 import { Button } from '@moko/ui/components/button'
 import { createRoute } from '@tanstack/react-router'
-import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 
 import { AsciiField } from '../components/home/ascii-field'
 import { AsciiMark } from '../components/home/ascii-mark'
 import { pickGreeting } from '../components/home/greeting'
+import { GreetingText as Greeting } from '../components/home/greeting-text'
 import { HomeComposer } from '../components/home/home-composer'
-import type { Suggestion } from '../components/home/home-composer'
 import { ProjectsSection } from '../components/home/projects-section'
 import { RecentChats } from '../components/home/recent-chats'
+import { SUGGESTIONS } from '../components/home/suggestions'
 import { InlineError } from '../components/inline-error'
 import { ScreenHeader } from '../components/screen-header'
 import { ShellSlot } from '../components/shell-slots'
 import { useAgentAuthSnapshot } from '../components/use-agent-auth/snapshot'
-import { fadeSwap, Rise, Stagger } from '../lib/motion'
+import { Rise, Stagger } from '../lib/motion'
 import { useAppNavigation } from '../lib/navigation'
 import { useWorkspace } from '../lib/workspace'
 import { Route as appRoute } from './app-layout'
@@ -45,23 +45,6 @@ function HomeBody() {
   )
 }
 
-const SUGGESTIONS: Suggestion[] = [
-  { kind: 'goal', prompt: 'I want to learn Rust from scratch' },
-  { kind: 'goal', prompt: 'Help me prepare for coding interviews' },
-  { kind: 'question', prompt: 'Explain closures in JavaScript' },
-  { kind: 'question', prompt: 'Quiz me on Big-O notation' },
-]
-
-function Greeting({ text }: { text: string }) {
-  return (
-    <AnimatePresence mode="wait" initial={false}>
-      <motion.p key={text} className="text-display text-balance" {...fadeSwap}>
-        {text}
-      </motion.p>
-    </AnimatePresence>
-  )
-}
-
 function CenteredHome({ relogin, greeting }: { relogin: boolean; greeting: string }) {
   return (
     <Stagger
@@ -69,7 +52,7 @@ function CenteredHome({ relogin, greeting }: { relogin: boolean; greeting: strin
       className="flex flex-1 flex-col items-center justify-center gap-6 pb-[12vh]"
     >
       <Rise className="flex flex-col items-center gap-3 text-center">
-        <AsciiMark />
+        <AsciiMark speaks />
         <Greeting text={greeting} />
       </Rise>
       {relogin ? <ReconnectAlert /> : undefined}
@@ -97,7 +80,7 @@ function HomeScreen() {
         <>
           <Stagger className="flex flex-col gap-6">
             <Rise className="flex flex-col items-start gap-3">
-              <AsciiMark />
+              <AsciiMark speaks />
               <Greeting text={greeting} />
             </Rise>
             {relogin ? <ReconnectAlert /> : undefined}

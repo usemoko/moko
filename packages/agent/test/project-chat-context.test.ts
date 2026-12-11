@@ -56,7 +56,7 @@ describe('project chat context', () => {
     ).toBeUndefined()
   })
 
-  it('hides chats held with another account until sharing is allowed for this one', async () => {
+  it('hides chats held with another account until chat sharing is on', async () => {
     const store = createLearningStore(':memory:')
     const project = store.createProject(PLAN)
     const elsewhere = store.createChat(project.id)
@@ -74,7 +74,7 @@ describe('project chat context', () => {
     expect(hidden?.guidance).not.toContain(elsewhere.id)
     expect(hidden?.guidance).toContain('1 more chat is in this Project')
 
-    store.chatSharing.set(REPLY.provider, REPLY.account, true)
+    store.chatSharing.set(true)
     const shared = prepareProjectChatContext(store, current, options)
     expect(shared?.guidance).toContain(elsewhere.id)
     expect(shared?.guidance).not.toContain('more chat')

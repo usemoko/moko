@@ -1,4 +1,4 @@
-import type { ReasoningLevel } from '@moko/agent-contract'
+import type { ChatAttachmentUpload, ReasoningLevel } from '@moko/agent-contract'
 import { Button } from '@moko/ui/components/button'
 import { MessageSquare, Target } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
@@ -10,12 +10,8 @@ import { useWorkspace } from '../../lib/workspace'
 import { DockComposer } from '../dock-composer'
 import { InlineError } from '../inline-error'
 import { useAgentAuthSnapshot } from '../use-agent-auth/snapshot'
+import type { Suggestion } from './suggestions'
 import { TargetSelector } from './target-selector'
-
-export interface Suggestion {
-  kind: 'goal' | 'question'
-  prompt: string
-}
 
 export function HomeComposer({ suggestions = [] }: { suggestions?: Suggestion[] }) {
   const auth = useAgentAuthSnapshot()
@@ -28,6 +24,7 @@ export function HomeComposer({ suggestions = [] }: { suggestions?: Suggestion[] 
     mounted.current = true
   }, [])
   const [sourceIds, setSourceIds] = useState<string[]>([])
+  const [files, setFiles] = useState<ChatAttachmentUpload[]>([])
   const [starting, setStarting] = useState(false)
   const startingRef = useRef(false)
   const [error, setError] = useState<string | undefined>(undefined)
@@ -49,6 +46,7 @@ export function HomeComposer({ suggestions = [] }: { suggestions?: Suggestion[] 
             chatId: created.id,
             text: message,
             sourceIds,
+            files,
             reasoning,
           },
         ),
@@ -73,6 +71,7 @@ export function HomeComposer({ suggestions = [] }: { suggestions?: Suggestion[] 
         disabledReason={disabledReason(starting, canUseProvider, auth.status === 'logged-in')}
         projectId={projectId}
         sourceSelection={{ ids: sourceIds, setIds: setSourceIds }}
+        files={{ items: files, change: setFiles }}
         commands={
           projectId
             ? [

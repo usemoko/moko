@@ -10,6 +10,7 @@ import type {
   ChatDetail,
   ChatDiscussionReference,
   ChatDonePayload,
+  MessageAttachment,
   MessageTrace,
   ChatMessage,
   TeachingNote,
@@ -31,7 +32,11 @@ import {
   loadCorrections,
   migrateFeedbackCorrections,
 } from './attempt-projection.js'
-import { createChatSharingStore, migrateChatSharing } from './chat-sharing.js'
+import {
+  createChatSharingStore,
+  migrateChatSharing,
+  migrateGlobalChatSharing,
+} from './chat-sharing.js'
 import type { ChatSharingStore } from './chat-sharing.js'
 import { createExecutionSetupStore, migrateExecutionSetup } from './execution-setup.js'
 import type { ExecutionSetupStore } from './execution-setup.js'
@@ -96,7 +101,7 @@ import type { TeachingPolicyStore } from './teaching-policy.js'
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
 
-const LEARNING_SCHEMA_VERSION = 26
+const LEARNING_SCHEMA_VERSION = 28
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -381,6 +386,10 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
     db.exec('ALTER TABLE practice_problems ADD COLUMN solution_shown_at INTEGER')
   },
   migrateChatSharing,
+  migrateGlobalChatSharing,
+  (db) => {
+    db.exec('ALTER TABLE messages ADD COLUMN attachments TEXT')
+  },
 ]
 
 function migrateSchema(db: DatabaseSync): void {
@@ -462,6 +471,7 @@ interface MessageRow {
   model: string | null
   grounding: string | null
   trace: string | null
+  attachments: string | null
 }
 
 interface ProjectRow {
@@ -525,7 +535,14 @@ function toChatMessage(
   adaptations: Map<number, AdaptationNote[]>,
 ): ChatMessage {
   if (row.role === 'user') {
-    return { role: 'user', text: row.text, createdAt: row.created_at }
+    const attachments =
+      row.attachments === null ? [] : (JSON.parse(row.attachments) as MessageAttachment[])
+    return {
+      role: 'user',
+      text: row.text,
+      createdAt: row.created_at,
+      ...(attachments.length > 0 ? { attachments } : {}),
+    }
   }
   if (row.provider === null || row.account === null || row.model === null) {
     throw new Error('assistant message missing provider/account/model attribution')
@@ -628,6 +645,7 @@ interface TurnEvidence {
   reuseAttemptIds?: readonly string[]
   discussion?: ChatDiscussionReference
   trace?: MessageTrace
+  attachments?: readonly MessageAttachment[]
 }
 
 interface LearningStore {
@@ -770,7 +788,7 @@ class SqliteLearningStore implements LearningStore {
     if (chat === undefined) return undefined
     const rows = this.#db
       .prepare(
-        `SELECT id, role, text, created_at, provider, account, model, grounding, trace FROM messages
+        `SELECT id, role, text, created_at, provider, account, model, grounding, trace, attachments FROM messages
          WHERE chat_id = ? ${options?.forProvider ? 'AND reused_evidence = 0' : ''} ORDER BY id ASC`,
       )
       .all(chatId) as unknown as MessageRow[]
@@ -879,15 +897,24 @@ class SqliteLearningStore implements LearningStore {
         if (chat.title === '') {
           this.#db
             .prepare('UPDATE chats SET title = ? WHERE id = ?')
-            .run(chatTitleFromFirstPrompt(text), chatId)
+            .run(
+              chatTitleFromFirstPrompt(text.trim() || (evidence?.attachments?.[0]?.name ?? '')),
+              chatId,
+            )
         }
         const now = Date.now()
         const userMessageId = Number(
           this.#db
             .prepare(
-              'INSERT INTO messages (chat_id, role, text, created_at, provider, account, model, grounding) VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL)',
+              'INSERT INTO messages (chat_id, role, text, created_at, provider, account, model, grounding, attachments) VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, ?)',
             )
-            .run(chatId, 'user', text, now).lastInsertRowid,
+            .run(
+              chatId,
+              'user',
+              text,
+              now,
+              evidence?.attachments?.length ? JSON.stringify(evidence.attachments) : null,
+            ).lastInsertRowid,
         )
         const groundingJson = reply.grounding === undefined ? null : JSON.stringify(reply.grounding)
         const assistant = this.#db
@@ -1635,4 +1662,4 @@ export type {
   TeachingPolicyStore,
   TurnPolicy,
 } from './teaching-policy.js'
-export type { ChatSharingAccount, ChatSharingStore } from './chat-sharing.js'
+export type { ChatSharingStore } from './chat-sharing.js'

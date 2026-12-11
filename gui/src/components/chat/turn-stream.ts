@@ -1,4 +1,4 @@
-import type { ChatFiledPayload, TeachingNote } from '@moko/agent-contract'
+import type { ChatAttachmentUpload, ChatFiledPayload, TeachingNote } from '@moko/agent-contract'
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 
 import { refreshAgentAuth } from '../../lib/agent-auth'
@@ -33,6 +33,7 @@ export interface TurnActions {
   setPendingTurn: (value: ChatRequest | undefined) => void
   setDraft: (value: string) => void
   setSourceIds: (value: string[]) => void
+  setFiles: (value: ChatAttachmentUpload[]) => void
   setDiscussion: (value: ChatDiscussionReference | undefined) => void
   setPractice: Dispatch<SetStateAction<PracticeProblem | null>>
   loadPractice: (chatId: string, generation: number) => Promise<PracticeProblem | null | undefined>
@@ -47,6 +48,18 @@ interface TurnState {
   body: ChatRequest
   generation: number
   optimisticText: string | undefined
+}
+
+function optimisticMessage(body: ChatRequest, text: string): ChatMessage {
+  const uploads = 'attachments' in body ? (body.attachments ?? []) : []
+  return {
+    role: 'user',
+    text,
+    createdAt: Date.now(),
+    ...(uploads.length > 0
+      ? { attachments: uploads.map(({ name, kind }) => ({ name, kind, text: '' })) }
+      : {}),
+  }
 }
 
 function dropTrailingUser(messages: ChatMessage[]): ChatMessage[] {
@@ -77,8 +90,9 @@ function beginTurn({ refs, actions, body, optimisticText }: TurnState): void {
   }
   actions.setDraft('')
   actions.setSourceIds([])
+  actions.setFiles([])
   actions.setDiscussion(undefined)
-  const optimisticUser: ChatMessage = { role: 'user', text: optimisticText, createdAt: Date.now() }
+  const optimisticUser = optimisticMessage(body, optimisticText)
   actions.setSelected((prev) =>
     prev?.chat.id === body.chatId
       ? { ...prev, messages: [...prev.messages, optimisticUser] }
@@ -95,6 +109,7 @@ function rollBack({ actions, body, optimisticText }: TurnState): void {
   )
   actions.setDraft(optimisticText)
   actions.setSourceIds('sourceIds' in body ? (body.sourceIds ?? []) : [])
+  actions.setFiles('attachments' in body ? (body.attachments ?? []) : [])
   actions.setDiscussion('discussion' in body ? body.discussion : undefined)
 }
 
@@ -116,7 +131,7 @@ function finishTurn(state: TurnState, reply: string, assistant: ChatMessage): vo
       return prev
     }
     if (optimisticText !== undefined) {
-      const userMessage: ChatMessage = { role: 'user', text: optimisticText, createdAt: Date.now() }
+      const userMessage = optimisticMessage(body, optimisticText)
       return { ...prev, messages: [...dropTrailingUser(prev.messages), userMessage, assistant] }
     }
     return reply.trim().length > 0 ? { ...prev, messages: [...prev.messages, assistant] } : prev

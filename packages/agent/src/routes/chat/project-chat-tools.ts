@@ -164,7 +164,7 @@ function prepareProjectChatContext(
 ): ProjectChatContext | undefined {
   const projectId = chat.projectId
   if (projectId === undefined) return undefined
-  const shareAll = learning.chatSharing.isEnabled(options.provider, options.account)
+  const shareAll = learning.chatSharing.isEnabled()
   let hidden = 0
   const siblings: SiblingChat[] = learning
     .listChats()

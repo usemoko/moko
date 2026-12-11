@@ -8,10 +8,6 @@ import type { ComposerProps } from './composer'
 import type { ComposerCommand } from './composer/composer-suggestions'
 import { ModelChip, selectedModel } from './model-chip'
 import type { ModelChipHandle } from './model-chip'
-import { AddSourceDialog } from './sources/add-source-dialog'
-import { PartialPreviewDialog } from './sources/partial-preview-dialog'
-import { useAddSource } from './sources/use-add-source'
-import { usePartialPreview } from './sources/use-partial-preview'
 import { useSourcesCore } from './sources/use-sources-core'
 import { useAgentAuthSnapshot } from './use-agent-auth/snapshot'
 
@@ -20,10 +16,7 @@ interface SourceSelection {
   setIds: (ids: string[]) => void
 }
 
-interface DockComposerProps extends Omit<
-  ComposerProps,
-  'sources' | 'footerEnd' | 'textFiles' | 'onSubmit'
-> {
+interface DockComposerProps extends Omit<ComposerProps, 'sources' | 'footerEnd' | 'onSubmit'> {
   projectId?: string
   sourceSelection?: SourceSelection
   onSubmit: (text: string, reasoning?: ReasoningLevel) => void
@@ -41,48 +34,29 @@ function ProjectComposer({
   composer: ComposerProps
 }) {
   const core = useSourcesCore(projectId)
-  const sourcePicker = {
-    ...core,
-    finish: (source: Parameters<typeof core.finish>[0]): void => {
-      core.finish(source)
-      if (!selection.ids.includes(source.id)) selection.setIds([...selection.ids, source.id])
-    },
-  }
-  const preview = usePartialPreview(sourcePicker)
-  const add = useAddSource(sourcePicker, preview)
-  const dialogOpen = add.dialogOpen || Boolean(preview.preview)
   const status = !core.loaded
     ? { message: 'Loading Project sources…' }
-    : core.error && !dialogOpen
+    : core.error
       ? { message: core.error, retry: (): void => void core.reload() }
       : undefined
 
   return (
-    <>
-      <Composer
-        {...composer}
-        sources={{
-          items: core.sources.map((source) => ({
-            id: source.id,
-            name: source.name,
-            description: source.originUrl
-              ? `${sourceKindLabel[source.kind]} · ${source.originUrl}`
-              : sourceKindLabel[source.kind],
-          })),
-          selected: selection.ids,
-          change: selection.setIds,
-          add: add.handleOpen,
-          busy: core.busy,
-          status,
-        }}
-      />
-      <AddSourceDialog add={add} busy={core.busy} error={dialogOpen ? core.error : undefined} />
-      <PartialPreviewDialog
-        previewApi={preview}
-        busy={core.busy}
-        error={dialogOpen ? core.error : undefined}
-      />
-    </>
+    <Composer
+      {...composer}
+      sources={{
+        items: core.sources.map((source) => ({
+          id: source.id,
+          name: source.name,
+          description: source.originUrl
+            ? `${sourceKindLabel[source.kind]} · ${source.originUrl}`
+            : sourceKindLabel[source.kind],
+        })),
+        selected: selection.ids,
+        change: selection.setIds,
+        busy: core.busy,
+        status,
+      }}
+    />
   )
 }
 
@@ -110,10 +84,11 @@ export function DockComposer({
     },
     {
       name: 'clear',
-      description: 'Clear the draft and its selected sources.',
+      description: 'Clear the draft, its files and selected sources.',
       run: () => {
         props.onChange('')
         sourceSelection?.setIds([])
+        props.files?.change([])
       },
     },
     ...commands,
@@ -148,7 +123,7 @@ export function DockComposer({
           composer={composer}
         />
       ) : (
-        <Composer {...composer} textFiles={projectId === undefined} />
+        <Composer {...composer} />
       )}
     </motion.div>
   )
