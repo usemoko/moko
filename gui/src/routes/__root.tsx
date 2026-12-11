@@ -1,12 +1,15 @@
 import { Outlet, createRootRoute } from '@tanstack/react-router'
 
+import { AppMotion } from '../lib/motion'
 import { WorkspaceProvider } from '../lib/workspace'
 
 function RootLayout() {
   return (
-    <WorkspaceProvider>
-      <Outlet />
-    </WorkspaceProvider>
+    <AppMotion>
+      <WorkspaceProvider>
+        <Outlet />
+      </WorkspaceProvider>
+    </AppMotion>
   )
 }
 
