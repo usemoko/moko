@@ -1,4 +1,4 @@
-import type { ReasoningLevel } from '@moko/agent-contract'
+import type { ChatAttachmentUpload, ReasoningLevel } from '@moko/agent-contract'
 import { useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 
@@ -166,6 +166,8 @@ function useTurnActions(
   )
 }
 
+type CodeUpload = Extract<ChatAttachmentUpload, { kind: 'code' }>
+
 interface SessionArgs {
   chatId: string
   projectId?: string
@@ -266,8 +268,8 @@ export function useChatSession({ chatId, projectId, search, composerStart }: Ses
 
   const withoutSources = useRef(false)
   const sendMessage = useCallback(
-    (text: string, reasoning?: ReasoningLevel) => {
-      const files = state.files
+    (text: string, reasoning?: ReasoningLevel, extra?: { code?: CodeUpload }) => {
+      const files = extra?.code === undefined ? state.files : [...state.files, extra.code]
       if (busy || confirming || !canUseProvider) {
         return
       }

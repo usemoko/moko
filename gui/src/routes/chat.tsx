@@ -10,6 +10,9 @@ import {
   useDiscardWhenEmpty,
 } from '../components/chat/empty-chat'
 import { useChatSession } from '../components/chat/use-chat-session'
+import type { ChatSession } from '../components/chat/use-chat-session'
+import { CodeEditorPanel } from '../components/code/code-editor-panel'
+import { useCodeDraft } from '../components/code/use-code-draft'
 import { ContextPanel } from '../components/context-panel'
 import { ConversationView } from '../components/conversation-view'
 import type { CitedSource } from '../components/conversation-view'
@@ -20,6 +23,7 @@ import { SUGGESTIONS } from '../components/home/suggestions'
 import { TeachingPolicyPanel } from '../components/policy/teaching-policy-panel'
 import { ShellSlot } from '../components/shell-slots'
 import { getChat } from '../lib/chat'
+import { latestCodeVersion } from '../lib/code-versions'
 import { readComposerStart, useAppNavigation } from '../lib/navigation'
 import type { ChatStart } from '../lib/navigation'
 import { undoTeachingNote } from '../lib/teaching-policy'
@@ -87,6 +91,53 @@ function useProjectRedirect(
   }, [chatId, chatProjectId, navigate, routeProjectId])
 }
 
+type ChatPanel = 'teaching' | 'editor' | undefined
+
+function codeSendBlockedReason(session: ChatSession): string | undefined {
+  if (!session.canUseProvider) return 'Connect an account and choose a model to send code.'
+  if (session.busy) return 'Wait for the reply to finish.'
+  return undefined
+}
+
+function CodeEditorArea({
+  chatId,
+  session,
+  open,
+  viewingVersionId,
+  onClose,
+  onBackToDraft,
+}: {
+  chatId: string
+  session: ChatSession
+  open: boolean
+  viewingVersionId: string | undefined
+  onClose: () => void
+  onBackToDraft: () => void
+}) {
+  const { draft, setDraft, clear } = useCodeDraft(chatId)
+  const handleSend = (): void => {
+    session.sendMessage(session.state.draft.trim(), undefined, {
+      code: { kind: 'code', name: draft.name, language: draft.language, text: draft.text },
+    })
+  }
+  const blocked = codeSendBlockedReason(session)
+  return (
+    <CodeEditorPanel
+      chatId={chatId}
+      open={open}
+      onClose={onClose}
+      draft={draft}
+      onDraftChange={setDraft}
+      onClear={clear}
+      latestVersion={latestCodeVersion(session.state.selected?.messages)}
+      onSend={handleSend}
+      {...(blocked === undefined ? {} : { sendBlockedReason: blocked })}
+      {...(viewingVersionId === undefined ? {} : { viewingVersionId })}
+      onBackToDraft={onBackToDraft}
+    />
+  )
+}
+
 function ChatScreen() {
   const params = useParams({ strict: false })
   const search = useSearch({ strict: false }) as ChatStart
@@ -99,7 +150,9 @@ function ChatScreen() {
     composerStart,
   })
   const [source, setSource] = useState<CitedSource | undefined>(undefined)
-  const [policyOpen, setPolicyOpen] = useState(false)
+  const [panel, setPanel] = useState<ChatPanel>(undefined)
+  const [viewingVersionId, setViewingVersionId] = useState<string | undefined>(undefined)
+  useEffect(() => setViewingVersionId(undefined), [chatId])
   const [policyKey, setPolicyKey] = useState(0)
   const { state } = session
   useProjectRedirect(chatId, params.projectId, state.selected?.chat.projectId)
@@ -111,19 +164,29 @@ function ChatScreen() {
   )
   const handleCloseSource = (): void => setSource(undefined)
   const handleOpenSource = (next: CitedSource): void => {
-    setPolicyOpen(false)
+    setPanel(undefined)
     inspect.handleClose()
     setSource(next)
   }
-  const handleOpenPolicy = (): void => {
+  const openPanel = (next: ChatPanel): void => {
     setSource(undefined)
     inspect.handleClose()
-    setPolicyOpen(true)
+    setPanel(next)
   }
-  const handleClosePolicy = (): void => setPolicyOpen(false)
+  const handleOpenPolicy = (): void => openPanel('teaching')
+  const handleClosePanel = (): void => setPanel(undefined)
+  const handleToggleCodeEditor = (): void => {
+    setViewingVersionId(undefined)
+    openPanel(panel === 'editor' ? undefined : 'editor')
+  }
+  const handleOpenCodeVersion = (codeVersionId: string): void => {
+    setViewingVersionId(codeVersionId)
+    openPanel('editor')
+  }
+  const handleBackToDraft = (): void => setViewingVersionId(undefined)
   const handleInspectAttempt = (attemptId: string, ordinal: number): void => {
     setSource(undefined)
-    setPolicyOpen(false)
+    setPanel(undefined)
     void inspect.handleOpen(attemptId, ordinal, undefined)
   }
   const handleUndoNote = async (noteId: string): Promise<void> => {
@@ -190,10 +253,15 @@ function ChatScreen() {
           {...(filing === undefined ? {} : { filing })}
           {...(proposal === undefined ? {} : { pathProposal: proposal })}
           onSuggestPathChange={handleSuggestPathChange}
+          onOpenCodeVersion={handleOpenCodeVersion}
         />
       ) : undefined}
       <ShellSlot name="footer">
-        <ChatFooter session={session} suggestions={empty ? SUGGESTIONS : []} />
+        <ChatFooter
+          session={session}
+          suggestions={empty ? SUGGESTIONS : []}
+          codeEditor={{ open: panel === 'editor', toggle: handleToggleCodeEditor }}
+        />
       </ShellSlot>
       <ShellSlot name="panel">
         <SourcePanel
@@ -203,10 +271,18 @@ function ChatScreen() {
         />
         <TeachingPolicyPanel
           scope={{ kind: 'chat', chatId }}
-          open={policyOpen}
-          onClose={handleClosePolicy}
+          open={panel === 'teaching'}
+          onClose={handleClosePanel}
           refreshKey={policyKey}
           {...(chatProject === undefined ? {} : { project: chatProject })}
+        />
+        <CodeEditorArea
+          chatId={chatId}
+          session={session}
+          open={panel === 'editor'}
+          viewingVersionId={viewingVersionId}
+          onClose={handleClosePanel}
+          onBackToDraft={handleBackToDraft}
         />
       </ShellSlot>
       <AttemptInspectPanel inspection={inspect.inspection} onClose={inspect.handleClose} />
