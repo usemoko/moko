@@ -16,6 +16,8 @@ import {
   ChatListResponse,
   ChatRequest,
   ChatSummary,
+  CodeVersion,
+  CodeVersionParams,
   PracticeAction,
   PracticeParams,
   PracticeProblem,
@@ -43,7 +45,12 @@ import { reusedAttemptConfirmation } from '../grounding/reuse.js'
 import type { PolicyGenerator } from '../policy-generation.js'
 import type { PracticeRunner } from '../runner/practice-tests.js'
 import type { ActiveModelSelection, AgentSession } from '../session.js'
-import { attachmentGuidance, resolveAttachments, saveAttachmentTool } from './chat/attachments.js'
+import {
+  attachmentGuidance,
+  resolveAttachments,
+  saveAttachmentTool,
+  sourceCandidates,
+} from './chat/attachments.js'
 import { prepareChatFiling } from './chat/filing-tool.js'
 import { preparePathPlanning } from './chat/path-tool.js'
 import { prepareProjectChatContext } from './chat/project-chat-tools.js'
@@ -356,10 +363,14 @@ async function resolveTurn(
   }
 
   const uploads = 'text' in body ? (body.attachments ?? []) : []
-  const attachments = uploads.length > 0 ? await resolveAttachments(uploads) : []
+  const attachments =
+    uploads.length > 0
+      ? await resolveAttachments(uploads, () => learning.codeVersions.reserve(chatId))
+      : []
   if (!Array.isArray(attachments)) {
     return c.json({ error: attachments.error }, attachments.status)
   }
+  const sourceFiles = sourceCandidates(attachments)
 
   const preparation = await session.prepareTurn()
   if (preparation.status === 'no-account') {
@@ -605,16 +616,16 @@ async function resolveTurn(
     ...(projectContext !== undefined ? [projectContext.guidance] : []),
     ...(planning !== undefined ? [planning.guidance] : []),
     ...(filing !== undefined ? [filing.guidance] : []),
-    ...(attachments.length > 0 && detail.chat.projectId !== undefined
-      ? [attachmentGuidance(attachments)]
+    ...(sourceFiles.length > 0 && detail.chat.projectId !== undefined
+      ? [attachmentGuidance(sourceFiles)]
       : []),
   ].join('\n\n')
   const contextTools = [
     ...(projectContext?.tools ?? []),
     ...(planning !== undefined ? [planning.tool] : []),
     ...(filing !== undefined ? [filing.tool] : []),
-    ...(attachments.length > 0 && detail.chat.projectId !== undefined
-      ? [saveAttachmentTool(learning, detail.chat.projectId, attachments)]
+    ...(sourceFiles.length > 0 && detail.chat.projectId !== undefined
+      ? [saveAttachmentTool(learning, detail.chat.projectId, sourceFiles)]
       : []),
   ]
 
@@ -706,6 +717,18 @@ function createChatHandlers(
       }
       return noContent()
     }),
+
+    codeVersion: factory.createHandlers(
+      arktypeValidator('param', CodeVersionParams, failOnInvalid),
+      (c) => {
+        const { chatId, codeVersionId } = c.req.valid('param')
+        const version = learning.codeVersions.read(chatId, codeVersionId)
+        if (version === undefined) {
+          return c.json({ error: `unknown code version: ${codeVersionId}` }, 404)
+        }
+        return c.json(checked(CodeVersion, version), 200)
+      },
+    ),
 
     move: factory.createHandlers(
       arktypeValidator('param', ChatIdParams, failOnInvalid),

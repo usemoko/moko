@@ -23,6 +23,7 @@
     "@moko/learning": "workspace:*",
     "@tesseract.js-data/eng": "^1.0.0",
     "arktype": "catalog:",
+    "diff": "catalog:",
     "hono": "catalog:",
     "mupdf": "^1.28.6",
     "node-html-parser": "catalog:",

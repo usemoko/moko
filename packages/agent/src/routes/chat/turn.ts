@@ -31,7 +31,7 @@ import type { ActiveModelSelection, AgentSession } from '../../session.js'
 import { markAccountGroundingIneligible } from '../../session/accounts.js'
 import { modelsForCredential } from '../../session/turn.js'
 import { checked } from '../shared.js'
-import { userContent } from './attachments.js'
+import { userContents } from './attachments.js'
 import { createLearningRunState, TEACHING_NOTE_TOOL, toolsForMode } from './learning-tools.js'
 import type { LearningRunState } from './learning-tools.js'
 import { isRepoTool, MAX_REPO_ROUNDS } from './repo-tools.js'
@@ -93,9 +93,9 @@ function isStructuredMode(mode: TeachingTurnMode): boolean {
   return mode === 'problem' || mode === 'feedback' || mode === 'help'
 }
 
-function toPiMessage(message: ChatMessage, ctx: TurnContext): Message {
+function toPiMessage(message: ChatMessage, ctx: TurnContext, content?: string): Message {
   if (message.role === 'user') {
-    return { role: 'user', content: userContent(message), timestamp: message.createdAt }
+    return { role: 'user', content: content ?? message.text, timestamp: message.createdAt }
   }
   const recorded = ctx.session.models.getModel(message.provider, message.model) ?? ctx.model
   return {
@@ -420,7 +420,10 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
 
   try {
     signal.throwIfAborted()
-    await agent.prompt(ctx.history.map((message) => toPiMessage(message, ctx)))
+    const contents = userContents(ctx.history)
+    await agent.prompt(
+      ctx.history.map((message, index) => toPiMessage(message, ctx, contents[index])),
+    )
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     if (message.includes('provider request blocked after structured tool turn')) {

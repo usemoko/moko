@@ -61,6 +61,7 @@ function createApp(services: AgentServices, transportToken?: string) {
     .delete('/chats/:chatId', ...handlers.chat.delete)
     .patch('/chats/:chatId', ...handlers.chat.move)
     .get('/chats/:chatId/practice', ...handlers.chat.practice)
+    .get('/chats/:chatId/code-versions/:codeVersionId', ...handlers.chat.codeVersion)
     .post('/chats/:chatId/practice/:problemId', ...handlers.chat.practiceAction)
     .post('/chats/:chatId/practice/:problemId/test-runs', ...handlers.practiceTests.run)
     .get('/chats/:chatId/prediction-check', ...handlers.predictionChecks.latest)
