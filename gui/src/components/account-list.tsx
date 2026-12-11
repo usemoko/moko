@@ -33,6 +33,7 @@ import {
   useNewAccounts,
 } from './chat-sharing-toggle'
 import { ProviderList } from './provider-list'
+import { SettingsSection } from './settings/settings-section'
 import { useAgentAuthSnapshot } from './use-agent-auth/snapshot'
 
 function ReLoginRow({ entry, busy }: { entry: ReLoginAccount; busy: boolean }) {
@@ -143,51 +144,55 @@ export function AccountList() {
   const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set())
   const answer = (key: string) => setAnswered((previous) => new Set([...previous, key]))
   return (
-    <div className="flex flex-col gap-6">
-      <ItemGroup className="gap-2">
-        {auth.reLogin.map((entry) => (
-          <ReLoginRow
-            key={`relogin:${entry.provider}:${entry.email ?? ''}:${entry.orgName ?? ''}`}
-            entry={entry}
-            busy={auth.login !== undefined}
-          />
-        ))}
-        {auth.accounts.map((account) => {
-          const key = keyOf(account.provider, account.key)
-          const enabled = sharing.shared?.has(key)
-          return (
-            <div key={key} className="flex flex-col gap-2">
-              <AccountRow
-                account={account}
-                selected={
-                  auth.selection?.provider === account.provider &&
-                  auth.selection.account === account.key
-                }
-                sharing={enabled}
-                onSharingChange={(next) => void sharing.set(account, next)}
-              />
-              {fresh.has(key) && !answered.has(key) && enabled === false ? (
-                <ChatSharingPrompt
-                  onAllow={() => {
-                    answer(key)
-                    void sharing.set(account, true)
-                  }}
-                  onDismiss={() => answer(key)}
+    <div className="flex flex-col gap-8">
+      <SettingsSection
+        title="Connected accounts"
+        description="Moko sends your turns to the selected account."
+      >
+        <ItemGroup className="gap-2">
+          {auth.reLogin.map((entry) => (
+            <ReLoginRow
+              key={`relogin:${entry.provider}:${entry.email ?? ''}:${entry.orgName ?? ''}`}
+              entry={entry}
+              busy={auth.login !== undefined}
+            />
+          ))}
+          {auth.accounts.map((account) => {
+            const key = keyOf(account.provider, account.key)
+            const enabled = sharing.shared?.has(key)
+            return (
+              <div key={key} className="flex flex-col gap-2">
+                <AccountRow
+                  account={account}
+                  selected={
+                    auth.selection?.provider === account.provider &&
+                    auth.selection.account === account.key
+                  }
+                  sharing={enabled}
+                  onSharingChange={(next) => void sharing.set(account, next)}
                 />
-              ) : undefined}
-            </div>
-          )
-        })}
-      </ItemGroup>
+                {fresh.has(key) && !answered.has(key) && enabled === false ? (
+                  <ChatSharingPrompt
+                    onAllow={() => {
+                      answer(key)
+                      void sharing.set(account, true)
+                    }}
+                    onDismiss={() => answer(key)}
+                  />
+                ) : undefined}
+              </div>
+            )
+          })}
+        </ItemGroup>
+      </SettingsSection>
       {sharing.error ? (
         <Alert variant="destructive">
           <AlertDescription>{sharing.error}</AlertDescription>
         </Alert>
       ) : undefined}
-      <section className="flex flex-col gap-3" aria-label="Connect another account">
-        <h3 className="text-heading">Connect another account</h3>
+      <SettingsSection title="Connect another account">
         <ProviderList />
-      </section>
+      </SettingsSection>
       <SignOutAll />
     </div>
   )

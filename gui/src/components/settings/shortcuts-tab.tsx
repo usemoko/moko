@@ -1,5 +1,7 @@
 import { Kbd } from '@moko/ui/components/kbd'
 
+import { SettingsCard, SettingsSection } from './settings-section'
+
 const isMac = typeof navigator !== 'undefined' && navigator.platform.includes('Mac')
 const MOD = isMac ? '⌘' : 'Ctrl'
 
@@ -15,15 +17,22 @@ const SHORTCUTS: { keys: string; action: string }[] = [
 
 export function ShortcutsTab() {
   return (
-    <dl className="flex flex-col divide-y divide-border">
-      {SHORTCUTS.map((shortcut) => (
-        <div key={shortcut.action} className="flex items-center justify-between gap-4 py-2">
-          <dt className="text-ui">{shortcut.action}</dt>
-          <dd>
-            <Kbd>{shortcut.keys}</Kbd>
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <SettingsSection title="Keyboard shortcuts">
+      <SettingsCard>
+        <dl className="flex flex-col divide-y divide-border">
+          {SHORTCUTS.map((shortcut) => (
+            <div
+              key={shortcut.action}
+              className="flex items-center justify-between gap-4 px-4 py-3"
+            >
+              <dt className="text-ui">{shortcut.action}</dt>
+              <dd>
+                <Kbd>{shortcut.keys}</Kbd>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </SettingsCard>
+    </SettingsSection>
   )
 }

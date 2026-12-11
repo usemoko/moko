@@ -2,8 +2,6 @@ import type { ExecutionSetup } from '@moko/agent-contract/execution-setup'
 import { Alert, AlertDescription } from '@moko/ui/components/alert'
 import { Badge } from '@moko/ui/components/badge'
 import { Button } from '@moko/ui/components/button'
-import { Field, FieldLabel } from '@moko/ui/components/field'
-import { SectionHeader } from '@moko/ui/components/section-header'
 import { Spinner } from '@moko/ui/components/spinner'
 import { Switch } from '@moko/ui/components/switch'
 import { useCallback, useEffect, useId, useState } from 'react'
@@ -14,6 +12,7 @@ import {
   getExecutionSetup,
   setExecutionConsent,
 } from '../../lib/execution-setup'
+import { SettingsCard, SettingsRow, SettingsSection } from './settings-section'
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -21,17 +20,13 @@ function errorMessage(error: unknown): string {
 
 function ToolchainList({ setup }: { setup: ExecutionSetup }) {
   if (setup.detectedAt === null) {
-    return <p className="text-body text-muted-foreground">Not checked yet.</p>
+    return <span>Not checked yet.</span>
   }
   if (setup.toolchains.length === 0) {
-    return (
-      <p className="text-body text-muted-foreground">
-        No supported toolchain found. Install Python 3 or Node.js, then check again.
-      </p>
-    )
+    return <span>No supported toolchain found. Install Python 3 or Node.js, then check again.</span>
   }
   return (
-    <ul className="flex flex-wrap gap-2" aria-label="Detected toolchains">
+    <ul className="mt-1 flex flex-wrap gap-2" aria-label="Detected toolchains">
       {setup.toolchains.map((toolchain) => (
         <li key={toolchain.language}>
           <Badge variant="outline">
@@ -45,13 +40,9 @@ function ToolchainList({ setup }: { setup: ExecutionSetup }) {
 
 function SetupStatus({ setup }: { setup: ExecutionSetup }) {
   if (setup.complete) {
-    return <p className="text-ui">Setup complete. Practice can run your code on this computer.</p>
+    return <span>Setup complete. Practice can run your code on this computer.</span>
   }
-  return (
-    <p className="text-ui text-muted-foreground">
-      Running code stays off until a toolchain is found and you allow local runs.
-    </p>
-  )
+  return <span>Running code stays off until a toolchain is found and you allow local runs.</span>
 }
 
 export function CodeExecutionTab() {
@@ -78,63 +69,57 @@ export function CodeExecutionTab() {
 
   return (
     <div className="flex flex-col gap-8">
-      <section className="flex flex-col gap-3" aria-label="Code execution setup">
-        <SectionHeader as="h3" title="Setup" />
-        {setup === undefined ? (
-          <Spinner aria-label="Loading setup" />
-        ) : (
-          <SetupStatus setup={setup} />
-        )}
+      <SettingsSection
+        title="Code execution"
+        description={
+          setup === undefined ? (
+            <Spinner aria-label="Loading setup" />
+          ) : (
+            <SetupStatus setup={setup} />
+          )
+        }
+      >
         {error !== undefined && (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
-      </section>
-      <section className="flex flex-col gap-3" aria-label="Toolchains">
-        <SectionHeader
-          as="h3"
-          title="Toolchains"
-          action={
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={busy}
-              aria-busy={busy}
-              onClick={() => void run(detectToolchains)}
-            >
-              {busy ? <Spinner /> : undefined}
-              Check for toolchains
-            </Button>
-          }
-        />
-        {setup !== undefined && <ToolchainList setup={setup} />}
-      </section>
-      <section className="flex flex-col gap-3" aria-label="Local runs">
-        <SectionHeader as="h3" title="Local runs" />
-        <p className="text-body text-muted-foreground">
-          Moko runs your practice code, its tests and short prediction snippets with your own
-          toolchain on this computer, without a sandbox. Tests and snippets are written by the
-          model. Moko refuses snippets that touch files, the network or other programs, and runs
-          everything without your environment variables, but code still runs with your user's
-          permissions.
-        </p>
-        {setup !== undefined && (
-          <Field orientation="horizontal" className="w-auto">
-            <Switch
-              id={switchId}
-              aria-label="Allow running code on this computer"
-              checked={setup.consented}
-              disabled={busy}
-              onCheckedChange={(checked) => void run(() => setExecutionConsent(checked))}
-            />
-            <FieldLabel htmlFor={switchId} className="text-ui">
-              Allow running code on this computer
-            </FieldLabel>
-          </Field>
-        )}
-      </section>
+        <SettingsCard>
+          <SettingsRow
+            title="Toolchains"
+            description={setup === undefined ? undefined : <ToolchainList setup={setup} />}
+            control={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                aria-busy={busy}
+                onClick={() => void run(detectToolchains)}
+              >
+                {busy ? <Spinner /> : undefined}
+                Check for toolchains
+              </Button>
+            }
+          />
+          <SettingsRow
+            title="Allow running code on this computer"
+            htmlFor={switchId}
+            description="Moko runs your practice code, its tests and short prediction snippets with your own toolchain on this computer, without a sandbox. Tests and snippets are written by the model. Moko refuses snippets that touch files, the network or other programs, and runs everything without your environment variables, but code still runs with your user's permissions."
+            control={
+              setup === undefined ? undefined : (
+                <Switch
+                  id={switchId}
+                  aria-label="Allow running code on this computer"
+                  checked={setup.consented}
+                  disabled={busy}
+                  onCheckedChange={(checked) => void run(() => setExecutionConsent(checked))}
+                />
+              )
+            }
+          />
+        </SettingsCard>
+      </SettingsSection>
     </div>
   )
 }
