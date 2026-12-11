@@ -6,6 +6,7 @@ The terms Moko uses for the learner's experience of learning and practice.
 
 **Project**:
 A space for pursuing a learning goal across conversations, with a shared record of learning activity and **learning evidence**.
+_Avoid_: Workspace
 
 **Project progress**:
 An account of what a learner has demonstrated toward a **Project**’s current goal, grounded in **learning evidence** and bounded by the problems attempted and the help received.

@@ -294,7 +294,7 @@ describe('Chat Start Project include at fetch boundary', () => {
     fireEvent.click(await within(sidebar).findByRole('button', { name: 'Quorum chat' }))
     await screen.findByRole('button', { name: 'Chat actions' })
 
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'New Workspace' }))
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'New Project' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).queryByRole('radio', { name: 'Include this chat' })).toBeNull()
   })

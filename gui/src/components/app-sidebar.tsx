@@ -357,10 +357,10 @@ export function AppSidebar(props: AppSidebarProps) {
         </SidebarGroup>
         <SidebarSeparator className="max-w-[90%] mx-auto bg-sidebar-border/50" />
         <SidebarGroup>
-          <SidebarGroupLabel className="mb-1">Workspaces</SidebarGroupLabel>
+          <SidebarGroupLabel className="mb-1">Projects</SidebarGroupLabel>
           <SidebarGroupAction
             className="aspect-auto w-auto gap-1 rounded-md bg-sidebar-accent/50 px-2 py-1"
-            aria-label="New Workspace"
+            aria-label="New Project"
             onClick={props.onNewProject}
           >
             <Plus {...ICON} />

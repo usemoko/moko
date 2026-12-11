@@ -2,6 +2,8 @@ import { Alert, AlertDescription } from '@moko/ui/components/alert'
 import { Button } from '@moko/ui/components/button'
 import { createRoute } from '@tanstack/react-router'
 
+import { AsciiField } from '../components/home/ascii-field'
+import { AsciiMark } from '../components/home/ascii-mark'
 import { HomeComposer } from '../components/home/home-composer'
 import { HomeEmpty } from '../components/home/home-empty'
 import { ProjectsSection } from '../components/home/projects-section'
@@ -50,9 +52,13 @@ function HomeScreen() {
   const auth = useAgentAuthSnapshot()
   return (
     <>
+      <AsciiField />
       <ScreenHeader title="Home" focusOnEntry={auth.status === 'logged-in'} />
       <div className="flex flex-col gap-6">
-        <p className="text-display">{greeting(new Date().getHours())}</p>
+        <div className="flex flex-col items-start gap-3">
+          <AsciiMark />
+          <p className="text-display">{greeting(new Date().getHours())}</p>
+        </div>
         {auth.reLogin.length > 0 ? <ReconnectAlert /> : undefined}
         <HomeBody />
       </div>
