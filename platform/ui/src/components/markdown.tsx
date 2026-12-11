@@ -14,6 +14,7 @@ import { resolveMarkdownLink } from '../lib/resolve-markdown-link'
 import { MarkdownCodeBlock } from './markdown-code-block'
 import { MarkdownErrorBoundary } from './markdown-error-boundary'
 import { MermaidDiagram } from './mermaid-diagram'
+import { SvgDiagram } from './svg-diagram'
 
 interface MarkdownInlineChips {
   pattern: RegExp
@@ -208,6 +209,9 @@ function Markdown({
         const value = getText(codeProps?.children ?? children)
         if (language?.toLowerCase() === 'mermaid' && !streaming) {
           return <MermaidDiagram source={value} />
+        }
+        if (language?.toLowerCase() === 'svg' && !streaming) {
+          return <SvgDiagram source={value} />
         }
         return <MarkdownCodeBlock code={value} language={language} />
       },
