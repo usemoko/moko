@@ -1,0 +1,142 @@
+import { randomUUID } from 'node:crypto'
+import type { DatabaseSync } from 'node:sqlite'
+
+import type { CodeLanguage, CodeNote, CodeVersion, MessageAttachment } from '@moko/agent-contract'
+
+type CodeAttachment = Extract<MessageAttachment, { kind: 'code' }>
+
+interface CodeVersions {
+  reserve: (chatId: string) => { codeVersionId: string; version: number }
+  latest: (chatId: string) => CodeVersion | undefined
+  read: (chatId: string, codeVersionId: string) => CodeVersion | undefined
+  record: (chatId: string, messageId: number, attachment: CodeAttachment) => void
+}
+
+interface VersionRow {
+  id: string
+  chat_id: string
+  version: number
+  name: string
+  language: CodeLanguage
+  text: string
+  created_at: number
+}
+
+interface NoteRow {
+  id: string
+  kind: CodeNote['kind']
+  from_line: number
+  to_line: number
+  anchor_text: string
+  nudge: string
+  why: string | null
+  ref: string | null
+}
+
+function migrateCodeVersions(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE code_versions (
+      id TEXT PRIMARY KEY NOT NULL,
+      chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+      message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+      version INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      language TEXT NOT NULL CHECK (language IN ('python', 'javascript', 'pseudocode')),
+      text TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      UNIQUE (chat_id, version)
+    );
+    CREATE TABLE code_notes (
+      id TEXT PRIMARY KEY NOT NULL,
+      code_version_id TEXT NOT NULL REFERENCES code_versions(id) ON DELETE CASCADE,
+      ordinal INTEGER NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('mistake', 'improve', 'question', 'good')),
+      from_line INTEGER NOT NULL,
+      to_line INTEGER NOT NULL,
+      anchor_text TEXT NOT NULL,
+      nudge TEXT NOT NULL,
+      why TEXT,
+      ref TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX idx_code_notes_version ON code_notes(code_version_id, ordinal);
+  `)
+}
+
+function toNote(row: NoteRow): CodeNote {
+  return {
+    id: row.id,
+    kind: row.kind,
+    fromLine: row.from_line,
+    toLine: row.to_line,
+    anchorText: row.anchor_text,
+    nudge: row.nudge,
+    ...(row.why !== null ? { why: row.why } : {}),
+    ...(row.ref !== null ? { ref: JSON.parse(row.ref) as NonNullable<CodeNote['ref']> } : {}),
+  }
+}
+
+function createCodeVersions(db: DatabaseSync): CodeVersions {
+  const toVersion = (row: VersionRow | undefined): CodeVersion | undefined => {
+    if (row === undefined) return undefined
+    const notes = db
+      .prepare(
+        `SELECT id, kind, from_line, to_line, anchor_text, nudge, why, ref FROM code_notes
+         WHERE code_version_id = ? ORDER BY ordinal`,
+      )
+      .all(row.id) as unknown as NoteRow[]
+    return {
+      id: row.id,
+      chatId: row.chat_id,
+      version: row.version,
+      name: row.name,
+      language: row.language,
+      text: row.text,
+      createdAt: row.created_at,
+      notes: notes.map(toNote),
+    }
+  }
+  const columns = 'id, chat_id, version, name, language, text, created_at'
+
+  return {
+    reserve: (chatId) => {
+      const row = db
+        .prepare('SELECT MAX(version) AS latest FROM code_versions WHERE chat_id = ?')
+        .get(chatId) as { latest: number | null }
+      return { codeVersionId: randomUUID(), version: (row.latest ?? 0) + 1 }
+    },
+    latest: (chatId) =>
+      toVersion(
+        db
+          .prepare(
+            `SELECT ${columns} FROM code_versions WHERE chat_id = ? ORDER BY version DESC LIMIT 1`,
+          )
+          .get(chatId) as VersionRow | undefined,
+      ),
+    read: (chatId, codeVersionId) =>
+      toVersion(
+        db
+          .prepare(`SELECT ${columns} FROM code_versions WHERE id = ? AND chat_id = ?`)
+          .get(codeVersionId, chatId) as VersionRow | undefined,
+      ),
+    record: (chatId, messageId, attachment) => {
+      db.prepare(
+        `INSERT INTO code_versions
+           (id, chat_id, message_id, version, name, language, text, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        attachment.codeVersionId,
+        chatId,
+        messageId,
+        attachment.version,
+        attachment.name,
+        attachment.language,
+        attachment.text,
+        Date.now(),
+      )
+    },
+  }
+}
+
+export { createCodeVersions, migrateCodeVersions }
+export type { CodeAttachment, CodeVersions }

@@ -56,6 +56,7 @@ catalog:
   rehype-sanitize: ^6.0.0
   remark-gfm: ^4.0.1
   remark-math: ^6.0.0
+  diff: ^8.0.4
 
 overrides:
   vite@*: npm:@voidzero-dev/vite-plus-core@1.6.0

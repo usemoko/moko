@@ -115,12 +115,55 @@ const TeachingConstitutionSummary = type({
 })
 type TeachingConstitutionSummary = typeof TeachingConstitutionSummary.infer
 
+const CodeLanguage = type("'python' | 'javascript' | 'pseudocode'")
+type CodeLanguage = typeof CodeLanguage.infer
+
+const CodeNoteKind = type("'mistake' | 'improve' | 'question' | 'good'")
+type CodeNoteKind = typeof CodeNoteKind.infer
+
+const CodeNote = type({
+  '+': 'reject',
+  id: 'string > 0',
+  kind: CodeNoteKind,
+  fromLine: 'number.integer >= 1',
+  toLine: 'number.integer >= 1',
+  anchorText: 'string',
+  nudge: 'string > 0',
+  'why?': 'string > 0',
+  'ref?': { '+': 'reject', label: 'string > 0', url: 'string > 0' },
+})
+type CodeNote = typeof CodeNote.infer
+
+const CodeVersion = type({
+  '+': 'reject',
+  id: 'string.uuid',
+  chatId: ChatId,
+  version: 'number.integer >= 1',
+  name: 'string > 0',
+  language: CodeLanguage,
+  text: 'string',
+  createdAt: EpochMs,
+  notes: CodeNote.array(),
+})
+type CodeVersion = typeof CodeVersion.infer
+
+const CodeVersionParams = type({ chatId: ChatId, codeVersionId: 'string.uuid' })
+type CodeVersionParams = typeof CodeVersionParams.infer
+
 const MessageAttachment = type({
   '+': 'reject',
   name: 'string > 0',
   kind: "'text' | 'pdf'",
   text: 'string',
   'sourceId?': 'string > 0',
+}).or({
+  '+': 'reject',
+  name: 'string > 0',
+  kind: "'code'",
+  language: CodeLanguage,
+  text: 'string',
+  codeVersionId: 'string.uuid',
+  version: 'number.integer >= 1',
 })
 type MessageAttachment = typeof MessageAttachment.infer
 
@@ -129,12 +172,20 @@ const ChatAttachmentUpload = type({
   name: 'string > 0',
   kind: "'text'",
   text: 'string',
-}).or({
-  '+': 'reject',
-  name: 'string > 0',
-  kind: "'pdf'",
-  dataBase64: 'string > 0',
 })
+  .or({
+    '+': 'reject',
+    name: 'string > 0',
+    kind: "'pdf'",
+    dataBase64: 'string > 0',
+  })
+  .or({
+    '+': 'reject',
+    name: 'string > 0',
+    kind: "'code'",
+    language: CodeLanguage,
+    text: 'string',
+  })
 type ChatAttachmentUpload = typeof ChatAttachmentUpload.infer
 
 const ChatMessage = type({
@@ -185,6 +236,7 @@ const ChatRequest = type({
   'discussion?': ChatDiscussionReference,
   'sourceIds?': ChatId.array(),
   'reasoning?': ReasoningLevel,
+  'codeFeedback?': { '+': 'reject', dismissedNoteIds: type('string > 0').array() },
 })
   .narrow(
     (value, ctx) =>
@@ -700,6 +752,11 @@ export {
   ChatPathProposedPayload,
   ChatAttachmentUpload,
   ChatMessage,
+  CodeLanguage,
+  CodeNote,
+  CodeNoteKind,
+  CodeVersion,
+  CodeVersionParams,
   MessageAttachment,
   ChatNotedPayload,
   ChatPracticePayload,

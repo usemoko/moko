@@ -57,7 +57,13 @@ function optimisticMessage(body: ChatRequest, text: string): ChatMessage {
     text,
     createdAt: Date.now(),
     ...(uploads.length > 0
-      ? { attachments: uploads.map(({ name, kind }) => ({ name, kind, text: '' })) }
+      ? {
+          attachments: uploads.map(({ name, kind }) => ({
+            name,
+            kind: kind === 'pdf' ? ('pdf' as const) : ('text' as const),
+            text: '',
+          })),
+        }
       : {}),
   }
 }

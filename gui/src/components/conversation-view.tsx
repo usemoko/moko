@@ -266,8 +266,14 @@ function SentAttachments({
           <span className="flex min-w-0 flex-col">
             <span className="truncate">{attachment.name}</span>
             <span className="text-meta text-muted-foreground">
-              {attachment.kind === 'pdf' ? 'PDF' : 'Text'}
-              {attachment.sourceId === undefined ? '' : ' · Saved to Sources'}
+              {attachment.kind === 'code'
+                ? `Code · v${attachment.version}`
+                : attachment.kind === 'pdf'
+                  ? 'PDF'
+                  : 'Text'}
+              {attachment.kind === 'code' || attachment.sourceId === undefined
+                ? ''
+                : ' · Saved to Sources'}
             </span>
           </span>
         </li>

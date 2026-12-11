@@ -1,6 +1,7 @@
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 import type { ChatAttachmentUpload, ChatMessage, MessageAttachment } from '@moko/agent-contract'
-import type { LearningStore } from '@moko/learning'
+import type { CodeAttachment, LearningStore } from '@moko/learning'
+import { structuredPatch } from 'diff'
 
 import { decodePdfBase64, extractPdfPassages, PdfLimitError } from '../project-sources.js'
 
@@ -9,7 +10,7 @@ const SAVE_ATTACHMENT = 'save_attachment_as_source'
 type AttachmentFailure = { status: 413 | 422; error: string }
 
 async function resolveAttachment(
-  upload: ChatAttachmentUpload,
+  upload: Exclude<ChatAttachmentUpload, { kind: 'code' }>,
 ): Promise<MessageAttachment | AttachmentFailure> {
   if (upload.kind === 'text') {
     return { name: upload.name, kind: 'text', text: upload.text }
@@ -29,20 +30,58 @@ async function resolveAttachment(
 
 async function resolveAttachments(
   uploads: readonly ChatAttachmentUpload[],
+  reserve: () => { codeVersionId: string; version: number },
 ): Promise<MessageAttachment[] | AttachmentFailure> {
-  const resolved = await Promise.all(uploads.map(resolveAttachment))
+  let offset = 0
+  const resolved = await Promise.all(
+    uploads.map((upload) => {
+      if (upload.kind !== 'code') return resolveAttachment(upload)
+      const { codeVersionId, version } = reserve()
+      return { ...upload, codeVersionId, version: version + offset++ }
+    }),
+  )
   const failure = resolved.find((entry): entry is AttachmentFailure => 'status' in entry)
   if (failure !== undefined) return failure
   return resolved as MessageAttachment[]
 }
 
-function userContent(message: Extract<ChatMessage, { role: 'user' }>): string {
-  const attachments = message.attachments ?? []
-  if (attachments.length === 0) return message.text
-  const files = attachments.map(
-    (attachment) => `<attachment name="${attachment.name}">\n${attachment.text}\n</attachment>`,
+function numberedLines(text: string): string {
+  const lines = text.replace(/\n$/, '').split('\n')
+  const width = String(lines.length).length
+  return lines.map((line, index) => `${String(index + 1).padStart(width)} | ${line}`).join('\n')
+}
+
+function codeDiff(previous: CodeAttachment, current: CodeAttachment): string {
+  const patch = structuredPatch('', '', previous.text, current.text, '', '', { context: 2 })
+  const hunks = patch.hunks.map((hunk) =>
+    [
+      `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`,
+      ...hunk.lines,
+    ].join('\n'),
   )
-  return [...files, message.text].filter((part) => part.trim() !== '').join('\n\n')
+  const body = hunks.length === 0 ? '(no changes)' : hunks.join('\n')
+  return `<code_diff from="${previous.version}" to="${current.version}">\n${body}\n</code_diff>`
+}
+
+function renderAttachment(attachment: MessageAttachment, previous?: CodeAttachment): string {
+  if (attachment.kind !== 'code') {
+    return `<attachment name="${attachment.name}">\n${attachment.text}\n</attachment>`
+  }
+  const version = `<code_version version="${attachment.version}" language="${attachment.language}" name="${attachment.name}">\n${numberedLines(attachment.text)}\n</code_version>`
+  return previous === undefined ? version : `${version}\n\n${codeDiff(previous, attachment)}`
+}
+
+function userContents(history: readonly ChatMessage[]): (string | undefined)[] {
+  let previous: CodeAttachment | undefined
+  return history.map((message) => {
+    if (message.role !== 'user') return undefined
+    const parts = (message.attachments ?? []).map((attachment) => {
+      const rendered = renderAttachment(attachment, previous)
+      if (attachment.kind === 'code') previous = attachment
+      return rendered
+    })
+    return [...parts, message.text].filter((part) => part.trim() !== '').join('\n\n')
+  })
 }
 
 function result(text: string, isError = false): AgentToolResult {
@@ -51,6 +90,13 @@ function result(text: string, isError = false): AgentToolResult {
     details: {},
     ...(isError ? { isError: true } : {}),
   }
+}
+
+function sourceCandidates(attachments: readonly MessageAttachment[]) {
+  return attachments.filter(
+    (attachment): attachment is Exclude<MessageAttachment, CodeAttachment> =>
+      attachment.kind !== 'code',
+  )
 }
 
 function attachmentGuidance(attachments: readonly MessageAttachment[]): string {
@@ -65,7 +111,7 @@ function attachmentGuidance(attachments: readonly MessageAttachment[]): string {
 function saveAttachmentTool(
   learning: LearningStore,
   projectId: string,
-  attachments: MessageAttachment[],
+  attachments: Exclude<MessageAttachment, CodeAttachment>[],
 ): AgentTool {
   return {
     name: SAVE_ATTACHMENT,
@@ -97,4 +143,10 @@ function saveAttachmentTool(
   }
 }
 
-export { attachmentGuidance, resolveAttachments, saveAttachmentTool, userContent }
+export {
+  attachmentGuidance,
+  resolveAttachments,
+  saveAttachmentTool,
+  sourceCandidates,
+  userContents,
+}
