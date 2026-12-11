@@ -10,6 +10,7 @@ import type { ComposerCommand } from '../composer/composer-suggestions'
 import { DockComposer } from '../dock-composer'
 import type { Suggestion } from '../home/suggestions'
 import { InlineError } from '../inline-error'
+import { FiledCue } from './filed-cue'
 import { needsFeedback } from './grounding'
 import { GroundingDecision } from './grounding-decision'
 import { HintOffer } from './hint-offer'
@@ -211,12 +212,16 @@ export function ChatFooter({
   codeEditor?: CodeEditorToggle
 }) {
   const { state } = session
+  const { filing } = useWorkspace()
   const prompt = state.groundingPrompt
   return (
     <div className="flex flex-col gap-3">
       <ChatErrors session={session} />
       <PracticeNotices session={session} />
       <PredictionNotice key={state.selected?.chat.id} session={session} />
+      {filing !== undefined && filing.chatId === state.selected?.chat.id && !state.streaming ? (
+        <FiledCue filing={filing} />
+      ) : undefined}
       {session.auth.reLogin.length > 0 ? <ReconnectAlert /> : undefined}
       {prompt === undefined && suggestions.length > 0 && state.draft === '' ? (
         <SuggestionPills suggestions={suggestions} onPick={state.setDraft} />

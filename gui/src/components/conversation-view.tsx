@@ -14,7 +14,6 @@ import {
   useMessageScroller,
 } from '@moko/ui/components/message-scroller'
 import { Popover, PopoverContent, PopoverTrigger } from '@moko/ui/components/popover'
-import { Spinner } from '@moko/ui/components/spinner'
 import { ArrowDown, FileCode, FileText, Info } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
@@ -24,15 +23,14 @@ import { accountLabel, censorEmail, PROVIDER_LABELS } from '../lib/agent-auth'
 import type { ChatMessage } from '../lib/chat'
 import { useAppNavigation } from '../lib/navigation'
 import { openExternal } from '../lib/open-external'
-import type { FilingNotice } from '../lib/workspace'
 import { contentColumn } from './app-shell'
 import { AdaptationNoteView } from './chat/adaptation-note'
 import { codeNoteChipProps } from './chat/code-note-chip'
 import type { CodeNoteRefHandlers } from './chat/code-note-chip'
-import { FiledCue } from './chat/filed-cue'
 import { GeneratedPolicyCue } from './chat/generated-policy-cue'
 import { NotedCue } from './chat/noted-cue'
 import { PathProposalCue } from './chat/path-proposal-cue'
+import { ThinkingIndicator } from './chat/thinking-indicator'
 import { CitationChip } from './citation-chip'
 
 export interface CitedSource {
@@ -113,7 +111,6 @@ interface ConversationViewProps {
   onOpenPolicy?: () => void
   onInspectAttempt?: (attemptId: string, ordinal: number) => void
   onResend?: (text: string) => void
-  filing?: FilingNotice
   pathProposal?: { projectId: string; proposal: PathProposal }
   onSuggestPathChange?: () => void
   onOpenCodeVersion?: (codeVersionId: string) => void
@@ -392,7 +389,6 @@ function ConversationView({
   onOpenPolicy,
   onInspectAttempt,
   onResend,
-  filing,
   pathProposal,
   onSuggestPathChange,
   onOpenCodeVersion,
@@ -506,19 +502,10 @@ function ConversationView({
                           {streamText && streamText.length > 0 ? (
                             <Markdown text={streamText} streaming linkCallbacks={markdownLinks} />
                           ) : (
-                            <>
-                              <Spinner /> Thinking…
-                            </>
+                            <ThinkingIndicator />
                           )}
                         </MessageContent>
                       </Message>
-                    </MessageScrollerItem>,
-                  ]
-                : []),
-              ...(filing !== undefined && filing.chatId === chatId && !streaming
-                ? [
-                    <MessageScrollerItem key="filed" messageId="filed">
-                      <FiledCue filing={filing} />
                     </MessageScrollerItem>,
                   ]
                 : []),

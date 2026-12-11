@@ -145,7 +145,7 @@ function ChatScreen() {
     state.setSelected(await getChat(chatId))
     setPolicyKey((key) => key + 1)
   }
-  const { filing, projects } = useWorkspace()
+  const { projects } = useWorkspace()
   const selected = state.selected
   const loaded =
     selected === undefined
@@ -194,7 +194,6 @@ function ChatScreen() {
           onOpenPolicy={handleOpenPolicy}
           onInspectAttempt={handleInspectAttempt}
           onResend={session.sendMessage}
-          {...(filing === undefined ? {} : { filing })}
           {...(proposal === undefined ? {} : { pathProposal: proposal })}
           onSuggestPathChange={handleSuggestPathChange}
           onOpenCodeVersion={code.openVersion}
