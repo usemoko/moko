@@ -124,7 +124,6 @@ export function DockComposer({
       <ModelChip
         ref={modelPicker}
         reasoning={reasoning}
-        showChevron={false}
         onReasoningChange={(level) =>
           setChoice(modelKey && level ? { modelKey, level } : undefined)
         }

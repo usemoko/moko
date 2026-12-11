@@ -5,7 +5,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@moko/ui/components/dropdown-menu'
-import { ChevronDown } from 'lucide-react'
+import { Box, ChevronDown } from 'lucide-react'
 
 import type { Project } from '../../lib/chat'
 
@@ -25,8 +25,19 @@ export function TargetSelector({
       <DropdownMenuTrigger
         render={<Button variant="ghost" size="sm" className="min-w-0 max-w-[45%]" />}
       >
+        <Box
+          className="shrink-0 text-muted-foreground"
+          size={14}
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
         <span className="truncate">{current ? `In ${current.title}` : 'Standalone'}</span>
-        <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" />
+        <ChevronDown
+          className="shrink-0 text-muted-foreground"
+          size={14}
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
         <DropdownMenuItem onClick={handleStandalone}>Standalone</DropdownMenuItem>

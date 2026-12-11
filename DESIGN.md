@@ -24,6 +24,11 @@
 - **Keep the shared `--radius` at `0.5rem`.** The derived scale gives 4px (`rounded-sm`), 6px (`rounded-md`), 8px (`rounded-lg`), and 12px (`rounded-xl`). Prefer `sm`–`lg` for rows, cards, and menus, and `xl` for the composer and dialogs. Reserve `rounded-full` for toggles, avatars, and icon buttons.
   <!-- 2026-12-10: Obsidian rework, which replaced the earlier 0.75rem radius -->
 
+- **The app shell uses the inset layout.** The sidebar sits on `--sidebar`, and the main canvas is an `xl` card on `--background` with a 1px border and an 8px gap (desktop only).
+- **Composer pickers are ghost chips.** Each shows an optional muted 14px icon, a label, an optional muted secondary value (e.g. reasoning level) and a muted 14px chevron.
+- **Decoration is ASCII.** Home draws `AsciiField` behind the canvas: a monospace noise field in `--primary`, faded out toward the top so content stays readable. It drifts at 12fps, stays still under reduced motion, and is `aria-hidden`. The small monospace owl (`AsciiMark`) sits above the greeting at `text-muted-foreground/40`, hidden below `sm`. Don't add other illustrations or backgrounds.
+  <!-- 2026-12-11: borrowed from a Lunal mockup, ASCII instead of dither dots -->
+
 ## Motion
 
 - **Open and dismiss composer pickers immediately on keyboard input.** Reserve press scaling for pointer input and remove it under reduced motion.

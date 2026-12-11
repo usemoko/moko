@@ -14,8 +14,8 @@ export interface AppShellProps {
 export function AppShell({ sidebar, header, panel, footer, children }: AppShellProps) {
   return (
     <SidebarProvider className="h-svh w-full">
-      <Sidebar>{sidebar}</Sidebar>
-      <SidebarInset className="flex h-svh min-h-0 flex-col">
+      <Sidebar variant="inset">{sidebar}</Sidebar>
+      <SidebarInset className="isolate flex h-svh min-h-0 flex-col overflow-hidden md:h-[calc(100svh-1rem)] md:border md:border-border">
         {header}
         <div className="flex min-h-0 flex-1">
           <main className="flex min-h-0 flex-1 flex-col overflow-y-auto has-[[data-slot=message-scroller]]:overflow-hidden">

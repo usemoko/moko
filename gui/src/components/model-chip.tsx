@@ -104,7 +104,12 @@ function ModelTrigger({
         </span>
       )}
       {showChevron && (
-        <ChevronDown className="shrink-0" size={16} strokeWidth={1.5} aria-hidden="true" />
+        <ChevronDown
+          className="shrink-0 text-muted-foreground"
+          size={14}
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
       )}
     </PopoverTrigger>
   )
