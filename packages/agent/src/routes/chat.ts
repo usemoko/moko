@@ -47,6 +47,7 @@ import { attachmentGuidance, resolveAttachments, saveAttachmentTool } from './ch
 import { prepareChatFiling } from './chat/filing-tool.js'
 import { preparePathPlanning } from './chat/path-tool.js'
 import { prepareProjectChatContext } from './chat/project-chat-tools.js'
+import { createProjectPicker } from './chat/project-picker.js'
 import { hasAttachedRepo, prepareRepoMode } from './chat/repo-mode.js'
 import type { RepoMode } from './chat/repo-mode.js'
 import { streamChat, writeError } from './chat/turn.js'
@@ -588,7 +589,14 @@ async function resolveTurn(
       ? await prepareRepoMode(learning, project.id)
       : undefined
 
-  const filing = modeResult.mode === 'normal' ? prepareChatFiling(learning, detail.chat) : undefined
+  const filing =
+    modeResult.mode === 'normal'
+      ? prepareChatFiling(
+          learning,
+          detail.chat,
+          createProjectPicker(session, preparation.model, preparation.credential),
+        )
+      : undefined
   const planning =
     modeResult.mode === 'normal' ? preparePathPlanning(learning, detail.chat) : undefined
   const projectContext =
