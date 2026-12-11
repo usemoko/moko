@@ -14,6 +14,7 @@ import {
   ChatDeltaPayload,
   ChatDonePayload as ChatDoneSchema,
   ChatErrorPayload,
+  ChatFiledPayload,
   ChatHintOfferedPayload,
   ChatNotedPayload,
   ChatPracticePayload,
@@ -61,6 +62,8 @@ interface TurnContext {
   allowTeachingNote?: boolean
   recordedNotes?: (effects: readonly LearningEffect[]) => TeachingNote[]
   repoTools?: AgentTool[]
+  contextTools?: AgentTool[]
+  filed?: () => ChatFiledPayload | undefined
   runner?: PracticeRunner
   formatPlan?: FormatPlan
 }
@@ -195,6 +198,13 @@ async function writeDone(
     const frame = checked(ChatNotedPayload, note)
     await ctx.stream.writeSSE({ event: 'noted', data: JSON.stringify(frame) })
   }
+  const filed = ctx.filed?.()
+  if (filed !== undefined) {
+    await ctx.stream.writeSSE({
+      event: 'filed',
+      data: JSON.stringify(checked(ChatFiledPayload, filed)),
+    })
+  }
   await ctx.stream.writeSSE({
     event: 'done',
     data: JSON.stringify(payload),
@@ -318,12 +328,15 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
   const models = modelsForCredential(ctx.session.models, ctx.selection.provider, ctx.credential)
 
   const modeTools = toolsForMode(run)
+  const freeTools = [...(ctx.repoTools ?? []), ...(ctx.contextTools ?? [])]
+  const freeNames = new Set(freeTools.map((tool) => tool.name))
+  const isFreeTool = (name: string): boolean => isRepoTool(name) || freeNames.has(name)
   const retryable = new Set(modeTools.map((tool) => tool.name))
   const agent = new Agent({
     initialState: {
       model: ctx.model,
       systemPrompt: ctx.systemPrompt,
-      tools: [...modeTools, ...(ctx.repoTools ?? [])],
+      tools: [...modeTools, ...freeTools],
       ...(ctx.reasoning !== undefined ? { thinkingLevel: ctx.reasoning } : {}),
     },
     streamFn: (model, context, options) => {
@@ -336,7 +349,7 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
     finishTurn: async (turn) => {
       const repoOnly =
         turn.toolResults.length > 0 &&
-        turn.toolResults.every((result) => isRepoTool(result.toolName))
+        turn.toolResults.every((result) => isFreeTool(result.toolName))
       if (repoOnly && repoRounds < MAX_REPO_ROUNDS) {
         repoRounds += 1
         return undefined
@@ -357,7 +370,7 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
     },
     afterToolCall: async ({ toolCall, isError }) => ({
       terminate:
-        !isRepoTool(toolCall.name) &&
+        !isFreeTool(toolCall.name) &&
         !(isError && retryable.has(toolCall.name) && toolRetries < MAX_TOOL_RETRIES),
     }),
     toolExecution: 'sequential',
@@ -367,7 +380,7 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
 
   const unsubscribe = agent.subscribe(async (event) => {
     if (event.type === 'tool_execution_start') {
-      if (isRepoTool(event.toolName)) return
+      if (isFreeTool(event.toolName)) return
       if (event.toolName !== TEACHING_NOTE_TOOL) run.sawToolCall = true
       lockFurtherProviderCalls = true
     } else if (

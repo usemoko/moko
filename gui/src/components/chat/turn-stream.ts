@@ -1,4 +1,4 @@
-import type { TeachingNote } from '@moko/agent-contract'
+import type { ChatFiledPayload, TeachingNote } from '@moko/agent-contract'
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 
 import { refreshAgentAuth } from '../../lib/agent-auth'
@@ -38,6 +38,7 @@ export interface TurnActions {
   loadPractice: (chatId: string, generation: number) => Promise<PracticeProblem | null | undefined>
   openPractice: () => void
   refreshList: () => Promise<void>
+  onFiled: (filing: ChatFiledPayload) => void
 }
 
 interface TurnState {
@@ -167,6 +168,9 @@ function buildHandlers(state: TurnState): ChatHandlers {
       if (current()) {
         notes.push(payload)
       }
+    },
+    onFiled: (filing) => {
+      if (current()) actions.onFiled(filing)
     },
     onAdaptation: (note) => {
       if (current()) {

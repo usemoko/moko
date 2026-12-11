@@ -294,6 +294,7 @@ describe('teaching system prompt and tools (#86)', () => {
       'ask_prediction_check',
       'correct_feedback',
       'record_teaching_note',
+      'file_chat',
     ])
     expectNoDesktopTools(names)
   })
@@ -398,6 +399,7 @@ describe('standalone practice (#87)', () => {
         'ask_prediction_check',
         'correct_feedback',
         'record_teaching_note',
+        'file_chat',
       ])
     }
 
@@ -469,6 +471,7 @@ describe('standalone practice (#87)', () => {
       'ask_prediction_check',
       'correct_feedback',
       'record_teaching_note',
+      'file_chat',
     ])
     expect(bodyHas(leaveOutbound, STATEMENT)).toBe(true)
     expect(bodyHas(leaveOutbound, 'my partial reasoning')).toBe(true)

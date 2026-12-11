@@ -190,9 +190,13 @@ const ChatSummary = type({
   id: ChatId,
   title: 'string',
   createdAt: EpochMs,
+  'lastActivityAt?': EpochMs,
   'projectId?': ProjectId,
 })
 type ChatSummary = typeof ChatSummary.infer
+
+const ChatMoveRequest = type({ projectId: ProjectId.or(type.null) })
+type ChatMoveRequest = typeof ChatMoveRequest.infer
 
 const ChatListResponse = type({ chats: ChatSummary.array() })
 type ChatListResponse = typeof ChatListResponse.infer
@@ -237,6 +241,15 @@ const GroundingConfirmationBody = type({
   'dataKind?': "'source-excerpts' | 'reused-attempts'",
 })
 type GroundingConfirmationBody = typeof GroundingConfirmationBody.infer
+
+const ChatSharingAccount = type({ provider: 'string > 0', account: 'string > 0' })
+type ChatSharingAccount = typeof ChatSharingAccount.infer
+
+const ChatSharingSettings = type({ accounts: ChatSharingAccount.array() })
+type ChatSharingSettings = typeof ChatSharingSettings.infer
+
+const ChatSharingUpdate = ChatSharingAccount.merge({ enabled: 'boolean' })
+type ChatSharingUpdate = typeof ChatSharingUpdate.infer
 
 const ActiveModelSelection = type({
   provider: 'string > 0',
@@ -495,6 +508,15 @@ type ChatAdaptationPayload = typeof ChatAdaptationPayload.infer
 const ChatNotedPayload = TeachingNote
 type ChatNotedPayload = typeof ChatNotedPayload.infer
 
+const ChatFiledPayload = type({
+  chatId: ChatId,
+  projectId: ProjectId,
+  projectTitle: 'string',
+  previousProjectId: ProjectId.or(type.null),
+  createdProject: 'boolean',
+})
+type ChatFiledPayload = typeof ChatFiledPayload.infer
+
 const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'done'", data: ChatDonePayload })
   .or({ event: "'error'", data: ChatErrorPayload })
@@ -503,6 +525,7 @@ const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'solution-seen'", data: ChatSolutionSeenPayload })
   .or({ event: "'adaptation'", data: ChatAdaptationPayload })
   .or({ event: "'noted'", data: ChatNotedPayload })
+  .or({ event: "'filed'", data: ChatFiledPayload })
   .or({ event: "'confirmation-required'", data: ChatConfirmationRequiredPayload })
   .or({ event: "'grounding-unavailable'", data: ChatGroundingUnavailablePayload })
 type ChatEvent = typeof ChatEvent.infer
@@ -547,6 +570,7 @@ type ProjectGoalChange = typeof ProjectGoalChange.infer
 const Project = ProjectPlan.and({
   id: ProjectId,
   createdAt: EpochMs,
+  'lastActivityAt?': EpochMs,
   goalHistory: ProjectGoalChange.array(),
 })
 type Project = typeof Project.infer
@@ -623,6 +647,11 @@ export {
   ChatIdParams,
   ChatLearningState,
   ChatListResponse,
+  ChatMoveRequest,
+  ChatSharingAccount,
+  ChatSharingSettings,
+  ChatSharingUpdate,
+  ChatFiledPayload,
   ChatMessage,
   ChatNotedPayload,
   ChatPracticePayload,

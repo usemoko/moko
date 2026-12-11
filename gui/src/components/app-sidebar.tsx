@@ -9,6 +9,9 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from '@moko/ui/components/context-menu'
 import {
@@ -16,6 +19,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@moko/ui/components/dropdown-menu'
 import {
@@ -60,6 +66,8 @@ export interface AppSidebarProps {
   onOpenChat: (chatId: string) => void
   onOpenProject: (projectId: string) => void
   onRenameChat: (chatId: string) => void
+  onMoveChat?: (chatId: string, projectId: string | null) => void
+  onNewProjectFromChat?: (chatId: string) => void
   onDeleteChat: (chatId: string) => void
   onOpenSources: (projectId: string) => void
   onEditProjectGoal: (projectId: string) => void
@@ -69,9 +77,62 @@ export interface AppSidebarProps {
 
 interface MenuEntry {
   label: string
-  onSelect: () => void
+  onSelect?: () => void
+  children?: MenuEntry[]
   destructive?: boolean
   separatorBefore?: boolean
+}
+
+function DropdownEntry({ entry }: { entry: MenuEntry }) {
+  if (entry.children !== undefined) {
+    return (
+      <DropdownMenuSub>
+        <DropdownMenuSubTrigger>{entry.label}</DropdownMenuSubTrigger>
+        <DropdownMenuSubContent>
+          {entry.children.map((child) => (
+            <div key={child.label}>
+              {child.separatorBefore ? <DropdownMenuSeparator /> : null}
+              <DropdownEntry entry={child} />
+            </div>
+          ))}
+        </DropdownMenuSubContent>
+      </DropdownMenuSub>
+    )
+  }
+  return (
+    <DropdownMenuItem
+      variant={entry.destructive ? 'destructive' : 'default'}
+      onClick={entry.onSelect}
+    >
+      {entry.label}
+    </DropdownMenuItem>
+  )
+}
+
+function ContextEntry({ entry }: { entry: MenuEntry }) {
+  if (entry.children !== undefined) {
+    return (
+      <ContextMenuSub>
+        <ContextMenuSubTrigger>{entry.label}</ContextMenuSubTrigger>
+        <ContextMenuSubContent>
+          {entry.children.map((child) => (
+            <div key={child.label}>
+              {child.separatorBefore ? <ContextMenuSeparator /> : null}
+              <ContextEntry entry={child} />
+            </div>
+          ))}
+        </ContextMenuSubContent>
+      </ContextMenuSub>
+    )
+  }
+  return (
+    <ContextMenuItem
+      variant={entry.destructive ? 'destructive' : 'default'}
+      onClick={entry.onSelect}
+    >
+      {entry.label}
+    </ContextMenuItem>
+  )
 }
 
 const ICON = { size: 12, strokeWidth: 1.5, 'aria-hidden': true } as const
@@ -103,12 +164,7 @@ function RowMenus({
             {entries.map((entry) => (
               <div key={entry.label}>
                 {entry.separatorBefore ? <DropdownMenuSeparator /> : null}
-                <DropdownMenuItem
-                  variant={entry.destructive ? 'destructive' : 'default'}
-                  onClick={entry.onSelect}
-                >
-                  {entry.label}
-                </DropdownMenuItem>
+                <DropdownEntry entry={entry} />
               </div>
             ))}
           </DropdownMenuContent>
@@ -118,12 +174,7 @@ function RowMenus({
         {entries.map((entry) => (
           <div key={entry.label}>
             {entry.separatorBefore ? <ContextMenuSeparator /> : null}
-            <ContextMenuItem
-              variant={entry.destructive ? 'destructive' : 'default'}
-              onClick={entry.onSelect}
-            >
-              {entry.label}
-            </ContextMenuItem>
+            <ContextEntry entry={entry} />
           </div>
         ))}
       </ContextMenuContent>
@@ -133,6 +184,28 @@ function RowMenus({
 
 function ProjectLine({ children }: { children?: ReactNode }) {
   return <div className="group/menu-item relative flex items-center gap-1">{children}</div>
+}
+
+function moveEntries(chat: SidebarChat, props: AppSidebarProps): MenuEntry[] {
+  const { onMoveChat, onNewProjectFromChat } = props
+  if (onMoveChat === undefined) return []
+  const children: MenuEntry[] = props.projects
+    .filter((project) => project.id !== chat.projectId)
+    .map((project) => ({ label: project.title, onSelect: () => onMoveChat(chat.id, project.id) }))
+  if (chat.projectId !== undefined) {
+    children.push({
+      label: 'Standalone',
+      onSelect: () => onMoveChat(chat.id, null),
+      separatorBefore: children.length > 0,
+    })
+  } else if (onNewProjectFromChat !== undefined) {
+    children.push({
+      label: 'New Project…',
+      onSelect: () => onNewProjectFromChat(chat.id),
+      separatorBefore: children.length > 0,
+    })
+  }
+  return children.length === 0 ? [] : [{ label: 'Move to', children }]
 }
 
 function ChatRow({
@@ -153,6 +226,7 @@ function ChatRow({
       actionLabel={`Actions for ${title}`}
       entries={[
         { label: 'Rename', onSelect: () => props.onRenameChat(chat.id) },
+        ...moveEntries(chat, props),
         {
           label: 'Delete',
           onSelect: () => props.onDeleteChat(chat.id),

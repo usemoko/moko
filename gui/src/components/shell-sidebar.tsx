@@ -71,6 +71,21 @@ export function ShellSidebar({ onSearch }: { onSearch: () => void }) {
     const chat = workspace.chats.find((candidate) => candidate.id === chatId)
     void navigation.chat(chatId, chat?.projectId ?? undefined)
   }
+  const handleMoveChat = (chatId: string, projectId: string | null): void => {
+    workspace
+      .moveChat(chatId, projectId)
+      .then((moved) => {
+        if (params.chatId === chatId) void navigation.chat(chatId, moved.projectId ?? undefined)
+      })
+      .catch(() => void workspace.reload())
+  }
+  const handleNewProjectFromChat = (chatId: string): void => {
+    const chat = workspace.chats.find((candidate) => candidate.id === chatId)
+    workspace.openProjectDialog(null, {
+      id: chatId,
+      title: chat?.title.trim() ? chat.title : 'Untitled chat',
+    })
+  }
   const handleEditGoal = (projectId: string): void => {
     const project = workspace.projects.find((candidate) => candidate.id === projectId)
     if (project) {
@@ -111,6 +126,8 @@ export function ShellSidebar({ onSearch }: { onSearch: () => void }) {
         onOpenChat={handleOpenChat}
         onOpenProject={handleOpenProject}
         onRenameChat={handleNoop}
+        onMoveChat={handleMoveChat}
+        onNewProjectFromChat={handleNewProjectFromChat}
         onDeleteChat={handleDeleteChat}
         onOpenSources={handleOpenSources}
         onEditProjectGoal={handleEditGoal}

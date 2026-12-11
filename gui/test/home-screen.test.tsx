@@ -30,7 +30,7 @@ function json(data: unknown, status = 200): Response {
   })
 }
 
-function install(options: { chats: boolean; projects: boolean }) {
+function install(options: { chats: boolean; projects: boolean; chatInProject?: boolean }) {
   const posts: string[] = []
   const turns: unknown[] = []
   let createdInProject = false
@@ -60,7 +60,14 @@ function install(options: { chats: boolean; projects: boolean }) {
       }
       if (path === '/chats' && method === 'GET') {
         const chats = options.chats
-          ? [{ id: CHAT_A, title: 'Why stale?', createdAt: CREATED_AT }]
+          ? [
+              {
+                id: CHAT_A,
+                title: 'Why stale?',
+                createdAt: CREATED_AT,
+                ...(options.chatInProject === true ? { projectId: PROJECT_A } : {}),
+              },
+            ]
           : []
         return json({ chats })
       }
@@ -118,11 +125,20 @@ describe('home screen', () => {
     expect(await screen.findByText('Start learning')).toBeTruthy()
   })
 
-  it('project card navigates to the project', async () => {
+  it('project Overview navigates to the project', async () => {
     install({ chats: true, projects: true })
     const { router } = renderApp('/')
-    fireEvent.click(within(await projectsSection()).getByRole('button', { name: /Stale reads/u }))
+    fireEvent.click(within(await projectsSection()).getByRole('button', { name: 'Overview' }))
     await waitFor(() => expect(router.state.location.pathname).toBe(`/p/${PROJECT_A}`))
+  })
+
+  it('project Continue reopens its most recent chat', async () => {
+    install({ chats: true, projects: true, chatInProject: true })
+    const { router } = renderApp('/')
+    fireEvent.click(
+      await within(await projectsSection()).findByRole('button', { name: 'Continue' }),
+    )
+    await waitFor(() => expect(router.state.location.pathname).toContain(CHAT_A))
   })
 
   it('New Project card opens the dialog', async () => {

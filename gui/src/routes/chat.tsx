@@ -17,6 +17,7 @@ import { getChat } from '../lib/chat'
 import { readComposerStart, useAppNavigation } from '../lib/navigation'
 import type { ChatStart } from '../lib/navigation'
 import { undoTeachingNote } from '../lib/teaching-policy'
+import { useWorkspace } from '../lib/workspace'
 import { Route as appRoute } from './app-layout'
 
 function validateChatSearch(search: Record<string, unknown>): ChatStart {
@@ -124,6 +125,7 @@ function ChatScreen() {
     state.setSelected(await getChat(chatId))
     setPolicyKey((key) => key + 1)
   }
+  const { filing } = useWorkspace()
   const handleNoteChosen = async (): Promise<void> => {
     state.setSelected(await getChat(chatId))
     setPolicyKey((key) => key + 1)
@@ -144,6 +146,7 @@ function ChatScreen() {
           onNoteChosen={handleNoteChosen}
           onOpenPolicy={handleOpenPolicy}
           onInspectAttempt={handleInspectAttempt}
+          {...(filing === undefined ? {} : { filing })}
         />
       ) : undefined}
       <ShellSlot name="footer">

@@ -25,6 +25,13 @@ import { useState } from 'react'
 import type { ProviderAccount, ReLoginAccount } from '../lib/agent-auth'
 import { accountLabel, PROVIDER_LABELS, signOutAgent, startAgentLogin } from '../lib/agent-auth'
 import { AccountActions } from './account-actions'
+import {
+  ChatSharingPrompt,
+  ChatSharingSwitch,
+  keyOf,
+  useChatSharing,
+  useNewAccounts,
+} from './chat-sharing-toggle'
 import { ProviderList } from './provider-list'
 import { useAgentAuthSnapshot } from './use-agent-auth/snapshot'
 
@@ -55,10 +62,17 @@ function ReLoginRow({ entry, busy }: { entry: ReLoginAccount; busy: boolean }) {
   )
 }
 
-function AccountRow({ account, selected }: { account: ProviderAccount; selected: boolean }) {
+interface AccountRowProps {
+  account: ProviderAccount
+  selected: boolean
+  sharing: boolean | undefined
+  onSharingChange: (enabled: boolean) => void
+}
+
+function AccountRow({ account, selected, sharing, onSharingChange }: AccountRowProps) {
   const title = accountLabel(account)
   return (
-    <Item variant="outline">
+    <Item variant="outline" className="flex-wrap">
       <ItemContent>
         <ItemTitle className="text-ui">
           {PROVIDER_LABELS[account.provider] ?? account.provider} {title}
@@ -68,6 +82,9 @@ function AccountRow({ account, selected }: { account: ProviderAccount; selected:
         </ItemDescription>
       </ItemContent>
       {selected ? <Badge variant="secondary">Selected</Badge> : undefined}
+      {sharing === undefined ? undefined : (
+        <ChatSharingSwitch enabled={sharing} onChange={onSharingChange} />
+      )}
       <ItemActions>
         <AccountActions account={account} title={title} />
       </ItemActions>
@@ -121,6 +138,10 @@ function SignOutAll() {
 
 export function AccountList() {
   const auth = useAgentAuthSnapshot()
+  const sharing = useChatSharing()
+  const fresh = useNewAccounts(auth.accounts)
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set())
+  const answer = (key: string) => setAnswered((previous) => new Set([...previous, key]))
   return (
     <div className="flex flex-col gap-6">
       <ItemGroup className="gap-2">
@@ -131,17 +152,38 @@ export function AccountList() {
             busy={auth.login !== undefined}
           />
         ))}
-        {auth.accounts.map((account) => (
-          <AccountRow
-            key={`${account.provider}:${account.key}`}
-            account={account}
-            selected={
-              auth.selection?.provider === account.provider &&
-              auth.selection.account === account.key
-            }
-          />
-        ))}
+        {auth.accounts.map((account) => {
+          const key = keyOf(account.provider, account.key)
+          const enabled = sharing.shared?.has(key)
+          return (
+            <div key={key} className="flex flex-col gap-2">
+              <AccountRow
+                account={account}
+                selected={
+                  auth.selection?.provider === account.provider &&
+                  auth.selection.account === account.key
+                }
+                sharing={enabled}
+                onSharingChange={(next) => void sharing.set(account, next)}
+              />
+              {fresh.has(key) && !answered.has(key) && enabled === false ? (
+                <ChatSharingPrompt
+                  onAllow={() => {
+                    answer(key)
+                    void sharing.set(account, true)
+                  }}
+                  onDismiss={() => answer(key)}
+                />
+              ) : undefined}
+            </div>
+          )
+        })}
       </ItemGroup>
+      {sharing.error ? (
+        <Alert variant="destructive">
+          <AlertDescription>{sharing.error}</AlertDescription>
+        </Alert>
+      ) : undefined}
       <section className="flex flex-col gap-3" aria-label="Connect another account">
         <h3 className="text-heading">Connect another account</h3>
         <ProviderList />

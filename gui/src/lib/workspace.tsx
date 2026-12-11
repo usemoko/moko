@@ -1,3 +1,4 @@
+import type { ChatFiledPayload } from '@moko/agent-contract'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 
@@ -8,9 +9,12 @@ import {
   deleteProject as deleteProjectRequest,
   listChats,
   listProjects,
+  moveChat as moveChatRequest,
   updateProject as updateProjectRequest,
 } from './chat'
 import type { ChatDiscussionReference, ChatSummary, Project, ProjectPlan } from './chat'
+
+export type FilingNotice = ChatFiledPayload & { undone?: boolean }
 
 export interface ProjectDialogState {
   project: Project | null
@@ -28,9 +32,12 @@ export interface WorkspaceValue {
   setStreamingChatId: (chatId?: string) => void
   createChat: (projectId?: string) => Promise<ChatSummary>
   deleteChat: (chatId: string) => Promise<void>
+  moveChat: (chatId: string, projectId: string | null) => Promise<ChatSummary>
   createProject: (plan: ProjectPlan, options?: { includeChatId?: string }) => Promise<Project>
   updateProject: (projectId: string, plan: ProjectPlan) => Promise<Project>
   deleteProject: (projectId: string) => Promise<void>
+  filing?: FilingNotice
+  setFiling: (filing?: FilingNotice) => void
   projectDialog?: ProjectDialogState
   openProjectDialog: (project: Project | null, includeChat?: { id: string; title: string }) => void
   closeProjectDialog: () => void
@@ -104,7 +111,15 @@ function useCatalogActions(reload: () => Promise<void>) {
     },
     [reload],
   )
-  return { createChat, deleteChat, createProject, updateProject, deleteProject }
+  const moveChat = useCallback(
+    async (chatId: string, projectId: string | null) => {
+      const moved = await moveChatRequest(chatId, projectId)
+      await reload()
+      return moved
+    },
+    [reload],
+  )
+  return { createChat, deleteChat, moveChat, createProject, updateProject, deleteProject }
 }
 
 function useProjectDialogState() {
@@ -125,6 +140,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const dialog = useProjectDialogState()
   const [discussion, setDiscussion] = useState<ChatDiscussionReference | undefined>(undefined)
   const [streamingChatId, setStreamingChatId] = useState<string | undefined>(undefined)
+  const [filing, setFiling] = useState<FilingNotice | undefined>(undefined)
 
   const value = useMemo<WorkspaceValue>(
     () => ({
@@ -135,8 +151,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setDiscussion,
       streamingChatId,
       setStreamingChatId,
+      ...(filing === undefined ? {} : { filing }),
+      setFiling,
     }),
-    [catalog, actions, dialog, discussion, streamingChatId],
+    [catalog, actions, dialog, discussion, streamingChatId, filing],
   )
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>

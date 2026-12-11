@@ -31,6 +31,8 @@ import {
   loadCorrections,
   migrateFeedbackCorrections,
 } from './attempt-projection.js'
+import { createChatSharingStore, migrateChatSharing } from './chat-sharing.js'
+import type { ChatSharingStore } from './chat-sharing.js'
 import { createExecutionSetupStore, migrateExecutionSetup } from './execution-setup.js'
 import type { ExecutionSetupStore } from './execution-setup.js'
 import { createFocusStore, migrateFocus, migrateProjectFocus } from './focus.js'
@@ -94,7 +96,7 @@ import type { TeachingPolicyStore } from './teaching-policy.js'
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
 
-const LEARNING_SCHEMA_VERSION = 25
+const LEARNING_SCHEMA_VERSION = 26
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -378,6 +380,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   (db) => {
     db.exec('ALTER TABLE practice_problems ADD COLUMN solution_shown_at INTEGER')
   },
+  migrateChatSharing,
 ]
 
 function migrateSchema(db: DatabaseSync): void {
@@ -446,6 +449,7 @@ interface ChatRow {
   title: string
   created_at: number
   project_id: string | null
+  last_activity_at?: number | null
 }
 
 interface MessageRow {
@@ -467,6 +471,7 @@ interface ProjectRow {
   path: string
   next_step: string | null
   created_at: number
+  last_activity_at?: number | null
 }
 
 interface PracticeJoinRow {
@@ -502,6 +507,7 @@ function toChatSummary(row: ChatRow): ChatSummary {
     id: row.id,
     title: row.title,
     createdAt: row.created_at,
+    lastActivityAt: row.last_activity_at ?? row.created_at,
     ...(row.project_id !== null ? { projectId: row.project_id } : {}),
   } as ChatSummary
 }
@@ -557,6 +563,7 @@ function toProject(row: ProjectRow, history: { goal: string; changed_at: number 
     path: parsePath(row.path),
     nextStep: row.next_step,
     createdAt: row.created_at,
+    lastActivityAt: row.last_activity_at ?? row.created_at,
     goalHistory: history.map((h) => ({ goal: h.goal, changedAt: h.changed_at })),
   }
 }
@@ -627,6 +634,7 @@ interface LearningStore {
   readonly sources: ProjectSources
   readonly focus: FocusStore
   readonly grounding: GroundingStore
+  readonly chatSharing: ChatSharingStore
   readonly reuse: ReuseStore
   readonly profile: LearnerProfileStore
   readonly execution: ExecutionSetupStore
@@ -643,6 +651,7 @@ interface LearningStore {
   hasChat(chatId: string): boolean
   readChat(chatId: string, options?: { forProvider: true }): ChatDetail | undefined
   deleteChat(chatId: string): boolean
+  moveChat(chatId: string, projectId: string | null): ChatSummary | undefined
   commitTurn(
     chatId: string,
     text: string,
@@ -655,6 +664,8 @@ interface LearningStore {
   createProject(plan: ProjectPlan, includeChatId?: string): Project
   updateProject(id: string, plan: ProjectPlan): Project | undefined
   deleteProject(id: string): boolean
+  projectMatchTerms(): Map<string, string[]>
+  addProjectMatchTerms(projectId: string, terms: readonly string[]): void
   readPractice(chatId: string): PracticeProblem | null
   practiceSolution(chatId: string, problemId: string): string | undefined
   readPracticeById(chatId: string, problemId: string): PracticeProblem | null
@@ -674,6 +685,7 @@ class SqliteLearningStore implements LearningStore {
   readonly sources: ProjectSources
   readonly focus: FocusStore
   readonly grounding: GroundingStore
+  readonly chatSharing: ChatSharingStore
   readonly reuse: ReuseStore
   readonly profile: LearnerProfileStore
   readonly execution: ExecutionSetupStore
@@ -690,6 +702,7 @@ class SqliteLearningStore implements LearningStore {
     this.sources = createProjectSources(db)
     this.focus = createFocusStore(db)
     this.grounding = createGroundingStore(db)
+    this.chatSharing = createChatSharingStore(db)
     this.reuse = createReuseStore(db)
     this.profile = createLearnerProfileStore(db)
     this.execution = createExecutionSetupStore(db)
@@ -721,7 +734,9 @@ class SqliteLearningStore implements LearningStore {
   listChats(): ChatSummary[] {
     const rows = this.#db
       .prepare(
-        'SELECT id, title, created_at, project_id FROM chats ORDER BY created_at DESC, id DESC',
+        `SELECT id, title, created_at, project_id,
+           COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.chat_id = chats.id), created_at) AS last_activity_at
+         FROM chats ORDER BY last_activity_at DESC, created_at DESC, id DESC`,
       )
       .all() as unknown as ChatRow[]
     return rows.map(toChatSummary)
@@ -784,6 +799,35 @@ class SqliteLearningStore implements LearningStore {
 
   deleteChat(chatId: string): boolean {
     return this.#db.prepare('DELETE FROM chats WHERE id = ?').run(chatId).changes > 0
+  }
+
+  moveChat(chatId: string, projectId: string | null): ChatSummary | undefined {
+    const moved = this.#transaction(() => {
+      if (this.#db.prepare('SELECT 1 FROM chats WHERE id = ?').get(chatId) === undefined) {
+        return false
+      }
+      if (
+        projectId !== null &&
+        this.#db.prepare('SELECT 1 FROM projects WHERE id = ?').get(projectId) === undefined
+      ) {
+        return false
+      }
+      this.#rescopeChat(chatId, projectId)
+      return true
+    })
+    if (!moved) return undefined
+    return this.listChats().find((chat) => chat.id === chatId)
+  }
+
+  #rescopeChat(chatId: string, projectId: string | null): void {
+    this.#db.prepare('UPDATE chats SET project_id = ? WHERE id = ?').run(projectId, chatId)
+    this.#db
+      .prepare('UPDATE teaching_checks SET scope_key = ? WHERE chat_id = ?')
+      .run(projectId ?? chatId, chatId)
+    this.#db
+      .prepare('UPDATE adaptations SET scope_kind = ?, scope_id = ? WHERE chat_id = ?')
+      .run(projectId === null ? 'chat' : 'project', projectId ?? chatId, chatId)
+    if (projectId === null) this.policy.current({ kind: 'chat', id: chatId })
   }
 
   commitTurn(
@@ -906,15 +950,48 @@ class SqliteLearningStore implements LearningStore {
   listProjects(): Project[] {
     const rows = this.#db
       .prepare(
-        'SELECT id, title, goal, path, next_step, created_at FROM projects ORDER BY created_at DESC, id DESC',
+        `SELECT id, title, goal, path, next_step, created_at,
+           COALESCE(
+           (SELECT MAX(m.created_at) FROM messages m JOIN chats c ON c.id = m.chat_id
+            WHERE c.project_id = projects.id),
+           created_at) AS last_activity_at
+         FROM projects ORDER BY last_activity_at DESC, created_at DESC, id DESC`,
       )
       .all() as unknown as ProjectRow[]
     return rows.map((row) => toProject(row, this.#goalHistory(row.id)))
   }
 
+  projectMatchTerms(): Map<string, string[]> {
+    const rows = this.#db
+      .prepare("SELECT id, match_terms FROM projects WHERE match_terms != ''")
+      .all() as unknown as { id: string; match_terms: string }[]
+    return new Map(rows.map((row) => [row.id, row.match_terms.split('\n')]))
+  }
+
+  addProjectMatchTerms(projectId: string, terms: readonly string[]): void {
+    const row = this.#db.prepare('SELECT match_terms FROM projects WHERE id = ?').get(projectId) as
+      | { match_terms: string }
+      | undefined
+    if (row === undefined) return
+    const existing = row.match_terms === '' ? [] : row.match_terms.split('\n')
+    const merged = [...new Set([...existing, ...terms.map((term) => term.trim().toLowerCase())])]
+      .filter((term) => term !== '')
+      .slice(-60)
+    this.#db
+      .prepare('UPDATE projects SET match_terms = ? WHERE id = ?')
+      .run(merged.join('\n'), projectId)
+  }
+
   readProject(id: string): Project | undefined {
     const row = this.#db
-      .prepare('SELECT id, title, goal, path, next_step, created_at FROM projects WHERE id = ?')
+      .prepare(
+        `SELECT id, title, goal, path, next_step, created_at,
+           COALESCE(
+           (SELECT MAX(m.created_at) FROM messages m JOIN chats c ON c.id = m.chat_id
+            WHERE c.project_id = projects.id),
+           created_at) AS last_activity_at
+         FROM projects WHERE id = ?`,
+      )
       .get(id) as ProjectRow | undefined
     return row === undefined ? undefined : toProject(row, this.#goalHistory(id))
   }
@@ -942,10 +1019,7 @@ class SqliteLearningStore implements LearningStore {
         if (chat.project_id !== null) {
           throw new Error(`chat already belongs to a project: ${includeChatId}`)
         }
-        this.#db.prepare('UPDATE chats SET project_id = ? WHERE id = ?').run(id, includeChatId)
-        this.#db
-          .prepare('UPDATE teaching_checks SET scope_key = ? WHERE chat_id = ?')
-          .run(id, includeChatId)
+        this.#rescopeChat(includeChatId, id)
       }
     })
     return this.readProject(id)!
@@ -1561,3 +1635,4 @@ export type {
   TeachingPolicyStore,
   TurnPolicy,
 } from './teaching-policy.js'
+export type { ChatSharingAccount, ChatSharingStore } from './chat-sharing.js'

@@ -123,7 +123,7 @@ function useTurnActions(
   const workspace = useWorkspace()
   const { setSelected, setStreaming, setStreamText, appendStreamText, setTurnError } = state
   const { setGroundingPrompt, setPendingTurn, setDraft, setSourceIds, setPractice } = state
-  const { setDiscussion, reload } = workspace
+  const { setDiscussion, reload, setFiling } = workspace
   return useMemo(
     () => ({
       setSelected,
@@ -140,6 +140,7 @@ function useTurnActions(
       loadPractice,
       openPractice,
       refreshList: reload,
+      onFiled: setFiling,
     }),
     [
       setSelected,
@@ -156,6 +157,7 @@ function useTurnActions(
       loadPractice,
       openPractice,
       reload,
+      setFiling,
     ],
   )
 }
@@ -191,11 +193,28 @@ export function useChatSession({ chatId, projectId, search, composerStart }: Ses
   const actions = useTurnActions(state, loadPractice, openPractice)
   useChatLoader(chatId, refs, state, loadPractice)
 
-  const { setStreamingChatId } = workspace
+  const { setStreamingChatId, reload: reloadCatalog } = workspace
+  const wasStreaming = useRef(false)
   useEffect(() => {
     setStreamingChatId(streaming ? chatId : undefined)
+    if (wasStreaming.current && !streaming) {
+      void reloadCatalog()
+      const filed = workspace.filing
+      if (filed?.chatId === chatId && filed.undone !== true && filed.projectId !== projectId) {
+        void navigation.chat(chatId, filed.projectId)
+      }
+    }
+    wasStreaming.current = streaming
     return () => setStreamingChatId(undefined)
-  }, [chatId, setStreamingChatId, streaming])
+  }, [
+    chatId,
+    setStreamingChatId,
+    streaming,
+    reloadCatalog,
+    workspace.filing,
+    navigation,
+    projectId,
+  ])
 
   const startTurn = useCallback(
     (body: ChatRequest, generation: number) => runTurn(refs, actions, body, generation),
