@@ -50,7 +50,7 @@ function AttemptLinks({
             type="button"
             variant="link"
             size="xs"
-            className="h-auto p-0 text-meta"
+            className="h-auto p-0 text-xs font-normal"
             aria-label={`Inspect attempt ${index + 1}`}
             onClick={() => onInspect(attemptId, index + 1)}
           >

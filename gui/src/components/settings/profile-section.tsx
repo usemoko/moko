@@ -63,7 +63,7 @@ function ProviderDisclosure({ paused }: { paused: boolean }) {
           type="button"
           variant="link"
           size="xs"
-          className="h-auto p-0 text-meta"
+          className="h-auto p-0 text-xs font-normal"
           onClick={() => void openExternal(url)}
         >
           {provider} training settings
