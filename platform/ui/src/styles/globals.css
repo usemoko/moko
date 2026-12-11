@@ -427,6 +427,11 @@
     line-height: 1.6;
   }
 
+  .markdown-prose :where(code):not(:where(pre code))::before,
+  .markdown-prose :where(code):not(:where(pre code))::after {
+    content: none;
+  }
+
   .markdown-prose h1 {
     font-size: 1.25rem;
     line-height: 1.3;
