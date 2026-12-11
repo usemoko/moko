@@ -91,7 +91,7 @@ function RowSummary({ source }: { source: ProjectSourceMetadata }) {
 export function SourceRow(props: SourceRowProps) {
   const { source, busy, rename } = props
   return (
-    <li className="flex min-w-0 items-center gap-2">
+    <li className="flex min-w-0 items-center gap-2 px-2 py-1.5">
       {rename ? (
         <div className="flex-1">
           <RenameInput rename={rename} name={source.name} />

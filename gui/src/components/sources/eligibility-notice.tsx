@@ -1,5 +1,6 @@
 import { Alert, AlertDescription } from '@moko/ui/components/alert'
 import { Button } from '@moko/ui/components/button'
+import { TriangleAlert } from 'lucide-react'
 
 import { accountLabel, PROVIDER_LABELS } from '../../lib/agent-auth'
 import type { ProviderAccount } from '../../lib/agent-auth'
@@ -22,17 +23,28 @@ export function EligibilityNotice({ onSwitchAccount }: { onSwitchAccount: () => 
   const eligible = auth.accounts.filter(isEligible)
   const message =
     eligible.length === 0
-      ? 'This account can’t use Project sources. Connect an account that supports source excerpts to use grounding.'
-      : `This account can’t use Project sources. Switch to an eligible account: ${eligible
+      ? 'Your selected account can’t read Project sources. Connect one that can to teach from them.'
+      : `Your selected account can’t read Project sources. Switch to ${eligible
           .map(
             (account) =>
               `${accountLabel(account)} (${PROVIDER_LABELS[account.provider] ?? account.provider})`,
           )
           .join(', ')}.`
   return (
-    <Alert variant="warning" data-testid="sources-eligibility-notice">
-      <AlertDescription>{message}</AlertDescription>
-      <Button type="button" size="sm" variant="outline" onClick={onSwitchAccount}>
+    <Alert
+      variant="warning"
+      data-testid="sources-eligibility-notice"
+      className="flex items-center gap-3 px-3 py-2.5"
+    >
+      <TriangleAlert aria-hidden="true" className="shrink-0" />
+      <AlertDescription className="min-w-0 flex-1 text-ui">{message}</AlertDescription>
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        className="shrink-0"
+        onClick={onSwitchAccount}
+      >
         Manage accounts
       </Button>
     </Alert>

@@ -1,6 +1,4 @@
 import type { ProjectSourceMetadata } from '@moko/agent-contract/project-sources'
-import { Button } from '@moko/ui/components/button'
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@moko/ui/components/empty'
 import { Skeleton } from '@moko/ui/components/skeleton'
 
 import { SourceRow } from './source-row'
@@ -14,7 +12,6 @@ interface SourceListProps {
   onOpen: (id: string) => void
   onReplace: (source: ProjectSourceMetadata) => void
   onDelete: (source: ProjectSourceMetadata) => void
-  onAdd: () => void
 }
 
 function LoadingRows() {
@@ -27,28 +24,15 @@ function LoadingRows() {
   )
 }
 
-function EmptySources({ onAdd }: { onAdd: () => void }) {
-  return (
-    <Empty>
-      <EmptyHeader>
-        <EmptyTitle>No sources yet</EmptyTitle>
-        <EmptyDescription>
-          Add material you want Moko to teach from: lecture notes, papers, web pages.
-        </EmptyDescription>
-      </EmptyHeader>
-      <Button type="button" onClick={onAdd}>
-        Add source
-      </Button>
-    </Empty>
-  )
-}
-
 export function SourceList(props: SourceListProps) {
   const { sources, loaded, busy, rename } = props
   if (!loaded) return <LoadingRows />
-  if (sources.length === 0) return <EmptySources onAdd={props.onAdd} />
+  if (sources.length === 0) return undefined
   return (
-    <ul className="flex flex-col gap-1" aria-label="Source list">
+    <ul
+      className="flex flex-col divide-y divide-border overflow-hidden rounded-lg border bg-card"
+      aria-label="Source list"
+    >
       {sources.map((source) => (
         <SourceRow
           key={source.id}
