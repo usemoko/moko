@@ -2,11 +2,10 @@ import { Button } from '@moko/ui/components/button'
 import { SectionHeader } from '@moko/ui/components/section-header'
 
 import type { Project } from '../../lib/chat'
-import { PathProposalCue } from '../chat/path-proposal-cue'
 
 export function ProjectPath({ project, onEdit }: { project: Project; onEdit: () => void }) {
-  const { path, nextStep, pathProposal } = project
-  if (path.length === 0 && nextStep === null && pathProposal === undefined) return
+  const { path, nextStep } = project
+  if (path.length === 0 && nextStep === null) return
   return (
     <section aria-label="Suggested path" className="flex flex-col gap-3">
       <SectionHeader
@@ -27,9 +26,6 @@ export function ProjectPath({ project, onEdit }: { project: Project; onEdit: () 
       ) : undefined}
       {nextStep === null ? undefined : (
         <p className="text-ui text-muted-foreground">Next: {nextStep}</p>
-      )}
-      {pathProposal === undefined ? undefined : (
-        <PathProposalCue projectId={project.id} proposal={pathProposal} />
       )}
     </section>
   )

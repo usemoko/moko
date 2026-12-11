@@ -112,6 +112,7 @@ interface ConversationViewProps {
   onResend?: (text: string) => void
   filing?: FilingNotice
   pathProposal?: { projectId: string; proposal: PathProposal }
+  onSuggestPathChange?: () => void
 }
 
 function AssistantMeta({
@@ -318,6 +319,7 @@ function ConversationView({
   onResend,
   filing,
   pathProposal,
+  onSuggestPathChange,
 }: ConversationViewProps) {
   const navigation = useAppNavigation()
   const markdownLinks = { navigate: navigation.path, openExternal }
@@ -436,12 +438,13 @@ function ConversationView({
                     </MessageScrollerItem>,
                   ]
                 : []),
-              ...(pathProposal !== undefined && !streaming
+              ...(pathProposal !== undefined && onSuggestPathChange !== undefined && !streaming
                 ? [
                     <MessageScrollerItem key="path-proposal" messageId="path-proposal">
                       <PathProposalCue
                         projectId={pathProposal.projectId}
                         proposal={pathProposal.proposal}
+                        onSuggestChange={onSuggestPathChange}
                       />
                     </MessageScrollerItem>,
                   ]

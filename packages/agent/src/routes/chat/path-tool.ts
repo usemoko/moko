@@ -45,7 +45,7 @@ function pathTool(state: PathState): AgentTool {
     name: PROPOSE_PATH_UPDATE,
     label: "Suggest a change to this Project's path",
     description:
-      'Suggest a new Suggested path for this Project. The learner sees it as a suggestion to accept or dismiss; the current path stays until they accept. Give 1-5 steps, each something the learner will be able to do or show, one nextStep (or null), and a one-sentence reason citing what the learner said or did.',
+      'Suggest a new Suggested path for this Project. The learner sees it as a card in chat and either uses it or tells you what to change; the current path stays until they use it. Give 1-5 steps, each something the learner will be able to do or show, one nextStep (or null), and a one-sentence reason citing what the learner said or did.',
     parameters: {
       type: 'object',
       additionalProperties: true,
@@ -63,7 +63,9 @@ function pathTool(state: PathState): AgentTool {
       const reason = clean(field(params, 'reason'), MAX_REASON)
       if (reason === undefined) return result('Give a one-sentence reason.', true)
       state.draft = { path, nextStep: clean(field(params, 'nextStep'), MAX_STEP) ?? null, reason }
-      return result('Suggested. The learner will accept or dismiss it. Now answer the learner.')
+      return result(
+        'Suggested. The learner will use it or tell you what to change. Now answer the learner.',
+      )
     },
   }
 }
@@ -88,11 +90,11 @@ function pathGuidance(project: Project, planned: boolean): string {
   }
   if (project.pathProposal !== undefined) {
     parts.push(
-      `A suggestion is already waiting for the learner to accept or dismiss:\n${numbered(project.pathProposal.path)}\nDo not suggest another unless something new has come up since.`,
+      `A suggestion is already waiting for the learner:\n${numbered(project.pathProposal.path)}\nThe learner was asked to read it over and either use it or tell you what is missing or should change. If they comment on it, call ${PROPOSE_PATH_UPDATE} again with a revised path that takes their comment into account; it replaces the waiting one. Otherwise do not suggest another unless something new has come up.`,
     )
   }
   parts.push(
-    `Call ${PROPOSE_PATH_UPDATE} without being asked whenever the plan should change: the learner already knows a step, a sticking point shows a missing prerequisite, or the goal has shifted. Give 1-5 steps, each naming something the learner will be able to do or show (e.g. "Parse two flags with clap and print usage on bad input"), one next step, and a one-sentence reason addressed to the learner that cites what they said or did. The learner accepts or dismisses it, so still answer their message in text and do not restate the path.`,
+    `Call ${PROPOSE_PATH_UPDATE} without being asked whenever the plan should change: the learner already knows a step, a sticking point shows a missing prerequisite, or the goal has shifted. Give 1-5 steps, each naming something the learner will be able to do or show (e.g. "Parse two flags with clap and print usage on bad input"), one next step, and a one-sentence reason addressed to the learner that cites what they said or did. The learner sees it as a card in chat and either uses it or tells you what to change, so still answer their message in text, do not restate the path, and invite them to look it over.`,
   )
   return parts.join('\n\n')
 }

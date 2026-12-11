@@ -1,4 +1,4 @@
-import type { PathDecision, PathProposal } from '@moko/agent-contract'
+import type { PathProposal } from '@moko/agent-contract'
 import { Button } from '@moko/ui/components/button'
 import { Route } from 'lucide-react'
 import { useState } from 'react'
@@ -9,18 +9,20 @@ import { TeachingCue } from './teaching-cue'
 export function PathProposalCue({
   projectId,
   proposal,
+  onSuggestChange,
 }: {
   projectId: string
   proposal: PathProposal
+  onSuggestChange: () => void
 }) {
   const { decidePath } = useWorkspace()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>(undefined)
 
-  const decide = (decision: PathDecision): void => {
+  const accept = (): void => {
     setBusy(true)
     setError(undefined)
-    decidePath(projectId, proposal.id, decision)
+    decidePath(projectId, proposal.id, 'accept')
       .catch((reason: unknown) =>
         setError(reason instanceof Error ? reason.message : String(reason)),
       )
@@ -34,15 +36,8 @@ export function PathProposalCue({
       icon={<Route size={14} strokeWidth={1.5} aria-hidden="true" />}
       action={
         <>
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            disabled={busy}
-            aria-busy={busy}
-            onClick={() => decide('dismiss')}
-          >
-            Dismiss
+          <Button type="button" variant="ghost" size="xs" disabled={busy} onClick={onSuggestChange}>
+            Suggest a change
           </Button>
           <Button
             type="button"
@@ -50,7 +45,7 @@ export function PathProposalCue({
             size="xs"
             disabled={busy}
             aria-busy={busy}
-            onClick={() => decide('accept')}
+            onClick={accept}
           >
             Use this path
           </Button>
@@ -64,6 +59,7 @@ export function PathProposalCue({
             ))}
           </ol>
           {proposal.nextStep === null ? undefined : <p>Next: {proposal.nextStep}</p>}
+          <p>Read it over. Use it if it fits, or tell the tutor what's missing or should change.</p>
           {error === undefined ? undefined : (
             <p role="status" className="text-destructive">
               Couldn't update the path: {error}
@@ -72,7 +68,7 @@ export function PathProposalCue({
         </>
       }
     >
-      <span>New path suggested. {proposal.reason}</span>
+      <span>Suggested path. {proposal.reason}</span>
     </TeachingCue>
   )
 }

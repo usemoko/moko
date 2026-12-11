@@ -150,6 +150,14 @@ function ChatScreen() {
     composerStart?.chatId !== chatId &&
     search.start === undefined
   useDiscardWhenEmpty(chatId, loaded)
+  const handleSuggestPathChange = (): void => {
+    state.setDraft('About the suggested path: ')
+    requestAnimationFrame(() => {
+      const input = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')
+      input?.focus()
+      input?.setSelectionRange(input.value.length, input.value.length)
+    })
+  }
   const chatProject = projects.find((project) => project.id === selected?.chat.projectId)
   const proposal =
     chatProject?.pathProposal === undefined
@@ -181,6 +189,7 @@ function ChatScreen() {
           onResend={session.sendMessage}
           {...(filing === undefined ? {} : { filing })}
           {...(proposal === undefined ? {} : { pathProposal: proposal })}
+          onSuggestPathChange={handleSuggestPathChange}
         />
       ) : undefined}
       <ShellSlot name="footer">
