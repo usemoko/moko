@@ -68,7 +68,7 @@ interface TurnContext {
   recordedNotes?: (effects: readonly LearningEffect[]) => TeachingNote[]
   repoTools?: AgentTool[]
   contextTools?: AgentTool[]
-  filed?: () => ChatFiledPayload | undefined
+  filed?: () => Promise<ChatFiledPayload | undefined>
   pathProposed?: () => ChatPathProposedPayload | undefined
   codeNotes?: () => ChatCodeNotesPayload | undefined
   codeEditorOpened?: () => ChatCodeEditorOpenPayload | undefined
@@ -206,7 +206,7 @@ async function writeDone(
     const frame = checked(ChatNotedPayload, note)
     await ctx.stream.writeSSE({ event: 'noted', data: JSON.stringify(frame) })
   }
-  const filed = ctx.filed?.()
+  const filed = await ctx.filed?.()
   if (filed !== undefined) {
     await ctx.stream.writeSSE({
       event: 'filed',
