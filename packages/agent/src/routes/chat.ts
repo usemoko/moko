@@ -52,6 +52,7 @@ import {
   sourceCandidates,
 } from './chat/attachments.js'
 import { prepareCodeEditorOpening } from './chat/code-editor-tool.js'
+import { prepareCodeNotes } from './chat/code-notes-tool.js'
 import { prepareChatFiling } from './chat/filing-tool.js'
 import { preparePathPlanning } from './chat/path-tool.js'
 import { prepareProjectChatContext } from './chat/project-chat-tools.js'
@@ -89,6 +90,7 @@ interface PreparedChat {
   contextTools?: TurnContext['contextTools']
   filed?: TurnContext['filed']
   pathProposed?: TurnContext['pathProposed']
+  codeNotes?: TurnContext['codeNotes']
   codeEditorOpened?: TurnContext['codeEditorOpened']
   formatPlan?: FormatPlan
 }
@@ -566,9 +568,10 @@ async function resolveTurn(
     project !== null
       ? { kind: 'project' as const, id: project.id }
       : { kind: 'chat' as const, id: chatId }
+  const turnPolicy = learning.policy.forTurn(policyScope, activeTags)
   const { prompt: systemPrompt, trace } = buildTeachingPrompt({
     mode: modeResult.mode,
-    policy: learning.policy.forTurn(policyScope, activeTags),
+    policy: turnPolicy,
     profile: learning.profile.promptEntries(),
     activeTags,
     scopeState,
@@ -604,6 +607,16 @@ async function resolveTurn(
   const filing = modeResult.mode === 'normal' ? prepareChatFiling(learning, detail.chat) : undefined
   const planning =
     modeResult.mode === 'normal' ? preparePathPlanning(learning, detail.chat) : undefined
+  const codeNotes =
+    modeResult.mode === 'normal'
+      ? prepareCodeNotes(learning, {
+          chatId,
+          attachments,
+          practice: learnerPractice,
+          hintStart: turnPolicy.levels.hint_start,
+          dismissedNoteIds: 'text' in body ? (body.codeFeedback?.dismissedNoteIds ?? []) : [],
+        })
+      : undefined
   const editor = modeResult.mode === 'normal' ? prepareCodeEditorOpening() : undefined
   const projectContext =
     modeResult.mode === 'normal'
@@ -619,6 +632,7 @@ async function resolveTurn(
     ...(projectContext !== undefined ? [projectContext.guidance] : []),
     ...(planning !== undefined ? [planning.guidance] : []),
     ...(filing !== undefined ? [filing.guidance] : []),
+    ...(codeNotes !== undefined ? [codeNotes.guidance] : []),
     ...(editor !== undefined ? [editor.guidance] : []),
     ...(sourceFiles.length > 0 && detail.chat.projectId !== undefined
       ? [attachmentGuidance(sourceFiles)]
@@ -628,6 +642,7 @@ async function resolveTurn(
     ...(projectContext?.tools ?? []),
     ...(planning !== undefined ? [planning.tool] : []),
     ...(filing !== undefined ? [filing.tool] : []),
+    ...(codeNotes?.tool !== undefined ? [codeNotes.tool] : []),
     ...(editor !== undefined ? [editor.tool] : []),
     ...(sourceFiles.length > 0 && detail.chat.projectId !== undefined
       ? [saveAttachmentTool(learning, detail.chat.projectId, sourceFiles)]
@@ -656,6 +671,7 @@ async function resolveTurn(
     ...(contextTools.length > 0 ? { contextTools } : {}),
     ...(filing !== undefined ? { filed: filing.apply } : {}),
     ...(planning !== undefined ? { pathProposed: planning.apply } : {}),
+    ...(codeNotes !== undefined ? { codeNotes: codeNotes.apply } : {}),
     ...(editor !== undefined ? { codeEditorOpened: editor.apply } : {}),
     ...(formatPlan !== undefined ? { formatPlan } : {}),
     ...(repoMode !== undefined ? { repoTools: repoMode.tools } : {}),
@@ -842,6 +858,7 @@ function createChatHandlers(
                 ...(prepared.pathProposed !== undefined
                   ? { pathProposed: prepared.pathProposed }
                   : {}),
+                ...(prepared.codeNotes !== undefined ? { codeNotes: prepared.codeNotes } : {}),
                 ...(prepared.codeEditorOpened !== undefined
                   ? { codeEditorOpened: prepared.codeEditorOpened }
                   : {}),
