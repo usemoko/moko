@@ -578,10 +578,11 @@ describe('Chat practice Focus reachability', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Resume practice' })).toBeTruthy()
     })
+    await waitFor(() => expect(screen.queryByTestId('practice-focus')).toBeNull())
     fireEvent.click(screen.getByRole('button', { name: 'Resume practice' }))
 
     const paused = await screen.findByTestId('practice-focus')
-    const resume = within(paused).getByRole('button', { name: 'Resume' })
+    const resume = await within(paused).findByRole('button', { name: 'Resume' })
     expect(within(paused).queryByText('Name two causes of stale reads across replicas.')).toBeNull()
     fireEvent.click(resume)
     const resumedBox = await within(paused).findByRole<HTMLTextAreaElement>('textbox', {

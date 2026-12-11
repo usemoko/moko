@@ -1,4 +1,5 @@
 import type { ChatDoneGrounding, PathProposal } from '@moko/agent-contract'
+import { Badge } from '@moko/ui/components/badge'
 import { Button } from '@moko/ui/components/button'
 import { CopyButton } from '@moko/ui/components/copy-button'
 import { Markdown } from '@moko/ui/components/markdown'
@@ -14,7 +15,7 @@ import {
 } from '@moko/ui/components/message-scroller'
 import { Popover, PopoverContent, PopoverTrigger } from '@moko/ui/components/popover'
 import { Spinner } from '@moko/ui/components/spinner'
-import { ArrowDown, FileText, Info } from 'lucide-react'
+import { ArrowDown, FileCode, FileText, Info } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 
@@ -26,6 +27,8 @@ import { openExternal } from '../lib/open-external'
 import type { FilingNotice } from '../lib/workspace'
 import { contentColumn } from './app-shell'
 import { AdaptationNoteView } from './chat/adaptation-note'
+import { codeNoteChipProps } from './chat/code-note-chip'
+import type { CodeNoteRefHandlers } from './chat/code-note-chip'
 import { FiledCue } from './chat/filed-cue'
 import { GeneratedPolicyCue } from './chat/generated-policy-cue'
 import { NotedCue } from './chat/noted-cue'
@@ -113,6 +116,8 @@ interface ConversationViewProps {
   filing?: FilingNotice
   pathProposal?: { projectId: string; proposal: PathProposal }
   onSuggestPathChange?: () => void
+  onOpenCodeVersion?: (codeVersionId: string) => void
+  codeNoteRefs?: CodeNoteRefHandlers
 }
 
 function AssistantMeta({
@@ -241,35 +246,105 @@ function OpenAtEnd({
   return null
 }
 
+type SentAttachment = NonNullable<Extract<ChatMessage, { role: 'user' }>['attachments']>[number]
+
+function CodeVersionChip({
+  attachment,
+  onOpen,
+}: {
+  attachment: Extract<SentAttachment, { kind: 'code' }>
+  onOpen?: (codeVersionId: string) => void
+}) {
+  const content = (
+    <>
+      <FileCode aria-hidden="true" />
+      <span className="truncate">{attachment.name}</span>
+      <span className="text-muted-foreground">· v{attachment.version}</span>
+    </>
+  )
+  const className = 'h-7 max-w-full px-2.5 text-ui'
+  if (attachment.codeVersionId === '') {
+    return (
+      <Badge
+        variant="outline"
+        className={`${className} text-muted-foreground`}
+        aria-busy="true"
+        title={`Saving v${attachment.version}…`}
+      >
+        {content}
+      </Badge>
+    )
+  }
+  if (onOpen === undefined) {
+    return (
+      <Badge variant="outline" className={className}>
+        {content}
+      </Badge>
+    )
+  }
+  return (
+    <Badge
+      variant="outline"
+      className={className}
+      title={`Open ${attachment.name} as sent (v${attachment.version})`}
+      render={<button type="button" />}
+      onClick={() => onOpen(attachment.codeVersionId)}
+    >
+      {content}
+    </Badge>
+  )
+}
+
+function FileAttachmentCard({
+  attachment,
+}: {
+  attachment: Exclude<SentAttachment, { kind: 'code' }>
+}) {
+  return (
+    <span className="flex min-w-0 items-center gap-2 rounded-xl border bg-card px-3 py-2 text-ui">
+      <FileText
+        size={16}
+        strokeWidth={1.5}
+        aria-hidden="true"
+        className="shrink-0 text-muted-foreground"
+      />
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate">{attachment.name}</span>
+        <span className="text-meta text-muted-foreground">
+          {attachment.kind === 'pdf' ? 'PDF' : 'Text'}
+          {attachment.sourceId === undefined ? '' : ' · Saved to Sources'}
+        </span>
+      </span>
+    </span>
+  )
+}
+
 function SentAttachments({
   attachments,
+  onOpenCodeVersion,
 }: {
   attachments: Extract<ChatMessage, { role: 'user' }>['attachments']
+  onOpenCodeVersion?: (codeVersionId: string) => void
 }) {
   if (attachments === undefined || attachments.length === 0) return undefined
   return (
     <ul
-      className="flex max-w-[85%] flex-wrap justify-end gap-1.5 self-end"
+      className="flex max-w-[85%] flex-wrap items-center justify-end gap-1.5 self-end"
       aria-label="Attachments"
     >
       {attachments.map((attachment) => (
         <li
-          key={attachment.name}
-          className="flex min-w-0 items-center gap-2 rounded-xl border bg-card px-3 py-2 text-ui"
+          key={attachment.kind === 'code' ? attachment.codeVersionId : attachment.name}
+          className="flex min-w-0"
         >
-          <FileText
-            size={16}
-            strokeWidth={1.5}
-            aria-hidden="true"
-            className="shrink-0 text-muted-foreground"
-          />
-          <span className="flex min-w-0 flex-col">
-            <span className="truncate">{attachment.name}</span>
-            <span className="text-meta text-muted-foreground">
-              {attachment.kind === 'pdf' ? 'PDF' : 'Text'}
-              {attachment.sourceId === undefined ? '' : ' · Saved to Sources'}
-            </span>
-          </span>
+          {attachment.kind === 'code' ? (
+            <CodeVersionChip
+              attachment={attachment}
+              {...(onOpenCodeVersion === undefined ? {} : { onOpen: onOpenCodeVersion })}
+            />
+          ) : (
+            <FileAttachmentCard attachment={attachment} />
+          )}
         </li>
       ))}
     </ul>
@@ -320,6 +395,8 @@ function ConversationView({
   filing,
   pathProposal,
   onSuggestPathChange,
+  onOpenCodeVersion,
+  codeNoteRefs,
 }: ConversationViewProps) {
   const navigation = useAppNavigation()
   const markdownLinks = { navigate: navigation.path, openExternal }
@@ -365,7 +442,10 @@ function ConversationView({
                       <MessageContent className="gap-2 text-body">
                         {message.role === 'user' ? (
                           <>
-                            <SentAttachments attachments={message.attachments} />
+                            <SentAttachments
+                              attachments={message.attachments}
+                              {...(onOpenCodeVersion === undefined ? {} : { onOpenCodeVersion })}
+                            />
                             {message.text.trim() === '' ? undefined : (
                               <p className="max-w-[85%] self-end rounded-2xl bg-muted px-4 py-3 whitespace-pre-wrap">
                                 {message.text}
@@ -392,7 +472,11 @@ function ConversationView({
                                 onResend={onResend}
                               />
                             ) : (
-                              <Markdown text={message.text} linkCallbacks={markdownLinks} />
+                              <Markdown
+                                text={message.text}
+                                linkCallbacks={markdownLinks}
+                                {...codeNoteChipProps(messages, index, codeNoteRefs)}
+                              />
                             )}
                           </div>
                         )}

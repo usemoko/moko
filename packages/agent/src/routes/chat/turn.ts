@@ -11,6 +11,8 @@ import type {
 } from '@moko/agent-contract'
 import {
   ChatAdaptationPayload,
+  ChatCodeNotesPayload,
+  ChatCodeEditorOpenPayload,
   ChatDeltaPayload,
   ChatDonePayload as ChatDoneSchema,
   ChatErrorPayload,
@@ -31,10 +33,11 @@ import type { ActiveModelSelection, AgentSession } from '../../session.js'
 import { markAccountGroundingIneligible } from '../../session/accounts.js'
 import { modelsForCredential } from '../../session/turn.js'
 import { checked } from '../shared.js'
-import { userContent } from './attachments.js'
+import { userContents } from './attachments.js'
 import { createLearningRunState, TEACHING_NOTE_TOOL, toolsForMode } from './learning-tools.js'
 import type { LearningRunState } from './learning-tools.js'
 import { isRepoTool, MAX_REPO_ROUNDS } from './repo-tools.js'
+import { MAX_TOOL_RETRIES } from './tool-refusals.js'
 
 type PersistCompletedTurn = (
   reply: ChatDonePayload,
@@ -67,6 +70,8 @@ interface TurnContext {
   contextTools?: AgentTool[]
   filed?: () => Promise<ChatFiledPayload | undefined>
   pathProposed?: () => ChatPathProposedPayload | undefined
+  codeNotes?: () => ChatCodeNotesPayload | undefined
+  codeEditorOpened?: () => ChatCodeEditorOpenPayload | undefined
   runner?: PracticeRunner
   formatPlan?: FormatPlan
 }
@@ -93,9 +98,9 @@ function isStructuredMode(mode: TeachingTurnMode): boolean {
   return mode === 'problem' || mode === 'feedback' || mode === 'help'
 }
 
-function toPiMessage(message: ChatMessage, ctx: TurnContext): Message {
+function toPiMessage(message: ChatMessage, ctx: TurnContext, content?: string): Message {
   if (message.role === 'user') {
-    return { role: 'user', content: userContent(message), timestamp: message.createdAt }
+    return { role: 'user', content: content ?? message.text, timestamp: message.createdAt }
   }
   const recorded = ctx.session.models.getModel(message.provider, message.model) ?? ctx.model
   return {
@@ -215,6 +220,20 @@ async function writeDone(
       data: JSON.stringify(checked(ChatPathProposedPayload, proposed)),
     })
   }
+  const codeNotes = ctx.codeNotes?.()
+  if (codeNotes !== undefined) {
+    await ctx.stream.writeSSE({
+      event: 'code-notes',
+      data: JSON.stringify(checked(ChatCodeNotesPayload, codeNotes)),
+    })
+  }
+  const editor = ctx.codeEditorOpened?.()
+  if (editor !== undefined) {
+    await ctx.stream.writeSSE({
+      event: 'code-editor-open',
+      data: JSON.stringify(checked(ChatCodeEditorOpenPayload, editor)),
+    })
+  }
   await ctx.stream.writeSSE({
     event: 'done',
     data: JSON.stringify(payload),
@@ -320,8 +339,6 @@ function turnOutcome(message: AgentMessage, siwc: boolean, run: LearningRunState
   }
 }
 
-const MAX_TOOL_RETRIES = 1
-
 async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResult> {
   let text = ''
   let outcome = undefined as TurnResult | undefined
@@ -420,7 +437,10 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
 
   try {
     signal.throwIfAborted()
-    await agent.prompt(ctx.history.map((message) => toPiMessage(message, ctx)))
+    const contents = userContents(ctx.history)
+    await agent.prompt(
+      ctx.history.map((message, index) => toPiMessage(message, ctx, contents[index])),
+    )
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     if (message.includes('provider request blocked after structured tool turn')) {

@@ -2,8 +2,8 @@ import type { ChatAttachmentUpload } from '@moko/agent-contract'
 import { Button } from '@moko/ui/components/button'
 import { Textarea } from '@moko/ui/components/textarea'
 import { ArrowUp, FileText, Paperclip, Plus, Square, X } from 'lucide-react'
-import { useRef, useState } from 'react'
-import type { ReactNode, SyntheticEvent } from 'react'
+import { useCallback, useRef, useState } from 'react'
+import type { ReactNode, RefObject, SyntheticEvent } from 'react'
 
 import { AttachTray } from './composer/attach-tray'
 import { ComposerName } from './composer/composer-name'
@@ -44,6 +44,7 @@ export interface ComposerProps {
   footerStart?: ReactNode
   footerEnd?: ReactNode
   typeToFocus?: boolean
+  inputRef?: RefObject<HTMLTextAreaElement | null>
 }
 
 function AttachmentRow({ attachment }: { attachment: NonNullable<ComposerProps['attachment']> }) {
@@ -281,18 +282,28 @@ function useComposer(props: ComposerProps) {
     onSource: (id) => sources?.change([...sources.selected, id]),
   })
   useTypeToFocus(suggestions.input, Boolean(props.typeToFocus))
+  const { input } = suggestions
+  const { inputRef } = props
+  const setInput = useCallback(
+    (element: HTMLTextAreaElement | null) => {
+      input.current = element
+      if (inputRef !== undefined) inputRef.current = element
+    },
+    [input, inputRef],
+  )
   const wrapper = useRef<HTMLDivElement>(null)
   useDockHeight(wrapper, Boolean(suggestions.menu))
   const handleSubmit = (event: SyntheticEvent): void => {
     event.preventDefault()
     submit()
   }
-  return { attach, disabled, canSend, suggestions, wrapper, handleSubmit }
+  return { attach, disabled, canSend, suggestions, setInput, wrapper, handleSubmit }
 }
 
 export function Composer(props: ComposerProps) {
   const { value, sources, streaming = false } = props
-  const { attach, disabled, canSend, suggestions, wrapper, handleSubmit } = useComposer(props)
+  const { attach, disabled, canSend, suggestions, setInput, wrapper, handleSubmit } =
+    useComposer(props)
   const { menu } = suggestions
   const helpId = `${suggestions.id}-help`
   const enterAction = menu ? 'dismiss results' : 'send'
@@ -324,7 +335,7 @@ export function Composer(props: ComposerProps) {
             </output>
           )}
           <Textarea
-            ref={suggestions.input}
+            ref={setInput}
             aria-label="Message"
             aria-describedby={disabled ? undefined : helpId}
             aria-autocomplete="list"

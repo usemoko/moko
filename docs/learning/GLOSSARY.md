@@ -79,6 +79,14 @@ _Avoid_: quiz item, exercise card
 The solution the teaching model supplies with a **Practice problem**, kept out of Focus reads, SSE frames, and outbound model requests while the problem is active or left, and available after submit or reveal.
 _Avoid_: answer key (client-owned), spoiler text
 
+**Code version**:
+The learner's code as sent from the code editor, numbered per chat (v1, v2, …). It is an ordinary chat message, never an attempt and never **learning evidence**.
+_Avoid_: attempt, submission
+
+**Code note**:
+The tutor's short note pinned to a line range of a **Code version**: a mistake, something that could be better, a question, or one thing done well. It points and nudges but never contains the fix, and it is never **learning evidence**.
+_Avoid_: hint, review comment
+
 **Problem format**:
 The shape a **Practice problem** is posed in: worked example, Parsons problem (reorder the given lines), completion problem (fill the blanks in a partial solution), or blank problem. It is derived per **Concept tag** by fixed rules from the tag's guidance level and attempts.
 _Avoid_: problem type, difficulty

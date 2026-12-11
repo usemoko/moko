@@ -1,6 +1,6 @@
 import { Button } from '@moko/ui/components/button'
 import { createRoute, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { ChatFooter } from '../components/chat/chat-footer'
 import { ChatHeader } from '../components/chat/chat-header'
@@ -10,6 +10,9 @@ import {
   useDiscardWhenEmpty,
 } from '../components/chat/empty-chat'
 import { useChatSession } from '../components/chat/use-chat-session'
+import type { CodeTurnHooks } from '../components/chat/use-chat-session'
+import { CodeEditorArea } from '../components/code/code-editor-area'
+import { useCodeWorkspace } from '../components/code/use-code-workspace'
 import { ContextPanel } from '../components/context-panel'
 import { ConversationView } from '../components/conversation-view'
 import type { CitedSource } from '../components/conversation-view'
@@ -87,19 +90,23 @@ function useProjectRedirect(
   }, [chatId, chatProjectId, navigate, routeProjectId])
 }
 
+type ChatPanel = 'teaching' | 'editor' | undefined
+
 function ChatScreen() {
   const params = useParams({ strict: false })
   const search = useSearch({ strict: false }) as ChatStart
   const composerStart = useLocation({ select: (location) => readComposerStart(location.state) })
   const chatId = params.chatId ?? ''
+  const codeHooks = useRef<CodeTurnHooks | undefined>(undefined)
   const session = useChatSession({
     chatId,
     ...(params.projectId === undefined ? {} : { projectId: params.projectId }),
     search,
     composerStart,
+    code: codeHooks,
   })
   const [source, setSource] = useState<CitedSource | undefined>(undefined)
-  const [policyOpen, setPolicyOpen] = useState(false)
+  const [panel, setPanel] = useState<ChatPanel>(undefined)
   const [policyKey, setPolicyKey] = useState(0)
   const { state } = session
   useProjectRedirect(chatId, params.projectId, state.selected?.chat.projectId)
@@ -111,19 +118,26 @@ function ChatScreen() {
   )
   const handleCloseSource = (): void => setSource(undefined)
   const handleOpenSource = (next: CitedSource): void => {
-    setPolicyOpen(false)
+    setPanel(undefined)
     inspect.handleClose()
     setSource(next)
   }
-  const handleOpenPolicy = (): void => {
+  const openPanel = (next: ChatPanel): void => {
     setSource(undefined)
     inspect.handleClose()
-    setPolicyOpen(true)
+    setPanel(next)
   }
-  const handleClosePolicy = (): void => setPolicyOpen(false)
+  const code = useCodeWorkspace(chatId, session, () => openPanel('editor'))
+  codeHooks.current = code.turnHooks
+  const handleOpenPolicy = (): void => openPanel('teaching')
+  const handleClosePanel = (): void => setPanel(undefined)
+  const handleToggleCodeEditor = (): void => {
+    code.closeVersion()
+    openPanel(panel === 'editor' ? undefined : 'editor')
+  }
   const handleInspectAttempt = (attemptId: string, ordinal: number): void => {
     setSource(undefined)
-    setPolicyOpen(false)
+    setPanel(undefined)
     void inspect.handleOpen(attemptId, ordinal, undefined)
   }
   const handleUndoNote = async (noteId: string): Promise<void> => {
@@ -150,14 +164,7 @@ function ChatScreen() {
     composerStart?.chatId !== chatId &&
     search.start === undefined
   useDiscardWhenEmpty(chatId, loaded)
-  const handleSuggestPathChange = (): void => {
-    state.setDraft('About the suggested path: ')
-    requestAnimationFrame(() => {
-      const input = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')
-      input?.focus()
-      input?.setSelectionRange(input.value.length, input.value.length)
-    })
-  }
+  const handleSuggestPathChange = (): void => session.prefillComposer('About the suggested path: ')
   const chatProject = projects.find((project) => project.id === selected?.chat.projectId)
   const proposal =
     chatProject?.pathProposal === undefined
@@ -190,10 +197,16 @@ function ChatScreen() {
           {...(filing === undefined ? {} : { filing })}
           {...(proposal === undefined ? {} : { pathProposal: proposal })}
           onSuggestPathChange={handleSuggestPathChange}
+          onOpenCodeVersion={code.openVersion}
+          codeNoteRefs={{ open: code.openNote, hover: code.hoverNote }}
         />
       ) : undefined}
       <ShellSlot name="footer">
-        <ChatFooter session={session} suggestions={empty ? SUGGESTIONS : []} />
+        <ChatFooter
+          session={session}
+          suggestions={empty ? SUGGESTIONS : []}
+          codeEditor={{ open: panel === 'editor', toggle: handleToggleCodeEditor }}
+        />
       </ShellSlot>
       <ShellSlot name="panel">
         <SourcePanel
@@ -203,10 +216,17 @@ function ChatScreen() {
         />
         <TeachingPolicyPanel
           scope={{ kind: 'chat', chatId }}
-          open={policyOpen}
-          onClose={handleClosePolicy}
+          open={panel === 'teaching'}
+          onClose={handleClosePanel}
           refreshKey={policyKey}
           {...(chatProject === undefined ? {} : { project: chatProject })}
+        />
+        <CodeEditorArea
+          chatId={chatId}
+          session={session}
+          code={code}
+          open={panel === 'editor'}
+          onClose={handleClosePanel}
         />
       </ShellSlot>
       <AttemptInspectPanel inspection={inspect.inspection} onClose={inspect.handleClose} />

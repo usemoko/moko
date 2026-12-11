@@ -154,7 +154,7 @@ function expectNoDesktopTools(names: string[]): void {
     'shell',
     'computer',
   ]) {
-    expect(names.some((n) => n.toLowerCase().includes(forbidden))).toBe(false)
+    expect(names.some((n) => n.toLowerCase().split(/[_-]/u).includes(forbidden))).toBe(false)
   }
 }
 
@@ -295,6 +295,7 @@ describe('teaching system prompt and tools (#86)', () => {
       'correct_feedback',
       'record_teaching_note',
       'file_chat',
+      'open_code_editor',
     ])
     expectNoDesktopTools(names)
   })
@@ -400,6 +401,7 @@ describe('standalone practice (#87)', () => {
         'correct_feedback',
         'record_teaching_note',
         'file_chat',
+        'open_code_editor',
       ])
     }
 
@@ -472,6 +474,7 @@ describe('standalone practice (#87)', () => {
       'correct_feedback',
       'record_teaching_note',
       'file_chat',
+      'open_code_editor',
     ])
     expect(bodyHas(leaveOutbound, STATEMENT)).toBe(true)
     expect(bodyHas(leaveOutbound, 'my partial reasoning')).toBe(true)

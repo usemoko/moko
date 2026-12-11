@@ -40,6 +40,12 @@ import {
   migrateGlobalChatSharing,
 } from './chat-sharing.js'
 import type { ChatSharingStore } from './chat-sharing.js'
+import {
+  createCodeVersions,
+  migrateCodeNoteDismissals,
+  migrateCodeVersions,
+} from './code-versions.js'
+import type { CodeVersions } from './code-versions.js'
 import { createExecutionSetupStore, migrateExecutionSetup } from './execution-setup.js'
 import type { ExecutionSetupStore } from './execution-setup.js'
 import { createFocusStore, migrateFocus, migrateProjectFocus } from './focus.js'
@@ -105,7 +111,7 @@ import type { TeachingPolicyStore } from './teaching-policy.js'
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
 
-const LEARNING_SCHEMA_VERSION = 29
+const LEARNING_SCHEMA_VERSION = 31
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -395,6 +401,8 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
     db.exec('ALTER TABLE messages ADD COLUMN attachments TEXT')
   },
   migratePathRevisions,
+  migrateCodeVersions,
+  migrateCodeNoteDismissals,
 ]
 
 function migrateSchema(db: DatabaseSync): void {
@@ -673,6 +681,7 @@ interface LearningStore {
   readonly policy: TeachingPolicyStore
   readonly notes: TeachingNotes
   readonly generation: PolicyGenerationRuns
+  readonly codeVersions: CodeVersions
   close(): void
   listChats(): ChatSummary[]
   createChat(projectId?: string): ChatSummary
@@ -731,6 +740,7 @@ class SqliteLearningStore implements LearningStore {
   readonly policy: TeachingPolicyStore
   readonly notes: TeachingNotes
   readonly generation: PolicyGenerationRuns
+  readonly codeVersions: CodeVersions
   readonly #paths: PathRevisions
 
   private constructor(db: DatabaseSync) {
@@ -744,6 +754,7 @@ class SqliteLearningStore implements LearningStore {
     this.execution = createExecutionSetupStore(db)
     this.repo = createProjectRepoStore(db)
     this.#paths = createPathRevisions(db)
+    this.codeVersions = createCodeVersions(db)
     this.tests = createPracticeTestStore(db)
     this.predictions = createPredictionCheckStore(db)
     const profile = this.profile
@@ -935,6 +946,11 @@ class SqliteLearningStore implements LearningStore {
               evidence?.attachments?.length ? JSON.stringify(evidence.attachments) : null,
             ).lastInsertRowid,
         )
+        for (const attachment of evidence?.attachments ?? []) {
+          if (attachment.kind === 'code') {
+            this.codeVersions.record(chatId, userMessageId, attachment)
+          }
+        }
         const groundingJson = reply.grounding === undefined ? null : JSON.stringify(reply.grounding)
         const assistant = this.#db
           .prepare(
@@ -1720,3 +1736,4 @@ export type {
 } from './teaching-policy.js'
 export type { ChatSharingStore } from './chat-sharing.js'
 export type { PathDraft } from './path-revisions.js'
+export type { CodeAttachment, CodeNoteDraft, CodeVersions } from './code-versions.js'

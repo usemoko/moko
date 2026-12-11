@@ -16,6 +16,8 @@ import {
   ChatListResponse,
   ChatRequest,
   ChatSummary,
+  CodeVersion,
+  CodeVersionParams,
   PracticeAction,
   PracticeParams,
   PracticeProblem,
@@ -43,7 +45,14 @@ import { reusedAttemptConfirmation } from '../grounding/reuse.js'
 import type { PolicyGenerator } from '../policy-generation.js'
 import type { PracticeRunner } from '../runner/practice-tests.js'
 import type { ActiveModelSelection, AgentSession } from '../session.js'
-import { attachmentGuidance, resolveAttachments, saveAttachmentTool } from './chat/attachments.js'
+import {
+  attachmentGuidance,
+  resolveAttachments,
+  saveAttachmentTool,
+  sourceCandidates,
+} from './chat/attachments.js'
+import { prepareCodeEditorOpening } from './chat/code-editor-tool.js'
+import { prepareCodeNotes } from './chat/code-notes-tool.js'
 import { prepareChatFiling } from './chat/filing-tool.js'
 import { preparePathPlanning } from './chat/path-tool.js'
 import { prepareProjectChatContext } from './chat/project-chat-tools.js'
@@ -82,6 +91,8 @@ interface PreparedChat {
   contextTools?: TurnContext['contextTools']
   filed?: TurnContext['filed']
   pathProposed?: TurnContext['pathProposed']
+  codeNotes?: TurnContext['codeNotes']
+  codeEditorOpened?: TurnContext['codeEditorOpened']
   formatPlan?: FormatPlan
 }
 
@@ -357,9 +368,16 @@ async function resolveTurn(
   }
 
   const uploads = 'text' in body ? (body.attachments ?? []) : []
-  const attachments = uploads.length > 0 ? await resolveAttachments(uploads) : []
+  const attachments =
+    uploads.length > 0
+      ? await resolveAttachments(uploads, () => learning.codeVersions.reserve(chatId))
+      : []
   if (!Array.isArray(attachments)) {
     return c.json({ error: attachments.error }, attachments.status)
+  }
+  const sourceFiles = sourceCandidates(attachments)
+  if ('text' in body && body.codeFeedback !== undefined) {
+    learning.codeVersions.dismissNotes(chatId, body.codeFeedback.dismissedNoteIds)
   }
 
   const preparation = await session.prepareTurn()
@@ -554,9 +572,10 @@ async function resolveTurn(
     project !== null
       ? { kind: 'project' as const, id: project.id }
       : { kind: 'chat' as const, id: chatId }
+  const turnPolicy = learning.policy.forTurn(policyScope, activeTags)
   const { prompt: systemPrompt, trace } = buildTeachingPrompt({
     mode: modeResult.mode,
-    policy: learning.policy.forTurn(policyScope, activeTags),
+    policy: turnPolicy,
     profile: learning.profile.promptEntries(),
     activeTags,
     scopeState,
@@ -599,6 +618,16 @@ async function resolveTurn(
       : undefined
   const planning =
     modeResult.mode === 'normal' ? preparePathPlanning(learning, detail.chat) : undefined
+  const codeNotes =
+    modeResult.mode === 'normal'
+      ? prepareCodeNotes(learning, {
+          chatId,
+          attachments,
+          practice: learnerPractice,
+          hintStart: turnPolicy.levels.hint_start,
+        })
+      : undefined
+  const editor = modeResult.mode === 'normal' ? prepareCodeEditorOpening() : undefined
   const projectContext =
     modeResult.mode === 'normal'
       ? prepareProjectChatContext(learning, detail.chat, {
@@ -613,16 +642,20 @@ async function resolveTurn(
     ...(projectContext !== undefined ? [projectContext.guidance] : []),
     ...(planning !== undefined ? [planning.guidance] : []),
     ...(filing !== undefined ? [filing.guidance] : []),
-    ...(attachments.length > 0 && detail.chat.projectId !== undefined
-      ? [attachmentGuidance(attachments)]
+    ...(codeNotes !== undefined ? [codeNotes.guidance] : []),
+    ...(editor !== undefined ? [editor.guidance] : []),
+    ...(sourceFiles.length > 0 && detail.chat.projectId !== undefined
+      ? [attachmentGuidance(sourceFiles)]
       : []),
   ].join('\n\n')
   const contextTools = [
     ...(projectContext?.tools ?? []),
     ...(planning !== undefined ? [planning.tool] : []),
     ...(filing !== undefined ? [filing.tool] : []),
-    ...(attachments.length > 0 && detail.chat.projectId !== undefined
-      ? [saveAttachmentTool(learning, detail.chat.projectId, attachments)]
+    ...(codeNotes?.tool !== undefined ? [codeNotes.tool] : []),
+    ...(editor !== undefined ? [editor.tool] : []),
+    ...(sourceFiles.length > 0 && detail.chat.projectId !== undefined
+      ? [saveAttachmentTool(learning, detail.chat.projectId, sourceFiles)]
       : []),
   ]
 
@@ -648,6 +681,8 @@ async function resolveTurn(
     ...(contextTools.length > 0 ? { contextTools } : {}),
     ...(filing !== undefined ? { filed: filing.apply } : {}),
     ...(planning !== undefined ? { pathProposed: planning.apply } : {}),
+    ...(codeNotes !== undefined ? { codeNotes: codeNotes.apply } : {}),
+    ...(editor !== undefined ? { codeEditorOpened: editor.apply } : {}),
     ...(formatPlan !== undefined ? { formatPlan } : {}),
     ...(repoMode !== undefined ? { repoTools: repoMode.tools } : {}),
     ...(reasoning !== undefined ? { reasoning } : {}),
@@ -714,6 +749,18 @@ function createChatHandlers(
       }
       return noContent()
     }),
+
+    codeVersion: factory.createHandlers(
+      arktypeValidator('param', CodeVersionParams, failOnInvalid),
+      (c) => {
+        const { chatId, codeVersionId } = c.req.valid('param')
+        const version = learning.codeVersions.read(chatId, codeVersionId)
+        if (version === undefined) {
+          return c.json({ error: `unknown code version: ${codeVersionId}` }, 404)
+        }
+        return c.json(checked(CodeVersion, version), 200)
+      },
+    ),
 
     move: factory.createHandlers(
       arktypeValidator('param', ChatIdParams, failOnInvalid),
@@ -820,6 +867,10 @@ function createChatHandlers(
                 ...(prepared.filed !== undefined ? { filed: prepared.filed } : {}),
                 ...(prepared.pathProposed !== undefined
                   ? { pathProposed: prepared.pathProposed }
+                  : {}),
+                ...(prepared.codeNotes !== undefined ? { codeNotes: prepared.codeNotes } : {}),
+                ...(prepared.codeEditorOpened !== undefined
+                  ? { codeEditorOpened: prepared.codeEditorOpened }
                   : {}),
                 ...(prepared.reasoning !== undefined ? { reasoning: prepared.reasoning } : {}),
                 expectedAttemptId: prepared.expectedAttemptId,

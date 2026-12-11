@@ -1,5 +1,6 @@
 import { type } from 'arktype'
 
+import { CodeLanguage, CodeNoteKind } from './code-notes.js'
 import { ProfileTeachingNote } from './learner-profile.js'
 import { PracticeFormatSchema } from './practice-format.js'
 import { PracticeTests } from './practice-tests.js'
@@ -115,12 +116,50 @@ const TeachingConstitutionSummary = type({
 })
 type TeachingConstitutionSummary = typeof TeachingConstitutionSummary.infer
 
+const CodeNote = type({
+  '+': 'reject',
+  id: 'string > 0',
+  kind: CodeNoteKind,
+  fromLine: 'number.integer >= 1',
+  toLine: 'number.integer >= 1',
+  anchorText: 'string',
+  nudge: 'string > 0',
+  'why?': 'string > 0',
+  'ref?': { '+': 'reject', label: 'string > 0', url: 'string > 0' },
+  'dismissed?': 'true',
+})
+type CodeNote = typeof CodeNote.infer
+
+const CodeVersion = type({
+  '+': 'reject',
+  id: 'string.uuid',
+  chatId: ChatId,
+  version: 'number.integer >= 1',
+  name: 'string > 0',
+  language: CodeLanguage,
+  text: 'string',
+  createdAt: EpochMs,
+  notes: CodeNote.array(),
+})
+type CodeVersion = typeof CodeVersion.infer
+
+const CodeVersionParams = type({ chatId: ChatId, codeVersionId: 'string.uuid' })
+type CodeVersionParams = typeof CodeVersionParams.infer
+
 const MessageAttachment = type({
   '+': 'reject',
   name: 'string > 0',
   kind: "'text' | 'pdf'",
   text: 'string',
   'sourceId?': 'string > 0',
+}).or({
+  '+': 'reject',
+  name: 'string > 0',
+  kind: "'code'",
+  language: CodeLanguage,
+  text: 'string',
+  codeVersionId: 'string.uuid',
+  version: 'number.integer >= 1',
 })
 type MessageAttachment = typeof MessageAttachment.infer
 
@@ -129,12 +168,20 @@ const ChatAttachmentUpload = type({
   name: 'string > 0',
   kind: "'text'",
   text: 'string',
-}).or({
-  '+': 'reject',
-  name: 'string > 0',
-  kind: "'pdf'",
-  dataBase64: 'string > 0',
 })
+  .or({
+    '+': 'reject',
+    name: 'string > 0',
+    kind: "'pdf'",
+    dataBase64: 'string > 0',
+  })
+  .or({
+    '+': 'reject',
+    name: 'string > 0',
+    kind: "'code'",
+    language: CodeLanguage,
+    text: 'string',
+  })
 type ChatAttachmentUpload = typeof ChatAttachmentUpload.infer
 
 const ChatMessage = type({
@@ -185,6 +232,7 @@ const ChatRequest = type({
   'discussion?': ChatDiscussionReference,
   'sourceIds?': ChatId.array(),
   'reasoning?': ReasoningLevel,
+  'codeFeedback?': { '+': 'reject', dismissedNoteIds: type('string > 0').array() },
 })
   .narrow(
     (value, ctx) =>
@@ -574,6 +622,20 @@ const ChatFiledPayload = type({
 })
 type ChatFiledPayload = typeof ChatFiledPayload.infer
 
+const ChatCodeNotesPayload = type({
+  codeVersionId: 'string.uuid',
+  version: 'number.integer >= 1',
+  notes: CodeNote.array(),
+})
+type ChatCodeNotesPayload = typeof ChatCodeNotesPayload.infer
+const ChatCodeEditorOpenPayload = type({
+  '+': 'reject',
+  language: CodeLanguage,
+  'name?': 'string > 0',
+  'starter?': 'string > 0',
+})
+type ChatCodeEditorOpenPayload = typeof ChatCodeEditorOpenPayload.infer
+
 const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'done'", data: ChatDonePayload })
   .or({ event: "'error'", data: ChatErrorPayload })
@@ -584,6 +646,8 @@ const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'noted'", data: ChatNotedPayload })
   .or({ event: "'filed'", data: ChatFiledPayload })
   .or({ event: "'path-proposed'", data: ChatPathProposedPayload })
+  .or({ event: "'code-notes'", data: ChatCodeNotesPayload })
+  .or({ event: "'code-editor-open'", data: ChatCodeEditorOpenPayload })
   .or({ event: "'confirmation-required'", data: ChatConfirmationRequiredPayload })
   .or({ event: "'grounding-unavailable'", data: ChatGroundingUnavailablePayload })
 type ChatEvent = typeof ChatEvent.infer
@@ -678,6 +742,7 @@ export {
   AuthStatusResponse,
   AuthType,
   CancelBody,
+  ChatCodeEditorOpenPayload,
   ChatConfirmationRequiredPayload,
   ChatDeltaPayload,
   ChatDetail,
@@ -696,10 +761,16 @@ export {
   ChatMoveRequest,
   ChatSharingSettings,
   ChatSharingUpdate,
+  ChatCodeNotesPayload,
   ChatFiledPayload,
   ChatPathProposedPayload,
   ChatAttachmentUpload,
   ChatMessage,
+  CodeLanguage,
+  CodeNote,
+  CodeNoteKind,
+  CodeVersion,
+  CodeVersionParams,
   MessageAttachment,
   ChatNotedPayload,
   ChatPracticePayload,

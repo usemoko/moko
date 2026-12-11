@@ -1,10 +1,17 @@
-import type { ChatAttachmentUpload, ChatFiledPayload, TeachingNote } from '@moko/agent-contract'
+import type {
+  ChatAttachmentUpload,
+  ChatFiledPayload,
+  MessageAttachment,
+  TeachingNote,
+} from '@moko/agent-contract'
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 
 import { refreshAgentAuth } from '../../lib/agent-auth'
 import { getChat, streamChat } from '../../lib/chat'
 import type {
   AdaptationNoteData,
+  ChatCodeEditorOpenPayload,
+  ChatCodeNotesPayload,
   ChatDetail,
   ChatDiscussionReference,
   ChatHandlers,
@@ -13,6 +20,7 @@ import type {
   ChatStreamHandle,
   PracticeProblem,
 } from '../../lib/chat'
+import { latestCodeVersion } from '../../lib/code-versions'
 import type { GroundingPrompt } from './grounding'
 
 export interface TurnRefs {
@@ -40,6 +48,8 @@ export interface TurnActions {
   openPractice: () => void
   refreshList: () => Promise<void>
   onFiled: (filing: ChatFiledPayload) => void
+  onCodeNotes: (payload: ChatCodeNotesPayload) => void
+  onCodeEditorOpen: (payload: ChatCodeEditorOpenPayload) => void
 }
 
 interface TurnState {
@@ -50,14 +60,22 @@ interface TurnState {
   optimisticText: string | undefined
 }
 
-function optimisticMessage(body: ChatRequest, text: string): ChatMessage {
+function optimisticAttachment(upload: ChatAttachmentUpload, version: number): MessageAttachment {
+  if (upload.kind === 'code') {
+    return { ...upload, codeVersionId: '', version }
+  }
+  return { name: upload.name, kind: upload.kind, text: '' }
+}
+
+function optimisticMessage(body: ChatRequest, text: string, prior: ChatMessage[]): ChatMessage {
   const uploads = 'attachments' in body ? (body.attachments ?? []) : []
+  const nextVersion = latestCodeVersion(prior) + 1
   return {
     role: 'user',
     text,
     createdAt: Date.now(),
     ...(uploads.length > 0
-      ? { attachments: uploads.map(({ name, kind }) => ({ name, kind, text: '' })) }
+      ? { attachments: uploads.map((upload) => optimisticAttachment(upload, nextVersion)) }
       : {}),
   }
 }
@@ -92,10 +110,12 @@ function beginTurn({ refs, actions, body, optimisticText }: TurnState): void {
   actions.setSourceIds([])
   actions.setFiles([])
   actions.setDiscussion(undefined)
-  const optimisticUser = optimisticMessage(body, optimisticText)
   actions.setSelected((prev) =>
     prev?.chat.id === body.chatId
-      ? { ...prev, messages: [...prev.messages, optimisticUser] }
+      ? {
+          ...prev,
+          messages: [...prev.messages, optimisticMessage(body, optimisticText, prev.messages)],
+        }
       : prev,
   )
 }
@@ -109,7 +129,11 @@ function rollBack({ actions, body, optimisticText }: TurnState): void {
   )
   actions.setDraft(optimisticText)
   actions.setSourceIds('sourceIds' in body ? (body.sourceIds ?? []) : [])
-  actions.setFiles('attachments' in body ? (body.attachments ?? []) : [])
+  actions.setFiles(
+    'attachments' in body
+      ? (body.attachments ?? []).filter((attachment) => attachment.kind !== 'code')
+      : [],
+  )
   actions.setDiscussion('discussion' in body ? body.discussion : undefined)
 }
 
@@ -131,8 +155,9 @@ function finishTurn(state: TurnState, reply: string, assistant: ChatMessage): vo
       return prev
     }
     if (optimisticText !== undefined) {
-      const userMessage = optimisticMessage(body, optimisticText)
-      return { ...prev, messages: [...dropTrailingUser(prev.messages), userMessage, assistant] }
+      const prior = dropTrailingUser(prev.messages)
+      const userMessage = optimisticMessage(body, optimisticText, prior)
+      return { ...prev, messages: [...prior, userMessage, assistant] }
     }
     return reply.trim().length > 0 ? { ...prev, messages: [...prev.messages, assistant] } : prev
   })
@@ -186,6 +211,12 @@ function buildHandlers(state: TurnState): ChatHandlers {
     },
     onFiled: (filing) => {
       if (current()) actions.onFiled(filing)
+    },
+    onCodeNotes: (payload) => {
+      if (current()) actions.onCodeNotes(payload)
+    },
+    onCodeEditorOpen: (payload) => {
+      if (current()) actions.onCodeEditorOpen(payload)
     },
     onAdaptation: (note) => {
       if (current()) {

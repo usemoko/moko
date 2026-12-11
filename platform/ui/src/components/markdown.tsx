@@ -2,7 +2,7 @@
 
 import { cn } from 'cn'
 import * as React from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
+import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import rehypeRaw from 'rehype-raw'
 import { defaultSchema } from 'rehype-sanitize'
@@ -15,10 +15,16 @@ import { MarkdownCodeBlock } from './markdown-code-block'
 import { MarkdownErrorBoundary } from './markdown-error-boundary'
 import { MermaidDiagram } from './mermaid-diagram'
 
+interface MarkdownInlineChips {
+  pattern: RegExp
+  render: (match: string) => React.ReactNode
+}
+
 interface MarkdownProps {
   text: string
   streaming?: boolean
   className?: string
+  inlineChips?: MarkdownInlineChips
   linkCallbacks?: {
     openExternal?: (url: string) => void | Promise<void>
     navigate?: (path: string) => void | Promise<void>
@@ -40,6 +46,55 @@ const markdownSchema = {
     href: ['http', 'https', 'mailto'],
     src: ['https'],
   },
+}
+
+interface HastNode {
+  type: string
+  tagName?: string
+  value?: string
+  properties?: Record<string, unknown>
+  children?: HastNode[]
+}
+
+type Pluggable = NonNullable<Options['rehypePlugins']>[number]
+
+const CHIP_TAG = 'markdown-inline-chip'
+const NO_CHIPS_INSIDE = new Set(['a', 'code', 'pre'])
+
+function splitText(value: string, pattern: RegExp): HastNode[] {
+  const nodes: HastNode[] = []
+  const global = new RegExp(
+    pattern.source,
+    pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`,
+  )
+  let last = 0
+  for (const match of value.matchAll(global)) {
+    const start = match.index
+    if (start > last) nodes.push({ type: 'text', value: value.slice(last, start) })
+    nodes.push({
+      type: 'element',
+      tagName: CHIP_TAG,
+      properties: {},
+      children: [{ type: 'text', value: match[0] }],
+    })
+    last = start + match[0].length
+  }
+  if (last < value.length) nodes.push({ type: 'text', value: value.slice(last) })
+  return nodes
+}
+
+function insertChips(node: HastNode, pattern: RegExp): void {
+  if (node.children === undefined) return
+  if (node.type === 'element' && NO_CHIPS_INSIDE.has(node.tagName ?? '')) return
+  node.children = node.children.flatMap((child) => {
+    if (child.type === 'text' && child.value !== undefined) return splitText(child.value, pattern)
+    insertChips(child, pattern)
+    return [child]
+  })
+}
+
+function rehypeInlineChips(options: { pattern: RegExp }) {
+  return (tree: HastNode) => insertChips(tree, options.pattern)
 }
 
 function getText(children: React.ReactNode): string {
@@ -110,7 +165,13 @@ function MarkdownLink({
   )
 }
 
-function Markdown({ text, streaming = false, className, linkCallbacks }: MarkdownProps) {
+function Markdown({
+  text,
+  streaming = false,
+  className,
+  linkCallbacks,
+  inlineChips,
+}: MarkdownProps) {
   const components = React.useMemo<Components>(
     () => ({
       a({ href, children }) {
@@ -175,8 +236,14 @@ function Markdown({ text, streaming = false, className, linkCallbacks }: Markdow
           </td>
         )
       },
+      ...(inlineChips === undefined
+        ? {}
+        : {
+            [CHIP_TAG]: ({ children }: { children?: React.ReactNode }) =>
+              inlineChips.render(getText(children)),
+          }),
     }),
-    [linkCallbacks, streaming],
+    [inlineChips, linkCallbacks, streaming],
   )
 
   return (
@@ -192,6 +259,9 @@ function Markdown({ text, streaming = false, className, linkCallbacks }: Markdow
             rehypeRaw,
             [rehypeSanitize, markdownSchema],
             [rehypeKatex, { throwOnError: false, errorColor: 'var(--destructive)' }],
+            ...(inlineChips === undefined
+              ? []
+              : [[rehypeInlineChips, { pattern: inlineChips.pattern }] satisfies Pluggable]),
           ]}
         >
           {text}
@@ -202,4 +272,4 @@ function Markdown({ text, streaming = false, className, linkCallbacks }: Markdow
 }
 
 export { Markdown }
-export type { MarkdownProps }
+export type { MarkdownInlineChips, MarkdownProps }
