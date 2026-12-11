@@ -30,7 +30,11 @@ const routeTree = rootRoute.addChildren([
 ])
 
 export function createAppRouter(history?: RouterHistory) {
-  return createRouter({ routeTree, ...(history === undefined ? {} : { history }) })
+  return createRouter({
+    routeTree,
+    defaultViewTransition: true,
+    ...(history === undefined ? {} : { history }),
+  })
 }
 
 export const router = createAppRouter()

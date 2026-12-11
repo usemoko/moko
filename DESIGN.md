@@ -13,7 +13,8 @@
 
 - **Colors come from palettes in `platform/ui/src/styles/globals.css`.** Each palette (`default`, `obsidian`, `gruvbox`, `kanagawa`, `claude`) sets twelve base tokens for light and dark under `[data-palette]`; every other token (popover, sidebar, ring, charts, ...) derives from those in `:root`. Use semantic tokens only, never raw hex in components.
   - `default` is neutral zinc with a blue `--primary`.
-  - `--primary` is the one brand color: filled buttons, links, focus rings, selection, `IconTile tone="accent"`. `--accent` is the neutral hover/highlight fill for menu items, not a brand color.
+  - `--primary` is the one brand color: links, switches, focus rings, selection, `IconTile tone="accent"`. Filled buttons are neutral gray (`--secondary`), never `--primary`.
+    <!-- 2026-12-11: "i prefer the grey ones" --> `--accent` is the neutral hover/highlight fill for menu items, not a brand color.
   - Users pick the palette and mode (System/Light/Dark) independently in Settings › Appearance; they persist as `moko.palette` and `moko.theme`.
   - To add a palette, add its light and dark blocks with all twelve base tokens and an entry in `PALETTES` in `gui/src/lib/theme.ts`.
   - System font stack only; headings use weight 600. Elevation is a surface step plus a 1px border; only floating overlays cast a shadow.
@@ -29,7 +30,13 @@
 - **Decoration is ASCII.** Home draws `AsciiField` behind the canvas: a monospace noise field in `--primary`, faded out toward the top so content stays readable. It drifts at 12fps, stays still under reduced motion, and is `aria-hidden`. The small monospace owl (`AsciiMark`) sits above the greeting at `text-muted-foreground/40`, hidden below `sm`. Don't add other illustrations or backgrounds.
   <!-- 2026-12-11: borrowed from a Lunal mockup, ASCII instead of dither dots -->
 
+- **Settings tabs use `SettingsSection` and `SettingsCard`/`SettingsRow`** (`gui/src/components/settings/settings-section.tsx`). Each section has a `text-heading` title, a muted `text-ui` description, then a bordered card of rows with the label on the left and the control on the right. Don't use overline headings or 15px body text in Settings.
+- **Empty states are dashed cards, not bare actions.** The sidebar shows a dashed "+ New Project" or "+ New Chat" card when the group is empty. An empty Home centers the owl, greeting and composer, with a 2×2 grid of suggested prompts (goals above, questions below).
+  <!-- 2026-12-11: Settings/Home/sidebar redesign -->
+
 ## Motion
+
+- **Route changes use view transitions.** The composer carries `view-transition-name: composer`, so it glides between Home and chat. Home content rises in with a 70ms stagger (`.home-rise`). All of it is off under reduced motion.
 
 - **Open and dismiss composer pickers immediately on keyboard input.** Reserve press scaling for pointer input and remove it under reduced motion.
   <!-- 2026-12-03: "fix all" after the composer motion review -->

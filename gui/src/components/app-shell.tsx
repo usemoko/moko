@@ -20,7 +20,7 @@ export function AppShell({ sidebar, header, panel, footer, children }: AppShellP
         <div className="flex min-h-0 flex-1">
           <main className="flex min-h-0 flex-1 flex-col overflow-y-auto has-[[data-slot=message-scroller]]:overflow-hidden">
             <div
-              className={`${contentColumn} flex flex-col gap-8 py-8 has-[[data-slot=message-scroller]]:min-h-0 has-[[data-slot=message-scroller]]:max-w-none has-[[data-slot=message-scroller]]:flex-1 has-[[data-slot=message-scroller]]:p-0`}
+              className={`${contentColumn} flex flex-col gap-8 py-8 has-[[data-slot=home-center]]:flex-1 has-[[data-slot=message-scroller]]:min-h-0 has-[[data-slot=message-scroller]]:max-w-none has-[[data-slot=message-scroller]]:flex-1 has-[[data-slot=message-scroller]]:p-0`}
             >
               {children}
             </div>
