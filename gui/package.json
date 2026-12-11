@@ -13,6 +13,14 @@
     "test:browser": "playwright test"
   },
   "dependencies": {
+    "@codemirror/commands": "catalog:",
+    "@codemirror/lang-javascript": "catalog:",
+    "@codemirror/lang-python": "catalog:",
+    "@codemirror/language": "catalog:",
+    "@codemirror/lint": "catalog:",
+    "@codemirror/state": "catalog:",
+    "@codemirror/view": "catalog:",
+    "@lezer/highlight": "catalog:",
     "@moko/agent-contract": "workspace:*",
     "@moko/ui": "workspace:*",
     "@tanstack/react-router": "catalog:",

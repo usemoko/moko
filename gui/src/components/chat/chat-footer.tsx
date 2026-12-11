@@ -1,6 +1,7 @@
 import { Alert, AlertDescription } from '@moko/ui/components/alert'
 import { Button } from '@moko/ui/components/button'
 import { useNavigate } from '@tanstack/react-router'
+import { Code } from 'lucide-react'
 
 import type { ChatDiscussionReference } from '../../lib/chat'
 import { useAppNavigation } from '../../lib/navigation'
@@ -85,7 +86,35 @@ function PracticeNotices({ session }: { session: ChatSession }) {
   )
 }
 
-function ComposerArea({ session }: { session: ChatSession }) {
+interface CodeEditorToggle {
+  open: boolean
+  toggle: () => void
+}
+
+function CodeEditorChip({ editor }: { editor: CodeEditorToggle }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="text-ui"
+      aria-label="Open code editor"
+      aria-pressed={editor.open}
+      onClick={editor.toggle}
+    >
+      <Code size={14} strokeWidth={1.5} aria-hidden="true" className="text-muted-foreground" />
+      Code
+    </Button>
+  )
+}
+
+function ComposerArea({
+  session,
+  codeEditor,
+}: {
+  session: ChatSession
+  codeEditor?: CodeEditorToggle
+}) {
   const { discussion, setDiscussion } = useWorkspace()
   const navigation = useAppNavigation()
   const { state } = session
@@ -99,6 +128,15 @@ function ComposerArea({ session }: { session: ChatSession }) {
       name: 'practice',
       description: 'Open Practice for this chat.',
       run: () => void navigation.practice(chat.id, projectId),
+    })
+  }
+  if (codeEditor) {
+    commands.push({
+      name: 'code',
+      description: 'Open the code editor beside the chat.',
+      run: () => {
+        if (!codeEditor.open) codeEditor.toggle()
+      },
     })
   }
   if (projectId) {
@@ -128,6 +166,7 @@ function ComposerArea({ session }: { session: ChatSession }) {
       sourceSelection={sourceSelection}
       files={{ items: state.files, change: state.setFiles }}
       commands={commands}
+      {...(codeEditor === undefined ? {} : { footerStart: <CodeEditorChip editor={codeEditor} /> })}
       typeToFocus
     />
   )
@@ -164,9 +203,11 @@ function PredictionNotice({ session }: { session: ChatSession }) {
 export function ChatFooter({
   session,
   suggestions = [],
+  codeEditor,
 }: {
   session: ChatSession
   suggestions?: Suggestion[]
+  codeEditor?: CodeEditorToggle
 }) {
   const { state } = session
   const prompt = state.groundingPrompt
@@ -180,7 +221,7 @@ export function ChatFooter({
         <SuggestionPills suggestions={suggestions} onPick={state.setDraft} />
       ) : undefined}
       {prompt === undefined ? (
-        <ComposerArea session={session} />
+        <ComposerArea session={session} {...(codeEditor === undefined ? {} : { codeEditor })} />
       ) : (
         <GroundingDecision
           prompt={prompt}
