@@ -51,6 +51,7 @@ import {
   saveAttachmentTool,
   sourceCandidates,
 } from './chat/attachments.js'
+import { prepareCodeEditorOpening } from './chat/code-editor-tool.js'
 import { prepareChatFiling } from './chat/filing-tool.js'
 import { preparePathPlanning } from './chat/path-tool.js'
 import { prepareProjectChatContext } from './chat/project-chat-tools.js'
@@ -88,6 +89,7 @@ interface PreparedChat {
   contextTools?: TurnContext['contextTools']
   filed?: TurnContext['filed']
   pathProposed?: TurnContext['pathProposed']
+  codeEditorOpened?: TurnContext['codeEditorOpened']
   formatPlan?: FormatPlan
 }
 
@@ -602,6 +604,7 @@ async function resolveTurn(
   const filing = modeResult.mode === 'normal' ? prepareChatFiling(learning, detail.chat) : undefined
   const planning =
     modeResult.mode === 'normal' ? preparePathPlanning(learning, detail.chat) : undefined
+  const editor = modeResult.mode === 'normal' ? prepareCodeEditorOpening() : undefined
   const projectContext =
     modeResult.mode === 'normal'
       ? prepareProjectChatContext(learning, detail.chat, {
@@ -616,6 +619,7 @@ async function resolveTurn(
     ...(projectContext !== undefined ? [projectContext.guidance] : []),
     ...(planning !== undefined ? [planning.guidance] : []),
     ...(filing !== undefined ? [filing.guidance] : []),
+    ...(editor !== undefined ? [editor.guidance] : []),
     ...(sourceFiles.length > 0 && detail.chat.projectId !== undefined
       ? [attachmentGuidance(sourceFiles)]
       : []),
@@ -624,6 +628,7 @@ async function resolveTurn(
     ...(projectContext?.tools ?? []),
     ...(planning !== undefined ? [planning.tool] : []),
     ...(filing !== undefined ? [filing.tool] : []),
+    ...(editor !== undefined ? [editor.tool] : []),
     ...(sourceFiles.length > 0 && detail.chat.projectId !== undefined
       ? [saveAttachmentTool(learning, detail.chat.projectId, sourceFiles)]
       : []),
@@ -651,6 +656,7 @@ async function resolveTurn(
     ...(contextTools.length > 0 ? { contextTools } : {}),
     ...(filing !== undefined ? { filed: filing.apply } : {}),
     ...(planning !== undefined ? { pathProposed: planning.apply } : {}),
+    ...(editor !== undefined ? { codeEditorOpened: editor.apply } : {}),
     ...(formatPlan !== undefined ? { formatPlan } : {}),
     ...(repoMode !== undefined ? { repoTools: repoMode.tools } : {}),
     ...(reasoning !== undefined ? { reasoning } : {}),
@@ -835,6 +841,9 @@ function createChatHandlers(
                 ...(prepared.filed !== undefined ? { filed: prepared.filed } : {}),
                 ...(prepared.pathProposed !== undefined
                   ? { pathProposed: prepared.pathProposed }
+                  : {}),
+                ...(prepared.codeEditorOpened !== undefined
+                  ? { codeEditorOpened: prepared.codeEditorOpened }
                   : {}),
                 ...(prepared.reasoning !== undefined ? { reasoning: prepared.reasoning } : {}),
                 expectedAttemptId: prepared.expectedAttemptId,

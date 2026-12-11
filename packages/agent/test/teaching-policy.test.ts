@@ -553,6 +553,7 @@ describe('sticky chat override via the teaching note (#136)', () => {
       'correct_feedback',
       NOTE,
       'file_chat',
+      'open_code_editor',
     ])
     for (const request of api.messages.slice(1)) {
       expect(toolNames(request)).not.toContain(NOTE)
