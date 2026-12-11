@@ -626,6 +626,20 @@ const ChatFiledPayload = type({
 })
 type ChatFiledPayload = typeof ChatFiledPayload.infer
 
+const ChatCodeNotesPayload = type({
+  codeVersionId: 'string.uuid',
+  version: 'number.integer >= 1',
+  notes: CodeNote.array(),
+})
+type ChatCodeNotesPayload = typeof ChatCodeNotesPayload.infer
+const ChatCodeEditorOpenPayload = type({
+  '+': 'reject',
+  language: CodeLanguage,
+  'name?': 'string > 0',
+  'starter?': 'string > 0',
+})
+type ChatCodeEditorOpenPayload = typeof ChatCodeEditorOpenPayload.infer
+
 const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'done'", data: ChatDonePayload })
   .or({ event: "'error'", data: ChatErrorPayload })
@@ -636,6 +650,8 @@ const ChatEvent = type({ event: "'delta'", data: ChatDeltaPayload })
   .or({ event: "'noted'", data: ChatNotedPayload })
   .or({ event: "'filed'", data: ChatFiledPayload })
   .or({ event: "'path-proposed'", data: ChatPathProposedPayload })
+  .or({ event: "'code-notes'", data: ChatCodeNotesPayload })
+  .or({ event: "'code-editor-open'", data: ChatCodeEditorOpenPayload })
   .or({ event: "'confirmation-required'", data: ChatConfirmationRequiredPayload })
   .or({ event: "'grounding-unavailable'", data: ChatGroundingUnavailablePayload })
 type ChatEvent = typeof ChatEvent.infer
@@ -730,6 +746,7 @@ export {
   AuthStatusResponse,
   AuthType,
   CancelBody,
+  ChatCodeEditorOpenPayload,
   ChatConfirmationRequiredPayload,
   ChatDeltaPayload,
   ChatDetail,
@@ -748,6 +765,7 @@ export {
   ChatMoveRequest,
   ChatSharingSettings,
   ChatSharingUpdate,
+  ChatCodeNotesPayload,
   ChatFiledPayload,
   ChatPathProposedPayload,
   ChatAttachmentUpload,

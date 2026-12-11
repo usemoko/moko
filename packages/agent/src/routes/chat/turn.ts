@@ -11,6 +11,8 @@ import type {
 } from '@moko/agent-contract'
 import {
   ChatAdaptationPayload,
+  ChatCodeNotesPayload,
+  ChatCodeEditorOpenPayload,
   ChatDeltaPayload,
   ChatDonePayload as ChatDoneSchema,
   ChatErrorPayload,
@@ -67,6 +69,8 @@ interface TurnContext {
   contextTools?: AgentTool[]
   filed?: () => ChatFiledPayload | undefined
   pathProposed?: () => ChatPathProposedPayload | undefined
+  codeNotes?: () => ChatCodeNotesPayload | undefined
+  codeEditorOpened?: () => ChatCodeEditorOpenPayload | undefined
   runner?: PracticeRunner
   formatPlan?: FormatPlan
 }
@@ -213,6 +217,20 @@ async function writeDone(
     await ctx.stream.writeSSE({
       event: 'path-proposed',
       data: JSON.stringify(checked(ChatPathProposedPayload, proposed)),
+    })
+  }
+  const codeNotes = ctx.codeNotes?.()
+  if (codeNotes !== undefined) {
+    await ctx.stream.writeSSE({
+      event: 'code-notes',
+      data: JSON.stringify(checked(ChatCodeNotesPayload, codeNotes)),
+    })
+  }
+  const editor = ctx.codeEditorOpened?.()
+  if (editor !== undefined) {
+    await ctx.stream.writeSSE({
+      event: 'code-editor-open',
+      data: JSON.stringify(checked(ChatCodeEditorOpenPayload, editor)),
     })
   }
   await ctx.stream.writeSSE({

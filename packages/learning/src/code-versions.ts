@@ -4,12 +4,14 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { CodeLanguage, CodeNote, CodeVersion, MessageAttachment } from '@moko/agent-contract'
 
 type CodeAttachment = Extract<MessageAttachment, { kind: 'code' }>
+type CodeNoteDraft = Omit<CodeNote, 'id'>
 
 interface CodeVersions {
   reserve: (chatId: string) => { codeVersionId: string; version: number }
   latest: (chatId: string) => CodeVersion | undefined
   read: (chatId: string, codeVersionId: string) => CodeVersion | undefined
   record: (chatId: string, messageId: number, attachment: CodeAttachment) => void
+  addNotes: (codeVersionId: string, notes: readonly CodeNoteDraft[]) => CodeNote[]
 }
 
 interface VersionRow {
@@ -135,8 +137,33 @@ function createCodeVersions(db: DatabaseSync): CodeVersions {
         Date.now(),
       )
     },
+    addNotes: (codeVersionId, drafts) => {
+      const insert = db.prepare(
+        `INSERT INTO code_notes
+           (id, code_version_id, ordinal, kind, from_line, to_line, anchor_text, nudge, why, ref, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      const now = Date.now()
+      return drafts.map((draft, ordinal) => {
+        const note: CodeNote = { id: randomUUID(), ...draft }
+        insert.run(
+          note.id,
+          codeVersionId,
+          ordinal,
+          note.kind,
+          note.fromLine,
+          note.toLine,
+          note.anchorText,
+          note.nudge,
+          note.why ?? null,
+          note.ref !== undefined ? JSON.stringify(note.ref) : null,
+          now,
+        )
+        return note
+      })
+    },
   }
 }
 
 export { createCodeVersions, migrateCodeVersions }
-export type { CodeAttachment, CodeVersions }
+export type { CodeAttachment, CodeNoteDraft, CodeVersions }
