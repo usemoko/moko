@@ -1,4 +1,7 @@
 import type { ReasoningLevel } from '@moko/agent-contract'
+import { Button } from '@moko/ui/components/button'
+import { MessageSquare, Target } from 'lucide-react'
+import type { CSSProperties } from 'react'
 import { useRef, useState } from 'react'
 
 import { useAppNavigation } from '../../lib/navigation'
@@ -8,7 +11,12 @@ import { InlineError } from '../inline-error'
 import { useAgentAuthSnapshot } from '../use-agent-auth/snapshot'
 import { TargetSelector } from './target-selector'
 
-export function HomeComposer() {
+export interface Suggestion {
+  kind: 'goal' | 'question'
+  prompt: string
+}
+
+export function HomeComposer({ suggestions = [] }: { suggestions?: Suggestion[] }) {
   const auth = useAgentAuthSnapshot()
   const { createChat, projects } = useWorkspace()
   const navigation = useAppNavigation()
@@ -80,6 +88,34 @@ export function HomeComposer() {
           />
         }
       />
+      {suggestions.length > 0 && draft === '' ? (
+        <ul
+          aria-label="Suggested prompts"
+          className="grid gap-2 pt-2 opacity-60 transition-opacity duration-(--duration-base) ease-(--ease-out) focus-within:opacity-100 hover:opacity-100 sm:grid-cols-2"
+        >
+          {suggestions.map((suggestion, index) => (
+            <li
+              key={suggestion.prompt}
+              className="home-rise"
+              style={{ '--i': index + 2 } as CSSProperties}
+            >
+              <Button
+                type="button"
+                variant="outline"
+                className="h-auto w-full justify-start gap-2.5 bg-card px-3 py-2.5 text-start font-normal text-foreground hover:bg-muted dark:bg-card dark:hover:bg-muted [&_svg]:text-muted-foreground"
+                onClick={() => setDraft(suggestion.prompt)}
+              >
+                {suggestion.kind === 'goal' ? (
+                  <Target strokeWidth={1.5} aria-hidden="true" />
+                ) : (
+                  <MessageSquare strokeWidth={1.5} aria-hidden="true" />
+                )}
+                <span className="truncate text-ui font-normal">{suggestion.prompt}</span>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : undefined}
     </div>
   )
 }

@@ -1,7 +1,6 @@
 import { Card } from '@moko/ui/components/card'
 import { Label } from '@moko/ui/components/label'
 import { RadioGroup, RadioGroupItem } from '@moko/ui/components/radio-group'
-import { SectionHeader } from '@moko/ui/components/section-header'
 import { Check } from 'lucide-react'
 import { useState } from 'react'
 
@@ -15,6 +14,7 @@ import {
   storeThemePreference,
 } from '../../lib/theme'
 import type { Palette, ThemePreference } from '../../lib/theme'
+import { SettingsCard, SettingsRow, SettingsSection } from './settings-section'
 
 const MODES: { value: ThemePreference; label: string }[] = [
   { value: 'system', label: 'System' },
@@ -84,26 +84,31 @@ export function AppearanceTab() {
   }
   return (
     <div className="flex flex-col gap-8">
-      <section className="flex flex-col gap-3" aria-labelledby="mode-label">
-        <SectionHeader id="mode-label" as="h3" title="Mode" />
-        <RadioGroup
-          value={mode}
-          onValueChange={handleMode}
-          aria-labelledby="mode-label"
-          className="flex gap-6"
-        >
-          {MODES.map((option) => (
-            <Label key={option.value} className="flex items-center gap-2 text-ui">
-              <RadioGroupItem value={option.value} />
-              {option.label}
-            </Label>
-          ))}
-        </RadioGroup>
-      </section>
-      <section className="flex flex-col gap-3" aria-label="Theme">
-        <SectionHeader as="h3" title="Theme" />
+      <SettingsSection title="Mode" description="Follow your system, or keep Moko light or dark.">
+        <SettingsCard>
+          <SettingsRow
+            title={<span id="mode-label">Color mode</span>}
+            control={
+              <RadioGroup
+                value={mode}
+                onValueChange={handleMode}
+                aria-labelledby="mode-label"
+                className="flex gap-4"
+              >
+                {MODES.map((option) => (
+                  <Label key={option.value} className="flex items-center gap-2 text-ui">
+                    <RadioGroupItem value={option.value} />
+                    {option.label}
+                  </Label>
+                ))}
+              </RadioGroup>
+            }
+          />
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection title="Theme" description="The palette used across Moko.">
         <PalettePicker dark={dark} />
-      </section>
+      </SettingsSection>
     </div>
   )
 }

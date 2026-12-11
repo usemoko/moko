@@ -171,7 +171,7 @@ export function ProfileEntryRow({
 }) {
   const [editing, setEditing] = useState(false)
   return (
-    <li className="flex flex-col gap-2 py-3">
+    <li className="flex flex-col gap-2 px-4 py-3">
       <div className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1">
           <EntryBadges entry={entry} />

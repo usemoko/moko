@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 
 import { agentClient, readJson } from '../../lib/agent-client'
 import { ProfileSection } from './profile-section'
+import { SettingsCard, SettingsRow, SettingsSection } from './settings-section'
 
 type SummaryState =
   | { status: 'loading' }
@@ -42,14 +43,10 @@ export function TeachingTab() {
 
 function ConstitutionSummary({ state }: { state: SummaryState }) {
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="constitution-label">
-      <h3 id="constitution-label" className="text-heading">
-        How Moko always teaches
-      </h3>
-      <p className="text-body text-muted-foreground">
-        These rules hold in every Project and chat. Only you can set aside the ones marked as
-        waivable, by asking in a chat.
-      </p>
+    <SettingsSection
+      title="How Moko always teaches"
+      description="These rules hold in every Project and chat. Only you can set aside the ones marked as waivable, by asking in a chat."
+    >
       {state.status === 'loading' && <Spinner aria-label="Loading teaching principles" />}
       {state.status === 'error' && (
         <p role="alert" className="text-ui text-destructive">
@@ -57,15 +54,23 @@ function ConstitutionSummary({ state }: { state: SummaryState }) {
         </p>
       )}
       {state.status === 'ready' && (
-        <ul className="flex flex-col divide-y divide-border">
-          {state.summary.principles.map((principle) => (
-            <li key={principle.text} className="flex items-start justify-between gap-4 py-2">
-              <span className="text-ui">{principle.text}</span>
-              {principle.waivable && <Badge variant="secondary">You can waive this</Badge>}
-            </li>
-          ))}
-        </ul>
+        <SettingsCard>
+          <ul className="flex flex-col divide-y divide-border">
+            {state.summary.principles.map((principle) => (
+              <li key={principle.text}>
+                <SettingsRow
+                  title={principle.text}
+                  control={
+                    principle.waivable ? (
+                      <Badge variant="outline">You can waive this</Badge>
+                    ) : undefined
+                  }
+                />
+              </li>
+            ))}
+          </ul>
+        </SettingsCard>
       )}
-    </section>
+    </SettingsSection>
   )
 }

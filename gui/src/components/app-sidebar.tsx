@@ -1,4 +1,5 @@
 import { Button } from '@moko/ui/components/button'
+import { Card } from '@moko/ui/components/card'
 import {
   Collapsible,
   CollapsibleContent,
@@ -7,21 +8,11 @@ import {
 import {
   ContextMenu,
   ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from '@moko/ui/components/context-menu'
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@moko/ui/components/dropdown-menu'
 import {
@@ -42,6 +33,9 @@ import {
 import { ChevronRight, Ellipsis, Folder, House, Plus, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { ComponentType, ReactNode } from 'react'
+
+import { chatMenuEntries, ContextEntries, DropdownEntries } from './chat-menu'
+import type { MenuEntry } from './chat-menu'
 
 export interface SidebarChat {
   id: string
@@ -75,66 +69,6 @@ export interface AppSidebarProps {
   footer?: ReactNode
 }
 
-interface MenuEntry {
-  label: string
-  onSelect?: () => void
-  children?: MenuEntry[]
-  destructive?: boolean
-  separatorBefore?: boolean
-}
-
-function DropdownEntry({ entry }: { entry: MenuEntry }) {
-  if (entry.children !== undefined) {
-    return (
-      <DropdownMenuSub>
-        <DropdownMenuSubTrigger>{entry.label}</DropdownMenuSubTrigger>
-        <DropdownMenuSubContent>
-          {entry.children.map((child) => (
-            <div key={child.label}>
-              {child.separatorBefore ? <DropdownMenuSeparator /> : null}
-              <DropdownEntry entry={child} />
-            </div>
-          ))}
-        </DropdownMenuSubContent>
-      </DropdownMenuSub>
-    )
-  }
-  return (
-    <DropdownMenuItem
-      variant={entry.destructive ? 'destructive' : 'default'}
-      onClick={entry.onSelect}
-    >
-      {entry.label}
-    </DropdownMenuItem>
-  )
-}
-
-function ContextEntry({ entry }: { entry: MenuEntry }) {
-  if (entry.children !== undefined) {
-    return (
-      <ContextMenuSub>
-        <ContextMenuSubTrigger>{entry.label}</ContextMenuSubTrigger>
-        <ContextMenuSubContent>
-          {entry.children.map((child) => (
-            <div key={child.label}>
-              {child.separatorBefore ? <ContextMenuSeparator /> : null}
-              <ContextEntry entry={child} />
-            </div>
-          ))}
-        </ContextMenuSubContent>
-      </ContextMenuSub>
-    )
-  }
-  return (
-    <ContextMenuItem
-      variant={entry.destructive ? 'destructive' : 'default'}
-      onClick={entry.onSelect}
-    >
-      {entry.label}
-    </ContextMenuItem>
-  )
-}
-
 const ICON = { size: 12, strokeWidth: 1.5, 'aria-hidden': true } as const
 
 function RowMenus({
@@ -161,51 +95,46 @@ function RowMenus({
             <Ellipsis {...ICON} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
-            {entries.map((entry) => (
-              <div key={entry.label}>
-                {entry.separatorBefore ? <DropdownMenuSeparator /> : null}
-                <DropdownEntry entry={entry} />
-              </div>
-            ))}
+            <DropdownEntries entries={entries} />
           </DropdownMenuContent>
         </DropdownMenu>
       </ContextMenuTrigger>
       <ContextMenuContent>
-        {entries.map((entry) => (
-          <div key={entry.label}>
-            {entry.separatorBefore ? <ContextMenuSeparator /> : null}
-            <ContextEntry entry={entry} />
-          </div>
-        ))}
+        <ContextEntries entries={entries} />
       </ContextMenuContent>
     </ContextMenu>
   )
 }
 
-function ProjectLine({ children }: { children?: ReactNode }) {
-  return <div className="group/menu-item relative flex items-center gap-1">{children}</div>
+function NewAction({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <SidebarGroupAction
+      className="aspect-auto w-auto gap-1 rounded-md bg-sidebar-accent/50 px-2 py-1"
+      aria-label={label}
+      onClick={onClick}
+    >
+      <Plus {...ICON} />
+      <span className="text-meta">New</span>
+    </SidebarGroupAction>
+  )
 }
 
-function moveEntries(chat: SidebarChat, props: AppSidebarProps): MenuEntry[] {
-  const { onMoveChat, onNewProjectFromChat } = props
-  if (onMoveChat === undefined) return []
-  const children: MenuEntry[] = props.projects
-    .filter((project) => project.id !== chat.projectId)
-    .map((project) => ({ label: project.title, onSelect: () => onMoveChat(chat.id, project.id) }))
-  if (chat.projectId !== undefined) {
-    children.push({
-      label: 'Standalone',
-      onSelect: () => onMoveChat(chat.id, null),
-      separatorBefore: children.length > 0,
-    })
-  } else if (onNewProjectFromChat !== undefined) {
-    children.push({
-      label: 'New Project…',
-      onSelect: () => onNewProjectFromChat(chat.id),
-      separatorBefore: children.length > 0,
-    })
-  }
-  return children.length === 0 ? [] : [{ label: 'Move to', children }]
+function EmptyGroupCard({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <Card
+      size="sm"
+      render={<button type="button" />}
+      onClick={onClick}
+      className="mx-2 flex-row items-center gap-2 border-dashed bg-transparent px-3 text-muted-foreground hover:text-foreground"
+    >
+      <Plus {...ICON} />
+      <span className="text-ui">{label}</span>
+    </Card>
+  )
+}
+
+function ProjectLine({ children }: { children?: ReactNode }) {
+  return <div className="group/menu-item relative flex items-center gap-1">{children}</div>
 }
 
 function ChatRow({
@@ -224,16 +153,7 @@ function ChatRow({
     <RowMenus
       rowAs={nested ? SidebarMenuSubItem : SidebarMenuItem}
       actionLabel={`Actions for ${title}`}
-      entries={[
-        { label: 'Rename', onSelect: () => props.onRenameChat(chat.id) },
-        ...moveEntries(chat, props),
-        {
-          label: 'Delete',
-          onSelect: () => props.onDeleteChat(chat.id),
-          destructive: true,
-          separatorBefore: true,
-        },
-      ]}
+      entries={chatMenuEntries(chat, props.projects, props)}
     >
       <SidebarMenuButton
         className="rounded-md"
@@ -358,14 +278,11 @@ export function AppSidebar(props: AppSidebarProps) {
         <SidebarSeparator className="max-w-[90%] mx-auto bg-sidebar-border/50" />
         <SidebarGroup>
           <SidebarGroupLabel className="mb-1">Projects</SidebarGroupLabel>
-          <SidebarGroupAction
-            className="aspect-auto w-auto gap-1 rounded-md bg-sidebar-accent/50 px-2 py-1"
-            aria-label="New Project"
-            onClick={props.onNewProject}
-          >
-            <Plus {...ICON} />
-            <span className="text-meta">New</span>
-          </SidebarGroupAction>
+          {props.projects.length === 0 ? (
+            <EmptyGroupCard label="New Project" onClick={props.onNewProject} />
+          ) : (
+            <NewAction label="New Project" onClick={props.onNewProject} />
+          )}
           <SidebarMenu>
             {props.projects.map((project) => (
               <ProjectRow
@@ -380,14 +297,11 @@ export function AppSidebar(props: AppSidebarProps) {
         <SidebarSeparator className="max-w-[90%] mx-auto bg-sidebar-border/50" />
         <SidebarGroup>
           <SidebarGroupLabel className="mb-1">Chats</SidebarGroupLabel>
-          <SidebarGroupAction
-            className="aspect-auto w-auto gap-1 rounded-md bg-sidebar-accent/50 px-2 py-1"
-            aria-label="New Chat"
-            onClick={() => props.onNewChat()}
-          >
-            <Plus {...ICON} />
-            <span className="text-meta">New</span>
-          </SidebarGroupAction>
+          {standalone.length === 0 ? (
+            <EmptyGroupCard label="New Chat" onClick={() => props.onNewChat()} />
+          ) : (
+            <NewAction label="New Chat" onClick={() => props.onNewChat()} />
+          )}
           <SidebarMenu>
             {standalone.map((chat) => (
               <ChatRow

@@ -25,8 +25,8 @@ function SettingsScreen() {
   return (
     <>
       <ScreenHeader title="Settings" />
-      <Tabs value={tab} onValueChange={handleTabChange} className="gap-6">
-        <TabsList>
+      <Tabs value={tab} onValueChange={handleTabChange} className="max-w-3xl gap-8">
+        <TabsList variant="line">
           <TabsTrigger value="accounts">Accounts</TabsTrigger>
           <TabsTrigger value="teaching">Teaching</TabsTrigger>
           <TabsTrigger value="execution">Code execution</TabsTrigger>

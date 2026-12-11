@@ -28,6 +28,7 @@ import { trainingSettingsUrl } from '../../lib/training-settings'
 import { useAgentAuthSnapshot } from '../use-agent-auth/snapshot'
 import { CategorySelect, DialLinkSelect, ProfileEntryRow } from './profile-entry-row'
 import type { ProfileEntryActions } from './profile-entry-row'
+import { SettingsCard, SettingsSection } from './settings-section'
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -44,16 +45,12 @@ function ProviderDisclosure({ paused }: { paused: boolean }) {
             candidate.provider === selection.provider && candidate.key === selection.account,
         )
   if (selection === undefined || account === undefined) {
-    return (
-      <p className="text-body text-muted-foreground">
-        Active entries go to your selected provider account with every turn.
-      </p>
-    )
+    return <p>Active entries go to your selected provider account with every turn.</p>
   }
   const provider = PROVIDER_LABELS[account.provider] ?? account.provider
   const url = trainingSettingsUrl(account.provider)
   return (
-    <p className="text-body text-muted-foreground">
+    <p>
       {paused
         ? `Paused: no entries go to ${accountLabel(account)} (${provider}). `
         : `Active entries go to ${accountLabel(account)} (${provider}) with every turn. `}
@@ -88,7 +85,7 @@ function NewEntryForm({
   }
   return (
     <form
-      className="flex flex-wrap items-center gap-2"
+      className="flex flex-wrap items-center gap-2 px-4 py-3"
       onSubmit={(event) => {
         event.preventDefault()
         if (text.trim().length > 0) void submit()
@@ -151,13 +148,20 @@ export function ProfileSection() {
   }
 
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="learner-profile-label">
-      <div className="flex items-center justify-between gap-4">
-        <h3 id="learner-profile-label" className="text-heading">
-          Learner profile
-        </h3>
-        {profile !== undefined && (
-          <Field orientation="horizontal" className="w-auto">
+    <SettingsSection
+      title="Learner profile"
+      description={
+        <div className="flex flex-col gap-1">
+          <p>
+            What you told Moko and what it noticed. Moko uses it only to pitch and frame teaching,
+            never as evidence of what you know.
+          </p>
+          <ProviderDisclosure paused={profile?.paused === true} />
+        </div>
+      }
+      action={
+        profile === undefined ? undefined : (
+          <Field orientation="horizontal" className="w-auto shrink-0">
             <Switch
               id={switchId}
               aria-label="Use my profile in teaching"
@@ -170,13 +174,9 @@ export function ProfileSection() {
               {profile.paused ? 'Paused' : 'In use'}
             </FieldLabel>
           </Field>
-        )}
-      </div>
-      <p className="text-body text-muted-foreground">
-        What you told Moko and what it noticed. Moko uses it only to pitch and frame teaching, never
-        as evidence of what you know.
-      </p>
-      <ProviderDisclosure paused={profile?.paused === true} />
+        )
+      }
+    >
       {error !== undefined && (
         <p role="alert" className="text-ui text-destructive">
           {error}
@@ -192,9 +192,9 @@ export function ProfileSection() {
         </Alert>
       )}
       {profile !== undefined && (
-        <>
+        <SettingsCard>
           {profile.entries.length === 0 ? (
-            <p className="text-ui text-muted-foreground">No entries yet.</p>
+            <p className="px-4 py-3 text-ui text-muted-foreground">No entries yet.</p>
           ) : (
             <ul className="flex flex-col divide-y divide-border">
               {profile.entries.map((entry) => (
@@ -214,8 +214,8 @@ export function ProfileSection() {
               )
             }}
           />
-        </>
+        </SettingsCard>
       )}
-    </section>
+    </SettingsSection>
   )
 }

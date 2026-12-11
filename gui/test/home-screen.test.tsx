@@ -20,7 +20,8 @@ const PROJECT = {
 }
 
 async function projectsSection(): Promise<HTMLElement> {
-  return screen.findByRole('region', { name: 'Projects' })
+  await screen.findByRole('button', { name: 'Overview' })
+  return screen.getByRole('region', { name: 'Projects' })
 }
 
 function json(data: unknown, status = 200): Response {
@@ -84,6 +85,10 @@ function install(options: { chats: boolean; projects: boolean; chatInProject?: b
           201,
         )
       }
+      if (path === `/chats/${CHAT_A}` && method === 'DELETE') {
+        posts.push(`DELETE ${path}`)
+        return new Response(null, { status: 204 })
+      }
       if (path === `/chats/${CHAT_A}`) {
         return json({
           chat: {
@@ -121,8 +126,18 @@ describe('home screen', () => {
   it('renders a greeting', async () => {
     install({ chats: false, projects: false })
     renderApp('/')
-    expect(await screen.findByText(/^Good (morning|afternoon|evening)\.$/u)).toBeTruthy()
-    expect(await screen.findByText('Start learning')).toBeTruthy()
+    expect(await screen.findByRole('list', { name: 'Suggested prompts' })).toBeTruthy()
+  })
+
+  it('deletes a chat from the Recent chats context menu', async () => {
+    const stub = install({ chats: true, projects: false })
+    renderApp('/')
+    const recent = await screen.findByRole('region', { name: 'Recent chats' })
+    fireEvent.contextMenu(await within(recent).findByRole('button', { name: /Why stale\?/u }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    const dialog = await screen.findByRole('alertdialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete chat' }))
+    await waitFor(() => expect(stub.posts).toContain(`DELETE /chats/${CHAT_A}`))
   })
 
   it('project Overview navigates to the project', async () => {
