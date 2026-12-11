@@ -1,19 +1,23 @@
 import { lastActive } from './activity-label'
 
+const DAY_MS = 86_400_000
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
 function timeOfDay(hour: number): string {
-  if (hour < 5) return 'Up late?'
-  if (hour < 12) return 'Good morning.'
-  if (hour < 18) return 'Good afternoon.'
-  return 'Good evening.'
+  if (hour < 5) return 'Up late'
+  if (hour < 12) return 'Good morning'
+  if (hour < 18) return 'Good afternoon'
+  return 'Good evening'
 }
 
-const READY = ['Ready to learn?', 'What are we learning today?', 'What’s on your mind?']
-
-function isYesterday(at: number, now: Date): boolean {
-  const start = new Date(now)
-  start.setHours(0, 0, 0, 0)
-  const day = start.getTime()
-  return at < day && at >= day - 86_400_000
+function chattedYesterday(chats: { createdAt: number; lastActivityAt?: number }[], now: Date) {
+  const today = new Date(now)
+  today.setHours(0, 0, 0, 0)
+  const start = today.getTime() - DAY_MS
+  return chats.some((chat) => {
+    const at = lastActive(chat)
+    return at >= start && at < today.getTime()
+  })
 }
 
 export function pickGreeting(
@@ -21,12 +25,17 @@ export function pickGreeting(
   now = new Date(),
   random = Math.random,
 ): string {
-  const pool = [timeOfDay(now.getHours()), ...READY]
-  pool.push(chats.length > 0 ? 'Welcome back.' : 'Let’s get started.')
-  if (now.getDay() === 5) pool.push('Happy Friday.')
-  if (now.getDay() === 1) pool.push('New week, new things.')
-  if (chats.some((chat) => isYesterday(lastActive(chat), now))) {
-    pool.push('Picking up where you left off?')
-  }
-  return pool[Math.floor(random() * pool.length)] ?? timeOfDay(now.getHours())
+  const returning = chats.length > 0
+  const openers = [timeOfDay(now.getHours())]
+  if (now.getDay() === 1 || now.getDay() === 5) openers.push(`Happy ${WEEKDAYS[now.getDay()]}`)
+  if (returning) openers.push('Welcome back')
+
+  const prompts = ['ready to learn?', 'what are we learning today?', 'what’s on your mind?']
+  if (!returning) prompts.push('let’s get started.')
+  if (chattedYesterday(chats, now)) prompts.push('picking up where you left off?')
+
+  const roll = random()
+  const opener = openers[Math.floor(roll * openers.length)] ?? openers[0]
+  const prompt = prompts[Math.floor(((roll * 7919) % 1) * prompts.length)] ?? prompts[0]
+  return `${opener}, ${prompt}`
 }
