@@ -197,6 +197,7 @@ function ChatScreen() {
           open={policyOpen}
           onClose={handleClosePolicy}
           refreshKey={policyKey}
+          {...(chatProject === undefined ? {} : { project: chatProject })}
         />
       </ShellSlot>
       <AttemptInspectPanel inspection={inspect.inspection} onClose={inspect.handleClose} />

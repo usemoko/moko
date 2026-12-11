@@ -106,6 +106,7 @@ function ProjectScreen() {
       <ShellSlot name="panel">
         <TeachingPolicyPanel
           scope={{ kind: 'project', projectId }}
+          {...(project === undefined ? {} : { project })}
           open={policyOpen}
           onClose={() => setPolicyOpen(false)}
         />
