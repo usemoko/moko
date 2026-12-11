@@ -1,9 +1,9 @@
-import type { ChatCodeEditorOpenPayload } from '@moko/agent-contract'
+import type { ChatCodeEditorOpenPayload, CodeVersion } from '@moko/agent-contract'
+import { noteNumeral } from '@moko/agent-contract/code-notes'
 import { useEffect, useRef, useState } from 'react'
 
 import { latestCodeVersion } from '../../lib/code-versions'
 import type { ChatSession, CodeTurnHooks } from '../chat/use-chat-session'
-import { noteNumeral } from './code-note-marks'
 import { emptyDraft, useCodeDraft } from './use-code-draft'
 import type { CodeDraft } from './use-code-draft'
 import { useCodeNotes } from './use-code-notes'
@@ -18,15 +18,6 @@ export interface NoteRef {
 interface Viewing {
   id: string
   noteNumber?: number
-}
-
-export function prefillComposer(text: string, setDraft: (text: string) => void): void {
-  setDraft(text)
-  requestAnimationFrame(() => {
-    const input = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')
-    input?.focus()
-    input?.setSelectionRange(input.value.length, input.value.length)
-  })
 }
 
 function starterDraft(payload: ChatCodeEditorOpenPayload): CodeDraft {
@@ -54,7 +45,7 @@ export function useCodeWorkspace(chatId: string, session: ChatSession, openEdito
   openRef.current = openEditor
 
   const turnHooks: CodeTurnHooks = {
-    takeDismissedNoteIds: notes.takeDismissedNoteIds,
+    dismissedNoteIds: notes.dismissedNoteIds,
     onCodeNotes: notes.receive,
     onCodeEditorOpen: (payload) => {
       setViewing(undefined)
@@ -67,6 +58,8 @@ export function useCodeWorkspace(chatId: string, session: ChatSession, openEdito
       }
     },
   }
+
+  const notesLive = draft.copiedFrom === undefined || draft.copiedFrom === notes.version
 
   const noteFor = (ref: NoteRef): ShownNote | undefined =>
     ref.version === notes.version
@@ -83,7 +76,7 @@ export function useCodeWorkspace(chatId: string, session: ChatSession, openEdito
   }, [pendingNote?.id])
 
   const openNote = (ref: NoteRef): void => {
-    if (ref.version === latestCodeVersion(messages)) {
+    if (ref.version === latestCodeVersion(messages) && (notesLive || ref.codeVersionId === '')) {
       setViewing(undefined)
       openRef.current()
       setPending(ref)
@@ -100,16 +93,30 @@ export function useCodeWorkspace(chatId: string, session: ChatSession, openEdito
   }
 
   const askAbout = (note: ShownNote): void =>
-    prefillComposer(
-      `About note ${noteNumeral(note.number)} on line ${note.line}: `,
-      session.state.setDraft,
-    )
+    session.prefillComposer(`About note ${noteNumeral(note.number)} on line ${note.line}: `)
+
+  const editCopy = (version: CodeVersion): void => {
+    notes.forgetPositions()
+    setDraft({
+      name: version.name,
+      language: version.language,
+      text: version.text,
+      copiedFrom: version.version,
+    })
+    setViewing(undefined)
+  }
+
+  const markSent = (): void => {
+    if (draft.copiedFrom === undefined) return
+    const { copiedFrom: _sent, ...rest } = draft
+    setDraft(rest)
+  }
 
   return {
     draft,
     setDraft,
     clear,
-    notes,
+    notes: notesLive ? notes : undefined,
     viewing,
     starter: starter?.starter === undefined ? undefined : starter,
     turnHooks,
@@ -121,6 +128,8 @@ export function useCodeWorkspace(chatId: string, session: ChatSession, openEdito
     openNote,
     hoverNote,
     askAbout,
+    editCopy,
+    markSent,
     replaceWithStarter: () => {
       if (starter !== undefined) setDraft(starterDraft(starter))
       setStarter(undefined)

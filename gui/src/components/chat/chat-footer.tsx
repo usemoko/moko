@@ -166,6 +166,7 @@ function ComposerArea({
       sourceSelection={sourceSelection}
       files={{ items: state.files, change: state.setFiles }}
       commands={commands}
+      inputRef={session.composerInput}
       {...(codeEditor === undefined ? {} : { footerStart: <CodeEditorChip editor={codeEditor} /> })}
       typeToFocus
     />

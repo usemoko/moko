@@ -1,3 +1,4 @@
+import { NOTE_NUMERALS, noteNumber } from '@moko/agent-contract/code-notes'
 import { Badge } from '@moko/ui/components/badge'
 import type { MarkdownProps } from '@moko/ui/components/markdown'
 
@@ -9,7 +10,7 @@ export interface CodeNoteRefHandlers {
   hover: (ref: NoteRef | undefined) => void
 }
 
-const NOTE_REF = /\[[①②③④⑤]\]/u
+const NOTE_REF = new RegExp(`\\[[${NOTE_NUMERALS.join('')}]\\]`, 'u')
 
 function sentCodeBefore(
   messages: readonly ChatMessage[],
@@ -62,7 +63,7 @@ export function codeNoteChipProps(
       pattern: NOTE_REF,
       render: (match) => {
         const numeral = match.slice(1, -1)
-        const number = (numeral.codePointAt(0) ?? 0) - 0x245f
+        const number = noteNumber(numeral) ?? 1
         return <NoteChip numeral={numeral} target={{ ...sent, number }} handlers={handlers} />
       },
     },

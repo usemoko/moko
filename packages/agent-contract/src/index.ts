@@ -1,5 +1,6 @@
 import { type } from 'arktype'
 
+import { CodeLanguage, CodeNoteKind } from './code-notes.js'
 import { ProfileTeachingNote } from './learner-profile.js'
 import { PracticeFormatSchema } from './practice-format.js'
 import { PracticeTests } from './practice-tests.js'
@@ -115,12 +116,6 @@ const TeachingConstitutionSummary = type({
 })
 type TeachingConstitutionSummary = typeof TeachingConstitutionSummary.infer
 
-const CodeLanguage = type("'python' | 'javascript' | 'pseudocode'")
-type CodeLanguage = typeof CodeLanguage.infer
-
-const CodeNoteKind = type("'mistake' | 'improve' | 'question' | 'good'")
-type CodeNoteKind = typeof CodeNoteKind.infer
-
 const CodeNote = type({
   '+': 'reject',
   id: 'string > 0',
@@ -131,6 +126,7 @@ const CodeNote = type({
   nudge: 'string > 0',
   'why?': 'string > 0',
   'ref?': { '+': 'reject', label: 'string > 0', url: 'string > 0' },
+  'dismissed?': 'true',
 })
 type CodeNote = typeof CodeNote.infer
 

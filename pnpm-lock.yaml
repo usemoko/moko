@@ -188,9 +188,6 @@ catalogs:
     '@codemirror/language':
       specifier: ^6.13.1
       version: 6.13.1
-    '@codemirror/lint':
-      specifier: ^6.9.8
-      version: 6.9.8
     '@codemirror/state':
       specifier: ^6.7.6
       version: 6.7.6
@@ -395,9 +392,6 @@ importers:
       '@codemirror/language':
         specifier: 'catalog:'
         version: 6.13.1
-      '@codemirror/lint':
-        specifier: 'catalog:'
-        version: 6.9.8
       '@codemirror/state':
         specifier: 'catalog:'
         version: 6.7.6

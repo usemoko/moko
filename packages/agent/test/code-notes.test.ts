@@ -302,6 +302,7 @@ describe('when annotate_code is offered', () => {
     expect(prompt).toContain('Never write corrected code in a note')
     expect(prompt).toContain('Never claim a note is fixed from the diff alone')
     expect(prompt).toContain('[①]')
+    expect(prompt).not.toContain('keep the prose short')
   })
 
   it('is not offered while a Practice problem is unfinished, and the guidance says notes are off', async () => {
@@ -375,6 +376,88 @@ describe('feedback on earlier notes', () => {
       `- ② ${good!.id} (good, line 5): ${GOOD.nudge} [the learner dismissed it]`,
     )
     expect(prompt).toContain('is not proof it is fixed')
+  })
+
+  it('counts a line inserted inside a note as changing it', async () => {
+    const { app, learning } = await harness('kimi')
+    const chat = learning.createChat()
+    const { events } = await annotate(app, chat.id, (id) => ({
+      codeVersionId: id,
+      notes: [MISTAKE, GOOD],
+    }))
+    const [mistake, good] = (JSON.parse(events.at(-2)!.data) as { notes: CodeNote[] }).notes
+    const requests = mockSequence([kimiChatReply('Better.')])
+
+    const revised = CODE.replace(
+      '        for j in range(len(nums)):\n',
+      '        for j in range(len(nums)):\n            if i == j: continue\n',
+    )
+    await sendCode(app, chat.id, revised)
+    const prompt = systemPrompt(requests[0])
+    expect(prompt).toContain(
+      `- ① ${mistake!.id} (mistake, lines 3-4): ${MISTAKE.nudge} [its lines changed in v2]`,
+    )
+    expect(prompt).toContain(`- ② ${good!.id} (good, line 5): ${GOOD.nudge}\n`)
+  })
+})
+
+describe('dismissed notes', () => {
+  it('stays dismissed: the version returns it dismissed and the next code send still says so', async () => {
+    const { app, learning } = await harness('kimi')
+    const chat = learning.createChat()
+    const { events, codeVersionId } = await annotate(app, chat.id, (id) => ({
+      codeVersionId: id,
+      notes: [MISTAKE, GOOD],
+    }))
+    const [mistake, good] = (JSON.parse(events.at(-2)!.data) as { notes: CodeNote[] }).notes
+    const requests = mockSequence([kimiChatReply('Noted.'), kimiChatReply('Better.')])
+
+    await collect(app, chat.id, 'Thanks', { codeFeedback: { dismissedNoteIds: [good!.id] } })
+    const response = await app.request(
+      `http://127.0.0.1/chats/${chat.id}/code-versions/${codeVersionId}`,
+    )
+    const version = (await response.json()) as CodeVersion
+    expect(version.notes.map((note) => note.dismissed ?? false)).toEqual([false, true])
+
+    await sendCode(app, chat.id, CODE.replace('[i, j]', '[j, i]'))
+    const prompt = systemPrompt(requests[1])
+    expect(prompt).toContain(
+      `- ② ${good!.id} (good, line 5): ${GOOD.nudge} [the learner dismissed it`,
+    )
+    expect(prompt).toContain(`- ① ${mistake!.id} (mistake, lines 3-4): ${MISTAKE.nudge}\n`)
+  })
+
+  it('ignores dismissed ids that belong to another chat', async () => {
+    const { app, learning } = await harness('kimi')
+    const chat = learning.createChat()
+    const other = learning.createChat()
+    const { events, codeVersionId } = await annotate(app, chat.id, (id) => ({
+      codeVersionId: id,
+      notes: [MISTAKE],
+    }))
+    const [mistake] = (JSON.parse(events.at(-2)!.data) as { notes: CodeNote[] }).notes
+    mockSequence([kimiChatReply('Hi.')])
+    await collect(app, other.id, 'Hello', { codeFeedback: { dismissedNoteIds: [mistake!.id] } })
+    expect(learning.codeVersions.read(chat.id, codeVersionId)?.notes[0]?.dismissed).toBeUndefined()
+  })
+})
+
+describe('earlier notes on turns without code', () => {
+  it('lists the notes by number for follow-ups, without ids or the review rules', async () => {
+    const { app, learning } = await harness('kimi')
+    const chat = learning.createChat()
+    const { events } = await annotate(app, chat.id, (id) => ({
+      codeVersionId: id,
+      notes: [MISTAKE, GOOD],
+    }))
+    const [mistake] = (JSON.parse(events.at(-2)!.data) as { notes: CodeNote[] }).notes
+    const requests = mockSequence([kimiChatReply('It can pair with itself.')])
+
+    await collect(app, chat.id, 'About note ① on line 3: why?')
+    const prompt = systemPrompt(requests[0])
+    expect(prompt).toContain(`① (mistake, lines 3-4): ${MISTAKE.nudge}`)
+    expect(prompt).not.toContain(mistake!.id)
+    expect(prompt).not.toContain('is not proof it is fixed')
   })
 })
 

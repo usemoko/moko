@@ -57,11 +57,16 @@ function mockSequence(replies: string[]): Record<string, unknown>[] {
   return chats
 }
 
-async function collect(app: AgentApp, chatId: string, text: string): Promise<SseEvent[]> {
+async function collect(
+  app: AgentApp,
+  chatId: string,
+  text: string,
+  extra: Record<string, unknown> = {},
+): Promise<SseEvent[]> {
   const response = await app.request('http://127.0.0.1/chat', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ chatId, text }),
+    body: JSON.stringify({ chatId, text, ...extra }),
   })
   expectSseOk(response)
   const events: SseEvent[] = []

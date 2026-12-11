@@ -12,7 +12,7 @@ import {
 import { useChatSession } from '../components/chat/use-chat-session'
 import type { CodeTurnHooks } from '../components/chat/use-chat-session'
 import { CodeEditorArea } from '../components/code/code-editor-area'
-import { prefillComposer, useCodeWorkspace } from '../components/code/use-code-workspace'
+import { useCodeWorkspace } from '../components/code/use-code-workspace'
 import { ContextPanel } from '../components/context-panel'
 import { ConversationView } from '../components/conversation-view'
 import type { CitedSource } from '../components/conversation-view'
@@ -164,9 +164,7 @@ function ChatScreen() {
     composerStart?.chatId !== chatId &&
     search.start === undefined
   useDiscardWhenEmpty(chatId, loaded)
-  const handleSuggestPathChange = (): void => {
-    prefillComposer('About the suggested path: ', state.setDraft)
-  }
+  const handleSuggestPathChange = (): void => session.prefillComposer('About the suggested path: ')
   const chatProject = projects.find((project) => project.id === selected?.chat.projectId)
   const proposal =
     chatProject?.pathProposal === undefined

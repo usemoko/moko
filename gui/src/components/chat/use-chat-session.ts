@@ -123,7 +123,7 @@ function useChatLoader(
 }
 
 export interface CodeTurnHooks {
-  takeDismissedNoteIds: () => string[]
+  dismissedNoteIds: () => string[]
   onCodeNotes: (payload: ChatCodeNotesPayload) => void
   onCodeEditorOpen: (payload: ChatCodeEditorOpenPayload) => void
 }
@@ -284,6 +284,20 @@ export function useChatSession({ chatId, projectId, search, composerStart, code 
     startTurn,
   ])
 
+  const composerInput = useRef<HTMLTextAreaElement>(null)
+  const { setDraft } = state
+  const prefillComposer = useCallback(
+    (text: string) => {
+      setDraft(text)
+      requestAnimationFrame(() => {
+        const input = composerInput.current
+        input?.focus()
+        input?.setSelectionRange(text.length, text.length)
+      })
+    },
+    [setDraft],
+  )
+
   const withoutSources = useRef(false)
   const sendMessage = useCallback(
     (text: string, reasoning?: ReasoningLevel, extra?: { code?: CodeUpload }) => {
@@ -296,7 +310,7 @@ export function useChatSession({ chatId, projectId, search, composerStart, code 
       const sourceIds = discussion?.scope === 'project-focus' ? [] : state.sourceIds
       const generalHelp = withoutSources.current && sourceIds.length === 0
       withoutSources.current = false
-      const dismissedNoteIds = code?.current?.takeDismissedNoteIds() ?? []
+      const dismissedNoteIds = code?.current?.dismissedNoteIds() ?? []
       startTurn(
         {
           chatId,
@@ -456,6 +470,8 @@ export function useChatSession({ chatId, projectId, search, composerStart, code 
     confirming,
     ownerProjectId,
     sendMessage,
+    composerInput,
+    prefillComposer,
     retryTurn,
     confirmGrounding,
     generalHelp,
