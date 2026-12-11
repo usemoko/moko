@@ -1,6 +1,6 @@
 import { Button } from '@moko/ui/components/button'
 import { createRoute, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { ChatFooter } from '../components/chat/chat-footer'
 import { ChatHeader } from '../components/chat/chat-header'
@@ -10,9 +10,9 @@ import {
   useDiscardWhenEmpty,
 } from '../components/chat/empty-chat'
 import { useChatSession } from '../components/chat/use-chat-session'
-import type { ChatSession } from '../components/chat/use-chat-session'
-import { CodeEditorPanel } from '../components/code/code-editor-panel'
-import { useCodeDraft } from '../components/code/use-code-draft'
+import type { CodeTurnHooks } from '../components/chat/use-chat-session'
+import { CodeEditorArea } from '../components/code/code-editor-area'
+import { prefillComposer, useCodeWorkspace } from '../components/code/use-code-workspace'
 import { ContextPanel } from '../components/context-panel'
 import { ConversationView } from '../components/conversation-view'
 import type { CitedSource } from '../components/conversation-view'
@@ -23,7 +23,6 @@ import { SUGGESTIONS } from '../components/home/suggestions'
 import { TeachingPolicyPanel } from '../components/policy/teaching-policy-panel'
 import { ShellSlot } from '../components/shell-slots'
 import { getChat } from '../lib/chat'
-import { latestCodeVersion } from '../lib/code-versions'
 import { readComposerStart, useAppNavigation } from '../lib/navigation'
 import type { ChatStart } from '../lib/navigation'
 import { undoTeachingNote } from '../lib/teaching-policy'
@@ -93,66 +92,21 @@ function useProjectRedirect(
 
 type ChatPanel = 'teaching' | 'editor' | undefined
 
-function codeSendBlockedReason(session: ChatSession): string | undefined {
-  if (!session.canUseProvider) return 'Connect an account and choose a model to send code.'
-  if (session.busy) return 'Wait for the reply to finish.'
-  return undefined
-}
-
-function CodeEditorArea({
-  chatId,
-  session,
-  open,
-  viewingVersionId,
-  onClose,
-  onBackToDraft,
-}: {
-  chatId: string
-  session: ChatSession
-  open: boolean
-  viewingVersionId: string | undefined
-  onClose: () => void
-  onBackToDraft: () => void
-}) {
-  const { draft, setDraft, clear } = useCodeDraft(chatId)
-  const handleSend = (): void => {
-    session.sendMessage(session.state.draft.trim(), undefined, {
-      code: { kind: 'code', name: draft.name, language: draft.language, text: draft.text },
-    })
-  }
-  const blocked = codeSendBlockedReason(session)
-  return (
-    <CodeEditorPanel
-      chatId={chatId}
-      open={open}
-      onClose={onClose}
-      draft={draft}
-      onDraftChange={setDraft}
-      onClear={clear}
-      latestVersion={latestCodeVersion(session.state.selected?.messages)}
-      onSend={handleSend}
-      {...(blocked === undefined ? {} : { sendBlockedReason: blocked })}
-      {...(viewingVersionId === undefined ? {} : { viewingVersionId })}
-      onBackToDraft={onBackToDraft}
-    />
-  )
-}
-
 function ChatScreen() {
   const params = useParams({ strict: false })
   const search = useSearch({ strict: false }) as ChatStart
   const composerStart = useLocation({ select: (location) => readComposerStart(location.state) })
   const chatId = params.chatId ?? ''
+  const codeHooks = useRef<CodeTurnHooks | undefined>(undefined)
   const session = useChatSession({
     chatId,
     ...(params.projectId === undefined ? {} : { projectId: params.projectId }),
     search,
     composerStart,
+    code: codeHooks,
   })
   const [source, setSource] = useState<CitedSource | undefined>(undefined)
   const [panel, setPanel] = useState<ChatPanel>(undefined)
-  const [viewingVersionId, setViewingVersionId] = useState<string | undefined>(undefined)
-  useEffect(() => setViewingVersionId(undefined), [chatId])
   const [policyKey, setPolicyKey] = useState(0)
   const { state } = session
   useProjectRedirect(chatId, params.projectId, state.selected?.chat.projectId)
@@ -173,17 +127,14 @@ function ChatScreen() {
     inspect.handleClose()
     setPanel(next)
   }
+  const code = useCodeWorkspace(chatId, session, () => openPanel('editor'))
+  codeHooks.current = code.turnHooks
   const handleOpenPolicy = (): void => openPanel('teaching')
   const handleClosePanel = (): void => setPanel(undefined)
   const handleToggleCodeEditor = (): void => {
-    setViewingVersionId(undefined)
+    code.closeVersion()
     openPanel(panel === 'editor' ? undefined : 'editor')
   }
-  const handleOpenCodeVersion = (codeVersionId: string): void => {
-    setViewingVersionId(codeVersionId)
-    openPanel('editor')
-  }
-  const handleBackToDraft = (): void => setViewingVersionId(undefined)
   const handleInspectAttempt = (attemptId: string, ordinal: number): void => {
     setSource(undefined)
     setPanel(undefined)
@@ -214,12 +165,7 @@ function ChatScreen() {
     search.start === undefined
   useDiscardWhenEmpty(chatId, loaded)
   const handleSuggestPathChange = (): void => {
-    state.setDraft('About the suggested path: ')
-    requestAnimationFrame(() => {
-      const input = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')
-      input?.focus()
-      input?.setSelectionRange(input.value.length, input.value.length)
-    })
+    prefillComposer('About the suggested path: ', state.setDraft)
   }
   const chatProject = projects.find((project) => project.id === selected?.chat.projectId)
   const proposal =
@@ -253,7 +199,8 @@ function ChatScreen() {
           {...(filing === undefined ? {} : { filing })}
           {...(proposal === undefined ? {} : { pathProposal: proposal })}
           onSuggestPathChange={handleSuggestPathChange}
-          onOpenCodeVersion={handleOpenCodeVersion}
+          onOpenCodeVersion={code.openVersion}
+          codeNoteRefs={{ open: code.openNote, hover: code.hoverNote }}
         />
       ) : undefined}
       <ShellSlot name="footer">
@@ -279,10 +226,9 @@ function ChatScreen() {
         <CodeEditorArea
           chatId={chatId}
           session={session}
+          code={code}
           open={panel === 'editor'}
-          viewingVersionId={viewingVersionId}
           onClose={handleClosePanel}
-          onBackToDraft={handleBackToDraft}
         />
       </ShellSlot>
       <AttemptInspectPanel inspection={inspect.inspection} onClose={inspect.handleClose} />

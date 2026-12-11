@@ -1,3 +1,4 @@
+import type { EditorView } from '@codemirror/view'
 import type { CodeLanguage, CodeVersion } from '@moko/agent-contract'
 import { CodeLanguage as CodeLanguageType } from '@moko/agent-contract'
 import { Button } from '@moko/ui/components/button'
@@ -10,22 +11,49 @@ import {
 } from '@moko/ui/components/select'
 import { Spinner } from '@moko/ui/components/spinner'
 import { RotateCcw } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { getCodeVersion } from '../../lib/code-versions'
+import { TeachingCue } from '../chat/teaching-cue'
 import { ContextPanel } from '../context-panel'
 import { InlineError } from '../inline-error'
 import { CodeEditor } from './code-editor'
+import { flashNote, noteMarks } from './code-note-marks'
+import type { MarkedNote, NoteAnchor } from './code-note-marks'
+import { CodeNotesStrip } from './code-notes-strip'
 import { LANGUAGE_LABELS, withLanguage } from './use-code-draft'
 import type { CodeDraft } from './use-code-draft'
+import { markedNotes } from './use-code-notes'
+import type { ShownNote } from './use-code-notes'
 
 const LANGUAGES = Object.keys(LANGUAGE_LABELS) as CodeLanguage[]
 const PANEL_WIDTH = '30rem'
+const FLASH_MS = 900
 
 type VersionLoad =
   | { status: 'loading'; id: string }
   | { status: 'ready'; id: string; version: CodeVersion }
   | { status: 'error'; id: string; message: string }
+
+type FlashRequest = { id: string; nonce: number }
+
+export interface PanelNotes {
+  version: number
+  notes: readonly ShownNote[]
+  marked: readonly MarkedNote[]
+  positions: ReadonlyMap<string, { from: number; to: number }>
+  openId: string | undefined
+  flashRequest: FlashRequest | undefined
+  onToggle: (id: string | undefined) => void
+  onDismiss: (id: string) => void
+  onAsk: (note: ShownNote) => void
+  onAnchors: (anchors: NoteAnchor[]) => void
+}
+
+export interface StarterOffer {
+  onReplace: () => void
+  onDismiss: () => void
+}
 
 export interface CodeEditorPanelProps {
   chatId: string
@@ -38,7 +66,10 @@ export interface CodeEditorPanelProps {
   onSend: () => void
   sendBlockedReason?: string
   viewingVersionId?: string
+  viewingNoteNumber?: number
   onBackToDraft: () => void
+  notes?: PanelNotes
+  starterOffer?: StarterOffer
 }
 
 function useVersion(chatId: string, id: string | undefined) {
@@ -66,6 +97,45 @@ function useVersion(chatId: string, id: string | undefined) {
     }
   }, [attempt, chatId, id])
   return { load: load?.id === id ? load : undefined, retry: () => setAttempt((n) => n + 1) }
+}
+
+function useNoteEditor(
+  marked: readonly MarkedNote[],
+  options: {
+    positions?: ReadonlyMap<string, { from: number; to: number }>
+    onOpen: (id: string) => void
+    onAnchors?: (anchors: NoteAnchor[]) => void
+    flashRequest?: FlashRequest | undefined
+  },
+) {
+  const view = useRef<EditorView | undefined>(undefined)
+  const latest = useRef(options)
+  latest.current = options
+  const extensions = useMemo(
+    () =>
+      noteMarks({
+        notes: marked,
+        ...(latest.current.positions === undefined ? {} : { saved: latest.current.positions }),
+        onOpen: (id) => latest.current.onOpen(id),
+        onAnchors: (anchors) => latest.current.onAnchors?.(anchors),
+      }),
+    [marked],
+  )
+  const { flashRequest } = options
+  useEffect(() => {
+    const current = view.current
+    if (flashRequest === undefined || current === undefined) return
+    current.dispatch({ effects: flashNote.of(flashRequest.id) })
+    const timer = setTimeout(() => current.dispatch({ effects: flashNote.of(undefined) }), FLASH_MS)
+    return () => clearTimeout(timer)
+  }, [flashRequest])
+  const onView = useMemo(
+    () => (next: EditorView | undefined) => {
+      view.current = next
+    },
+    [],
+  )
+  return { extensions, onView }
 }
 
 function LanguageSelect({
@@ -107,24 +177,71 @@ function Heading({ name, label }: { name: string; label: string }) {
   )
 }
 
+function StarterCue({ offer }: { offer: StarterOffer }) {
+  return (
+    <TeachingCue
+      role="status"
+      label="Tutor's starter"
+      action={
+        <>
+          <Button type="button" variant="ghost" size="xs" onClick={offer.onDismiss}>
+            Keep mine
+          </Button>
+          <Button type="button" variant="secondary" size="xs" onClick={offer.onReplace}>
+            Replace with tutor's starter
+          </Button>
+        </>
+      }
+    >
+      <span>The tutor has a starter for this. Your draft stays until you replace it.</span>
+    </TeachingCue>
+  )
+}
+
+const NO_NOTES: readonly MarkedNote[] = []
+
 function DraftBody({
   draft,
   onDraftChange,
   onSend,
   sendBlockedReason,
-}: Pick<CodeEditorPanelProps, 'draft' | 'onDraftChange' | 'onSend' | 'sendBlockedReason'>) {
+  notes,
+  starterOffer,
+}: Pick<
+  CodeEditorPanelProps,
+  'draft' | 'onDraftChange' | 'onSend' | 'sendBlockedReason' | 'notes' | 'starterOffer'
+>) {
   const empty = draft.text.trim() === ''
   const reason = sendBlockedReason ?? (empty ? 'Write some code to send it.' : undefined)
+  const editor = useNoteEditor(notes?.marked ?? NO_NOTES, {
+    ...(notes === undefined ? {} : { positions: notes.positions }),
+    onOpen: (id) => notes?.onToggle(id),
+    onAnchors: (anchors) => notes?.onAnchors(anchors),
+    flashRequest: notes?.flashRequest,
+  })
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
+      {starterOffer === undefined ? undefined : <StarterCue offer={starterOffer} />}
       <div className="min-h-0 flex-1 overflow-hidden rounded-lg border">
         <CodeEditor
           value={draft.text}
           language={draft.language}
           label="Code"
           onChange={(text) => onDraftChange({ ...draft, text })}
+          extensions={editor.extensions}
+          onView={editor.onView}
         />
       </div>
+      {notes === undefined ? undefined : (
+        <CodeNotesStrip
+          version={notes.version}
+          notes={notes.notes}
+          openId={notes.openId}
+          onToggle={notes.onToggle}
+          onDismiss={notes.onDismiss}
+          onAsk={notes.onAsk}
+        />
+      )}
       <div className="flex shrink-0 items-center justify-end gap-3">
         {reason === undefined ? undefined : (
           <output className="min-w-0 flex-1 truncate text-meta">{reason}</output>
@@ -137,12 +254,51 @@ function DraftBody({
   )
 }
 
+function SentNotes({ version, noteNumber }: { version: CodeVersion; noteNumber?: number }) {
+  const marked = useMemo(() => markedNotes(version.notes, version.text), [version])
+  const [openId, setOpenId] = useState<string | undefined>(
+    () => version.notes[(noteNumber ?? 1) - 1]?.id,
+  )
+  const [flashRequest] = useState<FlashRequest | undefined>(() =>
+    openId === undefined || noteNumber === undefined ? undefined : { id: openId, nonce: 1 },
+  )
+  const editor = useNoteEditor(marked, { onOpen: setOpenId, flashRequest })
+  const shown = version.notes.map((note, index) => ({
+    ...note,
+    number: index + 1,
+    line: note.fromLine,
+    stale: false,
+  }))
+  return (
+    <>
+      <div className="min-h-0 flex-1 overflow-hidden rounded-lg border">
+        <CodeEditor
+          value={version.text}
+          language={version.language}
+          label="Code"
+          readOnly
+          extensions={editor.extensions}
+          onView={editor.onView}
+        />
+      </div>
+      <CodeNotesStrip
+        version={version.version}
+        notes={shown}
+        openId={openId}
+        onToggle={setOpenId}
+      />
+    </>
+  )
+}
+
 function VersionBody({
   load,
+  noteNumber,
   onRetry,
   onEditCopy,
 }: {
   load: VersionLoad | undefined
+  noteNumber?: number
   onRetry: () => void
   onEditCopy: (version: CodeVersion) => void
 }) {
@@ -160,9 +316,11 @@ function VersionBody({
   const { version } = load
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
-      <div className="min-h-0 flex-1 overflow-hidden rounded-lg border">
-        <CodeEditor value={version.text} language={version.language} label="Code" readOnly />
-      </div>
+      <SentNotes
+        key={`${version.id}:${noteNumber ?? 0}`}
+        version={version}
+        {...(noteNumber === undefined ? {} : { noteNumber })}
+      />
       <div className="flex shrink-0 items-center justify-end gap-3">
         <p className="min-w-0 flex-1 text-meta">
           What you sent as v{version.version}. Editing a copy replaces your draft.
@@ -224,7 +382,14 @@ export function CodeEditorPanel(props: CodeEditorPanelProps) {
       onClose={onClose}
     >
       {viewing ? (
-        <VersionBody load={load} onRetry={retry} onEditCopy={handleEditCopy} />
+        <VersionBody
+          load={load}
+          {...(props.viewingNoteNumber === undefined
+            ? {}
+            : { noteNumber: props.viewingNoteNumber })}
+          onRetry={retry}
+          onEditCopy={handleEditCopy}
+        />
       ) : (
         <DraftBody
           draft={draft}
@@ -233,6 +398,8 @@ export function CodeEditorPanel(props: CodeEditorPanelProps) {
           {...(props.sendBlockedReason === undefined
             ? {}
             : { sendBlockedReason: props.sendBlockedReason })}
+          {...(props.notes === undefined ? {} : { notes: props.notes })}
+          {...(props.starterOffer === undefined ? {} : { starterOffer: props.starterOffer })}
         />
       )}
     </ContextPanel>
