@@ -29,7 +29,7 @@ const STOPWORDS = new Set(
 )
 const MIN_SHARED = 2
 const MIN_SCORE = 0.5
-const STRONG_SHARED = 3
+const STRONG_SHARED_KEYWORDS = 2
 
 function stem(word: string): string {
   for (const suffix of ['ing', 'ies', 'es', 'ed', 's']) {
@@ -40,9 +40,17 @@ function stem(word: string): string {
   return word
 }
 
+function words(value: string): string[] {
+  const all = value.toLowerCase().match(/[\p{L}\p{N}+#]+/gu) ?? []
+  return all.filter((word) => !STOPWORDS.has(word)).map(stem)
+}
+
 function terms(value: string): Set<string> {
-  const words = value.toLowerCase().match(/[\p{L}\p{N}+#]+/gu) ?? []
-  return new Set(words.filter((word) => !STOPWORDS.has(word)).map(stem))
+  return new Set(words(value))
+}
+
+function phrases(keywords: readonly string[]): Set<string> {
+  return new Set(keywords.map((keyword) => words(keyword).join(' ')).filter((p) => p !== ''))
 }
 
 function matchProject(
@@ -51,6 +59,7 @@ function matchProject(
 ): string | undefined {
   const query = terms(`${intent.title} ${intent.goal} ${intent.keywords.join(' ')}`)
   if (query.size === 0) return undefined
+  const queryPhrases = phrases(intent.keywords)
   let best: { id: string; score: number } | undefined
   for (const project of projects) {
     const candidate = terms(
@@ -58,12 +67,40 @@ function matchProject(
     )
     let shared = 0
     for (const term of query) if (candidate.has(term)) shared += 1
+    const candidatePhrases = phrases(project.keywords ?? [])
+    let sharedKeywords = 0
+    for (const phrase of queryPhrases) if (candidatePhrases.has(phrase)) sharedKeywords += 1
     const score = shared / Math.min(query.size, candidate.size)
-    if (shared < MIN_SHARED || (score < MIN_SCORE && shared < STRONG_SHARED)) continue
+    const strong = sharedKeywords >= STRONG_SHARED_KEYWORDS
+    if (shared < MIN_SHARED || (score < MIN_SCORE && !strong)) continue
     const rank = score + shared
     if (best === undefined || rank > best.score) best = { id: project.id, score: rank }
   }
   return best?.id
+}
+
+const MAX_CANDIDATES = 10
+
+type ProjectPicker = (
+  intent: FilingIntent,
+  candidates: readonly Pick<Project, 'title' | 'goal' | 'path'>[],
+) => Promise<number | null | undefined>
+
+function rankProjects<T extends MatchCandidate>(intent: FilingIntent, projects: readonly T[]): T[] {
+  const query = terms(`${intent.title} ${intent.goal} ${intent.keywords.join(' ')}`)
+  return projects
+    .map((project) => {
+      const candidate = terms(
+        `${project.title} ${project.goal} ${(project.keywords ?? []).join(' ')}`,
+      )
+      let shared = 0
+      for (const term of query) if (candidate.has(term)) shared += 1
+      return { project, shared }
+    })
+    .filter(({ shared }) => shared > 0)
+    .sort((a, b) => b.shared - a.shared)
+    .slice(0, MAX_CANDIDATES)
+    .map(({ project }) => project)
 }
 
 function result(text: string, isError = false): AgentToolResult {
@@ -139,18 +176,19 @@ function fileChatTool(state: FilingState): AgentTool {
 interface ChatFiling {
   tool: AgentTool
   guidance: string
-  apply: () => ChatFiledPayload | undefined
+  apply: () => Promise<ChatFiledPayload | undefined>
 }
 
 function prepareChatFiling(
   learning: LearningStore,
   chat: { id: string; projectId?: string },
+  pick?: ProjectPicker,
 ): ChatFiling {
   const state: FilingState = { intent: undefined }
   return {
     tool: fileChatTool(state),
     guidance: filingGuidance(chat.projectId !== undefined),
-    apply: () => {
+    apply: async () => {
       const intent = state.intent
       if (intent === undefined) return undefined
       const previousProjectId = chat.projectId ?? null
@@ -159,7 +197,17 @@ function prepareChatFiling(
         ...project,
         keywords: [...project.path, ...(stored.get(project.id) ?? [])],
       }))
-      const matchId = matchProject(intent, candidates)
+      const closest = rankProjects(intent, candidates)
+      const picked =
+        closest.length === 0 || pick === undefined ? undefined : await pick(intent, closest)
+      const matchId =
+        closest.length === 0
+          ? undefined
+          : picked === undefined
+            ? matchProject(intent, closest)
+            : picked === null
+              ? undefined
+              : closest[picked]?.id
       if (matchId !== undefined) {
         learning.addProjectMatchTerms(matchId, intent.keywords)
         if (matchId === previousProjectId) return undefined
@@ -193,5 +241,5 @@ function prepareChatFiling(
   }
 }
 
-export { FILE_CHAT, matchProject, prepareChatFiling }
-export type { ChatFiling }
+export { FILE_CHAT, matchProject, prepareChatFiling, rankProjects }
+export type { ChatFiling, FilingIntent, ProjectPicker }

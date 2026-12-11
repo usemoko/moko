@@ -44,7 +44,7 @@ describe('match keywords', () => {
       goal: 'Know who owns each value',
       keywords: ['rust', 'ownership', 'borrow checker', 'lifetimes', 'memory safety'],
     })
-    const created = filing.apply()
+    const created = await filing.apply()
     expect(created).toMatchObject({ createdProject: true })
 
     const second = store.createChat()
@@ -54,7 +54,25 @@ describe('match keywords', () => {
       goal: 'Stop getting move errors',
       keywords: ['borrow checker', 'lifetimes', 'move semantics'],
     })
-    expect(again.apply()).toMatchObject({ projectId: created?.projectId, createdProject: false })
+    expect(await again.apply()).toMatchObject({
+      projectId: created?.projectId,
+      createdProject: false,
+    })
+  })
+
+  it('does not match on a few generic words that are not shared keywords', () => {
+    const interviewPrep = {
+      id: 'prep',
+      title: 'Coding Interview Preparation',
+      goal: 'Build the problem-solving, data-structure and algorithm skills needed for coding interviews.',
+      keywords: ['coding interviews', 'coding patterns', 'javascript', 'hash maps', 'big o'],
+    }
+    const strudel = {
+      title: 'Learn Strudel',
+      goal: 'Make music by live coding patterns in Strudel',
+      keywords: ['strudel', 'live coding', 'music', 'patterns', 'javascript', 'rhythm'],
+    }
+    expect(matchProject(strudel, [interviewPrep])).toBeUndefined()
   })
 
   it('matches a hand-made Project on its path steps', () => {
@@ -74,7 +92,7 @@ describe('file_chat', () => {
     const chat = store.createChat()
     const filing = prepareChatFiling(store, chat)
     await file(filing, 'Borrowing in Rust', 'Understand lifetimes')
-    expect(filing.apply()).toMatchObject({
+    expect(await filing.apply()).toMatchObject({
       projectId: project.id,
       previousProjectId: null,
       createdProject: false,
@@ -90,7 +108,7 @@ describe('file_chat', () => {
     await file(filing, 'Orchid care', 'Keep orchids blooming indoors')
     const second = await file(filing, 'Other', 'Other goal')
     expect(second).toMatchObject({ isError: true })
-    const filed = filing.apply()
+    const filed = await filing.apply()
     expect(filed).toMatchObject({ projectTitle: 'Orchid care', createdProject: true })
     expect(store.listChats()[0]?.projectId).toBe(filed?.projectId)
   })
@@ -100,9 +118,9 @@ describe('file_chat', () => {
     const project = store.createProject({ ...RUST, path: [], nextStep: null })
     const chat = store.createChat(project.id)
     const filing = prepareChatFiling(store, chat)
-    expect(filing.apply()).toBeUndefined()
+    expect(await filing.apply()).toBeUndefined()
     await file(filing, 'Rust borrowing', 'Understand lifetimes')
-    expect(filing.apply()).toBeUndefined()
+    expect(await filing.apply()).toBeUndefined()
     expect(store.listProjects()).toHaveLength(1)
   })
 })
