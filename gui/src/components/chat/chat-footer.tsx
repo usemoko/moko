@@ -7,11 +7,13 @@ import { useAppNavigation } from '../../lib/navigation'
 import { useWorkspace } from '../../lib/workspace'
 import type { ComposerCommand } from '../composer/composer-suggestions'
 import { DockComposer } from '../dock-composer'
+import type { Suggestion } from '../home/suggestions'
 import { InlineError } from '../inline-error'
 import { needsFeedback } from './grounding'
 import { GroundingDecision } from './grounding-decision'
 import { HintOffer } from './hint-offer'
 import { PredictionCheck } from './prediction-check'
+import { SuggestionPills } from './suggestion-pills'
 import type { ChatSession } from './use-chat-session'
 import { usePredictionCheck } from './use-prediction-check'
 
@@ -124,6 +126,7 @@ function ComposerArea({ session }: { session: ChatSession }) {
       attachment={discussionAttachment(discussion, handleRemove)}
       projectId={projectId}
       sourceSelection={sourceSelection}
+      files={{ items: state.files, change: state.setFiles }}
       commands={commands}
       typeToFocus
     />
@@ -158,7 +161,13 @@ function PredictionNotice({ session }: { session: ChatSession }) {
   )
 }
 
-export function ChatFooter({ session }: { session: ChatSession }) {
+export function ChatFooter({
+  session,
+  suggestions = [],
+}: {
+  session: ChatSession
+  suggestions?: Suggestion[]
+}) {
   const { state } = session
   const prompt = state.groundingPrompt
   return (
@@ -167,6 +176,9 @@ export function ChatFooter({ session }: { session: ChatSession }) {
       <PracticeNotices session={session} />
       <PredictionNotice key={state.selected?.chat.id} session={session} />
       {session.auth.reLogin.length > 0 ? <ReconnectAlert /> : undefined}
+      {prompt === undefined && suggestions.length > 0 && state.draft === '' ? (
+        <SuggestionPills suggestions={suggestions} onPick={state.setDraft} />
+      ) : undefined}
       {prompt === undefined ? (
         <ComposerArea session={session} />
       ) : (

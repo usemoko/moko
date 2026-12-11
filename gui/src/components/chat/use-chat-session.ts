@@ -69,7 +69,7 @@ function useChatLoader(
 ) {
   const { setSelected, setLoading, setCrudError, setPractice, setPracticeLoadError } = state
   const { setDraft, setTurnError, setPendingTurn, setGroundingPrompt } = state
-  const { setSourceIds } = state
+  const { setSourceIds, setFiles } = state
   const { setDiscussion } = useWorkspace()
   const previousChatId = useRef<string | undefined>(undefined)
   useEffect(() => {
@@ -84,6 +84,7 @@ function useChatLoader(
     setPracticeLoadError(undefined)
     setDraft('')
     setSourceIds([])
+    setFiles([])
     setTurnError(undefined)
     setPendingTurn(undefined)
     setGroundingPrompt(undefined)
@@ -123,6 +124,7 @@ function useTurnActions(
   const workspace = useWorkspace()
   const { setSelected, setStreaming, setStreamText, appendStreamText, setTurnError } = state
   const { setGroundingPrompt, setPendingTurn, setDraft, setSourceIds, setPractice } = state
+  const { setFiles } = state
   const { setDiscussion, reload, setFiling } = workspace
   return useMemo(
     () => ({
@@ -135,6 +137,7 @@ function useTurnActions(
       setPendingTurn,
       setDraft,
       setSourceIds,
+      setFiles,
       setDiscussion,
       setPractice,
       loadPractice,
@@ -152,6 +155,7 @@ function useTurnActions(
       setPendingTurn,
       setDraft,
       setSourceIds,
+      setFiles,
       setDiscussion,
       setPractice,
       loadPractice,
@@ -237,6 +241,7 @@ export function useChatSession({ chatId, projectId, search, composerStart }: Ses
             chatId,
             text: composerStart.text,
             ...(composerStart.sourceIds.length ? { sourceIds: composerStart.sourceIds } : {}),
+            ...(composerStart.files?.length ? { attachments: composerStart.files } : {}),
             ...(composerStart.reasoning ? { reasoning: composerStart.reasoning } : {}),
           }
         : bodyFromSearch(chatId, search, practice)
@@ -259,20 +264,26 @@ export function useChatSession({ chatId, projectId, search, composerStart }: Ses
     startTurn,
   ])
 
+  const withoutSources = useRef(false)
   const sendMessage = useCallback(
     (text: string, reasoning?: ReasoningLevel) => {
+      const files = state.files
       if (busy || confirming || !canUseProvider) {
         return
       }
       state.setCrudError(undefined)
       const discussion = workspace.discussion
       const sourceIds = discussion?.scope === 'project-focus' ? [] : state.sourceIds
+      const generalHelp = withoutSources.current && sourceIds.length === 0
+      withoutSources.current = false
       startTurn(
         {
           chatId,
           text,
           ...(discussion === undefined ? {} : { discussion }),
           ...(sourceIds.length ? { sourceIds } : {}),
+          ...(generalHelp ? { grounding: 'general-help' as const } : {}),
+          ...(files.length > 0 ? { attachments: files } : {}),
           ...(reasoning ? { reasoning } : {}),
         },
         bumpGeneration(),
@@ -337,9 +348,16 @@ export function useChatSession({ chatId, projectId, search, composerStart }: Ses
       return
     }
     state.setCrudError(undefined)
-    const body = { ...groundingPrompt.body, grounding: 'general-help' as const }
-    if ('sourceIds' in body) delete body.sourceIds
-    startTurn(body, bumpGeneration())
+    if ('text' in groundingPrompt.body) {
+      withoutSources.current = true
+      state.setGroundingPrompt(undefined)
+      state.setPendingTurn(undefined)
+      state.setSourceIds([])
+      state.setDraft(groundingPrompt.body.text)
+      state.setFiles(groundingPrompt.body.attachments ?? [])
+      return
+    }
+    startTurn({ ...groundingPrompt.body, grounding: 'general-help' }, bumpGeneration())
   }, [
     bumpGeneration,
     busy,

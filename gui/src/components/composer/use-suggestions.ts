@@ -31,7 +31,6 @@ export function useSuggestions({
   const input = useRef<HTMLTextAreaElement>(null)
   const dock = useRef<HTMLDivElement>(null)
   const form = useRef<HTMLFormElement>(null)
-  const detailsButton = useRef<HTMLButtonElement>(null)
   const pendingCaret = useRef<number | undefined>(undefined)
   const [focused, setFocused] = useState(false)
   const [selection, setSelection] = useState({ start: 0, end: 0 })
@@ -117,11 +116,6 @@ export function useSuggestions({
       setHighlight({ index: (index + step + matches.length) % matches.length, reveal: true })
       return
     }
-    if (active && event.key === 'Tab' && !event.shiftKey && detailsButton.current) {
-      event.preventDefault()
-      detailsButton.current.focus()
-      return
-    }
     if (event.key !== 'Enter' || event.shiftKey) return
     event.preventDefault()
     if (active) choose(active)
@@ -134,7 +128,6 @@ export function useSuggestions({
     dock,
     form,
     input,
-    detailsButton,
     menu,
     index,
     matches,

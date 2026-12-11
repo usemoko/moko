@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { vi } from 'vite-plus/test'
 
 import { refreshAgentAuth } from '../src/lib/agent-auth'
@@ -228,7 +228,12 @@ function installGroundedSidecar(options: InstallOptions = {}) {
 async function openProjectChat(): Promise<void> {
   await refreshAgentAuth()
   renderApp(`/p/${PROJECT_ID}/chat/${CHAT_ID}`)
-  await screen.findByRole('group', { name: 'Conversation' })
+  await waitFor(() => {
+    const opened =
+      screen.queryByRole('group', { name: 'Conversation' }) ??
+      screen.queryByRole('list', { name: 'Suggested prompts' })
+    if (opened === null) throw new Error('Chat has not opened')
+  })
 }
 
 export { installGroundedSidecar, openProjectChat }

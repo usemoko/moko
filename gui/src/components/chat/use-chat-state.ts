@@ -1,3 +1,4 @@
+import type { ChatAttachmentUpload } from '@moko/agent-contract'
 import { useCallback, useMemo, useRef, useState } from 'react'
 
 import type { ChatDetail, ChatRequest, ChatStreamHandle, PracticeProblem } from '../../lib/chat'
@@ -13,6 +14,7 @@ export function useChatState() {
   const [crudError, setCrudError] = useState<string | undefined>(undefined)
   const [draft, setDraft] = useState('')
   const [sourceIds, setSourceIds] = useState<string[]>([])
+  const [files, setFiles] = useState<ChatAttachmentUpload[]>([])
   const [practice, setPractice] = useState<PracticeProblem | null>(null)
   const [practiceBusy, setPracticeBusy] = useState(false)
   const [practiceLoadError, setPracticeLoadError] = useState<string | undefined>(undefined)
@@ -41,6 +43,8 @@ export function useChatState() {
     setDraft,
     sourceIds,
     setSourceIds,
+    files,
+    setFiles,
     practice,
     setPractice,
     practiceBusy,
