@@ -1,5 +1,6 @@
 #[cfg(desktop)]
 mod sidecar;
+mod voice;
 
 #[cfg(desktop)]
 use tauri::Manager;
@@ -28,13 +29,16 @@ pub fn run() {
         ));
     }
 
-    builder = builder.plugin(tauri_plugin_opener::init());
+    builder = builder
+        .plugin(tauri_plugin_opener::init())
+        .on_permission_request(voice::permission);
 
     #[cfg(desktop)]
     {
         builder = builder
             .setup(|app| {
                 app.manage(sidecar::AgentState::spawn(app.handle()));
+                voice::enable_capture(app.handle());
                 Ok(())
             })
             .invoke_handler(tauri::generate_handler![agent_connection]);
