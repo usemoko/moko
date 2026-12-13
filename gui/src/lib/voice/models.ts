@@ -2,6 +2,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 
+import { errorMessage } from './error-message'
+
 export type VoiceModel = {
   id: string
   name: string
@@ -34,7 +36,22 @@ export type DownloadProgress = {
 
 export type DownloadProgressMap = Readonly<Record<string, DownloadProgress>>
 
-export const DOWNLOAD_EVENT = 'voice-model-download'
+const DOWNLOAD_EVENT = 'voice-model-download'
+const DOWNLOAD_CANCELLED = 'Download cancelled'
+
+export function isDownloadCancelled(error: unknown): boolean {
+  return errorMessage(error) === DOWNLOAD_CANCELLED
+}
+
+export function downloadFraction({
+  downloaded,
+  total,
+}: {
+  downloaded: number
+  total: number
+}): number {
+  return total > 0 ? Math.min(1, downloaded / total) : 0
+}
 
 export function applyDownloadEvent(
   progress: DownloadProgressMap,
@@ -44,12 +61,11 @@ export function applyDownloadEvent(
   if (event.stage === 'done' || event.stage === 'cancelled') {
     return rest
   }
-  const fraction = event.total > 0 ? Math.min(1, event.downloaded / event.total) : 0
   const entry: DownloadProgress = {
     stage: event.stage,
     downloaded: event.downloaded,
     total: event.total,
-    fraction,
+    fraction: downloadFraction(event),
   }
   if (event.error !== null) {
     entry.error = event.error
@@ -88,10 +104,6 @@ export function deleteVoiceModel(id: string): Promise<void> {
 
 export function addVoiceModelFile(path: string): Promise<string> {
   return invoke('add_voice_model_file', { path })
-}
-
-export function getActiveVoiceModel(): Promise<string> {
-  return invoke('get_active_voice_model')
 }
 
 export function setActiveVoiceModel(id: string): Promise<void> {

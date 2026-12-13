@@ -22,7 +22,7 @@ function setup(overrides: Partial<VoiceInputDeps> = {}) {
   const calls: string[] = []
   const deps: VoiceInputDeps = {
     activeModel: async () => installed,
-    download: async () => {},
+    download: async () => 'done',
     cancelDownload: () => calls.push('cancelDownload'),
     warmUp: () => calls.push('warmUp'),
     startRecording: async () => null,
@@ -78,7 +78,7 @@ describe('voice input', () => {
   })
 
   it('downloads a missing model with progress, then records', async () => {
-    const download = deferred<void>()
+    const download = deferred<'done' | 'cancelled'>()
     let report: ((fraction: number) => void) | undefined
     const { voice } = setup({
       activeModel: async () => missing,
@@ -97,13 +97,13 @@ describe('voice input', () => {
     })
     report?.(0.5)
     expect(voice.state()).toMatchObject({ phase: 'downloading', fraction: 0.5 })
-    download.resolve()
+    download.resolve('done')
     await settle()
     expect(voice.state()).toEqual({ phase: 'recording' })
   })
 
   it('toggling during a download cancels it', async () => {
-    const download = deferred<void>()
+    const download = deferred<'done' | 'cancelled'>()
     const { voice, calls } = setup({
       activeModel: async () => missing,
       download: () => download.promise,
@@ -118,6 +118,20 @@ describe('voice input', () => {
     expect(voice.state()).toEqual({ phase: 'idle' })
   })
 
+  it('ends quietly when the download is cancelled elsewhere', async () => {
+    const download = deferred<'done' | 'cancelled'>()
+    const { voice, calls } = setup({
+      activeModel: async () => missing,
+      download: () => download.promise,
+    })
+    voice.toggle()
+    await settle()
+    download.resolve('cancelled')
+    await settle()
+    expect(voice.state()).toEqual({ phase: 'idle' })
+    expect(calls).not.toContain('warmUp')
+  })
+
   it('shows a failed download with a retry that starts over', async () => {
     let attempts = 0
     const { voice } = setup({
@@ -125,6 +139,7 @@ describe('voice input', () => {
       download: async () => {
         attempts += 1
         if (attempts === 1) throw new Error('connection reset')
+        return 'done'
       },
     })
     voice.toggle()

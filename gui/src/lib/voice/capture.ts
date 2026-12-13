@@ -122,15 +122,16 @@ export async function startCapture(onChunk: (channels: Float32Array[]) => void):
       autoGainControl: true,
     },
   })
-  const context = new AudioContext()
+  let context: AudioContext | undefined
   const release = () => {
     for (const track of stream.getTracks()) {
       track.stop()
     }
-    void context.close()
+    void context?.close()
   }
 
   try {
+    context = new AudioContext()
     if (context.state === 'suspended') {
       await context.resume()
     }

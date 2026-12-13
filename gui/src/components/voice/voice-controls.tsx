@@ -6,10 +6,8 @@ import { ArrowUp, Mic, Square, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 
 import type { VoiceInputState } from '../../lib/voice/voice-input'
+import { VOICE_SHORTCUT } from './voice-shortcut'
 import { Waveform } from './waveform'
-
-const isMac = typeof navigator !== 'undefined' && navigator.platform.includes('Mac')
-const VOICE_SHORTCUT = `${isMac ? '⌥' : 'Alt'}+Space`
 
 export function isCapturing(state: VoiceInputState): boolean {
   return state.phase === 'starting' || state.phase === 'recording' || state.phase === 'transcribing'
