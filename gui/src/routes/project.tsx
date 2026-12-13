@@ -187,7 +187,7 @@ function ProjectBody({ projectId, project }: { projectId: string; project: Proje
       <section aria-label="Project" className="flex flex-col items-start gap-3">
         <p className="text-display text-balance">{project?.title ?? 'Project'}</p>
         {project?.goal.trim() ? (
-          <p className="max-w-2xl text-body text-muted-foreground">{project.goal}</p>
+          <p className="text-body text-muted-foreground">{project.goal}</p>
         ) : project ? (
           <Button type="button" variant="link" className="h-auto p-0" onClick={handleEditGoal}>
             Add a goal
