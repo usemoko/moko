@@ -160,7 +160,20 @@ pub struct ModelStore {
     default: ModelId,
 }
 
+/// The file the engine should load for the active model, or `None` when it
+/// isn't downloaded (or a custom file went missing). Does blocking file I/O.
+pub fn active_model_path(app: &tauri::AppHandle) -> Option<PathBuf> {
+    ModelStore::for_app(app).ok()?.active_model_path()
+}
+
 impl ModelStore {
+    /// The store in `<app-data>/voice`, with the system's HF cache and locale.
+    pub fn for_app(app: &tauri::AppHandle) -> tauri::Result<Self> {
+        use tauri::Manager;
+        let root = app.path().app_data_dir()?.join("voice");
+        Ok(Self::new(&root, hf_hub_cache_dir(), default_model()))
+    }
+
     /// `root` is moko's voice dir in app-data, `hf_cache` the hub cache
     /// ([`hf_hub_cache_dir`]), `default` the model used until one is chosen.
     pub fn new(root: &Path, hf_cache: Option<PathBuf>, default: ModelId) -> Self {

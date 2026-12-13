@@ -37,9 +37,19 @@ pub fn run() {
         builder = builder
             .setup(|app| {
                 app.manage(sidecar::AgentState::spawn(app.handle()));
+                app.manage(stt::commands::VoiceModels::default());
                 Ok(())
             })
-            .invoke_handler(tauri::generate_handler![agent_connection]);
+            .invoke_handler(tauri::generate_handler![
+                agent_connection,
+                stt::commands::list_voice_models,
+                stt::commands::download_voice_model,
+                stt::commands::cancel_voice_model_download,
+                stt::commands::delete_voice_model,
+                stt::commands::add_voice_model_file,
+                stt::commands::get_active_voice_model,
+                stt::commands::set_active_voice_model,
+            ]);
     }
 
     let app = builder

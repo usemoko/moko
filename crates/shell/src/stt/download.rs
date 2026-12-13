@@ -281,7 +281,12 @@ mod tests {
         format!("{:x}", Sha256::digest(bytes))
     }
 
-    async fn fetch(server: &Server, body: &[u8], sha256: &str, dest: &Path) -> Result<(), DownloadError> {
+    async fn fetch(
+        server: &Server,
+        body: &[u8],
+        sha256: &str,
+        dest: &Path,
+    ) -> Result<(), DownloadError> {
         let artifact = Artifact {
             url: &server.url,
             bytes: body.len() as u64,
@@ -303,7 +308,8 @@ mod tests {
             sha256: &sha256_hex(&body),
         };
         let mut last = None;
-        fetch_verified(&reqwest::Client::new(), &artifact, &dest, &AtomicBool::new(false), |stage, done| {
+        let cancel = AtomicBool::new(false);
+        fetch_verified(&reqwest::Client::new(), &artifact, &dest, &cancel, |stage, done| {
             last = Some((stage, done))
         })
         .await
