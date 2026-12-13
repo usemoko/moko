@@ -47,3 +47,14 @@ export function asciiWaveColumn(bar: WaveformBar, rows: number): string[] {
     return WAVE_RAMP[Math.min(WAVE_RAMP.length - 1, Math.floor(intensity * WAVE_RAMP.length))]
   })
 }
+
+const FLOOR_PERCENTILE = 0.2
+const MIN_SPAN = 0.15
+
+export function relativeLevels(history: readonly number[]): number[] {
+  if (history.length === 0) return []
+  const sorted = [...history].sort((a, b) => a - b)
+  const floor = sorted[Math.floor((sorted.length - 1) * FLOOR_PERCENTILE)]
+  const peak = Math.max(sorted[sorted.length - 1], floor + MIN_SPAN)
+  return history.map((level) => Math.min(1, Math.max(0, (level - floor) / (peak - floor))))
+}
