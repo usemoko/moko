@@ -1,10 +1,13 @@
 import type { ChatAttachmentUpload } from '@moko/agent-contract'
 import { Button } from '@moko/ui/components/button'
 import { Textarea } from '@moko/ui/components/textarea'
+import { cn } from '@moko/ui/lib/utils'
 import { ArrowUp, FileText, Paperclip, Plus, Square, X } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import type { ReactNode, RefObject, SyntheticEvent } from 'react'
 
+import { appendTranscript } from '../lib/voice/voice-input'
+import type { VoiceIntent } from '../lib/voice/voice-input'
 import { AttachTray } from './composer/attach-tray'
 import { ComposerName } from './composer/composer-name'
 import { studySkills, suggestionLabels } from './composer/composer-suggestions'
@@ -13,6 +16,15 @@ import { readAttachments } from './composer/read-attachments'
 import { SuggestionList } from './composer/suggestion-list'
 import { useDockHeight, useSuggestions } from './composer/use-suggestions'
 import { useTypeToFocus } from './composer/use-type-to-focus'
+import { useVoiceInput } from './voice/use-voice-input'
+import type { ComposerVoice } from './voice/use-voice-input'
+import {
+  MicButton,
+  VoiceCapture,
+  VoicePill,
+  VoiceStatus,
+  isCapturing,
+} from './voice/voice-controls'
 
 import './composer/composer.css'
 
@@ -297,13 +309,62 @@ function useComposer(props: ComposerProps) {
     event.preventDefault()
     submit()
   }
-  return { attach, disabled, canSend, suggestions, setInput, wrapper, handleSubmit }
+  const deliver = (text: string, intent: VoiceIntent): void => {
+    const next = appendTranscript(value, text)
+    if (intent === 'send' && !disabled && !streaming && !attach.busy) {
+      props.onSubmit(next.trim())
+      return
+    }
+    onChange(next)
+    requestAnimationFrame(() => {
+      const element = input.current
+      element?.focus()
+      element?.setSelectionRange(next.length, next.length)
+    })
+  }
+  const voice = useVoiceInput({ deliver, enabled: !disabled })
+  return { attach, disabled, canSend, suggestions, setInput, wrapper, handleSubmit, voice }
+}
+
+function ComposerActions({
+  voice,
+  streaming,
+  canSend,
+  disabled,
+  onStop,
+}: {
+  voice: ComposerVoice | undefined
+  streaming: boolean
+  canSend: boolean
+  disabled: boolean
+  onStop?: () => void
+}) {
+  if (voice && isCapturing(voice.state)) {
+    return (
+      <VoicePill
+        state={voice.state}
+        sendDisabled={streaming || disabled}
+        onStop={() => {
+          if (voice.state.phase === 'recording') voice.stop('insert')
+          else voice.toggle()
+        }}
+        onSend={() => voice.stop('send')}
+      />
+    )
+  }
+  return (
+    <>
+      {voice && <MicButton disabled={disabled} onToggle={voice.toggle} />}
+      <ActionButton streaming={streaming} canSend={canSend} onStop={onStop} />
+    </>
+  )
 }
 
 export function Composer(props: ComposerProps) {
   const { value, sources, streaming = false } = props
-  const { attach, disabled, canSend, suggestions, setInput, wrapper, handleSubmit } =
+  const { attach, disabled, canSend, suggestions, setInput, wrapper, handleSubmit, voice } =
     useComposer(props)
+  const capturing = voice !== undefined && isCapturing(voice.state)
   const { menu } = suggestions
   const helpId = `${suggestions.id}-help`
   const enterAction = menu ? 'dismiss results' : 'send'
@@ -334,6 +395,15 @@ export function Composer(props: ComposerProps) {
               {props.disabledReason}
             </output>
           )}
+          {voice && (
+            <VoiceStatus
+              state={voice.state}
+              onRetry={voice.retry}
+              onDismiss={voice.dismiss}
+              onCancel={voice.toggle}
+            />
+          )}
+          {capturing && <VoiceCapture state={voice.state} readLevel={voice.readLevel} />}
           <Textarea
             ref={setInput}
             aria-label="Message"
@@ -345,7 +415,10 @@ export function Composer(props: ComposerProps) {
             value={value}
             disabled={disabled}
             placeholder={props.placeholder ?? 'Ask anything…'}
-            className="composer-message-input min-h-14 resize-none border-0 bg-transparent px-2 text-base shadow-none focus-visible:ring-0 disabled:bg-transparent md:text-base dark:bg-transparent dark:disabled:bg-transparent"
+            className={cn(
+              'composer-message-input min-h-14 resize-none border-0 bg-transparent px-2 text-base shadow-none focus-visible:ring-0 disabled:bg-transparent md:text-base dark:bg-transparent dark:disabled:bg-transparent',
+              capturing && 'hidden',
+            )}
             onFocus={suggestions.focus}
             onSelect={(event) => suggestions.updateSelection(event.currentTarget)}
             onChange={(event) => suggestions.updateValue(event.currentTarget)}
@@ -358,7 +431,13 @@ export function Composer(props: ComposerProps) {
             {props.footerStart}
             <div className="min-w-0 flex-1" />
             {props.footerEnd}
-            <ActionButton streaming={streaming} canSend={canSend} onStop={props.onStop} />
+            <ComposerActions
+              voice={voice}
+              streaming={streaming}
+              canSend={canSend}
+              disabled={disabled}
+              onStop={props.onStop}
+            />
           </div>
         </form>
       </div>
