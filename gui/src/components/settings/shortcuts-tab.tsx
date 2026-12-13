@@ -11,6 +11,7 @@ const SHORTCUTS: { keys: string; action: string }[] = [
   { keys: `${MOD}B`, action: 'Toggle sidebar' },
   { keys: 'Enter', action: 'Send' },
   { keys: 'Shift+Enter', action: 'New line' },
+  { keys: `${isMac ? '⌥' : 'Alt'}+Space`, action: 'Toggle voice input' },
   { keys: `${MOD}↵`, action: 'Submit practice response' },
   { keys: 'Esc', action: 'Stop reply / close panel / exit practice' },
 ]
