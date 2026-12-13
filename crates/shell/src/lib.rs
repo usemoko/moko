@@ -41,12 +41,15 @@ pub fn run() {
         builder = builder
             .setup(|app| {
                 app.manage(sidecar::AgentState::spawn(app.handle()));
+                app.manage(stt::Engine::spawn());
                 app.manage(stt::commands::VoiceModels::default());
                 voice::enable_capture(app.handle());
                 Ok(())
             })
             .invoke_handler(tauri::generate_handler![
                 agent_connection,
+                stt::engine::stt_load_model,
+                stt::engine::stt_transcribe,
                 stt::commands::list_voice_models,
                 stt::commands::download_voice_model,
                 stt::commands::cancel_voice_model_download,

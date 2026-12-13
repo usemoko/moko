@@ -24,6 +24,12 @@ tauri-plugin-opener = "2"
 [target."cfg(any(target_os = \"macos\", windows, target_os = \"linux\"))".dependencies]
 tauri-plugin-single-instance = "2"
 
+[target.'cfg(target_vendor = "apple")'.dependencies]
+transcribe-cpp = { version = "=0.6.0", default-features = false, features = ["metal"] }
+
+[target.'cfg(not(target_vendor = "apple"))'.dependencies]
+transcribe-cpp = { version = "=0.6.0", default-features = false }
+
 [target."cfg(target_os = \"linux\")".dependencies]
 webkit2gtk = { version = "2", features = ["v2_40"] }
 
