@@ -28,15 +28,17 @@ pub fn window_samples(architecture: &str, max_audio_ms: i64) -> Option<usize> {
 
 /// Reads the webview's `Float32Array` bytes (little-endian) back into samples.
 pub fn pcm_from_le_bytes(bytes: &[u8]) -> Result<Vec<f32>, String> {
-    if bytes.len() % 4 != 0 {
+    if !bytes.len().is_multiple_of(4) {
         return Err(format!(
             "audio is {} bytes, not a whole number of 32-bit samples",
             bytes.len()
         ));
     }
     Ok(bytes
-        .chunks_exact(4)
-        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&sample| f32::from_le_bytes(sample))
         .collect())
 }
 
@@ -149,7 +151,10 @@ mod tests {
         let ranges = chunk_ranges(&clip, 480_000);
 
         let first_cut = ranges[0].end;
-        assert!((27 * 16_000..28 * 16_000).contains(&first_cut), "cut at {first_cut}");
+        assert!(
+            (27 * 16_000..28 * 16_000).contains(&first_cut),
+            "cut at {first_cut}"
+        );
         assert_eq!(ranges.first().unwrap().start, 0);
         assert_eq!(ranges.last().unwrap().end, clip.len());
         for pair in ranges.windows(2) {

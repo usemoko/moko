@@ -37,9 +37,14 @@ pub fn run() {
         builder = builder
             .setup(|app| {
                 app.manage(sidecar::AgentState::spawn(app.handle()));
+                app.manage(stt::Engine::spawn());
                 Ok(())
             })
-            .invoke_handler(tauri::generate_handler![agent_connection]);
+            .invoke_handler(tauri::generate_handler![
+                agent_connection,
+                stt::engine::stt_load_model,
+                stt::engine::stt_transcribe
+            ]);
     }
 
     let app = builder
