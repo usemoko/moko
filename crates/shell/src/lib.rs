@@ -32,6 +32,7 @@ pub fn run() {
     }
 
     builder = builder
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .on_permission_request(voice::permission);
 

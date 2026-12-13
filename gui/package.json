@@ -24,6 +24,7 @@
     "@moko/ui": "workspace:*",
     "@tanstack/react-router": "catalog:",
     "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-dialog": "catalog:",
     "@tauri-apps/plugin-opener": "^2",
     "hono": "catalog:",
     "lucide-react": "catalog:",

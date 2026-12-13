@@ -9,9 +9,10 @@ import { AppearanceTab } from '../components/settings/appearance-tab'
 import { CodeExecutionTab } from '../components/settings/code-execution-tab'
 import { ShortcutsTab } from '../components/settings/shortcuts-tab'
 import { TeachingTab } from '../components/settings/teaching-tab'
+import { VoiceTab } from '../components/settings/voice-tab'
 import { Route as appRoute } from './app-layout'
 
-const TABS = ['accounts', 'teaching', 'execution', 'appearance', 'shortcuts'] as const
+const TABS = ['accounts', 'teaching', 'execution', 'voice', 'appearance', 'shortcuts'] as const
 type SettingsTab = (typeof TABS)[number]
 
 function parseTab(value: unknown): SettingsTab {
@@ -40,6 +41,7 @@ function SettingsScreen() {
           <TabsTrigger value="accounts">Accounts</TabsTrigger>
           <TabsTrigger value="teaching">Teaching</TabsTrigger>
           <TabsTrigger value="execution">Code execution</TabsTrigger>
+          <TabsTrigger value="voice">Voice</TabsTrigger>
           <TabsTrigger value="appearance">Appearance</TabsTrigger>
           <TabsTrigger value="shortcuts">Shortcuts</TabsTrigger>
         </TabsList>
@@ -56,6 +58,11 @@ function SettingsScreen() {
         <TabsContent value="execution">
           <TabPanel>
             <CodeExecutionTab />
+          </TabPanel>
+        </TabsContent>
+        <TabsContent value="voice">
+          <TabPanel>
+            <VoiceTab />
           </TabPanel>
         </TabsContent>
         <TabsContent value="appearance">
