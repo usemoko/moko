@@ -2,7 +2,13 @@ import { cn } from '@moko/ui/lib/utils'
 import { useReducedMotion } from 'motion/react'
 import { useEffect, useRef } from 'react'
 
-import { asciiWaveColumn, pushLevel, waveformBars } from '../../lib/voice/levels'
+import {
+  asciiWaveColumn,
+  liftLevel,
+  pushLevel,
+  smoothLevel,
+  waveformBars,
+} from '../../lib/voice/levels'
 
 const ROWS = 9
 const FONT_PX = 4
@@ -10,7 +16,8 @@ const LINE_PX = 3.5
 const SAMPLE_MS = 50
 const STILL_SAMPLE_MS = 250
 const LINE_ALPHA = 0.8
-const FADE_SHARE = 0.35
+const OLD_EDGE_FADE = 0.28
+const NEW_EDGE_FADE = 0.06
 
 export interface WaveformProps {
   readLevel: () => number
@@ -63,11 +70,12 @@ function draw(canvas: HTMLCanvasElement, accent: string, history: readonly numbe
   }
 
   context.fillStyle = getComputedStyle(canvas).color
-  const fadeWidth = width * FADE_SHARE
   waveformBars(history, count).forEach((bar, column) => {
     if (bar.silent) return
     const x = width - (count - column - 0.5) * cell
-    context.globalAlpha = Math.min(1, x / fadeWidth)
+    const position = count > 1 ? column / (count - 1) : 1
+    const edge = Math.min(1, position / OLD_EDGE_FADE, (1 - position) / NEW_EDGE_FADE)
+    context.globalAlpha = (0.4 + 0.6 * bar.level) * edge
     asciiWaveColumn(bar, ROWS).forEach((glyph, row) => {
       if (glyph === ' ' || glyph === '·') return
       const y = middle + (row - (ROWS - 1) / 2) * LINE_PX
@@ -93,12 +101,14 @@ export function Waveform({ readLevel, label = 'Microphone level', className }: W
     let last = 0
     let count = 1
     let history: number[] = []
+    let smoothed = 0
     const interval = still ? STILL_SAMPLE_MS : SAMPLE_MS
     const tick = (now: number) => {
       const element = canvas.current
       if (element && now - last >= interval) {
+        smoothed = smoothLevel(smoothed, read.current(), last === 0 ? interval : now - last)
         last = now
-        const level = read.current()
+        const level = liftLevel(smoothed)
         history = still ? stillHistory(level, count) : pushLevel(history, level, count)
         const accentColor = accent.current ? getComputedStyle(accent.current).color : ''
         count = draw(element, accentColor, history) || count

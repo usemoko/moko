@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { SILENCE_LEVEL, levelFromSamples, pushLevel, waveformBars } from '../src/lib/voice/levels'
+import {
+  SILENCE_LEVEL,
+  levelFromSamples,
+  liftLevel,
+  pushLevel,
+  smoothLevel,
+  waveformBars,
+} from '../src/lib/voice/levels'
 
 function tone(rms: number, length = 2048) {
   const amplitude = rms * Math.SQRT2
@@ -12,25 +19,29 @@ describe('levelFromSamples', () => {
     expect(levelFromSamples(new Float32Array(1024))).toBe(0)
   })
 
-  it('reads room noise around -60 dBFS as silence', () => {
-    expect(levelFromSamples(tone(0.001))).toBeLessThan(SILENCE_LEVEL)
+  it('reads room noise as silence', () => {
+    expect(liftLevel(levelFromSamples(tone(0.001)))).toBeLessThan(SILENCE_LEVEL)
   })
 
-  it('reads a near full-scale signal as the top of the range', () => {
+  it('scales RMS linearly and clamps at the top', () => {
+    expect(levelFromSamples(tone(0.05))).toBeCloseTo(0.2, 2)
     expect(levelFromSamples(tone(0.7))).toBe(1)
   })
+})
 
-  it('places normal speech loudness in the upper middle', () => {
-    const level = levelFromSamples(tone(0.05))
+describe('liftLevel', () => {
+  it('lifts ordinary speech into the upper half', () => {
+    const level = liftLevel(levelFromSamples(tone(0.05)))
     expect(level).toBeGreaterThan(0.5)
-    expect(level).toBeLessThan(0.95)
+    expect(level).toBeLessThan(1)
   })
+})
 
-  it('rises with loudness', () => {
-    const quiet = levelFromSamples(tone(0.005))
-    const louder = levelFromSamples(tone(0.02))
-    expect(louder).toBeGreaterThan(quiet)
-    expect(quiet).toBeGreaterThan(SILENCE_LEVEL)
+describe('smoothLevel', () => {
+  it('rises faster than it falls', () => {
+    const rise = smoothLevel(0, 1, 50)
+    const fall = 1 - smoothLevel(1, 0, 50)
+    expect(rise).toBeGreaterThan(fall)
   })
 })
 

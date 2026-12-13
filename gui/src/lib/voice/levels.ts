@@ -1,7 +1,10 @@
 export const SILENCE_LEVEL = 0.08
 
-const FLOOR_DB = -60
-const CEILING_DB = -12
+const RMS_GAIN = 4
+const LIFT_GAIN = 2.5
+const LIFT_CURVE = 0.75
+const ATTACK_S = 0.075
+const RELEASE_S = 0.2
 
 export type WaveformBar = { level: number; silent: boolean }
 
@@ -13,12 +16,16 @@ export function levelFromSamples(samples: Float32Array): number {
   for (const sample of samples) {
     sum += sample * sample
   }
-  const rms = Math.sqrt(sum / samples.length)
-  if (rms === 0) {
-    return 0
-  }
-  const db = 20 * Math.log10(rms)
-  return Math.min(1, Math.max(0, (db - FLOOR_DB) / (CEILING_DB - FLOOR_DB)))
+  return Math.min(1, Math.sqrt(sum / samples.length) * RMS_GAIN)
+}
+
+export function smoothLevel(previous: number, target: number, elapsedMs: number): number {
+  const timeConstant = target > previous ? ATTACK_S : RELEASE_S
+  return target + (previous - target) * Math.exp(-elapsedMs / 1000 / timeConstant)
+}
+
+export function liftLevel(level: number): number {
+  return Math.min(1, Math.max(0, level) * LIFT_GAIN) ** LIFT_CURVE
 }
 
 export function pushLevel(history: readonly number[], level: number, limit: number): number[] {
