@@ -48,17 +48,21 @@ function draw(canvas: HTMLCanvasElement, accent: string, history: readonly numbe
   context.clearRect(0, 0, width, height)
 
   const middle = Math.floor((height * ratio) / 2) / ratio
-  context.globalAlpha = LINE_ALPHA
-  context.fillStyle = accent
-  context.fillRect(0, middle, width, 1 / ratio)
-
   context.font = `${FONT_PX}px ui-monospace, monospace`
   context.textAlign = 'center'
   context.textBaseline = 'alphabetic'
-  context.fillStyle = getComputedStyle(canvas).color
   const offsets = new Map<string, number>()
   const cell = context.measureText('0').width || FONT_PX * 0.6
   const count = Math.max(1, Math.floor(width / cell))
+
+  context.globalAlpha = LINE_ALPHA
+  context.fillStyle = accent
+  const dotY = middle + inkOffset(context, offsets, '·')
+  for (let column = 0; column < count; column++) {
+    context.fillText('·', width - (count - column - 0.5) * cell, dotY)
+  }
+
+  context.fillStyle = getComputedStyle(canvas).color
   const fadeWidth = width * FADE_SHARE
   waveformBars(history, count).forEach((bar, column) => {
     if (bar.silent) return
