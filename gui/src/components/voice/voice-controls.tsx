@@ -1,12 +1,12 @@
 import { Button } from '@moko/ui/components/button'
 import { ButtonGroup, ButtonGroupSeparator } from '@moko/ui/components/button-group'
 import { Progress } from '@moko/ui/components/progress'
-import { Spinner } from '@moko/ui/components/spinner'
 import { ArrowUp, Mic, Square, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 
 import type { VoiceInputState } from '../../lib/voice/voice-input'
 import { ComposerTray } from '../composer/composer-tray'
+import { LoadingIndicator, LoadingWave } from '../loading-indicator'
 import { VOICE_SHORTCUT } from './voice-shortcut'
 import { Waveform } from './waveform'
 
@@ -94,12 +94,11 @@ export function VoiceCapture({
   if (state.phase === 'transcribing') {
     return (
       <div
-        className="flex min-h-14 items-center justify-center gap-2 px-2 text-ui text-muted-foreground"
+        className="flex min-h-14 items-center justify-center px-2 text-ui"
         aria-busy="true"
         aria-live="polite"
       >
-        <Spinner aria-hidden="true" className="motion-reduce:animate-none" />
-        Transcribing…
+        <LoadingIndicator label="Transcribing…" />
       </div>
     )
   }
@@ -160,7 +159,7 @@ function VoiceTrayBody({
     <div className="flex items-center gap-2" aria-busy="true">
       <div className="flex min-w-0 flex-1 flex-col gap-2 px-3 py-1.5">
         <div className="flex items-center gap-3 text-ui text-muted-foreground">
-          <Spinner aria-hidden="true" className="shrink-0 motion-reduce:animate-none" />
+          <LoadingWave />
           <output className="min-w-0 flex-1 truncate" title={label}>
             {label}
           </output>
