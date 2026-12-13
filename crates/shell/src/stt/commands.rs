@@ -78,6 +78,7 @@ impl Downloads {
                     downloads: self.clone(),
                     model,
                     done: sender,
+                    forgotten: false,
                 };
                 let work = start(cancel);
                 tauri::async_runtime::spawn(async move { finish.send(work.await) });
@@ -110,21 +111,31 @@ struct Finish {
     downloads: Arc<Downloads>,
     model: ModelId,
     done: watch::Sender<Option<Outcome>>,
+    forgotten: bool,
 }
 
 impl Finish {
-    fn send(self, outcome: Outcome) {
+    /// Forgets the download before waking its callers, so a caller that
+    /// retries straight away starts a new download instead of joining this one.
+    fn send(mut self, outcome: Outcome) {
+        self.forget();
         self.done.send_replace(Some(outcome));
+    }
+
+    fn forget(&mut self) {
+        if !std::mem::replace(&mut self.forgotten, true) {
+            self.downloads
+                .0
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&self.model);
+        }
     }
 }
 
 impl Drop for Finish {
     fn drop(&mut self) {
-        self.downloads
-            .0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&self.model);
+        self.forget();
     }
 }
 
