@@ -8,14 +8,32 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_RANGE, RANGE};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
+use tokio_util::sync::CancellationToken;
 
 const DEFAULT_ENDPOINT: &str = "https://huggingface.co";
+/// How long a connection may go without sending a byte before the download
+/// fails (and can be retried, resuming from the partial file).
+const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The HTTP client for model downloads: a stalled connection fails after
+/// [`IDLE_TIMEOUT`] instead of hanging.
+pub fn client() -> reqwest::Client {
+    client_with_idle_timeout(IDLE_TIMEOUT)
+}
+
+fn client_with_idle_timeout(timeout: Duration) -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(timeout)
+        .read_timeout(timeout)
+        .build()
+        .unwrap_or_default()
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
@@ -74,78 +92,44 @@ pub fn partial_path(dest: &Path) -> PathBuf {
 /// Downloads `artifact` to `dest`. Bytes go to [`partial_path`] first, which a
 /// later call resumes from; the file is renamed to `dest` only once its size
 /// and SHA-256 match. A checksum mismatch deletes the partial file; network
-/// errors and cancellation keep it for the retry.
+/// errors and cancellation keep it for the retry. Cancelling `cancel` ends a
+/// download at once, even while it waits on the network.
 pub async fn fetch_verified(
     client: &reqwest::Client,
     artifact: &Artifact<'_>,
     dest: &Path,
-    cancel: &AtomicBool,
+    cancel: &CancellationToken,
     mut on_progress: impl FnMut(Stage, u64),
 ) -> Result<(), DownloadError> {
     if let Some(parent) = dest.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
     let partial = partial_path(dest);
-    let mut have = tokio::fs::metadata(&partial).await.map_or(0, |meta| meta.len());
+    let mut have = tokio::fs::metadata(&partial)
+        .await
+        .map_or(0, |meta| meta.len());
     if have > artifact.bytes {
         tokio::fs::remove_file(&partial).await?;
         have = 0;
     }
 
     if have < artifact.bytes {
-        let mut request = client.get(artifact.url);
-        if have > 0 {
-            request = request.header(RANGE, format!("bytes={have}-"));
-        }
-        let mut response = request.send().await?;
-        let status = response.status();
-        let append = match status {
-            StatusCode::PARTIAL_CONTENT if range_start(&response) == Some(have) => true,
-            // The server ignored the range: start over.
-            StatusCode::OK => false,
-            // Nothing past what we have.
-            StatusCode::RANGE_NOT_SATISFIABLE => true,
-            _ => {
-                let reason = format!("the server answered {status}");
-                return Err(DownloadError::Network(reason));
-            }
+        have = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(DownloadError::Cancelled),
+            have = fetch_rest(client, artifact, &partial, have, &mut on_progress) => have?,
         };
-        if !append {
-            have = 0;
-        }
-        let mut file = tokio::fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .append(append)
-            .truncate(!append)
-            .open(&partial)
-            .await?;
-        on_progress(Stage::Downloading, have);
-        if status != StatusCode::RANGE_NOT_SATISFIABLE {
-            while let Some(chunk) = response.chunk().await? {
-                if cancel.load(Ordering::Relaxed) {
-                    file.flush().await?;
-                    return Err(DownloadError::Cancelled);
-                }
-                file.write_all(&chunk).await?;
-                have += chunk.len() as u64;
-                on_progress(Stage::Downloading, have);
-                if have > artifact.bytes {
-                    break;
-                }
-            }
-        }
-        file.flush().await?;
-        file.sync_all().await?;
     }
 
     on_progress(Stage::Verifying, have);
     let expected = artifact.sha256.to_ascii_lowercase();
     let bytes = artifact.bytes;
     let path = partial.clone();
-    let verified = tokio::task::spawn_blocking(move || matches_pin(&path, bytes, &expected))
-        .await
-        .map_err(|error| DownloadError::Io(std::io::Error::other(error)))??;
+    let verified = tokio::task::spawn_blocking(move || {
+        Ok::<_, std::io::Error>(has_size(&path, bytes)? && sha256_file(&path)? == expected)
+    })
+    .await
+    .map_err(|error| DownloadError::Io(std::io::Error::other(error)))??;
     if !verified {
         tokio::fs::remove_file(&partial).await?;
         return Err(DownloadError::Checksum);
@@ -154,18 +138,71 @@ pub async fn fetch_verified(
     Ok(())
 }
 
+/// Appends the bytes past `have` to `partial`; returns the new length.
+async fn fetch_rest(
+    client: &reqwest::Client,
+    artifact: &Artifact<'_>,
+    partial: &Path,
+    mut have: u64,
+    on_progress: &mut impl FnMut(Stage, u64),
+) -> Result<u64, DownloadError> {
+    let mut request = client.get(artifact.url);
+    if have > 0 {
+        request = request.header(RANGE, format!("bytes={have}-"));
+    }
+    let mut response = request.send().await?;
+    let status = response.status();
+    let append = match status {
+        StatusCode::PARTIAL_CONTENT if range_start(&response) == Some(have) => true,
+        // The server ignored the range: start over.
+        StatusCode::OK => false,
+        // Nothing past what we have.
+        StatusCode::RANGE_NOT_SATISFIABLE => true,
+        _ => {
+            let reason = format!("the server answered {status}");
+            return Err(DownloadError::Network(reason));
+        }
+    };
+    if !append {
+        have = 0;
+    }
+    let mut file = tokio::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .append(append)
+        .truncate(!append)
+        .open(partial)
+        .await?;
+    on_progress(Stage::Downloading, have);
+    if status != StatusCode::RANGE_NOT_SATISFIABLE {
+        while let Some(chunk) = response.chunk().await? {
+            file.write_all(&chunk).await?;
+            have += chunk.len() as u64;
+            on_progress(Stage::Downloading, have);
+            if have > artifact.bytes {
+                break;
+            }
+        }
+    }
+    file.flush().await?;
+    file.sync_all().await?;
+    Ok(have)
+}
+
 fn range_start(response: &reqwest::Response) -> Option<u64> {
     let value = response.headers().get(CONTENT_RANGE)?.to_str().ok()?;
     let (start, _) = value.strip_prefix("bytes ")?.split_once('-')?;
     start.trim().parse().ok()
 }
 
-/// Whether the file at `path` has `bytes` bytes and that SHA-256 (lowercase hex).
-fn matches_pin(path: &Path, bytes: u64, sha256: &str) -> std::io::Result<bool> {
+fn has_size(path: &Path, bytes: u64) -> std::io::Result<bool> {
+    Ok(std::fs::metadata(path)?.len() == bytes)
+}
+
+/// The SHA-256 of the file at `path`, as lowercase hex. Reads the whole file,
+/// so call it off the async runtime.
+pub fn sha256_file(path: &Path) -> std::io::Result<String> {
     let mut file = std::fs::File::open(path)?;
-    if file.metadata()?.len() != bytes {
-        return Ok(false);
-    }
     let mut hasher = Sha256::new();
     let mut buffer = vec![0; 1 << 20];
     loop {
@@ -175,7 +212,7 @@ fn matches_pin(path: &Path, bytes: u64, sha256: &str) -> std::io::Result<bool> {
         }
         hasher.update(&buffer[..read]);
     }
-    Ok(format!("{:x}", hasher.finalize()) == sha256)
+    Ok(format!("{:x}", hasher.finalize()))
 }
 
 /// `{endpoint}/{repository}/resolve/{revision}/{filename}` on `HF_ENDPOINT`.
@@ -184,18 +221,17 @@ pub fn hf_url(repository: &str, revision: &str, filename: &str) -> String {
     format!("{endpoint}/{repository}/resolve/{revision}/{filename}")
 }
 
-/// An `HF_ENDPOINT` value as a base URL: HTTPS, with a host and no user info,
-/// query or fragment. Anything else keeps huggingface.co. The pinned SHA-256
-/// still guards every byte a mirror serves.
+/// An `HF_ENDPOINT` value as a base URL: any HTTP(S) URL with a host and no
+/// query or fragment (which the file path can't follow). Anything else keeps
+/// huggingface.co. The pinned SHA-256 still guards every byte a mirror serves,
+/// plain HTTP included.
 pub fn hf_endpoint(value: Option<&str>) -> String {
     let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
         return DEFAULT_ENDPOINT.to_owned();
     };
     let valid = reqwest::Url::parse(value).is_ok_and(|url| {
-        url.scheme() == "https"
+        matches!(url.scheme(), "http" | "https")
             && url.host_str().is_some_and(|host| !host.is_empty())
-            && url.username().is_empty()
-            && url.password().is_none()
             && url.query().is_none()
             && url.fragment().is_none()
     });
@@ -223,6 +259,15 @@ mod tests {
 
     impl Server {
         fn start(body: Vec<u8>) -> Self {
+            Self::serve(body, None)
+        }
+
+        /// Sends the headers and the first `sent` bytes, then goes quiet.
+        fn stalling(body: Vec<u8>, sent: usize) -> Self {
+            Self::serve(body, Some(sent))
+        }
+
+        fn serve(body: Vec<u8>, stall_after: Option<usize>) -> Self {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let url = format!("http://{}/model.gguf", listener.local_addr().unwrap());
             let ranges = Arc::new(Mutex::new(Vec::new()));
@@ -262,7 +307,14 @@ mod tests {
                         ),
                     };
                     stream.write_all(head.as_bytes()).unwrap();
-                    stream.write_all(&body[start.unwrap_or(0)..]).unwrap();
+                    let rest = &body[start.unwrap_or(0)..];
+                    match stall_after {
+                        Some(sent) => {
+                            stream.write_all(&rest[..sent]).unwrap();
+                            std::thread::sleep(std::time::Duration::from_secs(60));
+                        }
+                        None => stream.write_all(rest).unwrap(),
+                    }
                 }
             });
             Self { url, ranges }
@@ -292,8 +344,14 @@ mod tests {
             bytes: body.len() as u64,
             sha256,
         };
-        fetch_verified(&reqwest::Client::new(), &artifact, dest, &AtomicBool::new(false), |_, _| {})
-            .await
+        fetch_verified(
+            &client(),
+            &artifact,
+            dest,
+            &CancellationToken::new(),
+            |_, _| {},
+        )
+        .await
     }
 
     #[tokio::test]
@@ -308,8 +366,8 @@ mod tests {
             sha256: &sha256_hex(&body),
         };
         let mut last = None;
-        let cancel = AtomicBool::new(false);
-        fetch_verified(&reqwest::Client::new(), &artifact, &dest, &cancel, |stage, done| {
+        let cancel = CancellationToken::new();
+        fetch_verified(&client(), &artifact, &dest, &cancel, |stage, done| {
             last = Some((stage, done))
         })
         .await
@@ -343,7 +401,9 @@ mod tests {
         let dest = dir.path().join("model.gguf");
         std::fs::write(partial_path(&dest), &body[..70_000]).unwrap();
 
-        fetch(&server, &body, &sha256_hex(&body), &dest).await.unwrap();
+        fetch(&server, &body, &sha256_hex(&body), &dest)
+            .await
+            .unwrap();
 
         assert_eq!(std::fs::read(&dest).unwrap(), body);
         assert_eq!(server.ranges(), vec![Some("bytes=70000-".to_owned())]);
@@ -357,7 +417,9 @@ mod tests {
         let dest = dir.path().join("model.gguf");
         std::fs::write(partial_path(&dest), &body).unwrap();
 
-        fetch(&server, &body, &sha256_hex(&body), &dest).await.unwrap();
+        fetch(&server, &body, &sha256_hex(&body), &dest)
+            .await
+            .unwrap();
 
         assert_eq!(std::fs::read(&dest).unwrap(), body);
         assert!(server.ranges().is_empty());
@@ -374,10 +436,10 @@ mod tests {
             bytes: body.len() as u64,
             sha256: &sha256_hex(&body),
         };
-        let cancel = AtomicBool::new(false);
-        let result = fetch_verified(&reqwest::Client::new(), &artifact, &dest, &cancel, |_, done| {
+        let cancel = CancellationToken::new();
+        let result = fetch_verified(&client(), &artifact, &dest, &cancel, |_, done| {
             if done > 0 {
-                cancel.store(true, Ordering::Relaxed);
+                cancel.cancel();
             }
         })
         .await;
@@ -387,13 +449,101 @@ mod tests {
         assert!(partial_path(&dest).exists());
     }
 
+    #[tokio::test]
+    async fn cancelling_a_stalled_download_ends_it_at_once() {
+        let body = body();
+        let server = Server::stalling(body.clone(), 1_000);
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("model.gguf");
+        let artifact = Artifact {
+            url: &server.url,
+            bytes: body.len() as u64,
+            sha256: &sha256_hex(&body),
+        };
+        let cancel = CancellationToken::new();
+        let stalled = cancel.clone();
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            fetch_verified(&client(), &artifact, &dest, &cancel, move |_, done| {
+                if done >= 1_000 {
+                    // Cancel while the next read is still waiting on the server.
+                    let stalled = stalled.clone();
+                    tokio::spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                        stalled.cancel();
+                    });
+                }
+            }),
+        )
+        .await
+        .expect("the cancel should end the stalled read");
+
+        assert!(
+            matches!(result, Err(DownloadError::Cancelled)),
+            "{result:?}"
+        );
+        assert!(partial_path(&dest).exists());
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_goes_quiet_fails_after_the_idle_timeout() {
+        let body = body();
+        let server = Server::stalling(body.clone(), 1_000);
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("model.gguf");
+        let artifact = Artifact {
+            url: &server.url,
+            bytes: body.len() as u64,
+            sha256: &sha256_hex(&body),
+        };
+        let quick = client_with_idle_timeout(std::time::Duration::from_millis(200));
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            fetch_verified(
+                &quick,
+                &artifact,
+                &dest,
+                &CancellationToken::new(),
+                |_, _| {},
+            ),
+        )
+        .await
+        .expect("the idle timeout should end the download");
+
+        assert!(
+            matches!(result, Err(DownloadError::Network(_))),
+            "{result:?}"
+        );
+        assert!(partial_path(&dest).exists());
+    }
+
     #[test]
-    fn hf_endpoint_accepts_only_plain_https_urls() {
+    fn hf_endpoint_accepts_any_http_or_https_base_url() {
         assert_eq!(hf_endpoint(None), "https://huggingface.co");
         assert_eq!(hf_endpoint(Some(" ")), "https://huggingface.co");
-        assert_eq!(hf_endpoint(Some("https://hf-mirror.com/")), "https://hf-mirror.com");
-        assert_eq!(hf_endpoint(Some("http://hf-mirror.com")), "https://huggingface.co");
-        assert_eq!(hf_endpoint(Some("https://u:p@hf-mirror.com")), "https://huggingface.co");
-        assert_eq!(hf_endpoint(Some("https://hf-mirror.com/?x=1")), "https://huggingface.co");
+        assert_eq!(
+            hf_endpoint(Some("https://hf-mirror.com/")),
+            "https://hf-mirror.com"
+        );
+        assert_eq!(
+            hf_endpoint(Some("http://hf-mirror.com")),
+            "http://hf-mirror.com"
+        );
+        assert_eq!(
+            hf_endpoint(Some("http://10.0.0.2:8080/hf/")),
+            "http://10.0.0.2:8080/hf"
+        );
+        assert_eq!(
+            hf_endpoint(Some("https://u:p@hf-mirror.com")),
+            "https://u:p@hf-mirror.com"
+        );
+        assert_eq!(
+            hf_endpoint(Some("ftp://hf-mirror.com")),
+            "https://huggingface.co"
+        );
+        assert_eq!(
+            hf_endpoint(Some("https://hf-mirror.com/?x=1")),
+            "https://huggingface.co"
+        );
     }
 }

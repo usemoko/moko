@@ -210,13 +210,6 @@ fn active_model(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     })
 }
 
-/// Loads the GGUF model at `path`, replacing any other loaded model.
-#[tauri::command]
-pub async fn stt_load_model(path: PathBuf, engine: tauri::State<'_, Engine>) -> Result<(), String> {
-    let engine = engine.inner().clone();
-    off_main(move || engine.load(path)).await
-}
-
 async fn off_main<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, SttError> + Send + 'static,
 ) -> Result<T, String> {
