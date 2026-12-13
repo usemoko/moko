@@ -1,5 +1,7 @@
 #[cfg(desktop)]
 mod sidecar;
+#[cfg(desktop)]
+pub mod stt;
 
 #[cfg(desktop)]
 use tauri::Manager;
