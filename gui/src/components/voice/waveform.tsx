@@ -9,7 +9,7 @@ const FONT_PX = 4
 const LINE_PX = 3.5
 const SAMPLE_MS = 50
 const STILL_SAMPLE_MS = 250
-const SILENT_ALPHA = 0.4
+const SILENT_ALPHA = 0.6
 
 export interface WaveformProps {
   readLevel: () => number
@@ -25,7 +25,7 @@ function stillHistory(level: number, count: number): number[] {
   })
 }
 
-function draw(canvas: HTMLCanvasElement, history: readonly number[]): number {
+function draw(canvas: HTMLCanvasElement, accent: string, history: readonly number[]): number {
   const context = canvas.getContext('2d')
   if (!context) return 0
   const ratio = window.devicePixelRatio || 1
@@ -38,15 +38,19 @@ function draw(canvas: HTMLCanvasElement, history: readonly number[]): number {
   context.font = `${FONT_PX}px ui-monospace, monospace`
   context.textAlign = 'center'
   context.textBaseline = 'middle'
-  context.fillStyle = getComputedStyle(canvas).color
+  const ink = getComputedStyle(canvas).color
+  const center = (ROWS - 1) / 2
   const cell = context.measureText('0').width || FONT_PX * 0.6
   const count = Math.max(1, Math.floor(width / cell))
   const bars = waveformBars(history, count)
   bars.forEach((bar, column) => {
-    context.globalAlpha = bar.silent ? SILENT_ALPHA : 1
     const x = width - (count - column - 0.5) * cell
     asciiWaveColumn(bar, ROWS).forEach((character, row) => {
-      if (character !== ' ') context.fillText(character, x, (row + 0.5) * LINE_PX)
+      if (character === ' ') return
+      const onCenter = row === center
+      context.fillStyle = onCenter ? accent : ink
+      context.globalAlpha = bar.silent ? SILENT_ALPHA : 1
+      context.fillText(character, x, (row + 0.5) * LINE_PX)
     })
   })
   context.globalAlpha = 1
@@ -56,6 +60,7 @@ function draw(canvas: HTMLCanvasElement, history: readonly number[]): number {
 export function Waveform({ readLevel, label = 'Microphone level', className }: WaveformProps) {
   const still = useReducedMotion() === true
   const canvas = useRef<HTMLCanvasElement>(null)
+  const accent = useRef<HTMLSpanElement>(null)
   const read = useRef(readLevel)
 
   useEffect(() => {
@@ -74,7 +79,8 @@ export function Waveform({ readLevel, label = 'Microphone level', className }: W
         last = now
         const level = read.current()
         history = still ? stillHistory(level, count) : pushLevel(history, level, count)
-        count = draw(element, history) || count
+        const accentColor = accent.current ? getComputedStyle(accent.current).color : ''
+        count = draw(element, accentColor, history) || count
       }
       frame = requestAnimationFrame(tick)
     }
@@ -83,15 +89,18 @@ export function Waveform({ readLevel, label = 'Microphone level', className }: W
   }, [still])
 
   return (
-    <canvas
-      ref={canvas}
-      role="img"
-      aria-label={label}
-      style={{ height: ROWS * LINE_PX }}
-      className={cn(
-        'block w-full text-foreground [mask-image:linear-gradient(to_right,transparent,black_35%)]',
-        className,
-      )}
-    />
+    <>
+      <span ref={accent} hidden className="text-primary" />
+      <canvas
+        ref={canvas}
+        role="img"
+        aria-label={label}
+        style={{ height: ROWS * LINE_PX }}
+        className={cn(
+          'block w-full text-foreground [mask-image:linear-gradient(to_right,transparent,black_35%)]',
+          className,
+        )}
+      />
+    </>
   )
 }
