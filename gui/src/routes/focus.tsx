@@ -44,6 +44,8 @@ function FocusScreen() {
         onDiscussClaim={handleDiscussClaim}
         onPractice={handlePractice}
         onReturn={handleReturn}
+        onContinue={handleBack}
+        chatTitle={title}
       />
       <div>
         <Button type="button" variant="ghost" size="sm" onClick={handleTurnIntoProject}>

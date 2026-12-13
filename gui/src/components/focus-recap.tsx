@@ -23,6 +23,8 @@ interface FocusRecapProps {
   onDiscussClaim?: (payload: FocusDiscussPayload) => void
   onPractice?: () => void
   onReturn?: (tag: string) => void
+  onContinue?: () => void
+  chatTitle?: string
 }
 
 type Inspect = ReturnType<typeof useAttemptInspection>
@@ -103,7 +105,14 @@ function ProgressSection({
   )
 }
 
-function FocusRecap({ chatId, onDiscussClaim, onPractice, onReturn }: FocusRecapProps) {
+function FocusRecap({
+  chatId,
+  onDiscussClaim,
+  onPractice,
+  onReturn,
+  onContinue,
+  chatTitle,
+}: FocusRecapProps) {
   const { busy, error, visibleRecap, generatedAt, onRefresh } = useFocusRecap(chatId)
   const inspect = useAttemptInspection((attemptId) => loadFocusAttempt(chatId, attemptId))
   const nextStep = visibleRecap?.nextStep
@@ -112,7 +121,12 @@ function FocusRecap({ chatId, onDiscussClaim, onPractice, onReturn }: FocusRecap
     <div className="flex flex-col gap-8" data-testid="focus-recap">
       {error ? <InlineError message={error} /> : undefined}
       {visibleRecap ? (
-        <ActivityBlock activity={visibleRecap.activity} overline="Where you left off" />
+        <ActivityBlock
+          activity={visibleRecap.activity}
+          overline="Where you left off"
+          chatTitle={chatTitle}
+          onContinue={visibleRecap.activity.exchange ? onContinue : undefined}
+        />
       ) : undefined}
       <ProgressSection
         recap={visibleRecap}

@@ -5,12 +5,12 @@ import type {
 import { Button } from '@moko/ui/components/button'
 
 import { loadProjectAttempt } from './focus-recap-lib'
-import { ActivityBlock } from './focus/activity-block'
 import { AttemptInspectPanel } from './focus/attempt-inspect-panel'
 import { ClaimItem, PRACTICE_BLOCK_REASON } from './focus/claim-item'
 import { claimKind } from './focus/claim-kind'
 import { FocusSkeleton } from './focus/focus-skeleton'
 import { ProgressHeader } from './focus/progress-header'
+import { ProjectActivityBlock } from './focus/project-activity-block'
 import { ReturnOffers } from './focus/return-offers'
 import { useAttemptInspection } from './focus/use-attempt-inspection'
 import { InlineError } from './inline-error'
@@ -219,7 +219,7 @@ function ProjectFocusRecap({
         onDiscussClaim={onDiscussClaim}
       />
       {visibleRecap ? (
-        <ActivityBlock activity={visibleRecap.activity} overline="Where you left off" />
+        <ProjectActivityBlock activity={visibleRecap.activity} onResume={onResume} />
       ) : undefined}
       <AttemptInspectPanel inspection={inspect.inspection} onClose={inspect.handleClose} />
     </div>
