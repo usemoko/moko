@@ -9,7 +9,8 @@ const FONT_PX = 4
 const LINE_PX = 3.5
 const SAMPLE_MS = 50
 const STILL_SAMPLE_MS = 250
-const SILENT_ALPHA = 0.6
+const LINE_ALPHA = 0.8
+const FADE_SHARE = 0.35
 
 export interface WaveformProps {
   readLevel: () => number
@@ -25,6 +26,16 @@ function stillHistory(level: number, count: number): number[] {
   })
 }
 
+function inkOffset(context: CanvasRenderingContext2D, cache: Map<string, number>, glyph: string) {
+  let offset = cache.get(glyph)
+  if (offset === undefined) {
+    const metrics = context.measureText(glyph)
+    offset = (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2
+    cache.set(glyph, offset)
+  }
+  return offset
+}
+
 function draw(canvas: HTMLCanvasElement, accent: string, history: readonly number[]): number {
   const context = canvas.getContext('2d')
   if (!context) return 0
@@ -35,22 +46,28 @@ function draw(canvas: HTMLCanvasElement, accent: string, history: readonly numbe
   if (canvas.height !== Math.round(height * ratio)) canvas.height = Math.round(height * ratio)
   context.setTransform(ratio, 0, 0, ratio, 0, 0)
   context.clearRect(0, 0, width, height)
+
+  const middle = Math.floor((height * ratio) / 2) / ratio
+  context.globalAlpha = LINE_ALPHA
+  context.fillStyle = accent
+  context.fillRect(0, middle, width, 1 / ratio)
+
   context.font = `${FONT_PX}px ui-monospace, monospace`
   context.textAlign = 'center'
-  context.textBaseline = 'middle'
-  const ink = getComputedStyle(canvas).color
-  const center = (ROWS - 1) / 2
+  context.textBaseline = 'alphabetic'
+  context.fillStyle = getComputedStyle(canvas).color
+  const offsets = new Map<string, number>()
   const cell = context.measureText('0').width || FONT_PX * 0.6
   const count = Math.max(1, Math.floor(width / cell))
-  const bars = waveformBars(history, count)
-  bars.forEach((bar, column) => {
+  const fadeWidth = width * FADE_SHARE
+  waveformBars(history, count).forEach((bar, column) => {
+    if (bar.silent) return
     const x = width - (count - column - 0.5) * cell
-    asciiWaveColumn(bar, ROWS).forEach((character, row) => {
-      if (character === ' ') return
-      const onCenter = row === center
-      context.fillStyle = onCenter ? accent : ink
-      context.globalAlpha = bar.silent ? SILENT_ALPHA : 1
-      context.fillText(character, x, (row + 0.5) * LINE_PX)
+    context.globalAlpha = Math.min(1, x / fadeWidth)
+    asciiWaveColumn(bar, ROWS).forEach((glyph, row) => {
+      if (glyph === ' ' || glyph === '·') return
+      const y = middle + (row - (ROWS - 1) / 2) * LINE_PX
+      context.fillText(glyph, x, y + inkOffset(context, offsets, glyph))
     })
   })
   context.globalAlpha = 1
@@ -96,10 +113,7 @@ export function Waveform({ readLevel, label = 'Microphone level', className }: W
         role="img"
         aria-label={label}
         style={{ height: ROWS * LINE_PX }}
-        className={cn(
-          'block w-full text-foreground [mask-image:linear-gradient(to_right,transparent,black_35%)]',
-          className,
-        )}
+        className={cn('block w-full text-foreground', className)}
       />
     </>
   )
