@@ -98,6 +98,14 @@ export function setActiveVoiceModel(id: string): Promise<void> {
   return invoke('set_active_voice_model', { id })
 }
 
+export function loadActiveVoiceModel(): Promise<void> {
+  return invoke('stt_load_active_model')
+}
+
+export function transcribe(pcm: Float32Array): Promise<string> {
+  return invoke('stt_transcribe', new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength))
+}
+
 export function onVoiceModelDownload(handler: (event: DownloadEvent) => void): Promise<UnlistenFn> {
   return listen<DownloadEvent>(DOWNLOAD_EVENT, (event) => {
     handler(event.payload)

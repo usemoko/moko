@@ -68,6 +68,12 @@ impl Engine {
         self.ask(|reply| Job::Transcribe(pcm, reply))
     }
 
+    /// Loads `model` unless it's already loaded, then transcribes with it.
+    pub fn transcribe_with(&self, model: PathBuf, pcm: Vec<f32>) -> Result<String, SttError> {
+        self.load(model)?;
+        self.transcribe(pcm)
+    }
+
     fn ask<T>(&self, job: impl FnOnce(Reply<T>) -> Job) -> Result<T, SttError> {
         let (reply, answer) = mpsc::channel();
         self.jobs.send(job(reply)).map_err(|_| SttError::Stopped)?;
@@ -168,10 +174,12 @@ impl Worker {
     }
 }
 
-/// Transcribes the request body: raw little-endian f32 samples, 16 kHz mono.
+/// Transcribes the request body (raw little-endian f32 samples, 16 kHz mono)
+/// with the active voice model, loading it first if needed.
 /// From the webview: `invoke('stt_transcribe', new Uint8Array(samples.buffer))`.
 #[tauri::command]
 pub async fn stt_transcribe(
+    app: tauri::AppHandle,
     request: tauri::ipc::Request<'_>,
     engine: tauri::State<'_, Engine>,
 ) -> Result<String, String> {
@@ -179,8 +187,27 @@ pub async fn stt_transcribe(
         return Err("send the audio as raw bytes, not JSON".into());
     };
     let pcm = audio::pcm_from_le_bytes(bytes)?;
+    let model = active_model(&app)?;
     let engine = engine.inner().clone();
-    off_main(move || engine.transcribe(pcm)).await
+    off_main(move || engine.transcribe_with(model, pcm)).await
+}
+
+/// Loads the active voice model ahead of a transcription, so loading
+/// overlaps with recording.
+#[tauri::command]
+pub async fn stt_load_active_model(
+    app: tauri::AppHandle,
+    engine: tauri::State<'_, Engine>,
+) -> Result<(), String> {
+    let model = active_model(&app)?;
+    let engine = engine.inner().clone();
+    off_main(move || engine.load(model)).await
+}
+
+fn active_model(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    super::models::active_model_path(app).ok_or_else(|| {
+        "the active voice model isn't installed; pick one in Settings → Voice".into()
+    })
 }
 
 /// Loads the GGUF model at `path`, replacing any other loaded model.
@@ -241,6 +268,16 @@ mod tests {
         let result = engine.load(PathBuf::from("/nonexistent/moko/model.gguf"));
         assert!(matches!(result, Err(SttError::Load(_))), "{result:?}");
         assert_eq!(engine.transcribe(vec![0.0; 16_000]), Err(SttError::NoModel));
+    }
+
+    #[test]
+    fn transcribing_with_a_missing_model_file_is_a_load_error() {
+        let engine = Engine::spawn();
+        let result = engine.transcribe_with(
+            PathBuf::from("/nonexistent/moko/model.gguf"),
+            vec![0.0; 16_000],
+        );
+        assert!(matches!(result, Err(SttError::Load(_))), "{result:?}");
     }
 
     #[test]

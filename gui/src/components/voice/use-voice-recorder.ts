@@ -19,8 +19,8 @@ export interface VoiceRecorder {
   error: MicError | null
   elapsedMs: number
   capMs: number
-  start: () => Promise<void>
-  stop: () => Float32Array | null
+  start: () => Promise<MicError | null>
+  stop: () => Promise<Float32Array | null>
   cancel: () => void
   readLevel: () => number
 }
@@ -56,16 +56,17 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
     setElapsedMs(0)
   }, [halt])
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (): Promise<MicError | null> => {
     if (session.current) {
-      return
+      return null
     }
     setError(null)
     setElapsedMs(0)
     if (!canCapture()) {
-      setError(micErrorOf('unsupported'))
+      const unsupported = micErrorOf('unsupported')
+      setError(unsupported)
       setStatus('error')
-      return
+      return unsupported
     }
 
     const current: Session = { capture: null, recording: null, cancelled: false }
@@ -87,26 +88,31 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
       })
       if (current.cancelled) {
         capture.stop()
-        return
+        return null
       }
       current.recording = createRecording({ sampleRate: capture.sampleRate, capMs })
       current.capture = capture
       setStatus('recording')
+      return null
     } catch (cause) {
-      if (session.current === current) {
-        session.current = null
-        setError(micError(cause))
-        setStatus('error')
+      if (session.current !== current) {
+        return null
       }
+      session.current = null
+      const failure = micError(cause)
+      setError(failure)
+      setStatus('error')
+      return failure
     }
   }, [capMs, halt])
 
-  const stop = useCallback((): Float32Array | null => {
+  const stop = useCallback(async (): Promise<Float32Array | null> => {
     const current = session.current
     session.current = null
     if (!current) {
       return null
     }
+    await current.capture?.flush()
     halt(current)
     current.cancelled = true
     setStatus('idle')
