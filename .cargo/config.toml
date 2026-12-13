@@ -1,0 +1,5 @@
+[env]
+# Build ggml (transcribe-cpp) for a portable CPU baseline instead of the build
+# host's CPU, so shipped binaries run on any machine. Export
+# TRANSCRIBE_CMAKE_ARGS yourself to override.
+TRANSCRIBE_CMAKE_ARGS = "-DGGML_NATIVE=OFF"
