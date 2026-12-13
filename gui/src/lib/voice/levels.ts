@@ -31,3 +31,19 @@ export function waveformBars(history: readonly number[], count: number): Wavefor
   const padding = Array.from({ length: count - recent.length }, () => ({ level: 0, silent: true }))
   return [...padding, ...recent.map((level) => ({ level, silent: level < SILENCE_LEVEL }))]
 }
+
+const WAVE_RAMP = '.:-=+*#'
+const SILENT_CELL = '·'
+
+export function asciiWaveColumn(bar: WaveformBar, rows: number): string[] {
+  const half = (rows - 1) / 2
+  return Array.from({ length: rows }, (_, row) => {
+    const distance = Math.abs(row - half)
+    const blank = distance === 0 ? SILENT_CELL : ' '
+    if (bar.silent) return blank
+    const cover = Math.min(1, bar.level * (half + 1) - distance)
+    if (cover <= 0) return blank
+    const intensity = cover * (0.55 + 0.45 * bar.level)
+    return WAVE_RAMP[Math.min(WAVE_RAMP.length - 1, Math.floor(intensity * WAVE_RAMP.length))]
+  })
+}

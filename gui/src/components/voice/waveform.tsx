@@ -2,12 +2,11 @@ import { cn } from '@moko/ui/lib/utils'
 import { useReducedMotion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 
-import { pushLevel, waveformBars } from '../../lib/voice/levels'
+import { asciiWaveColumn, pushLevel, waveformBars } from '../../lib/voice/levels'
 
-const BAR_PITCH_PX = 5
+const ROWS = 9
 const SAMPLE_MS = 50
 const STILL_SAMPLE_MS = 250
-const MIN_BAR = 0.12
 
 export interface WaveformProps {
   readLevel: () => number
@@ -26,6 +25,7 @@ function stillHistory(level: number, count: number): number[] {
 export function Waveform({ readLevel, label = 'Microphone level', className }: WaveformProps) {
   const still = useReducedMotion() === true
   const container = useRef<HTMLDivElement>(null)
+  const probe = useRef<HTMLSpanElement>(null)
   const read = useRef(readLevel)
   const [count, setCount] = useState(0)
   const [history, setHistory] = useState<number[]>([])
@@ -39,7 +39,10 @@ export function Waveform({ readLevel, label = 'Microphone level', className }: W
     if (!element) {
       return
     }
-    const measure = () => setCount(Math.max(1, Math.floor(element.clientWidth / BAR_PITCH_PX)))
+    const measure = () => {
+      const cell = (probe.current?.getBoundingClientRect().width ?? 70) / 10
+      setCount(Math.max(1, Math.floor(element.clientWidth / cell)))
+    }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(element)
@@ -67,24 +70,28 @@ export function Waveform({ readLevel, label = 'Microphone level', className }: W
     return () => cancelAnimationFrame(frame)
   }, [count, still])
 
+  const columns = waveformBars(history, count).map((bar) => asciiWaveColumn(bar, ROWS))
+  const rows = Array.from({ length: ROWS }, (_, row) =>
+    columns.map((column) => column[row]).join(''),
+  )
   return (
     <div
       ref={container}
       role="img"
       aria-label={label}
-      className={cn('flex h-8 w-full items-center justify-end gap-0.5 overflow-hidden', className)}
-    >
-      {waveformBars(history, count).map((bar, index) =>
-        bar.silent ? (
-          <span key={index} className="size-[3px] shrink-0 rounded-full bg-muted-foreground/40" />
-        ) : (
-          <span
-            key={index}
-            className="w-[3px] shrink-0 rounded-full bg-foreground"
-            style={{ height: `${Math.max(MIN_BAR, bar.level) * 100}%` }}
-          />
-        ),
+      className={cn(
+        'relative flex w-full flex-col items-end justify-center overflow-hidden font-mono text-[5px] leading-[4px] whitespace-pre text-foreground select-none [mask-image:linear-gradient(to_right,transparent,black_35%)]',
+        className,
       )}
+    >
+      <span ref={probe} aria-hidden="true" className="invisible absolute">
+        0000000000
+      </span>
+      {rows.map((text, row) => (
+        <span key={row} aria-hidden="true">
+          {text}
+        </span>
+      ))}
     </div>
   )
 }
