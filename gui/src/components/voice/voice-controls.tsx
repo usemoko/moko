@@ -6,6 +6,7 @@ import { ArrowUp, Mic, Square, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 
 import type { VoiceInputState } from '../../lib/voice/voice-input'
+import { ComposerTray } from '../composer/composer-tray'
 import { VOICE_SHORTCUT } from './voice-shortcut'
 import { Waveform } from './waveform'
 
@@ -113,7 +114,17 @@ export function VoiceCapture({
   )
 }
 
-export function VoiceStatus({
+export function hasVoiceTray(state: VoiceInputState): boolean {
+  return state.phase === 'preparing' || state.phase === 'downloading' || state.phase === 'error'
+}
+
+function trayLabel(state: VoiceInputState): string {
+  if (state.phase === 'preparing') return 'Getting voice input ready…'
+  if (state.phase !== 'downloading') return ''
+  return state.stage === 'verifying' ? `Checking ${state.name}…` : `Downloading ${state.name}`
+}
+
+function VoiceTrayBody({
   state,
   onRetry,
   onDismiss,
@@ -124,32 +135,10 @@ export function VoiceStatus({
   onDismiss: () => void
   onCancel: () => void
 }) {
-  if (state.phase === 'preparing' || state.phase === 'downloading') {
-    const label =
-      state.phase === 'preparing'
-        ? 'Getting voice input ready…'
-        : state.stage === 'verifying'
-          ? `Checking ${state.name}…`
-          : `Downloading ${state.name} for voice input · ${Math.round(state.fraction * 100)}%`
-    return (
-      <div className="flex items-center gap-2 px-2 pt-1" aria-busy="true">
-        <Spinner aria-hidden="true" className="shrink-0 motion-reduce:animate-none" />
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <output className="text-ui text-muted-foreground">{label}</output>
-          {state.phase === 'downloading' && (
-            <Progress value={state.fraction * 100} aria-label={`Downloading ${state.name}`} />
-          )}
-        </div>
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-          Cancel
-        </Button>
-      </div>
-    )
-  }
   if (state.phase === 'error') {
     return (
-      <div className="flex items-start gap-2 px-2 pt-1" role="alert">
-        <span className="min-w-0 flex-1 text-ui text-destructive">{state.message}</span>
+      <div className="flex items-center gap-2" role="alert">
+        <span className="min-w-0 flex-1 px-3 py-1.5 text-ui text-destructive">{state.message}</span>
         <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
           Try again
         </Button>
@@ -160,10 +149,43 @@ export function VoiceStatus({
           aria-label="Dismiss voice error"
           onClick={onDismiss}
         >
-          <X size={16} strokeWidth={1.5} aria-hidden="true" />
+          <X aria-hidden="true" />
         </Button>
       </div>
     )
   }
-  return null
+  const label = trayLabel(state)
+  const downloading = state.phase === 'downloading' && state.stage === 'downloading'
+  return (
+    <div className="flex items-center gap-2" aria-busy="true">
+      <div className="flex min-w-0 flex-1 flex-col gap-2 px-3 py-1.5">
+        <div className="flex items-center gap-3 text-ui text-muted-foreground">
+          <Spinner aria-hidden="true" className="shrink-0 motion-reduce:animate-none" />
+          <output className="min-w-0 flex-1 truncate" title={label}>
+            {label}
+          </output>
+          {downloading && (
+            <span className="shrink-0 tabular-nums">{Math.round(state.fraction * 100)}%</span>
+          )}
+        </div>
+        {downloading && <Progress value={state.fraction * 100} aria-label={label} />}
+      </div>
+      <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+        Cancel
+      </Button>
+    </div>
+  )
+}
+
+export function VoiceTray(props: {
+  state: VoiceInputState
+  onRetry: () => void
+  onDismiss: () => void
+  onCancel: () => void
+}) {
+  return (
+    <ComposerTray open={hasVoiceTray(props.state)} name="voice" label="Voice input">
+      <VoiceTrayBody {...props} />
+    </ComposerTray>
+  )
 }

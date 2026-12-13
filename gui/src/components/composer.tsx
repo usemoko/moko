@@ -22,7 +22,8 @@ import {
   MicButton,
   VoiceCapture,
   VoicePill,
-  VoiceStatus,
+  VoiceTray,
+  hasVoiceTray,
   isCapturing,
 } from './voice/voice-controls'
 
@@ -365,6 +366,7 @@ export function Composer(props: ComposerProps) {
   const { attach, disabled, canSend, suggestions, setInput, wrapper, handleSubmit, voice } =
     useComposer(props)
   const capturing = voice !== undefined && isCapturing(voice.state)
+  const attachOpen = attach.open && !(voice && hasVoiceTray(voice.state))
   const { menu } = suggestions
   const helpId = `${suggestions.id}-help`
   const enterAction = menu ? 'dismiss results' : 'send'
@@ -372,9 +374,17 @@ export function Composer(props: ComposerProps) {
   return (
     <FeedbackTarget container={wrapper}>
       <div className="relative">
+        {voice && (
+          <VoiceTray
+            state={voice.state}
+            onRetry={voice.retry}
+            onDismiss={voice.dismiss}
+            onCancel={voice.toggle}
+          />
+        )}
         {props.files ? (
           <AttachTray
-            open={attach.open}
+            open={attachOpen}
             onClose={attach.close}
             onFiles={attach.add}
             busy={attach.busy}
@@ -394,14 +404,6 @@ export function Composer(props: ComposerProps) {
             <output className="block px-2 pt-1 text-ui text-muted-foreground">
               {props.disabledReason}
             </output>
-          )}
-          {voice && (
-            <VoiceStatus
-              state={voice.state}
-              onRetry={voice.retry}
-              onDismiss={voice.dismiss}
-              onCancel={voice.toggle}
-            />
           )}
           {capturing && <VoiceCapture state={voice.state} readLevel={voice.readLevel} />}
           <Textarea
@@ -426,7 +428,7 @@ export function Composer(props: ComposerProps) {
           />
           <div className="flex min-w-0 items-center gap-1.5">
             {props.files ? (
-              <AttachButton open={attach.open} disabled={disabled} onToggle={attach.toggle} />
+              <AttachButton open={attachOpen} disabled={disabled} onToggle={attach.toggle} />
             ) : undefined}
             {props.footerStart}
             <div className="min-w-0 flex-1" />
