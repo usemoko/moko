@@ -25,13 +25,14 @@
 //! SOFTWARE.
 
 use std::fs;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 /// The models moko can download.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ModelId {
     ParakeetUnifiedEn,
     ParakeetV3,
@@ -102,6 +103,16 @@ pub const CATALOG: &[CatalogEntry] = &[
 ];
 
 impl ModelId {
+    /// The id the webview and the settings file use.
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::ParakeetUnifiedEn => "parakeet-unified-en",
+            Self::ParakeetV3 => "parakeet-v3",
+            Self::ParakeetV2 => "parakeet-v2",
+            Self::WhisperLargeV3Turbo => "whisper-large-v3-turbo",
+        }
+    }
+
     pub fn entry(self) -> &'static CatalogEntry {
         CATALOG
             .iter()
@@ -196,6 +207,168 @@ impl ModelStore {
             }
         }
         Some(path)
+    }
+}
+
+impl ModelStore {
+    /// The chosen model, or the locale default until one is chosen. A custom
+    /// model that was removed falls back to the default too.
+    pub fn active(&self) -> ModelChoice {
+        let settings = self.settings();
+        match settings.active.and_then(|id| id.parse().ok()) {
+            Some(ModelChoice::Custom(id)) if !settings.custom.iter().any(|m| m.id == id) => {
+                ModelChoice::Catalog(self.default)
+            }
+            Some(choice) => choice,
+            None => ModelChoice::Catalog(self.default),
+        }
+    }
+
+    pub fn set_active(&self, choice: &ModelChoice) -> io::Result<()> {
+        let mut settings = self.settings();
+        if let ModelChoice::Custom(id) = choice
+            && !settings.custom.iter().any(|m| &m.id == id)
+        {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "no such model file"));
+        }
+        settings.active = Some(choice.to_string());
+        self.save(&settings)
+    }
+
+    /// The file the engine should load, if the active model is on disk.
+    pub fn active_model_path(&self) -> Option<PathBuf> {
+        match self.active() {
+            ModelChoice::Catalog(id) => self.locate(id).map(|found| found.path),
+            ModelChoice::Custom(id) => self
+                .custom_models()
+                .into_iter()
+                .find(|m| m.id == id)
+                .map(|m| m.path)
+                .filter(|path| path.is_file()),
+        }
+    }
+
+    pub fn custom_models(&self) -> Vec<CustomModel> {
+        self.settings().custom
+    }
+
+    /// Adds a GGUF file where it is; moko never copies, moves or deletes it.
+    pub fn add_custom(&self, path: &Path) -> io::Result<CustomModel> {
+        let path = fs::canonicalize(path)?;
+        let mut magic = [0; 4];
+        fs::File::open(&path)?.read_exact(&mut magic).map_err(|_| not_gguf())?;
+        if &magic != b"GGUF" {
+            return Err(not_gguf());
+        }
+        let digest = Sha256::digest(path.as_os_str().as_encoded_bytes());
+        let id = format!("custom-{:x}", digest)[..23].to_owned();
+        let mut settings = self.settings();
+        if let Some(existing) = settings.custom.iter().find(|m| m.id == id) {
+            return Ok(existing.clone());
+        }
+        let name = path
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_else(|| id.clone());
+        let model = CustomModel { id, name, path };
+        settings.custom.push(model.clone());
+        self.save(&settings)?;
+        Ok(model)
+    }
+
+    /// Deletes a downloaded model and its partial file, or forgets a custom one.
+    /// Files in the Hugging Face cache and custom files are left alone.
+    pub fn delete(&self, choice: &ModelChoice) -> io::Result<()> {
+        match choice {
+            ModelChoice::Catalog(id) => {
+                let path = self.managed_path(id.entry());
+                remove_if_present(&path)?;
+                remove_if_present(&super::download::partial_path(&path))
+            }
+            ModelChoice::Custom(id) => {
+                let mut settings = self.settings();
+                settings.custom.retain(|m| &m.id != id);
+                if settings.active.as_deref() == Some(id) {
+                    settings.active = None;
+                }
+                self.save(&settings)
+            }
+        }
+    }
+
+    fn settings_path(&self) -> PathBuf {
+        self.root.join("settings.json")
+    }
+
+    fn settings(&self) -> Settings {
+        fs::read(self.settings_path())
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    fn save(&self, settings: &Settings) -> io::Result<()> {
+        fs::create_dir_all(&self.root)?;
+        let path = self.settings_path();
+        let temp = path.with_extension("json.tmp");
+        fs::write(&temp, serde_json::to_vec_pretty(settings)?)?;
+        fs::rename(temp, path)
+    }
+}
+
+/// A model the user can pick: a catalog entry or a custom GGUF. Written as the
+/// catalog slug (`parakeet-v3`) or the custom id (`custom-<16 hex>`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ModelChoice {
+    Catalog(ModelId),
+    Custom(String),
+}
+
+impl std::fmt::Display for ModelChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Catalog(id) => f.write_str(id.slug()),
+            Self::Custom(id) => f.write_str(id),
+        }
+    }
+}
+
+impl std::str::FromStr for ModelChoice {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        if let Some(entry) = CATALOG.iter().find(|entry| entry.id.slug() == value) {
+            return Ok(Self::Catalog(entry.id));
+        }
+        if value.starts_with("custom-") {
+            return Ok(Self::Custom(value.to_owned()));
+        }
+        Err(format!("Unknown voice model: {value}"))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomModel {
+    pub id: String,
+    pub name: String,
+    pub path: PathBuf,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Settings {
+    active: Option<String>,
+    #[serde(default)]
+    custom: Vec<CustomModel>,
+}
+
+fn not_gguf() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "That file isn't a GGUF model")
+}
+
+fn remove_if_present(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
     }
 }
 
@@ -302,6 +475,100 @@ mod tests {
         let entry = ModelId::ParakeetV2.entry();
         fx.put_in_hub(entry, 1024);
         assert_eq!(fx.store().locate(entry.id), None);
+    }
+
+    fn gguf(dir: &Path, name: &str) -> PathBuf {
+        let path = dir.join(name);
+        fs::write(&path, b"GGUF\x03\0\0\0rest of the header").unwrap();
+        path
+    }
+
+    #[test]
+    fn the_active_model_defaults_to_the_locale_pick_and_persists() {
+        let fx = Fixture::new();
+        assert_eq!(fx.store().active(), ModelChoice::Catalog(ModelId::ParakeetUnifiedEn));
+
+        fx.store().set_active(&ModelChoice::Catalog(ModelId::WhisperLargeV3Turbo)).unwrap();
+        assert_eq!(fx.store().active(), ModelChoice::Catalog(ModelId::WhisperLargeV3Turbo));
+    }
+
+    #[test]
+    fn the_active_path_is_none_until_the_model_is_installed() {
+        let fx = Fixture::new();
+        let entry = ModelId::ParakeetUnifiedEn.entry();
+        assert_eq!(fx.store().active_model_path(), None);
+        let path = fx.put_in_app(entry);
+        assert_eq!(fx.store().active_model_path(), Some(path));
+    }
+
+    #[test]
+    fn a_custom_gguf_is_listed_and_can_be_made_active() {
+        let fx = Fixture::new();
+        let dir = tempfile::tempdir().unwrap();
+        let file = gguf(dir.path(), "my-model.gguf");
+
+        let custom = fx.store().add_custom(&file).unwrap();
+        assert_eq!(custom.name, "my-model");
+        assert_eq!(custom.path, file);
+        assert_eq!(fx.store().custom_models(), vec![custom.clone()]);
+        // Adding the same file again keeps one entry.
+        assert_eq!(fx.store().add_custom(&file).unwrap(), custom);
+        assert_eq!(fx.store().custom_models().len(), 1);
+
+        let choice = ModelChoice::Custom(custom.id.clone());
+        fx.store().set_active(&choice).unwrap();
+        assert_eq!(fx.store().active_model_path(), Some(file));
+    }
+
+    #[test]
+    fn a_file_that_is_not_gguf_is_refused() {
+        let fx = Fixture::new();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("notes.txt");
+        fs::write(&file, b"hello").unwrap();
+        assert!(fx.store().add_custom(&file).is_err());
+        assert!(fx.store().custom_models().is_empty());
+    }
+
+    #[test]
+    fn delete_removes_only_files_moko_owns() {
+        let fx = Fixture::new();
+        let entry = ModelId::ParakeetV2.entry();
+        let app = fx.put_in_app(entry);
+        fs::write(crate::stt::download::partial_path(&app), b"partial").unwrap();
+        let hub = fx.put_in_hub(entry, entry.bytes);
+
+        fx.store().delete(&ModelChoice::Catalog(entry.id)).unwrap();
+        assert!(!app.exists());
+        assert!(!crate::stt::download::partial_path(&app).exists());
+        assert!(hub.exists());
+    }
+
+    #[test]
+    fn deleting_a_custom_model_forgets_it_but_keeps_the_file() {
+        let fx = Fixture::new();
+        let dir = tempfile::tempdir().unwrap();
+        let file = gguf(dir.path(), "mine.gguf");
+        let custom = fx.store().add_custom(&file).unwrap();
+        let choice = ModelChoice::Custom(custom.id);
+        fx.store().set_active(&choice).unwrap();
+
+        fx.store().delete(&choice).unwrap();
+        assert!(file.exists());
+        assert!(fx.store().custom_models().is_empty());
+        assert_eq!(fx.store().active(), ModelChoice::Catalog(ModelId::ParakeetUnifiedEn));
+    }
+
+    #[test]
+    fn choices_round_trip_as_strings() {
+        for choice in [
+            ModelChoice::Catalog(ModelId::ParakeetV3),
+            ModelChoice::Custom("custom-0123456789abcdef".into()),
+        ] {
+            assert_eq!(choice.to_string().parse::<ModelChoice>().unwrap(), choice);
+        }
+        assert_eq!(ModelChoice::Catalog(ModelId::ParakeetV3).to_string(), "parakeet-v3");
+        assert!("nope".parse::<ModelChoice>().is_err());
     }
 
     #[cfg(unix)]
