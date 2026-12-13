@@ -94,7 +94,7 @@ export function VoiceCapture({
   if (state.phase === 'transcribing') {
     return (
       <div
-        className="flex min-h-14 items-center justify-center px-2 text-ui"
+        className="flex min-h-14 items-start px-2 py-2 text-base"
         aria-busy="true"
         aria-live="polite"
       >
