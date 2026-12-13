@@ -3,7 +3,9 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 import {
   cancelVoiceModelDownload,
+  downloadFraction,
   downloadVoiceModel,
+  isDownloadCancelled,
   listVoiceModels,
   loadActiveVoiceModel,
   onVoiceModelDownload,
@@ -19,6 +21,7 @@ import type {
 } from '../../lib/voice/voice-input'
 import { useVoiceRecorder } from './use-voice-recorder'
 import type { VoiceRecorder } from './use-voice-recorder'
+import { isVoiceShortcut } from './voice-shortcut'
 
 export interface ComposerVoice {
   state: VoiceInputState
@@ -42,31 +45,26 @@ async function activeModel(): Promise<VoiceModelStatus> {
 async function download(
   id: string,
   onProgress: (progress: VoiceDownloadProgress) => void,
-): Promise<void> {
+): Promise<'done' | 'cancelled'> {
   const unlisten = await onVoiceModelDownload((event) => {
     if (event.id !== id) return
     if (event.stage === 'downloading' || event.stage === 'verifying') {
-      const fraction = event.total > 0 ? Math.min(1, event.downloaded / event.total) : 0
-      onProgress({ stage: event.stage, fraction })
+      onProgress({ stage: event.stage, fraction: downloadFraction(event) })
     }
   })
   try {
     await downloadVoiceModel(id)
+    return 'done'
+  } catch (error) {
+    if (isDownloadCancelled(error)) return 'cancelled'
+    throw error
   } finally {
     unlisten()
   }
 }
 
-function errorOf(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error))
-}
-
 const IDLE: VoiceInputState = { phase: 'idle' }
 const noop = (): void => {}
-
-function isVoiceShortcut(event: KeyboardEvent): boolean {
-  return event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'Space'
-}
 
 export function useVoiceInput({
   deliver,
@@ -95,8 +93,7 @@ export function useVoiceInput({
       startRecording: () => recorderRef.current.start(),
       stopRecording: () => recorderRef.current.stop(),
       cancelRecording: () => recorderRef.current.cancel(),
-      transcribe: (pcm) =>
-        transcribe(pcm).catch((error: unknown) => Promise.reject(errorOf(error))),
+      transcribe,
       deliver: (text, intent) => deliverRef.current(text, intent),
     })
     setVoice(created)

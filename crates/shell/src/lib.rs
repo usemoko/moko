@@ -48,7 +48,6 @@ pub fn run() {
             })
             .invoke_handler(tauri::generate_handler![
                 agent_connection,
-                stt::engine::stt_load_model,
                 stt::engine::stt_transcribe,
                 stt::engine::stt_load_active_model,
                 stt::commands::list_voice_models,
@@ -56,7 +55,6 @@ pub fn run() {
                 stt::commands::cancel_voice_model_download,
                 stt::commands::delete_voice_model,
                 stt::commands::add_voice_model_file,
-                stt::commands::get_active_voice_model,
                 stt::commands::set_active_voice_model,
             ]);
     }

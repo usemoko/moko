@@ -8,6 +8,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { Download, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
+import { errorMessage } from '../../lib/voice/error-message'
 import {
   addVoiceModelFile,
   applyDownloadEvent,
@@ -15,6 +16,7 @@ import {
   deleteVoiceModel,
   downloadVoiceModel,
   formatBytes,
+  isDownloadCancelled,
   listVoiceModels,
   onVoiceModelDownload,
   setActiveVoiceModel,
@@ -22,12 +24,7 @@ import {
 import type { DownloadProgress, DownloadProgressMap, VoiceModel } from '../../lib/voice/models'
 import { SettingsCard, SettingsRow, SettingsSection } from './settings-section'
 
-const CANCELLED = 'Download cancelled'
 const STARTING: DownloadProgress = { stage: 'downloading', downloaded: 0, total: 0, fraction: 0 }
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 function sourceLabel(model: VoiceModel): string {
   if (!model.installed) {
@@ -148,10 +145,10 @@ export function VoiceTab() {
     try {
       await downloadVoiceModel(model.id)
     } catch (error_) {
-      const message = errorMessage(error_)
-      if (message === CANCELLED) {
+      if (isDownloadCancelled(error_)) {
         return
       }
+      const message = errorMessage(error_)
       setProgress((current) =>
         applyDownloadEvent(current, {
           id: model.id,

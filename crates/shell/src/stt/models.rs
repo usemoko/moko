@@ -154,6 +154,7 @@ pub struct Located {
 }
 
 /// Model files and the voice settings under moko's app-data dir.
+#[derive(Clone)]
 pub struct ModelStore {
     root: PathBuf,
     hf_cache: Option<PathBuf>,
@@ -190,18 +191,55 @@ impl ModelStore {
     }
 
     /// The pinned revision in the hub cache if present, else moko's download.
-    /// A file counts only at its pinned size, and a cache symlink only when its
-    /// blob is named by the pinned SHA-256.
+    /// A file counts only at its pinned size. A cache copy counts when it's a
+    /// symlink to the blob named by the pinned SHA-256, or a plain file that
+    /// [`Self::adopt_hf_cache`] hashed and hasn't changed since. Cheap: no
+    /// hashing.
     pub fn locate(&self, id: ModelId) -> Option<Located> {
-        let entry = id.entry();
-        if let Some(path) = self.hf_cache_path(entry) {
-            return Some(Located { path, source: Source::HfCache });
-        }
-        let path = self.managed_path(entry);
-        has_size(&path, entry.bytes).then_some(Located { path, source: Source::App })
+        self.locate_entry(id.entry())
     }
 
-    fn hf_cache_path(&self, entry: &CatalogEntry) -> Option<PathBuf> {
+    fn locate_entry(&self, entry: &CatalogEntry) -> Option<Located> {
+        if let Some(path) = self.hf_cache_path(entry) {
+            return Some(Located {
+                path,
+                source: Source::HfCache,
+            });
+        }
+        let path = self.managed_path(entry);
+        has_size(&path, entry.bytes).then_some(Located {
+            path,
+            source: Source::App,
+        })
+    }
+
+    /// Checks a plain-file copy of `entry` in the hub cache against the pinned
+    /// SHA-256, once, and records a receipt so [`Self::locate`] trusts it until
+    /// the file changes. Returns whether the cache now has a usable copy.
+    /// Hashes the whole file, so call it off the async runtime.
+    pub fn adopt_hf_cache(&self, entry: &CatalogEntry) -> io::Result<bool> {
+        if self.hf_cache_path(entry).is_some() {
+            return Ok(true);
+        }
+        let Some(path) = self.hf_cache_candidate(entry) else {
+            return Ok(false);
+        };
+        let sha256 = super::download::sha256_file(&path)?;
+        if sha256 != entry.sha256.to_ascii_lowercase() {
+            return Ok(false);
+        }
+        let receipt = Receipt::of(&path, sha256)?;
+        let file = self.receipt_path(entry);
+        fs::create_dir_all(self.root.join("hf-cache"))?;
+        let temp = file.with_extension("json.tmp");
+        fs::write(&temp, serde_json::to_vec_pretty(&receipt)?)?;
+        fs::rename(temp, file)?;
+        Ok(true)
+    }
+
+    /// The pinned snapshot file in the hub cache at the pinned size, verified
+    /// or not. A symlink to a blob other than the pinned SHA-256 never counts.
+    pub fn hf_cache_candidate(&self, entry: &CatalogEntry) -> Option<PathBuf> {
         let repo = format!("models--{}", entry.repository.replace('/', "--"));
         let path = self
             .hf_cache
@@ -221,6 +259,64 @@ impl ModelStore {
         }
         Some(path)
     }
+
+    fn hf_cache_path(&self, entry: &CatalogEntry) -> Option<PathBuf> {
+        let path = self.hf_cache_candidate(entry)?;
+        if fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_symlink()) {
+            return Some(path);
+        }
+        let receipt: Receipt =
+            serde_json::from_slice(&fs::read(self.receipt_path(entry)).ok()?).ok()?;
+        receipt.holds(&path, entry.sha256).then_some(path)
+    }
+
+    fn receipt_path(&self, entry: &CatalogEntry) -> PathBuf {
+        self.root
+            .join("hf-cache")
+            .join(format!("{}.json", entry.id.slug()))
+    }
+}
+
+/// Moko's note that it hashed a hub-cache file in full and it matched: the
+/// file is trusted while its path, size and modification time stay the same.
+#[derive(Serialize, Deserialize)]
+struct Receipt {
+    path: PathBuf,
+    bytes: u64,
+    modified_ns: u64,
+    sha256: String,
+}
+
+impl Receipt {
+    fn of(path: &Path, sha256: String) -> io::Result<Self> {
+        let meta = fs::metadata(path)?;
+        Ok(Self {
+            path: path.to_path_buf(),
+            bytes: meta.len(),
+            modified_ns: modified_ns(&meta)
+                .ok_or_else(|| io::Error::other("no modification time"))?,
+            sha256,
+        })
+    }
+
+    fn holds(&self, path: &Path, sha256: &str) -> bool {
+        self.path == path
+            && self.sha256.eq_ignore_ascii_case(sha256)
+            && fs::metadata(path).is_ok_and(|meta| {
+                meta.len() == self.bytes && modified_ns(&meta) == Some(self.modified_ns)
+            })
+    }
+}
+
+fn modified_ns(meta: &fs::Metadata) -> Option<u64> {
+    let modified = meta.modified().ok()?;
+    u64::try_from(
+        modified
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_nanos(),
+    )
+    .ok()
 }
 
 impl ModelStore {
@@ -242,7 +338,10 @@ impl ModelStore {
         if let ModelChoice::Custom(id) = choice
             && !settings.custom.iter().any(|m| &m.id == id)
         {
-            return Err(io::Error::new(io::ErrorKind::NotFound, "no such model file"));
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "no such model file",
+            ));
         }
         settings.active = Some(choice.to_string());
         self.save(&settings)
@@ -269,7 +368,9 @@ impl ModelStore {
     pub fn add_custom(&self, path: &Path) -> io::Result<CustomModel> {
         let path = fs::canonicalize(path)?;
         let mut magic = [0; 4];
-        fs::File::open(&path)?.read_exact(&mut magic).map_err(|_| not_gguf())?;
+        fs::File::open(&path)?
+            .read_exact(&mut magic)
+            .map_err(|_| not_gguf())?;
         if &magic != b"GGUF" {
             return Err(not_gguf());
         }
@@ -413,14 +514,29 @@ mod tests {
 
     #[test]
     fn default_model_follows_the_locale() {
-        assert_eq!(default_model_for_locale("en-US"), ModelId::ParakeetUnifiedEn);
-        assert_eq!(default_model_for_locale("en_GB.UTF-8"), ModelId::ParakeetUnifiedEn);
+        assert_eq!(
+            default_model_for_locale("en-US"),
+            ModelId::ParakeetUnifiedEn
+        );
+        assert_eq!(
+            default_model_for_locale("en_GB.UTF-8"),
+            ModelId::ParakeetUnifiedEn
+        );
         assert_eq!(default_model_for_locale("pt-BR"), ModelId::ParakeetV3);
         assert_eq!(default_model_for_locale("de_DE.UTF-8"), ModelId::ParakeetV3);
-        assert_eq!(default_model_for_locale("ja-JP"), ModelId::WhisperLargeV3Turbo);
-        assert_eq!(default_model_for_locale("zh-Hans-CN"), ModelId::WhisperLargeV3Turbo);
+        assert_eq!(
+            default_model_for_locale("ja-JP"),
+            ModelId::WhisperLargeV3Turbo
+        );
+        assert_eq!(
+            default_model_for_locale("zh-Hans-CN"),
+            ModelId::WhisperLargeV3Turbo
+        );
         // hex ranks Whisper above Parakeet v3 for Finnish and Danish.
-        assert_eq!(default_model_for_locale("fi-FI"), ModelId::WhisperLargeV3Turbo);
+        assert_eq!(
+            default_model_for_locale("fi-FI"),
+            ModelId::WhisperLargeV3Turbo
+        );
         assert_eq!(default_model_for_locale("da"), ModelId::WhisperLargeV3Turbo);
         // POSIX or empty locales fall back to English, as hex does.
         assert_eq!(default_model_for_locale("C"), ModelId::ParakeetUnifiedEn);
@@ -438,11 +554,19 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let app = dir.path().join("app");
             let hub = dir.path().join("hub");
-            Self { _dir: dir, app, hub }
+            Self {
+                _dir: dir,
+                app,
+                hub,
+            }
         }
 
         fn store(&self) -> ModelStore {
-            ModelStore::new(&self.app, Some(self.hub.clone()), ModelId::ParakeetUnifiedEn)
+            ModelStore::new(
+                &self.app,
+                Some(self.hub.clone()),
+                ModelId::ParakeetUnifiedEn,
+            )
         }
 
         /// A sparse file of the pinned size at the pinned snapshot path.
@@ -458,28 +582,82 @@ mod tests {
         fn put_in_app(&self, entry: &CatalogEntry) -> PathBuf {
             let path = self.store().managed_path(entry);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::File::create(&path).unwrap().set_len(entry.bytes).unwrap();
+            fs::File::create(&path)
+                .unwrap()
+                .set_len(entry.bytes)
+                .unwrap();
+            path
+        }
+
+        fn write_in_hub(&self, entry: &CatalogEntry, content: &[u8]) -> PathBuf {
+            let path = self.put_in_hub(entry, 0);
+            fs::write(&path, content).unwrap();
             path
         }
     }
 
+    /// A catalog entry pinned to `content`, small enough to hash in a test.
+    fn entry_for(content: &[u8]) -> &'static CatalogEntry {
+        let sha256 = format!("{:x}", Sha256::digest(content));
+        Box::leak(Box::new(CatalogEntry {
+            id: ModelId::ParakeetV2,
+            name: "Test model",
+            repository: "test/model",
+            filename: "model.gguf",
+            revision: "0123abcd",
+            bytes: content.len() as u64,
+            sha256: Box::leak(sha256.into_boxed_str()),
+            languages: &[],
+        }))
+    }
+
     #[test]
-    fn locate_prefers_the_hugging_face_cache_then_app_data() {
+    fn locate_prefers_a_checked_hugging_face_copy_then_app_data() {
         let fx = Fixture::new();
-        let entry = ModelId::ParakeetV2.entry();
-        assert_eq!(fx.store().locate(entry.id), None);
+        let entry = entry_for(b"pinned model bytes");
+        assert_eq!(fx.store().locate_entry(entry), None);
 
         let app = fx.put_in_app(entry);
         assert_eq!(
-            fx.store().locate(entry.id),
-            Some(Located { path: app, source: Source::App })
+            fx.store().locate_entry(entry),
+            Some(Located {
+                path: app,
+                source: Source::App
+            })
         );
 
-        let hub = fx.put_in_hub(entry, entry.bytes);
+        let hub = fx.write_in_hub(entry, b"pinned model bytes");
+        assert!(fx.store().adopt_hf_cache(entry).unwrap());
         assert_eq!(
-            fx.store().locate(entry.id),
-            Some(Located { path: hub, source: Source::HfCache })
+            fx.store().locate_entry(entry),
+            Some(Located {
+                path: hub,
+                source: Source::HfCache
+            })
         );
+    }
+
+    #[test]
+    fn a_cached_copy_counts_only_after_its_hash_is_checked_once() {
+        let fx = Fixture::new();
+        let entry = entry_for(b"pinned model bytes");
+        let hub = fx.write_in_hub(entry, b"pinned model bytes");
+        assert_eq!(fx.store().locate_entry(entry), None);
+
+        assert!(fx.store().adopt_hf_cache(entry).unwrap());
+        let found = Some(Located {
+            path: hub.clone(),
+            source: Source::HfCache,
+        });
+        // The receipt lives in moko's app data, so a fresh store trusts it.
+        assert_eq!(fx.store().locate_entry(entry), found);
+
+        // Another file of the same size isn't the one that was checked.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(&hub, b"other model bytes!").unwrap();
+        assert_eq!(fx.store().locate_entry(entry), None);
+        assert!(!fx.store().adopt_hf_cache(entry).unwrap());
+        assert_eq!(fx.store().locate_entry(entry), None);
     }
 
     #[test]
@@ -499,10 +677,18 @@ mod tests {
     #[test]
     fn the_active_model_defaults_to_the_locale_pick_and_persists() {
         let fx = Fixture::new();
-        assert_eq!(fx.store().active(), ModelChoice::Catalog(ModelId::ParakeetUnifiedEn));
+        assert_eq!(
+            fx.store().active(),
+            ModelChoice::Catalog(ModelId::ParakeetUnifiedEn)
+        );
 
-        fx.store().set_active(&ModelChoice::Catalog(ModelId::WhisperLargeV3Turbo)).unwrap();
-        assert_eq!(fx.store().active(), ModelChoice::Catalog(ModelId::WhisperLargeV3Turbo));
+        fx.store()
+            .set_active(&ModelChoice::Catalog(ModelId::WhisperLargeV3Turbo))
+            .unwrap();
+        assert_eq!(
+            fx.store().active(),
+            ModelChoice::Catalog(ModelId::WhisperLargeV3Turbo)
+        );
     }
 
     #[test]
@@ -569,7 +755,10 @@ mod tests {
         fx.store().delete(&choice).unwrap();
         assert!(file.exists());
         assert!(fx.store().custom_models().is_empty());
-        assert_eq!(fx.store().active(), ModelChoice::Catalog(ModelId::ParakeetUnifiedEn));
+        assert_eq!(
+            fx.store().active(),
+            ModelChoice::Catalog(ModelId::ParakeetUnifiedEn)
+        );
     }
 
     #[test]
@@ -580,7 +769,10 @@ mod tests {
         ] {
             assert_eq!(choice.to_string().parse::<ModelChoice>().unwrap(), choice);
         }
-        assert_eq!(ModelChoice::Catalog(ModelId::ParakeetV3).to_string(), "parakeet-v3");
+        assert_eq!(
+            ModelChoice::Catalog(ModelId::ParakeetV3).to_string(),
+            "parakeet-v3"
+        );
         assert!("nope".parse::<ModelChoice>().is_err());
     }
 
@@ -604,7 +796,10 @@ mod tests {
         std::os::unix::fs::symlink(&pinned, &file).unwrap();
         assert_eq!(
             fx.store().locate(entry.id),
-            Some(Located { path: file, source: Source::HfCache })
+            Some(Located {
+                path: file,
+                source: Source::HfCache
+            })
         );
     }
 }
