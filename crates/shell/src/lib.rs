@@ -50,6 +50,7 @@ pub fn run() {
                 agent_connection,
                 stt::engine::stt_load_model,
                 stt::engine::stt_transcribe,
+                stt::engine::stt_load_active_model,
                 stt::commands::list_voice_models,
                 stt::commands::download_voice_model,
                 stt::commands::cancel_voice_model_download,
