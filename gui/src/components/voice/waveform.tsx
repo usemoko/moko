@@ -15,7 +15,8 @@ const FONT_PX = 4
 const LINE_PX = 3.5
 const SAMPLE_MS = 50
 const STILL_SAMPLE_MS = 250
-const LINE_ALPHA = 0.8
+const LINE_ALPHA = 1
+const DOT_FONT_PX = 6
 const OLD_EDGE_FADE = 0.28
 const NEW_EDGE_FADE = 0.06
 
@@ -64,10 +65,13 @@ function draw(canvas: HTMLCanvasElement, accent: string, history: readonly numbe
 
   context.globalAlpha = LINE_ALPHA
   context.fillStyle = accent
-  const dotY = middle + inkOffset(context, offsets, '·')
+  context.font = `${DOT_FONT_PX}px ui-monospace, monospace`
+  const dot = context.measureText('·')
+  const dotY = middle + (dot.actualBoundingBoxAscent - dot.actualBoundingBoxDescent) / 2
   for (let column = 0; column < count; column++) {
     context.fillText('·', width - (count - column - 0.5) * cell, dotY)
   }
+  context.font = `${FONT_PX}px ui-monospace, monospace`
 
   context.fillStyle = getComputedStyle(canvas).color
   waveformBars(history, count).forEach((bar, column) => {
