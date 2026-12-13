@@ -1,15 +1,11 @@
 import { Button } from '@moko/ui/components/button'
 import { Input } from '@moko/ui/components/input'
 import { FileUp, X } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, DragEvent } from 'react'
 
-import { transition } from '../../lib/motion'
+import { ComposerTray } from './composer-tray'
 import { attachmentAccept } from './read-attachments'
-
-const FILLET =
-  'pointer-events-none absolute bottom-0 size-3 [--fillet:transparent_11px,var(--border)_11px,var(--border)_12px,var(--card)_12px]'
 
 function DropArea({ onFiles, busy }: { onFiles: (files: File[]) => void; busy: boolean }) {
   const [active, setActive] = useState(false)
@@ -83,46 +79,18 @@ export function AttachTray({
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [open])
   return (
-    <AnimatePresence initial={false}>
-      {open ? (
-        <motion.section
-          key="attach"
-          aria-label="Attach files"
-          className="absolute inset-x-8 bottom-full"
-          initial={{ y: '100%' }}
-          animate={{ y: 0 }}
-          exit={{ y: '100%' }}
-          transition={transition.panel}
-        >
-          <div className="flex flex-col gap-2 rounded-t-xl border border-b-0 bg-card p-2">
-            {error ? (
-              <p role="alert" className="px-1 text-ui text-destructive">
-                {error}
-              </p>
-            ) : undefined}
-            <div className="flex items-center gap-2">
-              <DropArea onFiles={onFiles} busy={busy} />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Close"
-                onClick={onClose}
-              >
-                <X aria-hidden="true" />
-              </Button>
-            </div>
-          </div>
-          <span
-            aria-hidden="true"
-            className={`${FILLET} -left-3 bg-[radial-gradient(circle_at_0_0,var(--fillet))]`}
-          />
-          <span
-            aria-hidden="true"
-            className={`${FILLET} -right-3 bg-[radial-gradient(circle_at_100%_0,var(--fillet))]`}
-          />
-        </motion.section>
+    <ComposerTray open={open} name="attach" label="Attach files">
+      {error ? (
+        <p role="alert" className="px-1 text-ui text-destructive">
+          {error}
+        </p>
       ) : undefined}
-    </AnimatePresence>
+      <div className="flex items-center gap-2">
+        <DropArea onFiles={onFiles} busy={busy} />
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}>
+          <X aria-hidden="true" />
+        </Button>
+      </div>
+    </ComposerTray>
   )
 }
