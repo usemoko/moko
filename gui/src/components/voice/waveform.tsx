@@ -2,14 +2,14 @@ import { cn } from '@moko/ui/lib/utils'
 import { useReducedMotion } from 'motion/react'
 import { useEffect, useRef } from 'react'
 
-import { asciiWaveColumn, pushLevel, relativeLevels, waveformBars } from '../../lib/voice/levels'
+import { asciiWaveColumn, pushLevel, waveformBars } from '../../lib/voice/levels'
 
 const ROWS = 9
 const FONT_PX = 4
 const LINE_PX = 3.5
 const SAMPLE_MS = 50
 const STILL_SAMPLE_MS = 250
-const MIN_ALPHA = 0.18
+const SILENT_ALPHA = 0.4
 
 export interface WaveformProps {
   readLevel: () => number
@@ -41,10 +41,9 @@ function draw(canvas: HTMLCanvasElement, history: readonly number[]): number {
   context.fillStyle = getComputedStyle(canvas).color
   const cell = context.measureText('0').width || FONT_PX * 0.6
   const count = Math.max(1, Math.floor(width / cell))
-  const levels = relativeLevels(history)
-  const bars = waveformBars(levels, count)
+  const bars = waveformBars(history, count)
   bars.forEach((bar, column) => {
-    context.globalAlpha = bar.silent ? MIN_ALPHA : MIN_ALPHA + (1 - MIN_ALPHA) * bar.level
+    context.globalAlpha = bar.silent ? SILENT_ALPHA : 1
     const x = width - (count - column - 0.5) * cell
     asciiWaveColumn(bar, ROWS).forEach((character, row) => {
       if (character !== ' ') context.fillText(character, x, (row + 0.5) * LINE_PX)
