@@ -1,5 +1,8 @@
 #[cfg(desktop)]
 mod sidecar;
+#[cfg(desktop)]
+pub mod stt;
+mod voice;
 
 #[cfg(desktop)]
 use tauri::Manager;
@@ -28,16 +31,32 @@ pub fn run() {
         ));
     }
 
-    builder = builder.plugin(tauri_plugin_opener::init());
+    builder = builder
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .on_permission_request(voice::permission);
 
     #[cfg(desktop)]
     {
         builder = builder
             .setup(|app| {
                 app.manage(sidecar::AgentState::spawn(app.handle()));
+                app.manage(stt::Engine::spawn());
+                app.manage(stt::commands::VoiceModels::default());
+                voice::enable_capture(app.handle());
                 Ok(())
             })
-            .invoke_handler(tauri::generate_handler![agent_connection]);
+            .invoke_handler(tauri::generate_handler![
+                agent_connection,
+                stt::engine::stt_transcribe,
+                stt::engine::stt_load_active_model,
+                stt::commands::list_voice_models,
+                stt::commands::download_voice_model,
+                stt::commands::cancel_voice_model_download,
+                stt::commands::delete_voice_model,
+                stt::commands::add_voice_model_file,
+                stt::commands::set_active_voice_model,
+            ]);
     }
 
     let app = builder

@@ -1,9 +1,10 @@
 import { Kbd } from '@moko/ui/components/kbd'
 
+import { isMacPlatform } from '../use-global-shortcuts'
+import { VOICE_SHORTCUT } from '../voice/voice-shortcut'
 import { SettingsCard, SettingsSection } from './settings-section'
 
-const isMac = typeof navigator !== 'undefined' && navigator.platform.includes('Mac')
-const MOD = isMac ? '⌘' : 'Ctrl'
+const MOD = isMacPlatform() ? '⌘' : 'Ctrl'
 
 const SHORTCUTS: { keys: string; action: string }[] = [
   { keys: `${MOD}K`, action: 'Command palette' },
@@ -11,6 +12,7 @@ const SHORTCUTS: { keys: string; action: string }[] = [
   { keys: `${MOD}B`, action: 'Toggle sidebar' },
   { keys: 'Enter', action: 'Send' },
   { keys: 'Shift+Enter', action: 'New line' },
+  { keys: VOICE_SHORTCUT, action: 'Toggle voice input' },
   { keys: `${MOD}↵`, action: 'Submit practice response' },
   { keys: 'Esc', action: 'Stop reply / close panel / exit practice' },
 ]

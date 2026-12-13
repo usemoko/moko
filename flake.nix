@@ -82,6 +82,7 @@
               corepack_24
               curl
               pkg-config
+              cmake
 
               boost
             ]

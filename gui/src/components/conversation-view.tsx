@@ -30,8 +30,8 @@ import type { CodeNoteRefHandlers } from './chat/code-note-chip'
 import { GeneratedPolicyCue } from './chat/generated-policy-cue'
 import { NotedCue } from './chat/noted-cue'
 import { PathProposalCue } from './chat/path-proposal-cue'
-import { ThinkingIndicator } from './chat/thinking-indicator'
 import { CitationChip } from './citation-chip'
+import { LoadingIndicator } from './loading-indicator'
 
 export interface CitedSource {
   sourceId: string
@@ -502,7 +502,7 @@ function ConversationView({
                           {streamText && streamText.length > 0 ? (
                             <Markdown text={streamText} streaming linkCallbacks={markdownLinks} />
                           ) : (
-                            <ThinkingIndicator />
+                            <LoadingIndicator label="Thinking…" />
                           )}
                         </MessageContent>
                       </Message>
