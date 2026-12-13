@@ -64,6 +64,7 @@ catalog:
   '@codemirror/state': ^6.7.6
   '@codemirror/view': ^6.44.3
   '@lezer/highlight': ^1.2.5
+  '@tauri-apps/plugin-dialog': ^2.9.0
 
 overrides:
   vite@*: npm:@voidzero-dev/vite-plus-core@1.6.0
