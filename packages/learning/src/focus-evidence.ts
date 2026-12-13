@@ -97,7 +97,7 @@ function loadProjectMessages(
 ): MessageEvidenceRow[] {
   return db
     .prepare(
-      `SELECT m.role, m.text, m.created_at FROM messages m
+      `SELECT m.role, m.text, m.created_at, m.chat_id FROM messages m
        INNER JOIN chats c ON c.id = m.chat_id
        WHERE c.project_id = ?
          AND (? = 0 OR (

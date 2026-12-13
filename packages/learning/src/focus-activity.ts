@@ -1,4 +1,8 @@
-import type { FocusActivity, FocusNextStepKind } from '@moko/agent-contract/focus'
+import type {
+  FocusActivity,
+  FocusActivityExchange,
+  FocusNextStepKind,
+} from '@moko/agent-contract/focus'
 
 import { JSON_NULL } from './focus-json.js'
 import { SELF_REPORT } from './focus-model.js'
@@ -33,6 +37,7 @@ interface MessageEvidenceRow {
   role: 'user' | 'assistant'
   text: string
   created_at: number
+  chat_id?: string
 }
 
 function latestMatchingUser(
@@ -172,6 +177,16 @@ function activityFromProblem(latest: PracticeEvidenceRow): FocusActivity | undef
   }
 }
 
+function lastExchange(messages: MessageEvidenceRow[]): FocusActivityExchange {
+  const last = messages.at(-1)
+  if (last?.role === 'user') {
+    return { user: truncate(last.text) }
+  }
+  const previous = messages.at(-2)
+  const reply = last === undefined ? {} : { reply: truncate(last.text) }
+  return previous?.role === 'user' ? { user: truncate(previous.text), ...reply } : reply
+}
+
 function deriveActivity(
   chat: ChatScopeRow,
   messages: MessageEvidenceRow[],
@@ -194,6 +209,8 @@ function deriveActivity(
       kind: 'explanation',
       text: `${prefix}${truncate(lastMessage.text)}`,
       createdAt: lastMessage.created_at,
+      exchange: lastExchange(messages),
+      ...(lastMessage.chat_id === undefined ? {} : { chatId: lastMessage.chat_id }),
     }
   }
   return { kind: 'empty', text: 'No activity in this chat yet.', createdAt: chat.created_at }

@@ -8,11 +8,20 @@ const FocusActivityKind = type(
 )
 type FocusActivityKind = typeof FocusActivityKind.infer
 
+const FocusActivityExchange = type({
+  '+': 'reject',
+  'user?': 'string',
+  'reply?': 'string',
+})
+type FocusActivityExchange = typeof FocusActivityExchange.infer
+
 const FocusActivity = type({
   '+': 'reject',
   kind: FocusActivityKind,
   text: 'string',
   createdAt: EpochMs,
+  'exchange?': FocusActivityExchange,
+  'chatId?': ChatId,
 })
 type FocusActivity = typeof FocusActivity.infer
 
@@ -199,6 +208,7 @@ const FocusAttemptParams = type({
 type FocusAttemptParams = typeof FocusAttemptParams.infer
 export {
   FocusActivity,
+  FocusActivityExchange,
   FocusActivityKind,
   FocusAttemptInspect,
   FocusAttemptInspectResponse,
