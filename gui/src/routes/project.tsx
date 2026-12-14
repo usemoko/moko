@@ -1,5 +1,5 @@
 import { Button } from '@moko/ui/components/button'
-import { createRoute, useParams } from '@tanstack/react-router'
+import { useParams } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
 
@@ -26,7 +26,6 @@ import { getAgentAuthState } from '../lib/agent-auth'
 import type { ChatDiscussionReference, Project } from '../lib/chat'
 import { useAppNavigation } from '../lib/navigation'
 import { useWorkspace } from '../lib/workspace'
-import { Route as appRoute } from './app-layout'
 
 function useReuseFlow(projectId: string) {
   const [prompt, setPrompt] = useState<ProjectFocusReuseConfirmation | undefined>(undefined)
@@ -242,11 +241,5 @@ function ProjectBody({ projectId, project }: { projectId: string; project: Proje
     </>
   )
 }
-
-export const Route = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/p/$projectId',
-  component: ProjectScreen,
-})
 
 export { ProjectScreen }
