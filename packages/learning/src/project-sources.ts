@@ -468,32 +468,25 @@ function createProjectSources(db: DatabaseSync): ProjectSources {
 
     passages(projectId) {
       if (!projectExists(projectId)) return undefined
-      const rows = db
+      const sources = db
         .prepare(
-          `SELECT s.id AS source_id, s.name AS source_name, p.id AS passage_id,
-                  p.text AS text, p.page AS page
-           FROM project_sources s
-           INNER JOIN project_source_passages p ON p.source_id = s.id
-           WHERE s.project_id = ?
-           ORDER BY s.created_at ASC, s.id ASC, p.ord ASC, p.id ASC`,
+          `SELECT id, name FROM project_sources
+           WHERE project_id = ?
+           ORDER BY created_at ASC, id ASC`,
         )
-        .all(projectId) as unknown as {
-        source_id: string
-        source_name: string
-        passage_id: number
-        text: string
-        page: number | null
-      }[]
-      return rows.map((row) => {
-        const passage: StoredSourcePassage = {
-          id: String(row.passage_id),
-          sourceId: row.source_id,
-          sourceName: row.source_name,
-          text: row.text,
-        }
-        if (row.page !== null && row.page !== undefined) passage.page = row.page
-        return passage
-      })
+        .all(projectId) as unknown as { id: string; name: string }[]
+      return sources.flatMap((source) =>
+        readPassageRows(source.id).map((row) => {
+          const passage: StoredSourcePassage = {
+            id: String(row.id),
+            sourceId: source.id,
+            sourceName: source.name,
+            text: row.text,
+          }
+          if (row.page !== null && row.page !== undefined) passage.page = row.page
+          return passage
+        }),
+      )
     },
 
     update(projectId, sourceId, body) {

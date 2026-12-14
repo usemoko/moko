@@ -6,10 +6,11 @@ import { REPO } from './lib.mjs'
 import { boot } from './probes/boot.mjs'
 import { contract } from './probes/contract.mjs'
 import { size } from './probes/size.mjs'
+import { store } from './probes/store.mjs'
 import { stream } from './probes/stream.mjs'
 import { webview } from './probes/webview.mjs'
 
-const PROBES = { size, boot, contract, stream, webview }
+const PROBES = { size, boot, contract, stream, webview, store }
 const BASELINE = join(REPO, 'bench', 'baseline.json')
 const SIZE_TOLERANCE = 0.01
 
