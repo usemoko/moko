@@ -1024,7 +1024,14 @@ class SqliteLearningStore implements LearningStore {
          FROM projects ORDER BY last_activity_at DESC, created_at DESC, id DESC`,
       )
       .all() as unknown as ProjectRow[]
-    return rows.map((row) => toProject(row, this.#goalHistory(row.id), this.#paths.pending(row.id)))
+    const histories = Map.groupBy(
+      this.#db
+        .prepare('SELECT project_id, goal, changed_at FROM project_goal_history ORDER BY id ASC')
+        .all() as unknown as { project_id: string; goal: string; changed_at: number }[],
+      (entry) => entry.project_id,
+    )
+    const proposals = this.#paths.pendingByProject()
+    return rows.map((row) => toProject(row, histories.get(row.id) ?? [], proposals.get(row.id)))
   }
 
   projectMatchTerms(): Map<string, string[]> {
