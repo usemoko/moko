@@ -17,8 +17,7 @@ import {
 import type { LearningStore } from '@moko/learning'
 import { type } from 'arktype'
 import { bodyLimit } from 'hono/body-limit'
-import * as mupdf from 'mupdf'
-import { createWorker, type Worker } from 'tesseract.js'
+import type { Worker } from 'tesseract.js'
 
 import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from './shared.js'
 import { fetchWebSource } from './web-source.js'
@@ -87,6 +86,7 @@ function normalizeExtractedText(value: string): string {
 }
 
 async function extractPdfPassages(pdfBytes: Uint8Array): Promise<PdfExtraction> {
+  const mupdf = await import('mupdf')
   const document = mupdf.Document.openDocument(pdfBytes, 'application/pdf')
   const pageCount = document.countPages()
   if (pageCount > MAX_PDF_PAGES) {
@@ -120,6 +120,7 @@ async function extractPdfPassages(pdfBytes: Uint8Array): Promise<PdfExtraction> 
           )
         }
         if (ocrWorker === undefined) {
+          const { createWorker } = await import('tesseract.js')
           ocrWorker = await createWorker('eng', 1, {
             langPath: engLangPath,
             gzip: true,
