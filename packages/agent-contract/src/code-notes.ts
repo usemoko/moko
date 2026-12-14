@@ -1,11 +1,13 @@
 import { type } from 'arktype'
 
+import { lazy } from './lazy.js'
+
 const CODE_LANGUAGES = ['python', 'javascript', 'pseudocode'] as const
-const CodeLanguage = type.enumerated(...CODE_LANGUAGES)
+const CodeLanguage = lazy(() => type.enumerated(...CODE_LANGUAGES))
 type CodeLanguage = typeof CodeLanguage.infer
 
 const CODE_NOTE_KINDS = ['mistake', 'improve', 'question', 'good'] as const
-const CodeNoteKind = type.enumerated(...CODE_NOTE_KINDS)
+const CodeNoteKind = lazy(() => type.enumerated(...CODE_NOTE_KINDS))
 type CodeNoteKind = typeof CodeNoteKind.infer
 
 const NOTE_NUMERALS = ['①', '②', '③', '④', '⑤'] as const
