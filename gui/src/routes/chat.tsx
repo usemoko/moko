@@ -1,5 +1,5 @@
 import { Button } from '@moko/ui/components/button'
-import { createRoute, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 
 import { ChatFooter } from '../components/chat/chat-footer'
@@ -27,21 +27,6 @@ import { readComposerStart, useAppNavigation } from '../lib/navigation'
 import type { ChatStart } from '../lib/navigation'
 import { undoTeachingNote } from '../lib/teaching-policy'
 import { useWorkspace } from '../lib/workspace'
-import { Route as appRoute } from './app-layout'
-
-function validateChatSearch(search: Record<string, unknown>): ChatStart {
-  const result: ChatStart = {}
-  if (search.start === 'practice' || search.start === 'feedback') {
-    result.start = search.start
-  }
-  if (typeof search.problemId === 'string') {
-    result.problemId = search.problemId
-  }
-  if (typeof search.message === 'string') {
-    result.message = search.message
-  }
-  return result
-}
 
 function SourcePanel({
   source,
@@ -232,19 +217,5 @@ function ChatScreen() {
     </>
   )
 }
-
-export const Route = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/chat/$chatId',
-  validateSearch: validateChatSearch,
-  component: ChatScreen,
-})
-
-export const ProjectChatRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/p/$projectId/chat/$chatId',
-  validateSearch: validateChatSearch,
-  component: ChatScreen,
-})
 
 export { ChatScreen }

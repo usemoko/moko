@@ -1,5 +1,5 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@moko/ui/components/tabs'
-import { createRoute, useNavigate } from '@tanstack/react-router'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { motion } from 'motion/react'
 import type { ReactNode } from 'react'
 
@@ -10,14 +10,7 @@ import { CodeExecutionTab } from '../components/settings/code-execution-tab'
 import { ShortcutsTab } from '../components/settings/shortcuts-tab'
 import { TeachingTab } from '../components/settings/teaching-tab'
 import { VoiceTab } from '../components/settings/voice-tab'
-import { Route as appRoute } from './app-layout'
-
-const TABS = ['accounts', 'teaching', 'execution', 'voice', 'appearance', 'shortcuts'] as const
-type SettingsTab = (typeof TABS)[number]
-
-function parseTab(value: unknown): SettingsTab {
-  return TABS.find((tab) => tab === value) ?? 'accounts'
-}
+import { parseSettingsTab } from './settings-tab'
 
 function TabPanel({ children }: { children: ReactNode }) {
   return (
@@ -28,10 +21,10 @@ function TabPanel({ children }: { children: ReactNode }) {
 }
 
 function SettingsScreen() {
-  const { tab } = Route.useSearch()
+  const { tab } = useSearch({ from: '/app/settings' })
   const navigate = useNavigate()
   const handleTabChange = (value: unknown) => {
-    void navigate({ to: '/settings', search: { tab: parseTab(value) }, replace: true })
+    void navigate({ to: '/settings', search: { tab: parseSettingsTab(value) }, replace: true })
   }
   return (
     <>
@@ -79,14 +72,5 @@ function SettingsScreen() {
     </>
   )
 }
-
-export const Route = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/settings',
-  validateSearch: (search: { tab?: unknown }): { tab?: SettingsTab } => ({
-    tab: parseTab(search.tab),
-  }),
-  component: SettingsScreen,
-})
 
 export { SettingsScreen }
