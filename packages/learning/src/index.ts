@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync } from 'node:sqlite'
 
 import { preparePrivateStorePath } from '@moko/agent-auth/private-store'
 import type {
@@ -103,6 +103,7 @@ import {
 } from './scope-state.js'
 import type { ScopeState } from './scope-state.js'
 import { createScopeTagEdits } from './scope-tag-edits.js'
+import { StatementCachingDatabase } from './statement-cache.js'
 import { createTeachingNotes } from './teaching-notes.js'
 import type { TeachingNoteProposal, TeachingNotes } from './teaching-notes.js'
 import { createTeachingPolicy, migrateTeachingPolicy } from './teaching-policy.js'
@@ -435,7 +436,7 @@ function prepareLearningDatabase(dbPath: string): DatabaseSync {
   if (dbPath !== MEMORY_PATH) {
     preparePrivateStorePath(dbPath)
   }
-  const db = new DatabaseSync(dbPath)
+  const db = new StatementCachingDatabase(dbPath)
   try {
     db.exec('PRAGMA busy_timeout = 5000')
     db.exec('PRAGMA foreign_keys = ON')
