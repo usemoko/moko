@@ -1,5 +1,7 @@
 import { type } from 'arktype'
 
+import { lazy } from './lazy.js'
+
 const TEACHING_DIAL_LEVELS = {
   guidance: ['worked_example', 'completion', 'guided_problem', 'independent_problem'],
   sequence: ['explain_first', 'predict_then_explain', 'attempt_first'],
@@ -14,10 +16,12 @@ type TeachingDialLevel = TeachingDialLevelOf<TeachingDialId>
 
 const TEACHING_DIAL_IDS = Object.keys(TEACHING_DIAL_LEVELS) as TeachingDialId[]
 
-const TeachingDialId = type.enumerated(...TEACHING_DIAL_IDS)
+const TeachingDialId = lazy(() => type.enumerated(...TEACHING_DIAL_IDS))
 
-const TeachingDialLevel = type.enumerated(
-  ...TEACHING_DIAL_IDS.flatMap((dial): TeachingDialLevel[] => [...TEACHING_DIAL_LEVELS[dial]]),
+const TeachingDialLevel = lazy(() =>
+  type.enumerated(
+    ...TEACHING_DIAL_IDS.flatMap((dial): TeachingDialLevel[] => [...TEACHING_DIAL_LEVELS[dial]]),
+  ),
 )
 
 function dialSetting<D extends TeachingDialId>(dial: D) {
@@ -28,11 +32,13 @@ function dialSetting<D extends TeachingDialId>(dial: D) {
   })
 }
 
-const TeachingDialSetting = dialSetting('guidance')
-  .or(dialSetting('sequence'))
-  .or(dialSetting('hint_start'))
-  .or(dialSetting('questioning'))
-  .or(dialSetting('depth'))
+const TeachingDialSetting = lazy(() =>
+  dialSetting('guidance')
+    .or(dialSetting('sequence'))
+    .or(dialSetting('hint_start'))
+    .or(dialSetting('questioning'))
+    .or(dialSetting('depth')),
+)
 type TeachingDialSetting = typeof TeachingDialSetting.infer
 
 export {

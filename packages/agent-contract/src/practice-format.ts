@@ -1,19 +1,23 @@
 import { type } from 'arktype'
 
+import { lazy } from './lazy.js'
+
 const PROBLEM_FORMATS = ['worked_example', 'parsons', 'completion', 'blank'] as const
 
 type ProblemFormatKind = (typeof PROBLEM_FORMATS)[number]
 
 const COMPLETION_BLANK = '___'
 
-const PracticeFormatSchema = type({
-  '+': 'reject',
-  kind: "'worked_example'",
-  example: { '+': 'reject', statement: 'string > 0', solution: 'string > 0' },
-})
-  .or({ '+': 'reject', kind: "'parsons'", lines: 'string[] > 1' })
-  .or({ '+': 'reject', kind: "'completion'", skeleton: 'string > 0' })
-  .or({ '+': 'reject', kind: "'blank'" })
+const PracticeFormatSchema = lazy(() =>
+  type({
+    '+': 'reject',
+    kind: "'worked_example'",
+    example: { '+': 'reject', statement: 'string > 0', solution: 'string > 0' },
+  })
+    .or({ '+': 'reject', kind: "'parsons'", lines: 'string[] > 1' })
+    .or({ '+': 'reject', kind: "'completion'", skeleton: 'string > 0' })
+    .or({ '+': 'reject', kind: "'blank'" }),
+)
 type PracticeFormat = typeof PracticeFormatSchema.infer
 
 function skeletonParts(skeleton: string): string[] {
