@@ -1,4 +1,3 @@
-import type { EditorView } from '@codemirror/view'
 import type { CodeLanguage, CodeVersion } from '@moko/agent-contract'
 import { CodeLanguage as CodeLanguageType } from '@moko/agent-contract'
 import { Button } from '@moko/ui/components/button'
@@ -12,17 +11,17 @@ import {
 import { Spinner } from '@moko/ui/components/spinner'
 import { RotateCcw } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { getCodeVersion } from '../../lib/code-versions'
 import { fadeSwap } from '../../lib/motion'
 import { TeachingCue } from '../chat/teaching-cue'
 import { ContextPanel } from '../context-panel'
 import { InlineError } from '../inline-error'
-import { CodeEditor } from './code-editor'
-import { flashNote, noteMarks } from './code-note-marks'
-import type { MarkedNote, NoteAnchor } from './code-note-marks'
+import type { MarkedNote } from './code-note-marks'
 import { CodeNotesStrip } from './code-notes-strip'
+import { LazyCodeEditor } from './lazy-code-editor'
+import type { FlashRequest } from './note-code-editor'
 import { LANGUAGE_LABELS, withLanguage } from './use-code-draft'
 import type { CodeDraft } from './use-code-draft'
 import { markedNotes } from './use-code-notes'
@@ -30,14 +29,11 @@ import type { CodeNotes, ShownNote } from './use-code-notes'
 
 const LANGUAGES = Object.keys(LANGUAGE_LABELS) as CodeLanguage[]
 const PANEL_WIDTH = '30rem'
-const FLASH_MS = 900
 
 type VersionLoad =
   | { status: 'loading'; id: string }
   | { status: 'ready'; id: string; version: CodeVersion }
   | { status: 'error'; id: string; message: string }
-
-type FlashRequest = { id: string; nonce: number }
 
 export interface StarterOffer {
   onReplace: () => void
@@ -88,45 +84,6 @@ function useVersion(chatId: string, id: string | undefined) {
     }
   }, [loadRequest, chatId, id])
   return { load: load?.id === id ? load : undefined, retry: () => setLoadRequest((n) => n + 1) }
-}
-
-function useNoteEditor(
-  marked: readonly MarkedNote[],
-  options: {
-    positions?: ReadonlyMap<string, { from: number; to: number }>
-    onOpen: (id: string) => void
-    onAnchors?: (anchors: NoteAnchor[]) => void
-    flashRequest?: FlashRequest | undefined
-  },
-) {
-  const view = useRef<EditorView | undefined>(undefined)
-  const latest = useRef(options)
-  latest.current = options
-  const extensions = useMemo(
-    () =>
-      noteMarks({
-        notes: marked,
-        ...(latest.current.positions === undefined ? {} : { saved: latest.current.positions }),
-        onOpen: (id) => latest.current.onOpen(id),
-        onAnchors: (anchors) => latest.current.onAnchors?.(anchors),
-      }),
-    [marked],
-  )
-  const { flashRequest } = options
-  useEffect(() => {
-    const current = view.current
-    if (flashRequest === undefined || current === undefined) return
-    current.dispatch({ effects: flashNote.of(flashRequest.id) })
-    const timer = setTimeout(() => current.dispatch({ effects: flashNote.of(undefined) }), FLASH_MS)
-    return () => clearTimeout(timer)
-  }, [flashRequest])
-  const onView = useMemo(
-    () => (next: EditorView | undefined) => {
-      view.current = next
-    },
-    [],
-  )
-  return { extensions, onView }
 }
 
 function LanguageSelect({
@@ -211,23 +168,22 @@ function DraftBody({
 >) {
   const empty = draft.text.trim() === ''
   const reason = sendBlockedReason ?? (empty ? 'Write some code to send it.' : undefined)
-  const editor = useNoteEditor(notes?.marked ?? NO_NOTES, {
-    ...(notes === undefined ? {} : { positions: notes.positions }),
-    onOpen: (id) => notes?.open(id),
-    onAnchors: (anchors) => notes?.setAnchors(anchors),
-    flashRequest: notes?.flashRequest,
-  })
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       {starterOffer === undefined ? undefined : <StarterCue offer={starterOffer} />}
       <div className="min-h-0 flex-1 overflow-hidden rounded-lg border">
-        <CodeEditor
+        <LazyCodeEditor
           value={draft.text}
           language={draft.language}
           label="Code"
           onChange={(text) => onDraftChange({ ...draft, text })}
-          extensions={editor.extensions}
-          onView={editor.onView}
+          marked={notes?.marked ?? NO_NOTES}
+          noteOptions={{
+            ...(notes === undefined ? {} : { positions: notes.positions }),
+            onOpen: (id) => notes?.open(id),
+            onAnchors: (anchors) => notes?.setAnchors(anchors),
+            flashRequest: notes?.flashRequest,
+          }}
         />
       </div>
       {notes?.version === undefined ? undefined : (
@@ -260,7 +216,6 @@ function SentNotes({ version, noteNumber }: { version: CodeVersion; noteNumber?:
   const [flashRequest] = useState<FlashRequest | undefined>(() =>
     openId === undefined || noteNumber === undefined ? undefined : { id: openId, nonce: 1 },
   )
-  const editor = useNoteEditor(marked, { onOpen: setOpenId, flashRequest })
   const shown = version.notes.map((note, index) => ({
     ...note,
     number: index + 1,
@@ -270,13 +225,13 @@ function SentNotes({ version, noteNumber }: { version: CodeVersion; noteNumber?:
   return (
     <>
       <div className="min-h-0 flex-1 overflow-hidden rounded-lg border">
-        <CodeEditor
+        <LazyCodeEditor
           value={version.text}
           language={version.language}
           label="Code"
           readOnly
-          extensions={editor.extensions}
-          onView={editor.onView}
+          marked={marked}
+          noteOptions={{ onOpen: setOpenId, flashRequest }}
         />
       </div>
       <CodeNotesStrip

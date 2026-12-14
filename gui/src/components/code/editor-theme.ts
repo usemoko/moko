@@ -1,5 +1,3 @@
-import { javascript } from '@codemirror/lang-javascript'
-import { python } from '@codemirror/lang-python'
 import { HighlightStyle, indentUnit, syntaxHighlighting } from '@codemirror/language'
 import { EditorState } from '@codemirror/state'
 import type { Extension } from '@codemirror/state'
@@ -71,14 +69,11 @@ export const mokoHighlightStyle = HighlightStyle.define([
   { tag: tags.invalid, color: 'var(--destructive)' },
 ])
 
-export function languageSupport(language: CodeLanguage): Extension {
+export function languageSupport(language: CodeLanguage, grammar: Extension): Extension {
   if (language === 'python') {
-    return [python(), indentUnit.of('    '), EditorState.tabSize.of(4)]
+    return [grammar, indentUnit.of('    '), EditorState.tabSize.of(4)]
   }
-  if (language === 'javascript') {
-    return [javascript(), indentUnit.of('  '), EditorState.tabSize.of(2)]
-  }
-  return [indentUnit.of('  '), EditorState.tabSize.of(2)]
+  return [grammar, indentUnit.of('  '), EditorState.tabSize.of(2)]
 }
 
 export const editorAppearance: Extension = [mokoEditorTheme, syntaxHighlighting(mokoHighlightStyle)]

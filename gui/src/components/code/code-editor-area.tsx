@@ -1,6 +1,10 @@
+import { useEffect } from 'react'
+
 import { latestCodeVersion } from '../../lib/code-versions'
+import { whenIdle } from '../../lib/when-idle'
 import type { ChatSession } from '../chat/use-chat-session'
 import { CodeEditorPanel } from './code-editor-panel'
+import { preloadCodeEditor } from './lazy-code-editor'
 import type { CodeWorkspace } from './use-code-workspace'
 
 function codeSendBlockedReason(session: ChatSession): string | undefined {
@@ -23,6 +27,7 @@ export function CodeEditorArea({
   onClose: () => void
 }) {
   const { draft } = code
+  useEffect(() => whenIdle(() => preloadCodeEditor(draft.language)), [draft.language])
   const handleSend = (): void => {
     session.sendMessage(session.state.draft.trim(), undefined, {
       code: { kind: 'code', name: draft.name, language: draft.language, text: draft.text },
