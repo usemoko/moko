@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "bench": "node bench/run.mjs",
     "ready": "vp check && pnpm run lint:filenames && pnpm run lint:comments && pnpm run lint:ui:theme && vp run -r check-types && vp run -r test && vp run -r build",
     "dev:gui": "pnpm run build:agent && cd crates/shell && node ../../gui/node_modules/@tauri-apps/cli/tauri.js dev",
     "dev:agent": "pnpm --filter @moko/agent dev",

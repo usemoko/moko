@@ -1,0 +1,205 @@
+{
+  "probes": {
+    "size": {
+      "params": {}
+    },
+    "boot": {
+      "params": {}
+    },
+    "contract": {
+      "params": {}
+    },
+    "stream": {
+      "params": {
+        "deltas": 100,
+        "messages": 50
+      }
+    },
+    "webview": {
+      "params": {}
+    }
+  },
+  "metrics": {
+    "gui.entry.js": {
+      "value": 2586742,
+      "unit": "B",
+      "kind": "size"
+    },
+    "gui.entry.js.gz": {
+      "value": 811600,
+      "unit": "B",
+      "kind": "size"
+    },
+    "gui.boot.js": {
+      "value": 2586742,
+      "unit": "B",
+      "kind": "size"
+    },
+    "gui.boot.js.gz": {
+      "value": 811600,
+      "unit": "B",
+      "kind": "size"
+    },
+    "gui.boot.chunks": {
+      "value": 1,
+      "kind": "info"
+    },
+    "gui.boot.css": {
+      "value": 278425,
+      "unit": "B",
+      "kind": "size"
+    },
+    "gui.boot.css.gz": {
+      "value": 46342,
+      "unit": "B",
+      "kind": "size"
+    },
+    "gui.all.js": {
+      "value": 10162820,
+      "unit": "B",
+      "kind": "size"
+    },
+    "gui.all.chunks": {
+      "value": 131,
+      "kind": "info"
+    },
+    "agent-bundle.bytes": {
+      "value": 314038846,
+      "unit": "B",
+      "kind": "size"
+    },
+    "agent-bundle.files": {
+      "value": 13182,
+      "kind": "size"
+    },
+    "boot.handshake.median": {
+      "value": 1485.6,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "boot.handshake.p90": {
+      "value": 1664.2,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "boot.handshake.fresh-data": {
+      "value": 1447.7,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "boot.rss.median": {
+      "value": 247681024,
+      "unit": "B",
+      "kind": "time"
+    },
+    "contract.import.median": {
+      "value": 1125.5,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "agent.server.import.median": {
+      "value": 1853,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "stream.open.commits": {
+      "value": 8,
+      "kind": "count"
+    },
+    "stream.open.markdown.history": {
+      "value": 25,
+      "kind": "count"
+    },
+    "stream.open.markdown.live": {
+      "value": 0,
+      "kind": "count"
+    },
+    "stream.open.codeblock.mounts": {
+      "value": 8,
+      "kind": "count"
+    },
+    "stream.send.commits": {
+      "value": 7,
+      "kind": "info"
+    },
+    "stream.send.markdown.history": {
+      "value": 75,
+      "kind": "info"
+    },
+    "stream.send.markdown.live": {
+      "value": 0,
+      "kind": "info"
+    },
+    "stream.send.codeblock.mounts": {
+      "value": 24,
+      "kind": "info"
+    },
+    "stream.deltas.commits": {
+      "value": 200,
+      "kind": "count"
+    },
+    "stream.deltas.markdown.history": {
+      "value": 2500,
+      "kind": "count"
+    },
+    "stream.deltas.markdown.live": {
+      "value": 100,
+      "kind": "count"
+    },
+    "stream.deltas.codeblock.mounts": {
+      "value": 867,
+      "kind": "count"
+    },
+    "stream.done.commits": {
+      "value": 4,
+      "kind": "count"
+    },
+    "stream.done.markdown.history": {
+      "value": 75,
+      "kind": "count"
+    },
+    "stream.done.markdown.live": {
+      "value": 3,
+      "kind": "count"
+    },
+    "stream.done.codeblock.mounts": {
+      "value": 27,
+      "kind": "count"
+    },
+    "stream.deltas.render": {
+      "value": 30778.2,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "stream.deltas.wall": {
+      "value": 37383.6,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "webview.fcp": {
+      "value": 1260,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "webview.home-ready": {
+      "value": 1210.3,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "webview.script": {
+      "value": 1042.8,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "webview.task": {
+      "value": 1145.7,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "webview.heap": {
+      "value": 75952516,
+      "unit": "B",
+      "kind": "time"
+    }
+  }
+}

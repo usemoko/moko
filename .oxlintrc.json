@@ -66,6 +66,17 @@
       }
     },
     {
+      "files": ["bench/**"],
+      "rules": {
+        "import/no-nodejs-modules": "off",
+        "node/no-sync": "off",
+        "no-await-in-loop": "off",
+        "max-statements": "off",
+        "max-lines-per-function": "off",
+        "promise/avoid-new": "off"
+      }
+    },
+    {
       "files": ["**/test/**", "**/*.test.ts"],
       "rules": {
         "import/no-nodejs-modules": "off"
