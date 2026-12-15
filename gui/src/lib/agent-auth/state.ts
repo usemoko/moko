@@ -145,6 +145,7 @@ export {
   setAgentAuthState,
   subscribeAgentAuth,
   type ActiveModelSelection,
+  type AgentConnection,
   type AgentAuthListener,
   type AgentAuthState,
   type ModelOption,
