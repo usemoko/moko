@@ -4,6 +4,7 @@ import { MessageSquare, Target } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 
+import type { PrepaintDraft } from '../../lib/home-prepaint'
 import { riseItem, stagger, transition } from '../../lib/motion'
 import { useAppNavigation } from '../../lib/navigation'
 import { useWorkspace } from '../../lib/workspace'
@@ -13,11 +14,29 @@ import { useAgentAuthSnapshot } from '../use-agent-auth/snapshot'
 import type { Suggestion } from './suggestions'
 import { TargetSelector } from './target-selector'
 
-export function HomeComposer({ suggestions = [] }: { suggestions?: Suggestion[] }) {
+function useCarriedDraft(carry: PrepaintDraft | undefined) {
+  const [draft, setDraft] = useState(carry?.text ?? '')
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    const box = inputRef.current
+    if (carry === undefined || box === null) return
+    if (carry.focused) box.focus()
+    box.setSelectionRange(carry.selectionStart, carry.selectionEnd)
+  }, [carry])
+  return { draft, setDraft, inputRef }
+}
+
+export function HomeComposer({
+  suggestions = [],
+  carry,
+}: {
+  suggestions?: Suggestion[]
+  carry?: PrepaintDraft
+}) {
   const auth = useAgentAuthSnapshot()
   const { createChat, projects } = useWorkspace()
   const navigation = useAppNavigation()
-  const [draft, setDraft] = useState('')
+  const { draft, setDraft, inputRef } = useCarriedDraft(carry)
   const [lit, setLit] = useState({ hover: false, focus: false })
   const mounted = useRef(false)
   useEffect(() => {
@@ -65,6 +84,7 @@ export function HomeComposer({ suggestions = [] }: { suggestions?: Suggestion[] 
       {error && <InlineError message={error} />}
       <DockComposer
         typeToFocus
+        inputRef={inputRef}
         value={draft}
         onChange={setDraft}
         onSubmit={handleSubmit}

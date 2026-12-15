@@ -5,10 +5,78 @@
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Moko</title>
+    <script>
+      // Apply the saved theme before the first paint (lib/theme.ts). MOKO_BOOT
+      // holds the palettes, storage keys and build id (bootValues in vite.config.ts).
+      var MOKO_BOOT = __MOKO_BOOT__
+      ;(function () {
+        var theme, palette
+        try {
+          theme = localStorage.getItem(MOKO_BOOT.themeKey)
+          palette = localStorage.getItem(MOKO_BOOT.paletteKey)
+        } catch (e) {}
+        var root = document.documentElement
+        root.classList.toggle(
+          'dark',
+          theme === 'dark' ||
+            (theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches),
+        )
+        root.dataset.palette = MOKO_BOOT.palettes.indexOf(palette) === -1 ? 'default' : palette
+      })()
+    </script>
   </head>
 
   <body>
     <div id="root"></div>
+    <script>
+      // Paint the home screen this build last rendered (lib/home-prepaint.ts)
+      // and show the window now, before the app's JS loads; React replaces it.
+      // Only the message box stays usable; lib/home-prepaint.ts carries what
+      // was typed into the real composer.
+      ;(function () {
+        try {
+          if (location.pathname !== '/') return
+          var saved = JSON.parse(localStorage.getItem(MOKO_BOOT.prepaintKey))
+          if (!saved || saved.build !== MOKO_BOOT.build || typeof saved.data !== 'string') return
+          var root = document.getElementById('root')
+          root.innerHTML = saved.data
+          var box = root.querySelector('textarea[aria-label="Message"]')
+          var node, sibling
+          for (
+            node = box || root.firstElementChild;
+            node && node !== root;
+            node = node.parentElement
+          ) {
+            for (
+              sibling = node.parentElement.firstElementChild;
+              sibling;
+              sibling = sibling.nextElementSibling
+            ) {
+              if (sibling !== node || !box) sibling.inert = true
+            }
+          }
+          if (box) {
+            document.addEventListener('keydown', function focusBox(event) {
+              if (!box.isConnected) return document.removeEventListener('keydown', focusBox)
+              var idle = document.activeElement === null || document.activeElement === document.body
+              if (
+                idle &&
+                event.key.length === 1 &&
+                !event.ctrlKey &&
+                !event.metaKey &&
+                !event.altKey
+              ) {
+                box.focus()
+              }
+            })
+          }
+          document.documentElement.setAttribute(MOKO_BOOT.prerendered, '')
+          if (window.__TAURI_INTERNALS__) {
+            window.__TAURI_INTERNALS__.invoke('show_main_window').catch(function () {})
+          }
+        } catch (e) {}
+      })()
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

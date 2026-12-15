@@ -175,7 +175,8 @@ describe('home screen', () => {
     const stub = install({ chats: false, projects: true })
     renderApp('/')
     await refreshAgentAuth()
-    fireEvent.click(await screen.findByRole('button', { name: 'Standalone' }))
+    await within(await projectsSection()).findByText('Stale reads')
+    fireEvent.click(screen.getByRole('button', { name: 'Standalone' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Stale reads' }))
     const box = await waitFor(() => {
       const el = screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
@@ -191,7 +192,8 @@ describe('home screen', () => {
     const stub = install({ chats: false, projects: true })
     const { router } = renderApp('/')
     await refreshAgentAuth()
-    fireEvent.click(await screen.findByRole('button', { name: 'Standalone' }))
+    await within(await projectsSection()).findByText(PROJECT.title)
+    fireEvent.click(screen.getByRole('button', { name: 'Standalone' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: PROJECT.title }))
     const box = screen.getByRole('textbox', { name: 'Message' })
     fireEvent.focus(box)

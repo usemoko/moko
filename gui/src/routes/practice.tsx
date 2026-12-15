@@ -1,4 +1,4 @@
-import { createRoute, useNavigate, useParams } from '@tanstack/react-router'
+import { useNavigate, useParams } from '@tanstack/react-router'
 import { useCallback, useState } from 'react'
 
 import { usePracticeProblem } from '../components/chat/use-practice-problem'
@@ -11,7 +11,6 @@ import { applyPracticeAction } from '../lib/chat'
 import type { PracticeAction } from '../lib/chat'
 import { useAppNavigation } from '../lib/navigation'
 import { useWorkspace } from '../lib/workspace'
-import { Route as appRoute } from './app-layout'
 
 function usePracticeChatId(): { chatId?: string; projectId?: string } {
   const params = useParams({ strict: false })
@@ -128,17 +127,5 @@ function PracticeScreen() {
     </>
   )
 }
-
-export const Route = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/chat/$chatId/practice',
-  component: PracticeScreen,
-})
-
-export const ProjectPracticeRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/p/$projectId/practice',
-  component: PracticeScreen,
-})
 
 export { PracticeScreen }

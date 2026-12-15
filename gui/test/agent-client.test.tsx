@@ -91,16 +91,60 @@ describe('desktop agent transport', () => {
     expect(fetchCalls).toHaveLength(0)
   })
 
-  it('rediscovers the connection after a successful request', async () => {
-    invokeMock
-      .mockResolvedValueOnce(CONNECTION)
-      .mockRejectedValueOnce(new Error('agent unavailable'))
+  it('reuses one discovered connection across requests, including concurrent first ones', async () => {
+    invokeMock.mockResolvedValue(CONNECTION)
+    const { agentClient, readJson } = await importClient()
+
+    await Promise.all([readJson(agentClient.chats.$get()), readJson(agentClient.chats.$get())])
+    await readJson(agentClient.chats.$get())
+
+    expect(invokeMock).toHaveBeenCalledTimes(1)
+    expect(fetchCalls).toHaveLength(3)
+  })
+
+  it('rediscovers the connection and retries once when the agent is unreachable', async () => {
+    const RELAUNCHED = { url: 'http://127.0.0.1:9922', token: 'relaunched-token' }
+    invokeMock.mockResolvedValueOnce(CONNECTION).mockResolvedValueOnce(RELAUNCHED)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        fetchCalls.push({ url: String(input), init })
+        if (String(input).startsWith(CONNECTION.url)) throw new TypeError('Failed to fetch')
+        return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })
+      }),
+    )
     const { agentClient, readJson } = await importClient()
 
     await readJson(agentClient.chats.$get())
-    await expect(readJson(agentClient.chats.$get())).rejects.toThrow(/agent unavailable/)
+
     expect(invokeMock).toHaveBeenCalledTimes(2)
+    expect(fetchCalls.map((call) => call.url)).toEqual([
+      'http://127.0.0.1:9911/chats',
+      'http://127.0.0.1:9922/chats',
+    ])
+    expect(new Headers(fetchCalls[1].init?.headers).get('authorization')).toBe(
+      `Bearer ${RELAUNCHED.token}`,
+    )
+  })
+
+  it('does not retry a request the caller aborted', async () => {
+    invokeMock.mockResolvedValue(CONNECTION)
+    const controller = new AbortController()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        fetchCalls.push({ url: String(input), init })
+        controller.abort()
+        throw new TypeError('Failed to fetch')
+      }),
+    )
+    const { agentClient, readJson } = await importClient()
+
+    await expect(
+      readJson(agentClient.chats.$get(undefined, { init: { signal: controller.signal } })),
+    ).rejects.toThrow(/Failed to fetch/)
     expect(fetchCalls).toHaveLength(1)
+    expect(invokeMock).toHaveBeenCalledTimes(1)
   })
 
   it('rejects a non-loopback discovery origin', async () => {

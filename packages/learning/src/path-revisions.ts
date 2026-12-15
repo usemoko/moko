@@ -14,6 +14,7 @@ interface PathDraft {
 interface PathRevisions {
   propose: (projectId: string, draft: PathDraft) => PathProposal | undefined
   pending: (projectId: string) => PathProposal | undefined
+  pendingByProject: () => Map<string, PathProposal>
   everProposed: (projectId: string) => boolean
   supersede: (projectId: string) => void
   settle: (projectId: string, proposalId: string, status: 'accepted' | 'dismissed') => boolean
@@ -59,6 +60,14 @@ function migratePathRevisions(db: DatabaseSync): void {
 }
 
 function createPathRevisions(db: DatabaseSync): PathRevisions {
+  const toProposal = (row: ProposalRow): PathProposal => ({
+    id: row.id,
+    path: JSON.parse(row.path) as string[],
+    nextStep: row.next_step,
+    reason: row.reason,
+    proposedAt: row.proposed_at,
+  })
+
   const pending = (projectId: string): PathProposal | undefined => {
     const row = db
       .prepare(
@@ -66,14 +75,17 @@ function createPathRevisions(db: DatabaseSync): PathRevisions {
          WHERE project_id = ? AND status = 'pending'`,
       )
       .get(projectId) as ProposalRow | undefined
-    if (row === undefined) return undefined
-    return {
-      id: row.id,
-      path: JSON.parse(row.path) as string[],
-      nextStep: row.next_step,
-      reason: row.reason,
-      proposedAt: row.proposed_at,
-    }
+    return row === undefined ? undefined : toProposal(row)
+  }
+
+  const pendingByProject = (): Map<string, PathProposal> => {
+    const rows = db
+      .prepare(
+        `SELECT project_id, id, path, next_step, reason, proposed_at FROM project_path_proposals
+         WHERE status = 'pending' ORDER BY rowid DESC`,
+      )
+      .all() as unknown as (ProposalRow & { project_id: string })[]
+    return new Map(rows.map((row) => [row.project_id, toProposal(row)]))
   }
 
   const supersede = (projectId: string): void => {
@@ -85,6 +97,7 @@ function createPathRevisions(db: DatabaseSync): PathRevisions {
 
   return {
     pending,
+    pendingByProject,
     supersede,
     everProposed: (projectId) =>
       db.prepare('SELECT 1 FROM project_path_proposals WHERE project_id = ?').get(projectId) !==

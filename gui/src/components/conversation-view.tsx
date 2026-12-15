@@ -3,6 +3,7 @@ import { Badge } from '@moko/ui/components/badge'
 import { Button } from '@moko/ui/components/button'
 import { CopyButton } from '@moko/ui/components/copy-button'
 import { Markdown } from '@moko/ui/components/markdown'
+import type { MarkdownProps } from '@moko/ui/components/markdown'
 import { Message, MessageContent } from '@moko/ui/components/message'
 import {
   MessageScroller,
@@ -15,7 +16,7 @@ import {
 } from '@moko/ui/components/message-scroller'
 import { Popover, PopoverContent, PopoverTrigger } from '@moko/ui/components/popover'
 import { ArrowDown, FileCode, FileText, Info } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 
 import type { ActiveModelSelection, ProviderAccount } from '../lib/agent-auth'
@@ -25,11 +26,13 @@ import { useAppNavigation } from '../lib/navigation'
 import { openExternal } from '../lib/open-external'
 import { contentColumn } from './app-shell'
 import { AdaptationNoteView } from './chat/adaptation-note'
-import { codeNoteChipProps } from './chat/code-note-chip'
-import type { CodeNoteRefHandlers } from './chat/code-note-chip'
+import { sentCodeBeforeEach, useCodeNoteChips } from './chat/code-note-chip'
+import type { CodeNoteRefHandlers, SentCode } from './chat/code-note-chip'
 import { GeneratedPolicyCue } from './chat/generated-policy-cue'
 import { NotedCue } from './chat/noted-cue'
 import { PathProposalCue } from './chat/path-proposal-cue'
+import { useStreamText } from './chat/stream-text-store'
+import type { StreamTextStore } from './chat/stream-text-store'
 import { CitationChip } from './citation-chip'
 import { LoadingIndicator } from './loading-indicator'
 
@@ -102,7 +105,7 @@ function GroundingFooter({
 interface ConversationViewProps {
   chatId?: string
   messages: ChatMessage[]
-  streamText: string | undefined
+  stream: StreamTextStore
   streaming: boolean
   accounts: ProviderAccount[]
   onOpenSource?: (source: CitedSource) => void
@@ -377,10 +380,214 @@ function EmptyReply({
   )
 }
 
+type AssistantMessage = Extract<ChatMessage, { role: 'assistant' }>
+
+interface TranscriptHandlers {
+  onOpenSource?: (source: CitedSource) => void
+  onUndoNote?: (noteId: string) => unknown
+  onNoteChosen?: () => unknown
+  onOpenPolicy?: () => void
+  onInspectAttempt?: (attemptId: string, ordinal: number) => void
+  onResend?: (text: string) => void
+  onOpenCodeVersion?: (codeVersionId: string) => void
+}
+
+type MarkdownLinks = NonNullable<MarkdownProps['linkCallbacks']>
+
+function useStableHandlers(handlers: TranscriptHandlers): TranscriptHandlers {
+  const latest = useRef(handlers)
+  latest.current = handlers
+  const stable = useMemo<Required<TranscriptHandlers>>(
+    () => ({
+      onOpenSource: (source) => latest.current.onOpenSource?.(source),
+      onUndoNote: (noteId) => latest.current.onUndoNote?.(noteId),
+      onNoteChosen: () => latest.current.onNoteChosen?.(),
+      onOpenPolicy: () => latest.current.onOpenPolicy?.(),
+      onInspectAttempt: (attemptId, ordinal) =>
+        latest.current.onInspectAttempt?.(attemptId, ordinal),
+      onResend: (text) => latest.current.onResend?.(text),
+      onOpenCodeVersion: (codeVersionId) => latest.current.onOpenCodeVersion?.(codeVersionId),
+    }),
+    [],
+  )
+  const present = (Object.keys(stable) as (keyof TranscriptHandlers)[])
+    .filter((name) => handlers[name] !== undefined)
+    .join(' ')
+  return useMemo(() => {
+    const picked: TranscriptHandlers = {}
+    for (const name of present.split(' ')) {
+      if (name in stable) {
+        Object.assign(picked, { [name]: stable[name as keyof TranscriptHandlers] })
+      }
+    }
+    return picked
+  }, [present, stable])
+}
+
+function useStableNoteRefs(
+  codeNoteRefs: CodeNoteRefHandlers | undefined,
+): CodeNoteRefHandlers | undefined {
+  const latest = useRef(codeNoteRefs)
+  latest.current = codeNoteRefs
+  const present = codeNoteRefs !== undefined
+  return useMemo<CodeNoteRefHandlers | undefined>(
+    () =>
+      present
+        ? {
+            open: (ref) => latest.current?.open(ref),
+            hover: (ref) => latest.current?.hover(ref),
+          }
+        : undefined,
+    [present],
+  )
+}
+
+function useMarkdownLinks(): MarkdownLinks {
+  const navigation = useAppNavigation()
+  const latest = useRef(navigation)
+  latest.current = navigation
+  return useMemo(
+    () => ({ navigate: (path: string) => latest.current.path(path), openExternal }),
+    [],
+  )
+}
+
+function AssistantBody({
+  chatId,
+  message,
+  resendPrompt,
+  sentCode,
+  handlers,
+  codeNoteRefs,
+  markdownLinks,
+}: {
+  chatId?: string
+  message: AssistantMessage
+  resendPrompt: ChatMessage | undefined
+  sentCode: SentCode | undefined
+  handlers: TranscriptHandlers
+  codeNoteRefs: CodeNoteRefHandlers | undefined
+  markdownLinks: MarkdownLinks
+}) {
+  const { onInspectAttempt, onResend } = handlers
+  const inlineChips = useCodeNoteChips(sentCode, codeNoteRefs)
+  return (
+    <div className="flex w-full flex-col gap-3 py-1">
+      {message.adaptations?.map((note) => (
+        <AdaptationNoteView
+          key={note.id}
+          chatId={chatId}
+          note={note}
+          {...(onInspectAttempt ? { onInspectAttempt } : {})}
+        />
+      ))}
+      {message.text.trim() === '' ? (
+        <EmptyReply prompt={resendPrompt} onResend={onResend} />
+      ) : (
+        <Markdown
+          text={message.text}
+          linkCallbacks={markdownLinks}
+          {...(inlineChips === undefined ? {} : { inlineChips })}
+        />
+      )}
+    </div>
+  )
+}
+
+interface TranscriptItemProps {
+  chatId?: string
+  index: number
+  message: ChatMessage
+  scrollAnchor: boolean
+  resendPrompt: ChatMessage | undefined
+  sentCode: SentCode | undefined
+  accounts: ProviderAccount[]
+  handlers: TranscriptHandlers
+  codeNoteRefs: CodeNoteRefHandlers | undefined
+  markdownLinks: MarkdownLinks
+}
+
+const TranscriptItem = memo(function TranscriptItem({
+  chatId,
+  index,
+  message,
+  scrollAnchor,
+  resendPrompt,
+  sentCode,
+  accounts,
+  handlers,
+  codeNoteRefs,
+  markdownLinks,
+}: TranscriptItemProps) {
+  const { onOpenCodeVersion } = handlers
+  return (
+    <MessageScrollerItem messageId={String(index)} scrollAnchor={scrollAnchor}>
+      <Message
+        align={message.role === 'user' ? 'end' : 'start'}
+        className={message.role === 'assistant' ? 'group/message' : undefined}
+      >
+        <MessageContent className="gap-2 text-body">
+          {message.role === 'user' ? (
+            <>
+              <SentAttachments
+                attachments={message.attachments}
+                {...(onOpenCodeVersion === undefined ? {} : { onOpenCodeVersion })}
+              />
+              {message.text.trim() === '' ? undefined : (
+                <p className="max-w-[85%] self-end rounded-2xl bg-muted px-4 py-3 whitespace-pre-wrap">
+                  {message.text}
+                </p>
+              )}
+            </>
+          ) : (
+            <AssistantBody
+              chatId={chatId}
+              message={message}
+              resendPrompt={resendPrompt}
+              sentCode={sentCode}
+              handlers={handlers}
+              codeNoteRefs={codeNoteRefs}
+              markdownLinks={markdownLinks}
+            />
+          )}
+          {message.role === 'assistant' && message.text.trim() !== '' ? (
+            <div className="max-w-full pt-1">
+              <AssistantMeta
+                chatId={chatId}
+                message={message}
+                accounts={accounts}
+                onOpenSource={handlers.onOpenSource}
+                onUndoNote={handlers.onUndoNote}
+                onNoteChosen={handlers.onNoteChosen}
+                onOpenPolicy={handlers.onOpenPolicy}
+              />
+            </div>
+          ) : undefined}
+        </MessageContent>
+      </Message>
+    </MessageScrollerItem>
+  )
+})
+
+const LiveReply = memo(function LiveReply({
+  stream,
+  markdownLinks,
+}: {
+  stream: StreamTextStore
+  markdownLinks: MarkdownLinks
+}) {
+  const streamText = useStreamText(stream)
+  return streamText && streamText.length > 0 ? (
+    <Markdown text={streamText} streaming linkCallbacks={markdownLinks} />
+  ) : (
+    <LoadingIndicator label="Thinking…" />
+  )
+})
+
 function ConversationView({
   chatId,
   messages,
-  streamText,
+  stream,
   streaming,
   accounts,
   onOpenSource,
@@ -394,8 +601,18 @@ function ConversationView({
   onOpenCodeVersion,
   codeNoteRefs,
 }: ConversationViewProps) {
-  const navigation = useAppNavigation()
-  const markdownLinks = { navigate: navigation.path, openExternal }
+  const markdownLinks = useMarkdownLinks()
+  const handlers = useStableHandlers({
+    onOpenSource,
+    onUndoNote,
+    onNoteChosen,
+    onOpenPolicy,
+    onInspectAttempt,
+    onResend,
+    onOpenCodeVersion,
+  })
+  const noteRefs = useStableNoteRefs(codeNoteRefs)
+  const sentCode = useMemo(() => sentCodeBeforeEach(messages), [messages])
   const wasStreaming = useRef(false)
   const viewportRef = useScrollbarGutter(chatId)
   const [opened, setOpened] = useState({ chatId, count: messages.length })
@@ -426,72 +643,21 @@ function ConversationView({
             {[
               ...messages.map((message, index) =>
                 hiddenExchange(messages, index) ? undefined : (
-                  <MessageScrollerItem
+                  <TranscriptItem
                     key={index}
-                    messageId={String(index)}
+                    chatId={chatId}
+                    index={index}
+                    message={message}
                     scrollAnchor={message.role === 'user' && index >= opened.count}
-                  >
-                    <Message
-                      align={message.role === 'user' ? 'end' : 'start'}
-                      className={message.role === 'assistant' ? 'group/message' : undefined}
-                    >
-                      <MessageContent className="gap-2 text-body">
-                        {message.role === 'user' ? (
-                          <>
-                            <SentAttachments
-                              attachments={message.attachments}
-                              {...(onOpenCodeVersion === undefined ? {} : { onOpenCodeVersion })}
-                            />
-                            {message.text.trim() === '' ? undefined : (
-                              <p className="max-w-[85%] self-end rounded-2xl bg-muted px-4 py-3 whitespace-pre-wrap">
-                                {message.text}
-                              </p>
-                            )}
-                          </>
-                        ) : (
-                          <div className="flex w-full flex-col gap-3 py-1">
-                            {message.adaptations?.map((note) => (
-                              <AdaptationNoteView
-                                key={note.id}
-                                chatId={chatId}
-                                note={note}
-                                {...(onInspectAttempt ? { onInspectAttempt } : {})}
-                              />
-                            ))}
-                            {message.text.trim() === '' ? (
-                              <EmptyReply
-                                prompt={
-                                  index === messages.length - 1 && !streaming
-                                    ? messages[index - 1]
-                                    : undefined
-                                }
-                                onResend={onResend}
-                              />
-                            ) : (
-                              <Markdown
-                                text={message.text}
-                                linkCallbacks={markdownLinks}
-                                {...codeNoteChipProps(messages, index, codeNoteRefs)}
-                              />
-                            )}
-                          </div>
-                        )}
-                        {message.role === 'assistant' && message.text.trim() !== '' ? (
-                          <div className="max-w-full pt-1">
-                            <AssistantMeta
-                              chatId={chatId}
-                              message={message}
-                              accounts={accounts}
-                              onOpenSource={onOpenSource}
-                              onUndoNote={onUndoNote}
-                              onNoteChosen={onNoteChosen}
-                              onOpenPolicy={onOpenPolicy}
-                            />
-                          </div>
-                        ) : undefined}
-                      </MessageContent>
-                    </Message>
-                  </MessageScrollerItem>
+                    resendPrompt={
+                      index === messages.length - 1 && !streaming ? messages[index - 1] : undefined
+                    }
+                    sentCode={message.role === 'assistant' ? sentCode[index] : undefined}
+                    accounts={accounts}
+                    handlers={handlers}
+                    codeNoteRefs={noteRefs}
+                    markdownLinks={markdownLinks}
+                  />
                 ),
               ),
               ...(streaming
@@ -499,11 +665,7 @@ function ConversationView({
                     <MessageScrollerItem key={messages.length} messageId={String(messages.length)}>
                       <Message align="start">
                         <MessageContent aria-label="Assistant is typing">
-                          {streamText && streamText.length > 0 ? (
-                            <Markdown text={streamText} streaming linkCallbacks={markdownLinks} />
-                          ) : (
-                            <LoadingIndicator label="Thinking…" />
-                          )}
+                          <LiveReply stream={stream} markdownLinks={markdownLinks} />
                         </MessageContent>
                       </Message>
                     </MessageScrollerItem>,

@@ -3,6 +3,7 @@ import type { ReactElement } from 'react'
 import { vi } from 'vite-plus/test'
 
 import { ShellSlotsProvider } from '../src/components/shell-slots'
+import { WorkspaceProvider } from '../src/lib/workspace'
 
 const CHAT_A = '550e8400-e29b-41d4-a716-446655440000'
 const CHAT_B = '550e8400-e29b-41d4-a716-446655440001'
@@ -171,7 +172,11 @@ function renderWithPanel(ui: ReactElement) {
   })
   const host = document.createElement('div')
   document.body.append(host)
-  return render(<ShellSlotsProvider elements={{ panel: host }}>{ui}</ShellSlotsProvider>)
+  return render(
+    <WorkspaceProvider>
+      <ShellSlotsProvider elements={{ panel: host }}>{ui}</ShellSlotsProvider>
+    </WorkspaceProvider>,
+  )
 }
 
 function expandClaim(index = 0): void {

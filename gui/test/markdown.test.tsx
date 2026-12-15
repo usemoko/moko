@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { Markdown } from '../../platform/ui/src/components/markdown'
@@ -33,11 +33,11 @@ describe('resolveMarkdownLink', () => {
 })
 
 describe('Markdown', () => {
-  it('renders GFM task lists and math after sanitization', () => {
+  it('renders GFM task lists and math after sanitization, loading KaTeX on demand', async () => {
     const { container } = render(<Markdown text={'- [x] done\n\nInline $x^2$'} />)
     expect(screen.getByText('done')).toBeTruthy()
     expect(container.querySelector('input[type="checkbox"]')).toHaveProperty('disabled', true)
-    expect(container.querySelector('.katex')).toBeTruthy()
+    await waitFor(() => expect(container.querySelector('.katex')).toBeTruthy())
   })
 
   it('strips raw HTML and renders unsafe links inertly', () => {

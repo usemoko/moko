@@ -3,7 +3,6 @@
 import { cn } from 'cn'
 import * as React from 'react'
 import ReactMarkdown, { type Components, type Options } from 'react-markdown'
-import rehypeKatex from 'rehype-katex'
 import rehypeRaw from 'rehype-raw'
 import { defaultSchema } from 'rehype-sanitize'
 import rehypeSanitize from 'rehype-sanitize'
@@ -166,6 +165,74 @@ function MarkdownLink({
   )
 }
 
+const KATEX_OPTIONS = { throwOnError: false, errorColor: 'var(--destructive)' }
+const REMARK_PLUGINS: NonNullable<Options['remarkPlugins']> = [remarkGfm, remarkMath]
+const MATH_MARKERS = ['$', 'math-']
+
+const mathSupport: {
+  plugin: Pluggable | undefined
+  loading: Promise<void> | undefined
+  preloadScheduled: boolean
+  listeners: Set<() => void>
+} = { plugin: undefined, loading: undefined, preloadScheduled: false, listeners: new Set() }
+
+function loadMathSupport(): Promise<void> {
+  mathSupport.loading ??= import('./markdown-math').then(
+    ({ rehypeKatex }) => {
+      mathSupport.plugin = [rehypeKatex, KATEX_OPTIONS]
+      for (const listener of mathSupport.listeners) listener()
+    },
+    () => {
+      mathSupport.loading = undefined
+    },
+  )
+  return mathSupport.loading
+}
+
+function preloadMathSupportWhenIdle(): void {
+  if (mathSupport.preloadScheduled) return
+  mathSupport.preloadScheduled = true
+  const load = (): void => {
+    void loadMathSupport()
+  }
+  if (typeof requestIdleCallback === 'function') {
+    requestIdleCallback(load, { timeout: 5000 })
+  } else {
+    setTimeout(load, 1000)
+  }
+}
+
+function subscribeMathSupport(listener: () => void): () => void {
+  mathSupport.listeners.add(listener)
+  return () => {
+    mathSupport.listeners.delete(listener)
+  }
+}
+
+function getMathPlugin(): Pluggable | undefined {
+  return mathSupport.plugin
+}
+
+if (typeof window !== 'undefined') {
+  preloadMathSupportWhenIdle()
+}
+
+function useMathPlugin(text: string): Pluggable | undefined {
+  const plugin = React.useSyncExternalStore(subscribeMathSupport, getMathPlugin, getMathPlugin)
+  const hasMath = MATH_MARKERS.some((marker) => text.includes(marker))
+  const waiting = hasMath && plugin === undefined
+  React.useEffect(() => {
+    if (waiting) {
+      void loadMathSupport()
+    }
+  }, [waiting])
+  return hasMath ? plugin : undefined
+}
+
+function hasClass(className: string | undefined, name: string): boolean {
+  return className?.split(/\s+/).includes(name) ?? false
+}
+
 function Markdown({
   text,
   streaming = false,
@@ -173,15 +240,29 @@ function Markdown({
   linkCallbacks,
   inlineChips,
 }: MarkdownProps) {
+  const links = React.useRef(linkCallbacks)
+  links.current = linkCallbacks
+  const canNavigate = linkCallbacks?.navigate !== undefined
+  const canOpenExternal = linkCallbacks?.openExternal !== undefined
+  const chips = React.useRef(inlineChips)
+  chips.current = inlineChips
+  const hasChips = inlineChips !== undefined
+  const chipPattern = inlineChips?.pattern
+  const chipRender = inlineChips?.render
+  const mathPlugin = useMathPlugin(text)
+
   const components = React.useMemo<Components>(
     () => ({
       a({ href, children }) {
         if (!href) return <span>{children}</span>
         const resolved = resolveMarkdownLink(href)
-        const callback =
-          resolved?.kind === 'internal' ? linkCallbacks?.navigate : linkCallbacks?.openExternal
-        if (!resolved || !callback) return <span>{children}</span>
+        const available = resolved?.kind === 'internal' ? canNavigate : canOpenExternal
+        if (!resolved || !available) return <span>{children}</span>
         const target = resolved.kind === 'internal' ? resolved.path : resolved.href
+        const callback = (to: string) =>
+          resolved.kind === 'internal'
+            ? links.current?.navigate?.(to)
+            : links.current?.openExternal?.(to)
         return (
           <MarkdownLink target={target} callback={callback} external={resolved.kind === 'external'}>
             {children}
@@ -207,6 +288,9 @@ function Markdown({
             : undefined
         const language = codeProps?.className?.match(/(?:^|\s)language-([^\s]+)/)?.[1]
         const value = getText(codeProps?.children ?? children)
+        if (hasClass(codeProps?.className, 'math-display')) {
+          return <pre className="math math-display">{value}</pre>
+        }
         if (language?.toLowerCase() === 'mermaid' && !streaming) {
           return <MermaidDiagram source={value} />
         }
@@ -240,14 +324,39 @@ function Markdown({
           </td>
         )
       },
-      ...(inlineChips === undefined
-        ? {}
-        : {
+      ...(hasChips
+        ? {
             [CHIP_TAG]: ({ children }: { children?: React.ReactNode }) =>
-              inlineChips.render(getText(children)),
-          }),
+              chips.current?.render(getText(children)) ?? children,
+          }
+        : {}),
     }),
-    [inlineChips, linkCallbacks, streaming],
+    [canNavigate, canOpenExternal, hasChips, streaming],
+  )
+
+  const rehypePlugins = React.useMemo<NonNullable<Options['rehypePlugins']>>(
+    () => [
+      rehypeRaw,
+      [rehypeSanitize, markdownSchema],
+      ...(mathPlugin === undefined ? [] : [mathPlugin]),
+      ...(chipPattern === undefined
+        ? []
+        : [[rehypeInlineChips, { pattern: chipPattern }] satisfies Pluggable]),
+    ],
+    [chipPattern, mathPlugin],
+  )
+
+  const rendered = React.useMemo(
+    () => (
+      <ReactMarkdown
+        components={components}
+        remarkPlugins={REMARK_PLUGINS}
+        rehypePlugins={rehypePlugins}
+      >
+        {text}
+      </ReactMarkdown>
+    ),
+    [chipRender, components, rehypePlugins, text],
   )
 
   return (
@@ -256,24 +365,11 @@ function Markdown({
         aria-live={streaming ? 'off' : undefined}
         className={cn('markdown-prose prose dark:prose-invert max-w-none text-body', className)}
       >
-        <ReactMarkdown
-          components={components}
-          remarkPlugins={[remarkGfm, remarkMath]}
-          rehypePlugins={[
-            rehypeRaw,
-            [rehypeSanitize, markdownSchema],
-            [rehypeKatex, { throwOnError: false, errorColor: 'var(--destructive)' }],
-            ...(inlineChips === undefined
-              ? []
-              : [[rehypeInlineChips, { pattern: inlineChips.pattern }] satisfies Pluggable]),
-          ]}
-        >
-          {text}
-        </ReactMarkdown>
+        {rendered}
       </div>
     </MarkdownErrorBoundary>
   )
 }
 
-export { Markdown }
+export { Markdown, loadMathSupport }
 export type { MarkdownInlineChips, MarkdownProps }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync } from 'node:sqlite'
 
 import { preparePrivateStorePath } from '@moko/agent-auth/private-store'
 import type {
@@ -103,6 +103,7 @@ import {
 } from './scope-state.js'
 import type { ScopeState } from './scope-state.js'
 import { createScopeTagEdits } from './scope-tag-edits.js'
+import { StatementCachingDatabase } from './statement-cache.js'
 import { createTeachingNotes } from './teaching-notes.js'
 import type { TeachingNoteProposal, TeachingNotes } from './teaching-notes.js'
 import { createTeachingPolicy, migrateTeachingPolicy } from './teaching-policy.js'
@@ -405,6 +406,10 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   migrateCodeNoteDismissals,
 ]
 
+function ensureIndexes(db: DatabaseSync): void {
+  db.exec('CREATE INDEX IF NOT EXISTS idx_messages_chat_created ON messages(chat_id, created_at)')
+}
+
 function migrateSchema(db: DatabaseSync): void {
   db.exec('BEGIN IMMEDIATE')
   try {
@@ -424,6 +429,7 @@ function migrateSchema(db: DatabaseSync): void {
         `Learning store schema version ${version} is newer than supported ${LEARNING_SCHEMA_VERSION}`,
       )
     }
+    ensureIndexes(db)
     db.exec('COMMIT')
   } catch (error) {
     db.exec('ROLLBACK')
@@ -435,7 +441,7 @@ function prepareLearningDatabase(dbPath: string): DatabaseSync {
   if (dbPath !== MEMORY_PATH) {
     preparePrivateStorePath(dbPath)
   }
-  const db = new DatabaseSync(dbPath)
+  const db = new StatementCachingDatabase(dbPath)
   try {
     db.exec('PRAGMA busy_timeout = 5000')
     db.exec('PRAGMA foreign_keys = ON')
@@ -1020,7 +1026,14 @@ class SqliteLearningStore implements LearningStore {
          FROM projects ORDER BY last_activity_at DESC, created_at DESC, id DESC`,
       )
       .all() as unknown as ProjectRow[]
-    return rows.map((row) => toProject(row, this.#goalHistory(row.id), this.#paths.pending(row.id)))
+    const histories = Map.groupBy(
+      this.#db
+        .prepare('SELECT project_id, goal, changed_at FROM project_goal_history ORDER BY id ASC')
+        .all() as unknown as { project_id: string; goal: string; changed_at: number }[],
+      (entry) => entry.project_id,
+    )
+    const proposals = this.#paths.pendingByProject()
+    return rows.map((row) => toProject(row, histories.get(row.id) ?? [], proposals.get(row.id)))
   }
 
   projectMatchTerms(): Map<string, string[]> {

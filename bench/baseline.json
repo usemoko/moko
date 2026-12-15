@@ -1,0 +1,259 @@
+{
+  "probes": {
+    "size": {
+      "params": {}
+    },
+    "boot": {
+      "params": {}
+    },
+    "contract": {
+      "params": {}
+    },
+    "stream": {
+      "params": {
+        "deltas": 100,
+        "messages": 50
+      }
+    },
+    "webview": {
+      "params": {}
+    },
+    "store": {
+      "params": {
+        "projects": 30,
+        "chats": 300,
+        "messages": 20000,
+        "passages": 3000
+      }
+    }
+  },
+  "metrics": {
+    "gui.entry.js": {
+      "value": 478045,
+      "unit": "B",
+      "kind": "size"
+    },
+    "gui.entry.js.gz": {
+      "value": 151632,
+      "unit": "B",
+      "kind": "size"
+    },
+    "gui.boot.js": {
+      "value": 1059439,
+      "unit": "B",
+      "kind": "size"
+    },
+    "gui.boot.js.gz": {
+      "value": 344261,
+      "unit": "B",
+      "kind": "size"
+    },
+    "gui.boot.chunks": {
+      "value": 8,
+      "kind": "info"
+    },
+    "gui.boot.css": {
+      "value": 248833,
+      "unit": "B",
+      "kind": "size"
+    },
+    "gui.boot.css.gz": {
+      "value": 37829,
+      "unit": "B",
+      "kind": "size"
+    },
+    "gui.all.js": {
+      "value": 10197272,
+      "unit": "B",
+      "kind": "size"
+    },
+    "gui.all.chunks": {
+      "value": 169,
+      "kind": "info"
+    },
+    "agent-bundle.bytes": {
+      "value": 159110337,
+      "unit": "B",
+      "kind": "size"
+    },
+    "agent-bundle.files": {
+      "value": 174,
+      "kind": "size"
+    },
+    "boot.handshake.median": {
+      "value": 444.1,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "boot.handshake.p90": {
+      "value": 463.8,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "boot.handshake.fresh-data": {
+      "value": 581.5,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "boot.rss.median": {
+      "value": 123187200,
+      "unit": "B",
+      "kind": "time"
+    },
+    "contract.import.median": {
+      "value": 423.2,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "agent.server.import.median": {
+      "value": 681.7,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "stream.open.commits": {
+      "value": 9,
+      "kind": "count"
+    },
+    "stream.open.markdown.history": {
+      "value": 25,
+      "kind": "count"
+    },
+    "stream.open.markdown.live": {
+      "value": 0,
+      "kind": "count"
+    },
+    "stream.open.codeblock.mounts": {
+      "value": 8,
+      "kind": "count"
+    },
+    "stream.send.commits": {
+      "value": 4,
+      "kind": "info"
+    },
+    "stream.send.markdown.history": {
+      "value": 0,
+      "kind": "info"
+    },
+    "stream.send.markdown.live": {
+      "value": 0,
+      "kind": "info"
+    },
+    "stream.send.codeblock.mounts": {
+      "value": 0,
+      "kind": "info"
+    },
+    "stream.deltas.commits": {
+      "value": 102,
+      "kind": "count"
+    },
+    "stream.deltas.markdown.history": {
+      "value": 0,
+      "kind": "count"
+    },
+    "stream.deltas.markdown.live": {
+      "value": 100,
+      "kind": "count"
+    },
+    "stream.deltas.codeblock.mounts": {
+      "value": 1,
+      "kind": "count"
+    },
+    "stream.done.commits": {
+      "value": 3,
+      "kind": "count"
+    },
+    "stream.done.markdown.history": {
+      "value": 0,
+      "kind": "count"
+    },
+    "stream.done.markdown.live": {
+      "value": 1,
+      "kind": "count"
+    },
+    "stream.done.codeblock.mounts": {
+      "value": 1,
+      "kind": "count"
+    },
+    "stream.deltas.render": {
+      "value": 895.2,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "stream.deltas.wall": {
+      "value": 2834.4,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "webview.fcp": {
+      "value": 824,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "webview.home-ready": {
+      "value": 769.8,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "webview.script": {
+      "value": 602.2,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "webview.task": {
+      "value": 716.6,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "webview.heap": {
+      "value": 17926184,
+      "unit": "B",
+      "kind": "time"
+    },
+    "stream.open.requests": {
+      "value": 8,
+      "kind": "count"
+    },
+    "stream.send.requests": {
+      "value": 0,
+      "kind": "info"
+    },
+    "stream.deltas.requests": {
+      "value": 0,
+      "kind": "count"
+    },
+    "stream.done.requests": {
+      "value": 4,
+      "kind": "count"
+    },
+    "store.list-chats": {
+      "value": 1.5,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "store.list-projects": {
+      "value": 2.4,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "store.read-chat": {
+      "value": 1.6,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "store.grounding": {
+      "value": 16,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "webview.prepaint.fcp": {
+      "value": 136,
+      "unit": "ms",
+      "kind": "time"
+    },
+    "webview.prepaint.home-ready": {
+      "value": 430.2,
+      "unit": "ms",
+      "kind": "time"
+    }
+  }
+}

@@ -1,5 +1,5 @@
 import { Button } from '@moko/ui/components/button'
-import { createRoute, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 
 import { ChatFooter } from '../components/chat/chat-footer'
@@ -23,25 +23,11 @@ import { SUGGESTIONS } from '../components/home/suggestions'
 import { TeachingPolicyPanel } from '../components/policy/teaching-policy-panel'
 import { ShellSlot } from '../components/shell-slots'
 import { getChat } from '../lib/chat'
+import { mergeInto } from '../lib/chat-detail'
 import { readComposerStart, useAppNavigation } from '../lib/navigation'
 import type { ChatStart } from '../lib/navigation'
 import { undoTeachingNote } from '../lib/teaching-policy'
 import { useWorkspace } from '../lib/workspace'
-import { Route as appRoute } from './app-layout'
-
-function validateChatSearch(search: Record<string, unknown>): ChatStart {
-  const result: ChatStart = {}
-  if (search.start === 'practice' || search.start === 'feedback') {
-    result.start = search.start
-  }
-  if (typeof search.problemId === 'string') {
-    result.problemId = search.problemId
-  }
-  if (typeof search.message === 'string') {
-    result.message = search.message
-  }
-  return result
-}
 
 function SourcePanel({
   source,
@@ -142,7 +128,7 @@ function ChatScreen() {
   }
   const handleUndoNote = async (noteId: string): Promise<void> => {
     await undoTeachingNote(chatId, noteId)
-    state.setSelected(await getChat(chatId))
+    state.setSelected(mergeInto(await getChat(chatId)))
     setPolicyKey((key) => key + 1)
   }
   const { projects } = useWorkspace()
@@ -171,7 +157,7 @@ function ChatScreen() {
       ? undefined
       : { projectId: chatProject.id, proposal: chatProject.pathProposal }
   const handleNoteChosen = async (): Promise<void> => {
-    state.setSelected(await getChat(chatId))
+    state.setSelected(mergeInto(await getChat(chatId)))
     setPolicyKey((key) => key + 1)
   }
 
@@ -185,7 +171,7 @@ function ChatScreen() {
         <ConversationView
           chatId={chatId}
           messages={state.selected.messages}
-          streamText={state.streamText}
+          stream={state.stream}
           streaming={state.streaming}
           accounts={session.auth.accounts}
           onOpenSource={handleOpenSource}
@@ -232,19 +218,5 @@ function ChatScreen() {
     </>
   )
 }
-
-export const Route = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/chat/$chatId',
-  validateSearch: validateChatSearch,
-  component: ChatScreen,
-})
-
-export const ProjectChatRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/p/$projectId/chat/$chatId',
-  validateSearch: validateChatSearch,
-  component: ChatScreen,
-})
 
 export { ChatScreen }

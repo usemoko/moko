@@ -2,12 +2,20 @@ import * as React from 'react'
 
 import { loadHighlighter } from '../lib/highlighter'
 
+type Highlighter = Awaited<ReturnType<typeof loadHighlighter>>
+
+const loadedHighlighters = new Map<string, Highlighter>()
+
 export function useHighlightedCode(value: string, language: string) {
   const code = value.endsWith('\n') ? value.slice(0, -1) : value
   const [loaded, setLoaded] = React.useState<{
     language: string
-    highlighter: Awaited<ReturnType<typeof loadHighlighter>>
-  } | null>(null)
+    highlighter: Highlighter
+  } | null>(() =>
+    loadedHighlighters.has(language)
+      ? { language, highlighter: loadedHighlighters.get(language) ?? null }
+      : null,
+  )
   const highlighter = loaded?.language === language ? loaded.highlighter : null
 
   React.useEffect(() => {
@@ -15,8 +23,16 @@ export function useHighlightedCode(value: string, language: string) {
 
     loadHighlighter(language)
       .then((next) => {
+        if (!loadedHighlighters.has(language)) {
+          loadedHighlighters.set(language, next)
+        }
+        const kept = loadedHighlighters.get(language) ?? next
         if (!cancelled) {
-          setLoaded({ language, highlighter: next })
+          setLoaded((previous) =>
+            previous?.language === language && previous.highlighter === kept
+              ? previous
+              : { language, highlighter: kept },
+          )
         }
       })
       .catch(() => {})

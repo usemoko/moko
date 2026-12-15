@@ -90,19 +90,15 @@ interface ScoredPassage {
   score: number
 }
 
-function scoreOne(
-  passage: StoredSourcePassage,
-  index: number,
-  querySet: ReadonlySet<string>,
-): ScoredPassage {
-  if (querySet.size === 0) {
-    return { passage, index, score: 0 }
-  }
+function queryTokenPattern(queryTokens: Iterable<string>): RegExp {
+  return new RegExp(`(?<![A-Za-z0-9])(?:${[...queryTokens].join('|')})(?![A-Za-z0-9])`, 'gi')
+}
+
+function scoreOne(passage: StoredSourcePassage, index: number, pattern: RegExp): ScoredPassage {
   let score = 0
-  for (const token of tokenize(passage.text)) {
-    if (querySet.has(token)) {
-      score += 1
-    }
+  pattern.lastIndex = 0
+  while (pattern.exec(passage.text) !== null) {
+    score += 1
   }
   return { passage, index, score }
 }
@@ -191,8 +187,8 @@ function selectGroundingExcerpts(
     return []
   }
 
-  const querySet = new Set(queryTokens)
-  const scored = eligible.map((passage, index) => scoreOne(passage, index, querySet))
+  const pattern = queryTokenPattern(new Set(queryTokens))
+  const scored = eligible.map((passage, index) => scoreOne(passage, index, pattern))
   scored.sort((left, right) => {
     if (right.score !== left.score) {
       return right.score - left.score

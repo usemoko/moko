@@ -63,7 +63,7 @@ async function switchToEmptyChatB(
   view.rerender(<FocusRecap chatId={CHAT_B} />)
   const rootB = await screen.findByTestId('focus-recap')
   await waitFor(() => {
-    expect(within(rootB).getByText(/^No activity yet ·/u)).toBeTruthy()
+    expect(within(rootB).getByText('No activity yet')).toBeTruthy()
   })
   expect(within(rootB).getByText('No activity yet.')).toBeTruthy()
   expect(screen.queryByText(/Try a fresh product-rule problem/u)).toBeNull()

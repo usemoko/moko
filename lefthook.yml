@@ -10,3 +10,8 @@ pre-commit:
       run: pnpm run lint:comments
     - name: ui-theme
       run: pnpm run lint:ui:theme
+
+pre-push:
+  jobs:
+    - name: bench
+      run: pnpm bench size stream

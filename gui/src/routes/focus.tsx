@@ -1,12 +1,11 @@
 import { Button } from '@moko/ui/components/button'
-import { createRoute, useParams } from '@tanstack/react-router'
+import { useParams } from '@tanstack/react-router'
 
 import { FocusRecap } from '../components/focus-recap'
 import { returnRequest } from '../components/focus/return-offers'
 import { ScreenHeader } from '../components/screen-header'
 import { useAppNavigation } from '../lib/navigation'
 import { useWorkspace } from '../lib/workspace'
-import { Route as appRoute } from './app-layout'
 
 function FocusScreen() {
   const { chatId } = useParams({ strict: false })
@@ -55,11 +54,5 @@ function FocusScreen() {
     </>
   )
 }
-
-export const Route = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/chat/$chatId/focus',
-  component: FocusScreen,
-})
 
 export { FocusScreen }

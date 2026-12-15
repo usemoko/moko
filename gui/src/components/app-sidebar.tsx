@@ -27,7 +27,7 @@ import { Ellipsis, Folder, House, Plus, Search } from 'lucide-react'
 import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import type { ComponentProps, ComponentType, ReactNode } from 'react'
 
-import { listItemMotion } from '../lib/motion'
+import { ListLayout, listItemMotion, listOrder, useListOrder } from '../lib/motion'
 import { chatMenuEntries, ContextEntries, DropdownEntries } from './chat-menu'
 import type { MenuEntry } from './chat-menu'
 
@@ -103,7 +103,7 @@ function RowMenus({
 const MotionItem = motion.create(SidebarMenuItem)
 
 function AnimatedItem(props: ComponentProps<typeof MotionItem>) {
-  return <MotionItem {...listItemMotion} {...props} />
+  return <MotionItem {...listItemMotion} layoutDependency={useListOrder()} {...props} />
 }
 
 const collapse = {
@@ -237,67 +237,69 @@ export function AppSidebar(props: AppSidebarProps) {
         </div>
       </SidebarHeader>
       <SidebarContent className="gap-2">
-        <SidebarGroup>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton className="rounded-md" onClick={props.onHome}>
-                <House {...ICON} />
-                <span className="text-ui">Home</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarGroup>
-        <SidebarSeparator className="max-w-[90%] mx-auto bg-sidebar-border/50" />
-        <SidebarGroup>
-          <SidebarGroupLabel className="mb-1">Projects</SidebarGroupLabel>
-          <NewAction
-            label="New Project"
-            onClick={props.onNewProject}
-            hidden={props.projects.length === 0}
-          />
-          <AnimatePresence initial={false}>
-            {props.projects.length === 0 ? (
-              <motion.div key="empty" {...collapse}>
-                <EmptyGroupCard label="New Project" onClick={props.onNewProject} />
-              </motion.div>
-            ) : undefined}
-          </AnimatePresence>
-          <SidebarMenu>
+        <ListLayout order={listOrder(props.projects, props.chats)}>
+          <SidebarGroup>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton className="rounded-md" onClick={props.onHome}>
+                  <House {...ICON} />
+                  <span className="text-ui">Home</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroup>
+          <SidebarSeparator className="max-w-[90%] mx-auto bg-sidebar-border/50" />
+          <SidebarGroup>
+            <SidebarGroupLabel className="mb-1">Projects</SidebarGroupLabel>
+            <NewAction
+              label="New Project"
+              onClick={props.onNewProject}
+              hidden={props.projects.length === 0}
+            />
             <AnimatePresence initial={false}>
-              {props.projects.map((project) => (
-                <ProjectRow key={project.id} project={project} props={props} />
-              ))}
+              {props.projects.length === 0 ? (
+                <motion.div key="empty" {...collapse}>
+                  <EmptyGroupCard label="New Project" onClick={props.onNewProject} />
+                </motion.div>
+              ) : undefined}
             </AnimatePresence>
-          </SidebarMenu>
-        </SidebarGroup>
-        <SidebarSeparator className="max-w-[90%] mx-auto bg-sidebar-border/50" />
-        <SidebarGroup>
-          <SidebarGroupLabel className="mb-1">Chats</SidebarGroupLabel>
-          <NewAction
-            label="New Chat"
-            onClick={() => props.onNewChat()}
-            hidden={props.chats.length === 0}
-          />
-          <AnimatePresence initial={false}>
-            {props.chats.length === 0 ? (
-              <motion.div key="empty" {...collapse}>
-                <EmptyGroupCard label="New Chat" onClick={() => props.onNewChat()} />
-              </motion.div>
-            ) : undefined}
-          </AnimatePresence>
-          <SidebarMenu>
+            <SidebarMenu>
+              <AnimatePresence initial={false}>
+                {props.projects.map((project) => (
+                  <ProjectRow key={project.id} project={project} props={props} />
+                ))}
+              </AnimatePresence>
+            </SidebarMenu>
+          </SidebarGroup>
+          <SidebarSeparator className="max-w-[90%] mx-auto bg-sidebar-border/50" />
+          <SidebarGroup>
+            <SidebarGroupLabel className="mb-1">Chats</SidebarGroupLabel>
+            <NewAction
+              label="New Chat"
+              onClick={() => props.onNewChat()}
+              hidden={props.chats.length === 0}
+            />
             <AnimatePresence initial={false}>
-              {props.chats.map((chat) => (
-                <ChatRow
-                  key={chat.id}
-                  chat={chat}
-                  active={chat.id === props.activeChatId}
-                  props={props}
-                />
-              ))}
+              {props.chats.length === 0 ? (
+                <motion.div key="empty" {...collapse}>
+                  <EmptyGroupCard label="New Chat" onClick={() => props.onNewChat()} />
+                </motion.div>
+              ) : undefined}
             </AnimatePresence>
-          </SidebarMenu>
-        </SidebarGroup>
+            <SidebarMenu>
+              <AnimatePresence initial={false}>
+                {props.chats.map((chat) => (
+                  <ChatRow
+                    key={chat.id}
+                    chat={chat}
+                    active={chat.id === props.activeChatId}
+                    props={props}
+                  />
+                ))}
+              </AnimatePresence>
+            </SidebarMenu>
+          </SidebarGroup>
+        </ListLayout>
       </SidebarContent>
       {props.footer ? <SidebarFooter>{props.footer}</SidebarFooter> : null}
     </>

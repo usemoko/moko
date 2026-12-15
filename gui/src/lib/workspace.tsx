@@ -2,6 +2,8 @@ import type { ChatFiledPayload, PathDecision } from '@moko/agent-contract'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 
+import { getAgentAuthState } from './agent-auth/state'
+import { CATALOG_SNAPSHOT_KEY } from './boot-markers'
 import {
   createChat as createChatRequest,
   createProject as createProjectRequest,
@@ -14,6 +16,7 @@ import {
   updateProject as updateProjectRequest,
 } from './chat'
 import type { ChatDiscussionReference, ChatSummary, Project, ProjectPlan } from './chat'
+import { isRecordList, readSnapshot, writeSnapshot } from './startup-snapshot'
 
 export type FilingNotice = ChatFiledPayload
 
@@ -26,6 +29,7 @@ export interface WorkspaceValue {
   chats: ChatSummary[]
   projects: Project[]
   listError?: string
+  catalogLoaded: boolean
   reload: () => Promise<void>
   discussion?: ChatDiscussionReference
   setDiscussion: (discussion?: ChatDiscussionReference) => void
@@ -51,27 +55,72 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
-function useCatalog() {
-  const [chats, setChats] = useState<ChatSummary[]>([])
-  const [projects, setProjects] = useState<Project[]>([])
-  const [listError, setListError] = useState<string | undefined>(undefined)
-
-  const reload = useCallback(async (): Promise<void> => {
-    try {
-      const [nextChats, nextProjects] = await Promise.all([listChats(), listProjects()])
-      setChats(nextChats)
-      setProjects(nextProjects)
-      setListError(undefined)
-    } catch (err) {
-      setListError(errorMessage(err))
+function coalesce(run: () => Promise<void>): () => Promise<void> {
+  let inflight: Promise<void> | undefined
+  let queued: Promise<void> | undefined
+  const start = (): Promise<void> => {
+    if (inflight === undefined) {
+      inflight = run().finally(() => {
+        inflight = undefined
+      })
+      return inflight
     }
-  }, [])
+    queued ??= inflight.then(() => {
+      queued = undefined
+      return start()
+    })
+    return queued
+  }
+  return start
+}
+
+interface CatalogSnapshot {
+  chats: ChatSummary[]
+  projects: Project[]
+}
+
+function isCatalogSnapshot(data: unknown): data is CatalogSnapshot {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    'chats' in data &&
+    'projects' in data &&
+    isRecordList(data.chats) &&
+    isRecordList(data.projects)
+  )
+}
+
+function useCatalog() {
+  const [snapshot] = useState(() => readSnapshot(CATALOG_SNAPSHOT_KEY, isCatalogSnapshot))
+  const [chats, setChats] = useState<ChatSummary[]>(snapshot?.chats ?? [])
+  const [projects, setProjects] = useState<Project[]>(snapshot?.projects ?? [])
+  const [listError, setListError] = useState<string | undefined>(undefined)
+  const [catalogLoaded, setCatalogLoaded] = useState(false)
+
+  const reload = useMemo(
+    () =>
+      coalesce(async (): Promise<void> => {
+        try {
+          const [nextChats, nextProjects] = await Promise.all([listChats(), listProjects()])
+          setChats(nextChats)
+          setProjects(nextProjects)
+          setListError(undefined)
+          setCatalogLoaded(true)
+          if (getAgentAuthState().status === 'logged-in') {
+            writeSnapshot(CATALOG_SNAPSHOT_KEY, { chats: nextChats, projects: nextProjects })
+          }
+        } catch (err) {
+          setListError(errorMessage(err))
+        }
+      }),
+    [],
+  )
 
   useEffect(() => {
     void reload()
   }, [reload])
 
-  return { chats, projects, listError, reload }
+  return { chats, projects, listError, catalogLoaded, reload }
 }
 
 function useCatalogActions(reload: () => Promise<void>) {

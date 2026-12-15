@@ -1,5 +1,5 @@
 import { Spinner } from '@moko/ui/components/spinner'
-import { createRoute, useNavigate } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
 
 import { AsciiField } from '../components/home/ascii-field'
@@ -7,7 +7,6 @@ import { AsciiMark } from '../components/home/ascii-mark'
 import { ProviderList } from '../components/provider-list'
 import { useAgentAuthSnapshot } from '../components/use-agent-auth/snapshot'
 import { Rise, Stagger } from '../lib/motion'
-import { Route as rootRoute } from './__root'
 
 const STEPS = [
   { title: 'Connect an account', body: 'Your own subscription or API key.' },
@@ -79,11 +78,5 @@ function WelcomeScreen() {
     </main>
   )
 }
-
-export const Route = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/welcome',
-  component: WelcomeScreen,
-})
 
 export { WelcomeScreen }
