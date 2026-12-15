@@ -4,6 +4,7 @@ import { Profiler } from 'react'
 
 import { refreshAgentAuth } from '../../gui/src/lib/agent-auth'
 import { createAppRouter } from '../../gui/src/router'
+import { loadMathSupport } from '../../platform/ui/src/components/markdown'
 import { loadHighlighter } from '../../platform/ui/src/lib/highlighter'
 import { ATTRIBUTION, CHAT_ID, CREATED_AT } from './fixture'
 import type { BenchMessage } from './fixture'
@@ -126,7 +127,10 @@ async function mountChat(history: BenchMessage[]): Promise<{ unhandled: string[]
   probe.historyTexts = new Set(history.map((message) => message.text))
   ensureMatchMedia()
   installSidecar()
-  await Promise.all(HIGHLIGHTED_LANGUAGES.map((language) => loadHighlighter(language)))
+  await Promise.all([
+    ...HIGHLIGHTED_LANGUAGES.map((language) => loadHighlighter(language)),
+    loadMathSupport(),
+  ])
   await refreshAgentAuth()
   watchCodeBlockMounts(document.body)
   const router = createAppRouter(createMemoryHistory({ initialEntries: [`/chat/${CHAT_ID}`] }))
@@ -163,9 +167,18 @@ function openTurn() {
   return handlers
 }
 
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => resolve())
+  })
+}
+
 async function deliverDelta(delta: string): Promise<void> {
   const handlers = openTurn()
-  await inAct(() => handlers.onDelta(delta))
+  await act(async () => {
+    handlers.onDelta(delta)
+    await nextFrame()
+  })
 }
 
 async function finishReply(reply: string): Promise<void> {
