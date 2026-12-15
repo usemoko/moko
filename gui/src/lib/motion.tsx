@@ -1,6 +1,6 @@
 import { LayoutGroup, MotionConfig, motion } from 'motion/react'
 import type { HTMLMotionProps, Transition, Variants } from 'motion/react'
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useState } from 'react'
 import type { ReactNode } from 'react'
 
 export const ease = {
@@ -35,7 +35,10 @@ export const riseItem: Variants = {
 }
 
 export function Stagger(props: HTMLMotionProps<'div'>) {
-  return <motion.div variants={stagger} initial="hidden" animate="shown" {...props} />
+  const [initial] = useState(() =>
+    document.documentElement.hasAttribute('data-prerendered') ? false : 'hidden',
+  )
+  return <motion.div variants={stagger} initial={initial} animate="shown" {...props} />
 }
 
 export function Rise(props: HTMLMotionProps<'div'>) {

@@ -16,17 +16,19 @@ async fn agent_connection(
 }
 
 /// The main window starts hidden so the native window never shows a blank
-/// webview; the GUI calls this once its first frame has painted.
+/// webview; the GUI calls this once it has something real to paint.
 #[cfg(desktop)]
 #[tauri::command]
 fn show_main_window(window: tauri::WebviewWindow) {
+    if window.is_visible().unwrap_or(false) {
+        return;
+    }
     let _ = window.show();
     let _ = window.set_focus();
 }
 
-/// If the GUI hasn't painted within 500 ms, show the window anyway so a slow
-/// start never looks like a dead click. The webview is pre-filled with the
-/// theme's background so that early window is never white.
+/// Safety net: if the GUI never asks to be shown (a broken frontend), show the
+/// window after 5 s so the app doesn't run invisibly.
 #[cfg(desktop)]
 fn show_main_window_fallback(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -40,7 +42,7 @@ fn show_main_window_fallback(app: &tauri::AppHandle) {
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(500));
+        std::thread::sleep(std::time::Duration::from_secs(5));
         if let Some(window) = app.get_webview_window("main") {
             if !window.is_visible().unwrap_or(true) {
                 let _ = window.show();
