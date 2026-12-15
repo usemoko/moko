@@ -1,10 +1,12 @@
 import '@moko/ui/globals.css'
+import { ChatEvent } from '@moko/agent-contract'
 import { RouterProvider } from '@tanstack/react-router'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 
 import { restoreAgentSession } from './lib/agent-auth'
 import { applyPalette, applyTheme, readPalette, readThemePreference } from './lib/theme'
+import { whenIdle } from './lib/when-idle'
 import { router } from './router'
 
 applyTheme(readThemePreference())
@@ -20,3 +22,5 @@ ReactDOM.createRoot(document.querySelector('#root') as HTMLElement).render(
     <RouterProvider router={router} />
   </React.StrictMode>,
 )
+
+whenIdle(() => void ChatEvent.expression)
