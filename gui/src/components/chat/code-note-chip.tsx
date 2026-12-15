@@ -1,6 +1,7 @@
 import { NOTE_NUMERALS, noteNumber } from '@moko/agent-contract/code-notes'
 import { Badge } from '@moko/ui/components/badge'
-import type { MarkdownProps } from '@moko/ui/components/markdown'
+import type { MarkdownInlineChips } from '@moko/ui/components/markdown'
+import { useMemo } from 'react'
 
 import type { ChatMessage } from '../../lib/chat'
 import type { NoteRef } from '../code/use-code-workspace'
@@ -12,17 +13,18 @@ export interface CodeNoteRefHandlers {
 
 const NOTE_REF = new RegExp(`\\[[${NOTE_NUMERALS.join('')}]\\]`, 'u')
 
-function sentCodeBefore(
-  messages: readonly ChatMessage[],
-  index: number,
-): Omit<NoteRef, 'number'> | undefined {
-  for (let at = index - 1; at >= 0; at -= 1) {
-    const message = messages[at]
-    if (message?.role !== 'user') continue
+export type SentCode = Omit<NoteRef, 'number'>
+
+export function sentCodeBeforeEach(messages: readonly ChatMessage[]): (SentCode | undefined)[] {
+  const before: (SentCode | undefined)[] = []
+  let sent: SentCode | undefined
+  for (const message of messages) {
+    before.push(sent)
+    if (message.role !== 'user') continue
     const code = message.attachments?.find((attachment) => attachment.kind === 'code')
-    if (code?.kind === 'code') return { version: code.version, codeVersionId: code.codeVersionId }
+    if (code?.kind === 'code') sent = { version: code.version, codeVersionId: code.codeVersionId }
   }
-  return undefined
+  return before
 }
 
 function NoteChip({
@@ -51,21 +53,29 @@ function NoteChip({
   )
 }
 
-export function codeNoteChipProps(
-  messages: readonly ChatMessage[],
-  index: number,
+export function useCodeNoteChips(
+  sent: SentCode | undefined,
   handlers: CodeNoteRefHandlers | undefined,
-): Pick<MarkdownProps, 'inlineChips'> {
-  const sent = handlers === undefined ? undefined : sentCodeBefore(messages, index)
-  if (handlers === undefined || sent === undefined) return {}
-  return {
-    inlineChips: {
+): MarkdownInlineChips | undefined {
+  const version = sent?.version
+  const codeVersionId = sent?.codeVersionId
+  return useMemo(() => {
+    if (handlers === undefined || version === undefined || codeVersionId === undefined) {
+      return undefined
+    }
+    return {
       pattern: NOTE_REF,
-      render: (match) => {
+      render: (match: string) => {
         const numeral = match.slice(1, -1)
         const number = noteNumber(numeral) ?? 1
-        return <NoteChip numeral={numeral} target={{ ...sent, number }} handlers={handlers} />
+        return (
+          <NoteChip
+            numeral={numeral}
+            target={{ version, codeVersionId, number }}
+            handlers={handlers}
+          />
+        )
       },
-    },
-  }
+    }
+  }, [codeVersionId, handlers, version])
 }

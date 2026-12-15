@@ -170,7 +170,7 @@ function ChatScreen() {
         <ConversationView
           chatId={chatId}
           messages={state.selected.messages}
-          streamText={state.streamText}
+          stream={state.stream}
           streaming={state.streaming}
           accounts={session.auth.accounts}
           onOpenSource={handleOpenSource}

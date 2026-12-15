@@ -1,13 +1,14 @@
 import type { ChatAttachmentUpload } from '@moko/agent-contract'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 
 import type { ChatDetail, ChatRequest, ChatStreamHandle, PracticeProblem } from '../../lib/chat'
 import type { GroundingPrompt } from './grounding'
+import { createStreamTextStore } from './stream-text-store'
 import type { TurnRefs } from './turn-stream'
 
 export function useChatState() {
   const [selected, setSelected] = useState<ChatDetail | undefined>(undefined)
-  const [streamText, setStreamText] = useState<string | undefined>(undefined)
+  const [stream] = useState(createStreamTextStore)
   const [streaming, setStreaming] = useState(false)
   const [loading, setLoading] = useState(false)
   const [turnError, setTurnError] = useState<string | undefined>(undefined)
@@ -21,16 +22,12 @@ export function useChatState() {
   const [pendingTurn, setPendingTurn] = useState<ChatRequest | undefined>(undefined)
   const [groundingPrompt, setGroundingPrompt] = useState<GroundingPrompt | undefined>(undefined)
   const [confirmingPrompt, setConfirmingPrompt] = useState<GroundingPrompt | undefined>(undefined)
-  const appendStreamText = useCallback(
-    (delta: string) => setStreamText((prev) => (prev ?? '') + delta),
-    [],
-  )
   return {
     selected,
     setSelected,
-    streamText,
-    setStreamText,
-    appendStreamText,
+    stream,
+    setStreamText: stream.set,
+    appendStreamText: stream.append,
     streaming,
     setStreaming,
     loading,
