@@ -1,8 +1,8 @@
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::Mutex;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -23,45 +23,51 @@ struct AgentSidecar {
     connection: AgentConnection,
 }
 
+enum Slot {
+    Starting(Child),
+    Running(AgentSidecar),
+    Stopped(String),
+    Closed,
+}
+
+struct Shared {
+    slot: Mutex<Slot>,
+    changed: Condvar,
+}
+
 pub struct AgentState {
     app: AppHandle,
-    sidecar: Mutex<Option<AgentSidecar>>,
+    shared: Arc<Shared>,
 }
 
 impl AgentState {
     pub fn spawn(app: &AppHandle) -> Self {
-        let sidecar = AgentSidecar::launch(app)
-            .inspect_err(|error| eprintln!("agent sidecar failed to start: {error}"))
-            .ok();
+        let shared = Arc::new(Shared {
+            slot: Mutex::new(Slot::Closed),
+            changed: Condvar::new(),
+        });
+        shared.start(app, &mut shared.lock());
         Self {
             app: app.clone(),
-            sidecar: Mutex::new(sidecar),
+            shared,
         }
     }
 
-    pub fn connection(&self) -> Result<AgentConnection, String> {
-        let mut sidecar = self
-            .sidecar
-            .lock()
-            .map_err(|_| "agent unavailable".to_string())?;
-        if let Some(running) = sidecar.as_mut() {
-            match running.child.try_wait() {
-                Ok(None) => return Ok(running.connection.clone()),
-                Ok(Some(_)) => {
-                    sidecar.take();
-                }
-                Err(_) => return Err("unable to check agent process".to_string()),
-            }
-        }
-        let relaunched = AgentSidecar::launch(&self.app)?;
-        let connection = relaunched.connection.clone();
-        *sidecar = Some(relaunched);
-        Ok(connection)
+    pub async fn connection(&self) -> Result<AgentConnection, String> {
+        let shared = Arc::clone(&self.shared);
+        let app = self.app.clone();
+        tauri::async_runtime::spawn_blocking(move || shared.connection(&app))
+            .await
+            .map_err(|_| "agent unavailable".to_string())?
     }
 
     pub fn shutdown(&self) {
-        if let Some(sidecar) = self.sidecar.lock().unwrap().take() {
-            sidecar.shutdown();
+        let previous = std::mem::replace(&mut *self.shared.lock(), Slot::Closed);
+        self.shared.changed.notify_all();
+        match previous {
+            Slot::Running(sidecar) => sidecar.shutdown(),
+            Slot::Starting(child) => stop(child),
+            Slot::Stopped(_) | Slot::Closed => {}
         }
     }
 }
@@ -72,53 +78,121 @@ impl Drop for AgentState {
     }
 }
 
-impl AgentSidecar {
-    fn launch(app: &AppHandle) -> Result<Self, String> {
-        let (program, script) = agent_paths(app)?;
-        let mut child = Command::new(program)
-            .arg(script)
-            .arg("--managed")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|error| format!("failed to spawn agent: {error}"))?;
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, Slot> {
+        self.slot.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 
-        match read_handshake(&mut child) {
-            Ok((port, token)) => {
-                let connection = AgentConnection {
-                    url: format!("http://127.0.0.1:{port}"),
-                    token,
-                };
-                let stdin = child.stdin.take().expect("stdin was piped");
-                Ok(Self {
-                    child,
-                    stdin,
-                    connection,
-                })
-            }
-            Err(error) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                Err(error)
+    fn connection(self: &Arc<Self>, app: &AppHandle) -> Result<AgentConnection, String> {
+        let mut slot = self.lock();
+        let mut relaunched = false;
+        loop {
+            match &mut *slot {
+                Slot::Running(running) => match running.child.try_wait() {
+                    Ok(None) => return Ok(running.connection.clone()),
+                    Ok(Some(_)) => *slot = Slot::Stopped("agent exited".to_string()),
+                    Err(_) => return Err("unable to check agent process".to_string()),
+                },
+                Slot::Starting(_) => {
+                    slot = self
+                        .changed
+                        .wait(slot)
+                        .unwrap_or_else(PoisonError::into_inner);
+                }
+                Slot::Stopped(error) if relaunched => return Err(error.clone()),
+                Slot::Stopped(_) => {
+                    relaunched = true;
+                    self.start(app, &mut slot);
+                }
+                Slot::Closed => return Err("agent stopped".to_string()),
             }
         }
     }
 
-    fn shutdown(mut self) {
+    fn start(self: &Arc<Self>, app: &AppHandle, slot: &mut Slot) {
+        let (child, stdout) = match spawn_agent(app) {
+            Ok(spawned) => spawned,
+            Err(error) => {
+                eprintln!("agent sidecar failed to start: {error}");
+                *slot = Slot::Stopped(error);
+                return;
+            }
+        };
+        let id = child.id();
+        *slot = Slot::Starting(child);
+        let shared = Arc::clone(self);
+        std::thread::spawn(move || {
+            let handshake = read_handshake(stdout);
+            shared.finish(id, handshake);
+        });
+    }
+
+    fn finish(&self, id: u32, handshake: Result<(u16, String), String>) {
+        let mut slot = self.lock();
+        if !matches!(&*slot, Slot::Starting(child) if child.id() == id) {
+            return;
+        }
+        let Slot::Starting(mut child) = std::mem::replace(&mut *slot, Slot::Closed) else {
+            return;
+        };
+        *slot = match (handshake, child.stdin.take()) {
+            (Ok((port, token)), Some(stdin)) => Slot::Running(AgentSidecar {
+                child,
+                stdin,
+                connection: AgentConnection {
+                    url: format!("http://127.0.0.1:{port}"),
+                    token,
+                },
+            }),
+            (handshake, _) => {
+                let error = handshake
+                    .err()
+                    .unwrap_or_else(|| "agent stdin unavailable".to_string());
+                eprintln!("agent sidecar failed to start: {error}");
+                let _ = child.kill();
+                let _ = child.wait();
+                Slot::Stopped(error)
+            }
+        };
+        drop(slot);
+        self.changed.notify_all();
+    }
+}
+
+impl AgentSidecar {
+    fn shutdown(self) {
         drop(self.stdin);
-        let deadline = Instant::now() + SHUTDOWN_GRACE;
-        loop {
-            match self.child.try_wait() {
-                Ok(Some(_)) => return,
-                Ok(None) if Instant::now() < deadline => {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                _ => {
-                    let _ = self.child.kill();
-                    let _ = self.child.wait();
-                    return;
-                }
+        stop(self.child);
+    }
+}
+
+fn spawn_agent(app: &AppHandle) -> Result<(Child, ChildStdout), String> {
+    let (program, script) = agent_paths(app)?;
+    let mut child = Command::new(program)
+        .arg(script)
+        .arg("--managed")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| format!("failed to spawn agent: {error}"))?;
+    let stdout = child.stdout.take().expect("stdout was piped");
+    Ok((child, stdout))
+}
+
+fn stop(mut child: Child) {
+    drop(child.stdin.take());
+    let deadline = Instant::now() + SHUTDOWN_GRACE;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return;
             }
         }
     }
@@ -140,8 +214,7 @@ fn agent_paths(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
     }
 }
 
-fn read_handshake(child: &mut Child) -> Result<(u16, String), String> {
-    let stdout = child.stdout.take().expect("stdout was piped");
+fn read_handshake(stdout: ChildStdout) -> Result<(u16, String), String> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let mut reader = BufReader::new(stdout);

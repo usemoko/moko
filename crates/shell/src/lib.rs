@@ -12,7 +12,7 @@ use tauri::Manager;
 async fn agent_connection(
     state: tauri::State<'_, sidecar::AgentState>,
 ) -> Result<sidecar::AgentConnection, String> {
-    state.connection()
+    state.connection().await
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
