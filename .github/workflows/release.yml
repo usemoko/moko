@@ -128,9 +128,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential file patchelf libfuse2 libssl-dev libxdo-dev \
-            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            build-essential file patchelf xdg-utils libfuse2 libssl-dev libxdo-dev \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav
 
@@ -170,7 +169,8 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           if [[ -z "$APPLE_CERTIFICATE" ]]; then
-            echo "No Apple signing secrets: building unsigned."
+            echo "No Apple signing secrets: signing ad hoc so Apple Silicon doesn't call the app damaged."
+            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
             exit 0
           fi
           for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
