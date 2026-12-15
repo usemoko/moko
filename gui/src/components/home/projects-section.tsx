@@ -7,7 +7,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 
 import type { ChatSummary, Project } from '../../lib/chat'
-import { listItemMotion } from '../../lib/motion'
+import { ListLayout, listItemMotion, listOrder } from '../../lib/motion'
 import { useAppNavigation } from '../../lib/navigation'
 import { useWorkspace } from '../../lib/workspace'
 import { activityLabel, lastActive } from './activity-label'
@@ -98,6 +98,7 @@ export function ProjectsSection({
   const { openProjectDialog } = useWorkspace()
   const latest = [...projects].sort((a, b) => lastActive(b) - lastActive(a)).slice(0, 4)
   const showCard = latest.length % 2 === 1 || latest.length === 0
+  const order = listOrder(latest)
   return (
     <section aria-label="Projects" className="flex flex-col gap-2">
       <SectionHeader
@@ -117,18 +118,20 @@ export function ProjectsSection({
         }
       />
       <div className="grid gap-3 sm:grid-cols-2">
-        <AnimatePresence initial={false}>
-          {latest.map((project) => (
-            <motion.div key={project.id} {...listItemMotion}>
-              <ProjectCard project={project} chats={chats} />
-            </motion.div>
-          ))}
-          {showCard ? (
-            <motion.div key="new" {...listItemMotion}>
-              <NewProjectCard />
-            </motion.div>
-          ) : undefined}
-        </AnimatePresence>
+        <ListLayout order={order}>
+          <AnimatePresence initial={false}>
+            {latest.map((project) => (
+              <motion.div key={project.id} {...listItemMotion} layoutDependency={order}>
+                <ProjectCard project={project} chats={chats} />
+              </motion.div>
+            ))}
+            {showCard ? (
+              <motion.div key="new" {...listItemMotion} layoutDependency={order}>
+                <NewProjectCard />
+              </motion.div>
+            ) : undefined}
+          </AnimatePresence>
+        </ListLayout>
       </div>
     </section>
   )
