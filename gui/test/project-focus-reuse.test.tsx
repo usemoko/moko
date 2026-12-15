@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { ProjectFocusRecap } from '../src/components/project-focus-recap'
+import { WorkspaceProvider } from '../src/lib/workspace'
 import {
   ACTIVITY_AT,
   expandClaim,
@@ -100,6 +101,8 @@ function installProjectFocusFetch(
       const path = new URL(input instanceof Request ? input.url : input, 'http://127.0.0.1:8788')
         .pathname
       const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
+      if (method === 'GET' && path === '/chats') return jsonResponse({ chats: [] })
+      if (method === 'GET' && path === '/projects') return jsonResponse({ projects: [] })
       calls.push({ method, path })
       if (method === 'GET' && path === `/projects/${PROJECT_ID}/focus`) {
         return jsonResponse({ focus: projectFocusPayload(options.nextStepKind) })
@@ -153,7 +156,9 @@ describe('ProjectFocusRecap discuss callback', () => {
   it('emits scope project-focus with claim text and attempt ids without sending', async () => {
     const calls = installProjectFocusFetch()
     const onDiscussClaim = vi.fn()
-    render(<ProjectFocusRecap projectId={PROJECT_ID} onDiscussClaim={onDiscussClaim} />)
+    render(<ProjectFocusRecap projectId={PROJECT_ID} onDiscussClaim={onDiscussClaim} />, {
+      wrapper: WorkspaceProvider,
+    })
     await screen.findByText('Named replication lag as a cause of stale reads.')
     fireEvent.click(screen.getByRole('button', { name: 'Discuss claim' }))
     expect(onDiscussClaim).toHaveBeenCalledTimes(1)
@@ -170,7 +175,9 @@ describe('ProjectFocusRecap practice and resume callbacks', () => {
   it('offers Start a problem for fresh-problem when onPractice is set', async () => {
     installProjectFocusFetch()
     const onPractice = vi.fn()
-    render(<ProjectFocusRecap projectId={PROJECT_ID} onPractice={onPractice} />)
+    render(<ProjectFocusRecap projectId={PROJECT_ID} onPractice={onPractice} />, {
+      wrapper: WorkspaceProvider,
+    })
     fireEvent.click(await screen.findByRole('button', { name: 'Start a problem' }))
     expect(onPractice).toHaveBeenCalledTimes(1)
   })
@@ -178,7 +185,9 @@ describe('ProjectFocusRecap practice and resume callbacks', () => {
   it('offers Resume practice for resume when onResume is set', async () => {
     installProjectFocusFetch({ nextStepKind: 'resume' })
     const onResume = vi.fn()
-    render(<ProjectFocusRecap projectId={PROJECT_ID} onResume={onResume} />)
+    render(<ProjectFocusRecap projectId={PROJECT_ID} onResume={onResume} />, {
+      wrapper: WorkspaceProvider,
+    })
     fireEvent.click(await screen.findByRole('button', { name: 'Resume practice' }))
     expect(onResume).toHaveBeenCalledTimes(1)
     expect(onResume).toHaveBeenCalledWith(CHAT_ID)
@@ -187,7 +196,9 @@ describe('ProjectFocusRecap practice and resume callbacks', () => {
 
 it('blocks refresh while a practice draft is active', async () => {
   const calls = installProjectFocusFetch()
-  render(<ProjectFocusRecap projectId={PROJECT_ID} blockedByPractice />)
+  render(<ProjectFocusRecap projectId={PROJECT_ID} blockedByPractice />, {
+    wrapper: WorkspaceProvider,
+  })
   await screen.findByText('Named replication lag as a cause of stale reads.')
   expect(screen.getByRole('button', { name: 'Refresh progress' })).toHaveProperty('disabled', true)
   expect(calls).toEqual([{ method: 'GET', path: `/projects/${PROJECT_ID}/focus` }])
@@ -208,7 +219,9 @@ describe('ProjectFocusRecap reuse confirmation from refresh SSE', () => {
       refreshFrames: [{ event: 'confirmation-required', data: payload }],
     })
     const onReuseConfirmation = vi.fn()
-    render(<ProjectFocusRecap projectId={PROJECT_ID} onReuseConfirmation={onReuseConfirmation} />)
+    render(<ProjectFocusRecap projectId={PROJECT_ID} onReuseConfirmation={onReuseConfirmation} />, {
+      wrapper: WorkspaceProvider,
+    })
     await screen.findByText('Named replication lag as a cause of stale reads.')
     fireEvent.click(screen.getByRole('button', { name: 'Refresh progress' }))
     await waitFor(() => {
