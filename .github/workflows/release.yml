@@ -1,0 +1,222 @@
+name: Release
+
+# Pushing a vX.Y.Z tag that points at a commit on main builds every platform,
+# attaches the installers to a draft release, and publishes it once all
+# builds succeed. Pull requests that touch this file run the same builds
+# without releasing, so changes here are tested before they ship.
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths: ['.github/workflows/release.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE_VERSION: 26.13.0
+  PNPM_VERSION: 12.19.0
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      release: ${{ steps.meta.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: meta
+        name: Check the tag matches the app version and is on main
+        run: |
+          version=$(jq -r .version crates/shell/tauri.conf.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF_TYPE" != tag ]]; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "Not a tag push: building without releasing (app version $version)."
+            exit 0
+          fi
+          tag=$GITHUB_REF_NAME
+          if [[ "$tag" != "v$version" ]]; then
+            echo "::error::Tag $tag does not match the app version v$version in crates/shell/tauri.conf.json"
+            exit 1
+          fi
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag $tag points at $GITHUB_SHA, which is not on main. Release from main."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "release=true" >> "$GITHUB_OUTPUT"
+
+      - name: Create the draft release
+        if: steps.meta.outputs.release == 'true'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; builds will replace its files."
+            exit 0
+          fi
+          cat > notes.md <<'EOF'
+          ## Install
+
+          | Platform | File |
+          |---|---|
+          | macOS, Apple Silicon | `moko_*_aarch64.dmg` |
+          | macOS, Intel | `moko_*_x64.dmg` |
+          | Windows x64 | `moko_*_x64-setup.exe` or `moko_*_x64_en-US.msi` |
+          | Windows ARM | `moko_*_arm64-setup.exe` or `moko_*_arm64_en-US.msi` |
+          | Linux x64 | `moko_*_amd64.AppImage`, `.deb` or `.x86_64.rpm` |
+          | Linux ARM | `moko_*_aarch64.AppImage`, `_arm64.deb` or `.aarch64.rpm` |
+
+          These builds are not code-signed yet.
+
+          - **macOS** may say the app is damaged or from an unidentified developer. After moving moko to Applications, run `xattr -cr /Applications/moko.app`, then open it.
+          - **Windows** SmartScreen may warn on first launch: choose **More info → Run anyway**.
+          - **Linux AppImage**: `chmod +x moko_*.AppImage` and run it.
+          EOF
+          gh release create "$TAG" --draft --verify-tag --title "moko $VERSION" \
+            --notes-file notes.md --generate-notes
+
+  build:
+    needs: prepare
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-15
+            target: aarch64-apple-darwin
+          - name: macos-x64
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+          - name: linux-x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - name: linux-arm64
+            os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+          - name: windows-x64
+            os: windows-2025
+            target: x86_64-pc-windows-msvc
+          - name: windows-arm64
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential file patchelf libfuse2 libssl-dev libxdo-dev \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Check the runner matches the target
+        run: |
+          host=$(rustc --print host-tuple)
+          if [[ "$host" != "${{ matrix.target }}" ]]; then
+            echo "::error::Runner host is $host, expected ${{ matrix.target }} (the agent stager only builds for its host)"
+            exit 1
+          fi
+
+      - name: Use Apple signing secrets when configured
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [[ -z "$APPLE_CERTIFICATE" ]]; then
+            echo "No Apple signing secrets: building unsigned."
+            exit 0
+          fi
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            value=${!name}
+            if [[ -n "$value" ]]; then
+              delimiter="EOF_$(openssl rand -hex 8)"
+              printf '%s<<%s\n%s\n%s\n' "$name" "$delimiter" "$value" "$delimiter" >> "$GITHUB_ENV"
+            fi
+          done
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build the app
+        run: pnpm build:gui
+
+      - name: Collect installers
+        id: collect
+        run: |
+          bundle="target/${{ matrix.target }}/release/bundle"
+          mkdir -p dist-release
+          find "$bundle" -maxdepth 2 -type f \( -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' \
+            -o -name '*.rpm' -o -name '*.msi' -o -name '*-setup.exe' \) -exec cp {} dist-release/ \;
+          ls -la dist-release
+          if [[ -z "$(ls -A dist-release)" ]]; then
+            echo "::error::No installers found under $bundle"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moko-${{ matrix.name }}
+          path: dist-release/*
+          if-no-files-found: error
+
+      - name: Attach installers to the draft release
+        if: needs.prepare.outputs.release == 'true'
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: gh release upload "$TAG" dist-release/* --clobber
+
+  publish:
+    needs: [prepare, build]
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the release
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
