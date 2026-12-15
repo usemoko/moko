@@ -225,7 +225,11 @@ try {
   const archivePath = join(temporary, archiveName)
   const binaryPath = process.platform === 'win32' ? 'node.exe' : 'bin/node'
   writeFileSync(archivePath, archive)
-  run('tar', [
+  const tar =
+    process.platform === 'win32'
+      ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
+      : 'tar'
+  run(tar, [
     process.platform === 'win32' ? '-xf' : '-xzf',
     archivePath,
     '-C',
