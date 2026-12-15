@@ -51,21 +51,44 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
+function coalesce(run: () => Promise<void>): () => Promise<void> {
+  let inflight: Promise<void> | undefined
+  let queued: Promise<void> | undefined
+  const start = (): Promise<void> => {
+    if (inflight === undefined) {
+      inflight = run().finally(() => {
+        inflight = undefined
+      })
+      return inflight
+    }
+    queued ??= inflight.then(() => {
+      queued = undefined
+      return start()
+    })
+    return queued
+  }
+  return start
+}
+
 function useCatalog() {
   const [chats, setChats] = useState<ChatSummary[]>([])
   const [projects, setProjects] = useState<Project[]>([])
   const [listError, setListError] = useState<string | undefined>(undefined)
 
-  const reload = useCallback(async (): Promise<void> => {
-    try {
-      const [nextChats, nextProjects] = await Promise.all([listChats(), listProjects()])
-      setChats(nextChats)
-      setProjects(nextProjects)
-      setListError(undefined)
-    } catch (err) {
-      setListError(errorMessage(err))
-    }
-  }, [])
+  const reload = useMemo(
+    () =>
+      coalesce(async (): Promise<void> => {
+        try {
+          const [nextChats, nextProjects] = await Promise.all([listChats(), listProjects()])
+          setChats(nextChats)
+          setProjects(nextProjects)
+          setListError(undefined)
+        } catch (err) {
+          setListError(errorMessage(err))
+        }
+      }),
+    [],
+  )
 
   useEffect(() => {
     void reload()

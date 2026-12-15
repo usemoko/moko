@@ -23,6 +23,7 @@ import { SUGGESTIONS } from '../components/home/suggestions'
 import { TeachingPolicyPanel } from '../components/policy/teaching-policy-panel'
 import { ShellSlot } from '../components/shell-slots'
 import { getChat } from '../lib/chat'
+import { mergeInto } from '../lib/chat-detail'
 import { readComposerStart, useAppNavigation } from '../lib/navigation'
 import type { ChatStart } from '../lib/navigation'
 import { undoTeachingNote } from '../lib/teaching-policy'
@@ -127,7 +128,7 @@ function ChatScreen() {
   }
   const handleUndoNote = async (noteId: string): Promise<void> => {
     await undoTeachingNote(chatId, noteId)
-    state.setSelected(await getChat(chatId))
+    state.setSelected(mergeInto(await getChat(chatId)))
     setPolicyKey((key) => key + 1)
   }
   const { projects } = useWorkspace()
@@ -156,7 +157,7 @@ function ChatScreen() {
       ? undefined
       : { projectId: chatProject.id, proposal: chatProject.pathProposal }
   const handleNoteChosen = async (): Promise<void> => {
-    state.setSelected(await getChat(chatId))
+    state.setSelected(mergeInto(await getChat(chatId)))
     setPolicyKey((key) => key + 1)
   }
 
