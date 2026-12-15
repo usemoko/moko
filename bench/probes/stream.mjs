@@ -10,6 +10,7 @@ const PHASE_METRICS = [
   ['markdownHistory', 'markdown.history'],
   ['markdownStream', 'markdown.live'],
   ['codeBlockMounts', 'codeblock.mounts'],
+  ['requests', 'requests'],
 ]
 
 const PHASES = [
@@ -44,6 +45,14 @@ async function stream({ deltas, messages }) {
   const notes = [
     `${result.historyMessages} history messages, ${result.deltas} deltas (jsdom; counts are exact, ms are jsdom time)`,
   ]
+  for (const [phase, label] of PHASES) {
+    const routes = Object.entries(result[phase].routes ?? {})
+    if (routes.length > 0) {
+      notes.push(
+        `${label} requests: ${routes.map(([route, count]) => `${route} ×${count}`).join(', ')}`,
+      )
+    }
+  }
   if (result.unhandled.length > 0) {
     notes.push(`fake sidecar had no route for: ${result.unhandled.join(', ')}`)
   }

@@ -47,12 +47,13 @@ The sidecar never sees your real data: `HOME`, `XDG_DATA_HOME`, `LOCALAPPDATA`, 
 
 **stream** runs `bench/stream/stream.probe.tsx` under Vitest + jsdom with `bench/stream/vitest.config.ts` (the GUI test glob never picks it up). It renders the whole app at `/chat/<id>` against a fake sidecar, with a 50-message history (25 assistant replies rotating prose + table, a fenced code block, and display math), sends a message through the composer, then delivers `--deltas` deltas of an ~830-character reply (list, python code block, display math) one at a time through the real `onDelta` handler, then `onDone`.
 
-Each phase reports four counts:
+Each phase reports five counts:
 
 - `commits`: React commits under a `<Profiler>` around the router, so any render anywhere in the app.
 - `markdown.history`: runs of the react-markdown pipeline (parse, remark/rehype plugins, render) whose source is one of the 50 history messages. Ideal during `deltas` is 0.
 - `markdown.live`: pipeline runs for anything else, that is the streaming reply (and, in `done`, the finished reply).
 - `codeblock.mounts`: `[data-slot="code-block"]` elements inserted into the DOM. A re-render keeps the element; a remount inserts a new one.
+- `requests`: requests the fake sidecar received. The note line breaks them down by route per phase.
 
 Phases: `open` (initial load and settle), `send` (composer to turn start; report-only because the "Thinking…" interval can tick), `deltas` (the streamed deltas), `done` (`onDone` plus the follow-up chat reload). `stream.deltas.render` is the Profiler's summed `actualDuration` and `stream.deltas.wall` the wall time of the delta loop, both in jsdom.
 

@@ -11,6 +11,7 @@ import type { RefObject } from 'react'
 import { getAgentAuthState } from '../../lib/agent-auth'
 import { applyPracticeAction, getChat, getPractice } from '../../lib/chat'
 import type { ChatRequest, PracticeAction, PracticeProblem } from '../../lib/chat'
+import { mergeInto } from '../../lib/chat-detail'
 import { useAppNavigation } from '../../lib/navigation'
 import type { ChatStart, ComposerStart } from '../../lib/navigation'
 import { useWorkspace } from '../../lib/workspace'
@@ -42,9 +43,13 @@ function useGenerations(refs: TurnRefs, state: ChatState) {
 function usePracticeLoader(refs: TurnRefs, state: ChatState) {
   const { setPractice, setPracticeLoadError, setPendingTurn } = state
   return useCallback(
-    async (chatId: string, generation: number): Promise<PracticeProblem | null | undefined> => {
+    async (
+      chatId: string,
+      generation: number,
+      request?: Promise<PracticeProblem | null>,
+    ): Promise<PracticeProblem | null | undefined> => {
       try {
-        const problem = await getPractice(chatId)
+        const problem = await (request ?? getPractice(chatId))
         if (generation !== refs.generation.current) {
           return undefined
         }
@@ -97,13 +102,15 @@ function useChatLoader(
     setCrudError(undefined)
     setLoading(true)
     void (async () => {
+      const practiceRequest = getPractice(chatId)
+      practiceRequest.catch(() => {})
       try {
         const detail = await getChat(chatId)
         if (generation !== refs.generation.current) {
           return
         }
         setSelected(detail)
-        await loadPractice(chatId, generation)
+        await loadPractice(chatId, generation, practiceRequest)
       } catch (err) {
         if (generation === refs.generation.current) {
           setCrudError(messageOf(err))
@@ -138,7 +145,7 @@ function useTurnActions(
   const { setSelected, setStreaming, setStreamText, appendStreamText, setTurnError } = state
   const { setGroundingPrompt, setPendingTurn, setDraft, setSourceIds, setPractice } = state
   const { setFiles } = state
-  const { setDiscussion, reload, setFiling } = workspace
+  const { setDiscussion, setFiling } = workspace
   return useMemo(
     () => ({
       setSelected,
@@ -155,7 +162,6 @@ function useTurnActions(
       setPractice,
       loadPractice,
       openPractice,
-      refreshList: reload,
       onFiled: setFiling,
       onCodeNotes: (payload: ChatCodeNotesPayload) => code?.current?.onCodeNotes(payload),
       onCodeEditorOpen: (payload: ChatCodeEditorOpenPayload) =>
@@ -176,7 +182,6 @@ function useTurnActions(
       setPractice,
       loadPractice,
       openPractice,
-      reload,
       setFiling,
       code,
     ],
@@ -459,7 +464,7 @@ export function useChatSession({ chatId, projectId, search, composerStart, code 
     bumpGeneration()
     state.setPendingTurn(undefined)
     void getChat(chatId)
-      .then(state.setSelected)
+      .then((detail) => state.setSelected(mergeInto(detail)))
       .catch(() => {})
   }, [bumpGeneration, chatId, state])
 

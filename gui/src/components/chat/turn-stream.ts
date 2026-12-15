@@ -20,6 +20,7 @@ import type {
   ChatStreamHandle,
   PracticeProblem,
 } from '../../lib/chat'
+import { mergeInto } from '../../lib/chat-detail'
 import { latestCodeVersion } from '../../lib/code-versions'
 import type { GroundingPrompt } from './grounding'
 
@@ -46,7 +47,6 @@ export interface TurnActions {
   setPractice: Dispatch<SetStateAction<PracticeProblem | null>>
   loadPractice: (chatId: string, generation: number) => Promise<PracticeProblem | null | undefined>
   openPractice: () => void
-  refreshList: () => Promise<void>
   onFiled: (filing: ChatFiledPayload) => void
   onCodeNotes: (payload: ChatCodeNotesPayload) => void
   onCodeEditorOpen: (payload: ChatCodeEditorOpenPayload) => void
@@ -172,7 +172,7 @@ async function syncAfterTurn(state: TurnState): Promise<void> {
   try {
     const detail = await getChat(body.chatId)
     if (generation === refs.generation.current) {
-      actions.setSelected(detail)
+      actions.setSelected(mergeInto(detail))
     }
   } catch {
     return
@@ -186,7 +186,6 @@ function followUp(state: TurnState): void {
   const reloadHelp = refs.helpTouch.current
   clearTurnRefs(refs)
   void syncAfterTurn(state)
-  void actions.refreshList()
   if (openPractice) {
     void actions.loadPractice(body.chatId, generation).then((problem) => {
       if (problem !== null && problem !== undefined) {
