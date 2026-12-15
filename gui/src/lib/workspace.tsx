@@ -14,6 +14,7 @@ import {
   updateProject as updateProjectRequest,
 } from './chat'
 import type { ChatDiscussionReference, ChatSummary, Project, ProjectPlan } from './chat'
+import { isRecordList, readSnapshot, writeSnapshot } from './startup-snapshot'
 
 export type FilingNotice = ChatFiledPayload
 
@@ -70,9 +71,28 @@ function coalesce(run: () => Promise<void>): () => Promise<void> {
   return start
 }
 
+const CATALOG_SNAPSHOT_KEY = 'moko:catalog'
+
+interface CatalogSnapshot {
+  chats: ChatSummary[]
+  projects: Project[]
+}
+
+function isCatalogSnapshot(data: unknown): data is CatalogSnapshot {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    'chats' in data &&
+    'projects' in data &&
+    isRecordList(data.chats) &&
+    isRecordList(data.projects)
+  )
+}
+
 function useCatalog() {
-  const [chats, setChats] = useState<ChatSummary[]>([])
-  const [projects, setProjects] = useState<Project[]>([])
+  const [snapshot] = useState(() => readSnapshot(CATALOG_SNAPSHOT_KEY, isCatalogSnapshot))
+  const [chats, setChats] = useState<ChatSummary[]>(snapshot?.chats ?? [])
+  const [projects, setProjects] = useState<Project[]>(snapshot?.projects ?? [])
   const [listError, setListError] = useState<string | undefined>(undefined)
 
   const reload = useMemo(
@@ -83,6 +103,7 @@ function useCatalog() {
           setChats(nextChats)
           setProjects(nextProjects)
           setListError(undefined)
+          writeSnapshot(CATALOG_SNAPSHOT_KEY, { chats: nextChats, projects: nextProjects })
         } catch (err) {
           setListError(errorMessage(err))
         }

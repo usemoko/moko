@@ -9,6 +9,8 @@ import type {
 } from '@moko/agent-contract'
 import { invoke } from '@tauri-apps/api/core'
 
+import { clearSnapshot, readSnapshot, writeSnapshot } from '../startup-snapshot'
+
 interface AgentConnection {
   url: string
   token: string | null
@@ -77,7 +79,50 @@ type AgentAuthListener = () => void
 
 const listeners = new Set<AgentAuthListener>()
 
-let state: AgentAuthState = { status: 'unknown', accounts: [], reLogin: [] }
+const AUTH_SNAPSHOT_KEY = 'moko:agent-auth'
+
+type AuthSnapshot = Pick<
+  AgentAuthState,
+  'status' | 'accounts' | 'reLogin' | 'selection' | 'models' | 'providers'
+>
+
+function isAuthSnapshot(data: unknown): data is AuthSnapshot {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    'status' in data &&
+    data.status === 'logged-in' &&
+    'accounts' in data &&
+    Array.isArray(data.accounts) &&
+    'reLogin' in data &&
+    Array.isArray(data.reLogin)
+  )
+}
+
+function snapshotOf(next: AgentAuthState): AuthSnapshot {
+  return {
+    status: next.status,
+    accounts: next.accounts,
+    reLogin: next.reLogin,
+    ...(next.selection === undefined ? {} : { selection: next.selection }),
+    ...(next.models === undefined ? {} : { models: next.models }),
+    ...(next.providers === undefined ? {} : { providers: next.providers }),
+  }
+}
+
+function persistAuthSnapshot(next: AgentAuthState): void {
+  if (next.status === 'logged-out') {
+    clearSnapshot(AUTH_SNAPSHOT_KEY)
+  } else if (next.status === 'logged-in') {
+    writeSnapshot(AUTH_SNAPSHOT_KEY, snapshotOf(next))
+  }
+}
+
+let state: AgentAuthState = readSnapshot(AUTH_SNAPSHOT_KEY, isAuthSnapshot) ?? {
+  status: 'unknown',
+  accounts: [],
+  reLogin: [],
+}
 
 function emit() {
   for (const listener of listeners) {
@@ -96,6 +141,7 @@ function subscribeAgentAuth(listener: AgentAuthListener): () => void {
 
 function setAgentAuthState(next: AgentAuthState): void {
   state = next
+  persistAuthSnapshot(next)
   emit()
 }
 
