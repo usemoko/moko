@@ -36,7 +36,8 @@
       "agent-bundle/": "agent/"
     },
     "macOS": {
-      "entitlements": "Entitlements.plist"
+      "entitlements": "Entitlements.plist",
+      "minimumSystemVersion": "10.15"
     },
     "linux": {
       "appimage": {
