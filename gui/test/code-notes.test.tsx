@@ -181,6 +181,10 @@ function codeBox(panel: HTMLElement): HTMLElement {
   return within(panel).getByRole('textbox', { name: 'Code' })
 }
 
+function findCodeBox(panel: HTMLElement): Promise<HTMLElement> {
+  return within(panel).findByRole('textbox', { name: 'Code' })
+}
+
 async function sendDraftAndGetNotes(): Promise<{ sidecar: Sidecar; panel: HTMLElement }> {
   localStorage.setItem(DRAFT_KEY, JSON.stringify(DRAFT))
   const sidecar = installSidecar({
@@ -194,6 +198,7 @@ async function sendDraftAndGetNotes(): Promise<{ sidecar: Sidecar; panel: HTMLEl
   await openChat()
   fireEvent.click(screen.getByRole('button', { name: 'Open code editor' }))
   const panel = await screen.findByRole('complementary', { name: 'Code editor' })
+  await findCodeBox(panel)
   fireEvent.click(within(panel).getByRole('button', { name: 'Send to chat' }))
   await within(panel).findByRole('region', { name: 'Notes on v1' })
   await screen.findByRole('button', { name: 'Open note ① on v1' })

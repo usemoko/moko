@@ -7,6 +7,7 @@ vi.mock('../src/lib/navigation', () => ({
   useAppNavigation: () => ({ path: vi.fn() }),
 }))
 
+import { createStreamTextStore } from '../src/components/chat/stream-text-store'
 import { ConversationView } from '../src/components/conversation-view'
 
 const ITEM_HEIGHT = 100
@@ -130,12 +131,15 @@ function history(turns: number): ChatMessage[] {
   ]).flat()
 }
 
+const stream = createStreamTextStore()
+
 function conversation(messages: ChatMessage[], streaming = false) {
+  stream.set(streaming ? '' : undefined)
   return (
     <ConversationView
       chatId="chat-1"
       messages={messages}
-      streamText={streaming ? '' : undefined}
+      stream={stream}
       streaming={streaming}
       accounts={[]}
     />

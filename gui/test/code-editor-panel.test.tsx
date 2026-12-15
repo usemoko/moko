@@ -112,6 +112,10 @@ function codeBox(panel: HTMLElement): HTMLElement {
   return within(panel).getByRole('textbox', { name: 'Code' })
 }
 
+function findCodeBox(panel: HTMLElement): Promise<HTMLElement> {
+  return within(panel).findByRole('textbox', { name: 'Code' })
+}
+
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
@@ -129,7 +133,7 @@ describe('Code editor panel (#177)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Open code editor' }))
     const panel = await screen.findByRole('complementary', { name: 'Code editor' })
-    expect(codeBox(panel).textContent).toContain('def two_sum(nums, target):')
+    expect((await findCodeBox(panel)).textContent).toContain('def two_sum(nums, target):')
 
     fireEvent.click(screen.getByRole('button', { name: 'Teaching' }))
     await screen.findByRole('complementary', { name: 'Teaching' })
