@@ -4,15 +4,44 @@ import { hc } from 'hono/client'
 import type { ClientResponse } from 'hono/client'
 
 import { loopbackAgentUrl, resolveAgentConnection } from './agent-auth/state'
+import type { AgentConnection } from './agent-auth/state'
 
-async function agentFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const { url, token } = await resolveAgentConnection()
-  const requested = new URL(String(input))
+let cachedConnection: Promise<AgentConnection> | undefined
+
+function agentConnection(): Promise<AgentConnection> {
+  if (cachedConnection === undefined) {
+    const pending = resolveAgentConnection()
+    cachedConnection = pending
+    pending.catch(() => {
+      if (cachedConnection === pending) cachedConnection = undefined
+    })
+  }
+  return cachedConnection
+}
+
+function sendToAgent(
+  { url, token }: AgentConnection,
+  requested: URL,
+  init: RequestInit | undefined,
+): Promise<Response> {
   const headers = new Headers(init?.headers)
   if (token !== null) {
     headers.set('Authorization', `Bearer ${token}`)
   }
   return fetch(`${url}${requested.pathname}${requested.search}`, { ...init, headers })
+}
+
+async function agentFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const requested = new URL(String(input))
+  const used = agentConnection()
+  const connection = await used
+  try {
+    return await sendToAgent(connection, requested, init)
+  } catch (error) {
+    if (!(error instanceof TypeError) || init?.signal?.aborted === true) throw error
+    if (cachedConnection === used) cachedConnection = undefined
+    return sendToAgent(await agentConnection(), requested, init)
+  }
 }
 
 const agentClient = hc<AgentApp>(loopbackAgentUrl, { fetch: agentFetch })
