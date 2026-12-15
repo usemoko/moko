@@ -9,7 +9,8 @@ import type {
 } from '@moko/agent-contract'
 import { invoke } from '@tauri-apps/api/core'
 
-import { clearSnapshot, readSnapshot, writeSnapshot } from '../startup-snapshot'
+import { AUTH_SNAPSHOT_KEY } from '../boot-markers'
+import { clearSignedInSnapshots, readSnapshot, writeSnapshot } from '../startup-snapshot'
 
 interface AgentConnection {
   url: string
@@ -79,8 +80,6 @@ type AgentAuthListener = () => void
 
 const listeners = new Set<AgentAuthListener>()
 
-const AUTH_SNAPSHOT_KEY = 'moko:agent-auth'
-
 type AuthSnapshot = Pick<
   AgentAuthState,
   'status' | 'accounts' | 'reLogin' | 'selection' | 'models' | 'providers'
@@ -112,7 +111,7 @@ function snapshotOf(next: AgentAuthState): AuthSnapshot {
 
 function persistAuthSnapshot(next: AgentAuthState): void {
   if (next.status === 'logged-out') {
-    clearSnapshot(AUTH_SNAPSHOT_KEY)
+    clearSignedInSnapshots()
   } else if (next.status === 'logged-in') {
     writeSnapshot(AUTH_SNAPSHOT_KEY, snapshotOf(next))
   }

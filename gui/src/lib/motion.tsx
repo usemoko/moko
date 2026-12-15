@@ -3,6 +3,8 @@ import type { HTMLMotionProps, Transition, Variants } from 'motion/react'
 import { createContext, useContext, useState } from 'react'
 import type { ReactNode } from 'react'
 
+import { PRERENDERED_ATTRIBUTE } from './boot-markers'
+
 export const ease = {
   out: [0.23, 1, 0.32, 1],
   inOut: [0.77, 0, 0.175, 1],
@@ -36,7 +38,7 @@ export const riseItem: Variants = {
 
 export function Stagger(props: HTMLMotionProps<'div'>) {
   const [initial] = useState(() =>
-    document.documentElement.hasAttribute('data-prerendered') ? false : 'hidden',
+    document.documentElement.hasAttribute(PRERENDERED_ATTRIBUTE) ? false : 'hidden',
   )
   return <motion.div variants={stagger} initial={initial} animate="shown" {...props} />
 }

@@ -2,6 +2,8 @@ import type { ChatFiledPayload, PathDecision } from '@moko/agent-contract'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 
+import { getAgentAuthState } from './agent-auth/state'
+import { CATALOG_SNAPSHOT_KEY } from './boot-markers'
 import {
   createChat as createChatRequest,
   createProject as createProjectRequest,
@@ -27,6 +29,7 @@ export interface WorkspaceValue {
   chats: ChatSummary[]
   projects: Project[]
   listError?: string
+  catalogLoaded: boolean
   reload: () => Promise<void>
   discussion?: ChatDiscussionReference
   setDiscussion: (discussion?: ChatDiscussionReference) => void
@@ -71,8 +74,6 @@ function coalesce(run: () => Promise<void>): () => Promise<void> {
   return start
 }
 
-const CATALOG_SNAPSHOT_KEY = 'moko:catalog'
-
 interface CatalogSnapshot {
   chats: ChatSummary[]
   projects: Project[]
@@ -94,6 +95,7 @@ function useCatalog() {
   const [chats, setChats] = useState<ChatSummary[]>(snapshot?.chats ?? [])
   const [projects, setProjects] = useState<Project[]>(snapshot?.projects ?? [])
   const [listError, setListError] = useState<string | undefined>(undefined)
+  const [catalogLoaded, setCatalogLoaded] = useState(false)
 
   const reload = useMemo(
     () =>
@@ -103,7 +105,10 @@ function useCatalog() {
           setChats(nextChats)
           setProjects(nextProjects)
           setListError(undefined)
-          writeSnapshot(CATALOG_SNAPSHOT_KEY, { chats: nextChats, projects: nextProjects })
+          setCatalogLoaded(true)
+          if (getAgentAuthState().status === 'logged-in') {
+            writeSnapshot(CATALOG_SNAPSHOT_KEY, { chats: nextChats, projects: nextProjects })
+          }
         } catch (err) {
           setListError(errorMessage(err))
         }
@@ -115,7 +120,7 @@ function useCatalog() {
     void reload()
   }, [reload])
 
-  return { chats, projects, listError, reload }
+  return { chats, projects, listError, catalogLoaded, reload }
 }
 
 function useCatalogActions(reload: () => Promise<void>) {

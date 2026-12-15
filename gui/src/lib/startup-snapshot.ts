@@ -1,3 +1,5 @@
+import { AUTH_SNAPSHOT_KEY, CATALOG_SNAPSHOT_KEY, HOME_PREPAINT_KEY } from './boot-markers'
+
 const BUILD = import.meta.env.MOKO_BUILD ?? 'dev'
 
 interface StoredSnapshot {
@@ -21,6 +23,10 @@ function clearSnapshot(key: string): void {
   } catch {
     return
   }
+}
+
+function clearSignedInSnapshots(): void {
+  for (const key of [AUTH_SNAPSHOT_KEY, CATALOG_SNAPSHOT_KEY, HOME_PREPAINT_KEY]) clearSnapshot(key)
 }
 
 function readSnapshot<T>(key: string, isValid: (data: unknown) => data is T): T | undefined {
@@ -62,4 +68,4 @@ function isRecordList(value: unknown): value is { id: string }[] {
   )
 }
 
-export { clearSnapshot, isRecordList, readSnapshot, writeSnapshot }
+export { clearSignedInSnapshots, clearSnapshot, isRecordList, readSnapshot, writeSnapshot }

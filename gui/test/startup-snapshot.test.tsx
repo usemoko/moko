@@ -63,7 +63,7 @@ describe('startup snapshot', () => {
   })
 
   it('shows cached chats before the sidecar answers, then replaces them', async () => {
-    writeSnapshot('moko:catalog', { chats: [CACHED_CHAT], projects: [] })
+    writeSnapshot('moko.catalog', { chats: [CACHED_CHAT], projects: [] })
     setAgentAuthState(LOGGED_IN)
     let answer: (value: { chats: unknown[] }) => void = () => undefined
     installSidecar(new Promise((resolve) => (answer = resolve)))
@@ -76,14 +76,26 @@ describe('startup snapshot', () => {
     answer({ chats: [{ ...CACHED_CHAT, title: 'Fresh chat title' }] })
     await within(recent).findByText('Fresh chat title')
     expect(within(recent).queryByText('Cached chat title')).toBeNull()
-    await waitFor(() => expect(localStorage.getItem('moko:catalog')).toContain('Fresh chat title'))
+    await waitFor(() => expect(localStorage.getItem('moko.catalog')).toContain('Fresh chat title'))
   })
 
   it('remembers a signed-in state and forgets it on sign-out', () => {
     setAgentAuthState(LOGGED_IN)
-    expect(localStorage.getItem('moko:agent-auth')).toContain('"status":"logged-in"')
+    expect(localStorage.getItem('moko.agent-auth')).toContain('"status":"logged-in"')
 
     setAgentAuthState({ ...getAgentAuthState(), status: 'logged-out', accounts: [] })
-    expect(localStorage.getItem('moko:agent-auth')).toBeNull()
+    expect(localStorage.getItem('moko.agent-auth')).toBeNull()
+  })
+
+  it('clears the auth, catalog and home pre-paint snapshots on sign-out', () => {
+    setAgentAuthState(LOGGED_IN)
+    writeSnapshot('moko.catalog', { chats: [CACHED_CHAT], projects: [] })
+    writeSnapshot('moko.home-prepaint', '<main>Home</main>')
+
+    setAgentAuthState({ ...getAgentAuthState(), status: 'logged-out', accounts: [] })
+
+    for (const key of ['moko.agent-auth', 'moko.catalog', 'moko.home-prepaint']) {
+      expect(localStorage.getItem(key)).toBeNull()
+    }
   })
 })
