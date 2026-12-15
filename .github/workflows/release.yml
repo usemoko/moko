@@ -80,7 +80,7 @@ jobs:
           | macOS, Apple Silicon | `moko_*_aarch64.dmg` |
           | macOS, Intel | `moko_*_x64.dmg` |
           | Windows x64 | `moko_*_x64-setup.exe` or `moko_*_x64_en-US.msi` |
-          | Windows ARM | `moko_*_arm64-setup.exe` or `moko_*_arm64_en-US.msi` |
+          | Windows on ARM | the Windows x64 installer (runs under Windows' built-in x64 emulation) |
           | Linux x64 | `moko_*_amd64.AppImage`, `.deb` or `.x86_64.rpm` |
           | Linux ARM | `moko_*_aarch64.AppImage`, `_arm64.deb` or `.aarch64.rpm` |
 
@@ -117,9 +117,6 @@ jobs:
           - name: windows-x64
             os: windows-2025
             target: x86_64-pc-windows-msvc
-          - name: windows-arm64
-            os: windows-11-arm
-            target: aarch64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v4
 
