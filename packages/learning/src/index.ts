@@ -112,7 +112,7 @@ import type { TeachingPolicyStore } from './teaching-policy.js'
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
 
-const LEARNING_SCHEMA_VERSION = 32
+const LEARNING_SCHEMA_VERSION = 31
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -404,10 +404,11 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   migratePathRevisions,
   migrateCodeVersions,
   migrateCodeNoteDismissals,
-  (db) => {
-    db.exec('CREATE INDEX idx_messages_chat_created ON messages(chat_id, created_at)')
-  },
 ]
+
+function ensureIndexes(db: DatabaseSync): void {
+  db.exec('CREATE INDEX IF NOT EXISTS idx_messages_chat_created ON messages(chat_id, created_at)')
+}
 
 function migrateSchema(db: DatabaseSync): void {
   db.exec('BEGIN IMMEDIATE')
@@ -428,6 +429,7 @@ function migrateSchema(db: DatabaseSync): void {
         `Learning store schema version ${version} is newer than supported ${LEARNING_SCHEMA_VERSION}`,
       )
     }
+    ensureIndexes(db)
     db.exec('COMMIT')
   } catch (error) {
     db.exec('ROLLBACK')
