@@ -44,9 +44,11 @@ export function AsciiField() {
       cancelAnimationFrame(frame)
     }
 
+    const frozen = (): boolean => still.matches || !renderer.animated
+
     const start = (): void => {
       stop()
-      if (still.matches) draw(0)
+      if (frozen()) draw(0)
       else tick(performance.now())
     }
 
@@ -60,7 +62,7 @@ export function AsciiField() {
     resizeObserver.observe(canvas)
     const themeObserver = new MutationObserver(() => {
       readColor()
-      if (still.matches) draw(0)
+      if (frozen()) draw(0)
     })
     themeObserver.observe(document.documentElement, {
       attributes: true,

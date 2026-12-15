@@ -27,7 +27,7 @@
 
 - **The app shell uses the inset layout.** The sidebar sits on `--sidebar`, and the main canvas is an `xl` card on `--background` with a 1px border and an 8px gap (desktop only).
 - **Composer pickers are ghost chips.** Each shows an optional muted 14px icon, a label, an optional muted secondary value (e.g. reasoning level) and a muted 14px chevron.
-- **Decoration is ASCII.** Home draws `AsciiField` behind the canvas: a monospace noise field in `--primary`, faded out toward the top so content stays readable. It drifts at 12fps, stays still under reduced motion, and is `aria-hidden`. The small monospace owl (`AsciiMark`) sits above the greeting at `text-muted-foreground/40`, hidden below `sm`. Don't add other illustrations or backgrounds.
+- **Decoration is ASCII.** Home draws `AsciiField` behind the canvas: a monospace noise field in `--primary`, faded out toward the top so content stays readable. It drifts at 12fps, stays still under reduced motion or a software WebGL renderer, and is `aria-hidden`. The small monospace owl (`AsciiMark`) sits above the greeting at `text-muted-foreground/40`, hidden below `sm`. Don't add other illustrations or backgrounds.
   <!-- 2026-12-11: borrowed from a Lunal mockup, ASCII instead of dither dots -->
 
 - **Settings tabs use `SettingsSection` and `SettingsCard`/`SettingsRow`** (`gui/src/components/settings/settings-section.tsx`). Each section has a `text-heading` title, a muted `text-ui` description, then a bordered card of rows with the label on the left and the control on the right. Don't use overline headings or 15px body text in Settings.
@@ -37,6 +37,8 @@
 ## Motion
 
 - **Animate with Motion (`motion/react`) through `gui/src/lib/motion.tsx`.** Use its easing curves, `transition` presets, `Stagger`/`Rise` for entrances, `listItemMotion` for rows that are added or removed (inside `AnimatePresence initial={false}`), and `fadeSwap` for text that changes. `AppMotion` sets `reducedMotion="user"` for the whole app. Don't add CSS keyframes or one-off curves. Base UI popover and dialog transitions stay in CSS.
+- **Loop compositor-only effects with the Web Animations API only when they must not re-render React.** This is the one exception to the Motion rule, and `ShimmerText` is the example. The effect may animate only `transform` and `opacity`. It stays still under reduced motion, read with Motion's `useReducedMotion`, and its effect cancels every animation on unmount.
+  <!-- 2026-12-16: keep WAAPI for the shimmer after the perf review -->
 - **The dock composer has `layoutId="dock-composer"` with a fixed `layoutDependency`**, so it glides between Home and chat but doesn't re-animate while you type.
 
 - **Open and dismiss composer pickers immediately on keyboard input.** Reserve press scaling for pointer input and remove it under reduced motion.

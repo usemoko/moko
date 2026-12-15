@@ -6,6 +6,7 @@ const pad = 3
 const slot = { w: cell.w + pad * 2, h: cell.h + pad * 2 }
 
 export interface GlyphRenderer {
+  animated: boolean
   resize: (width: number, height: number, dpr: number) => void
   setColor: (color: string) => void
   draw: (glyphs: Glyphs) => void
@@ -19,6 +20,7 @@ function canvasRenderer(canvas: HTMLCanvasElement): GlyphRenderer | undefined {
   let width = 0
   let height = 0
   return {
+    animated: true,
     resize: (w, h, dpr) => {
       width = w
       height = h
@@ -95,6 +97,18 @@ function glyphAtlas(color: string, dpr: number): HTMLCanvasElement {
     ctx.fillText(ramp[i], ((i - 1) * w) / dpr + pad, pad)
   }
   return atlas
+}
+
+const softwareRenderers = /swiftshader|llvmpipe|softpipe|software|mesa offscreen/i
+
+export function isSoftwareRenderer(name: string): boolean {
+  return softwareRenderers.test(name)
+}
+
+function rendererName(gl: WebGL2RenderingContext): string {
+  const debug = gl.getExtension('WEBGL_debug_renderer_info')
+  const name: unknown = gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER)
+  return typeof name === 'string' ? name : ''
 }
 
 function webglRenderer(canvas: HTMLCanvasElement): GlyphRenderer | undefined {
@@ -194,6 +208,7 @@ function webglRenderer(canvas: HTMLCanvasElement): GlyphRenderer | undefined {
   canvas.addEventListener('webglcontextlost', lost)
   canvas.addEventListener('webglcontextrestored', restored)
   return {
+    animated: !isSoftwareRenderer(rendererName(gl)),
     resize: (w, h, ratio) => {
       dpr = ratio
       canvas.width = Math.round(w * dpr)
