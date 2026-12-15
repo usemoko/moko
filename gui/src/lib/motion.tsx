@@ -1,5 +1,6 @@
-import { MotionConfig, motion } from 'motion/react'
+import { LayoutGroup, MotionConfig, motion } from 'motion/react'
 import type { HTMLMotionProps, Transition, Variants } from 'motion/react'
+import { createContext, useContext } from 'react'
 import type { ReactNode } from 'react'
 
 export const ease = {
@@ -48,6 +49,24 @@ export const listItemMotion = {
   exit: { opacity: 0, transition: transition.fast },
   transition: transition.base,
 } as const
+
+const ListOrderContext = createContext<string | undefined>(undefined)
+
+export function ListLayout({ order, children }: { order: string; children: ReactNode }) {
+  return (
+    <LayoutGroup>
+      <ListOrderContext.Provider value={order}>{children}</ListOrderContext.Provider>
+    </LayoutGroup>
+  )
+}
+
+export function useListOrder(): string | undefined {
+  return useContext(ListOrderContext)
+}
+
+export function listOrder(...lists: { id: string }[][]): string {
+  return lists.map((list) => list.map((item) => item.id).join(' ')).join('|')
+}
 
 export const fadeSwap = {
   initial: { opacity: 0 },
