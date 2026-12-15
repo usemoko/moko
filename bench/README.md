@@ -9,21 +9,24 @@ pnpm bench boot --runs 15       # more samples for a timing probe
 pnpm bench boot --agent dev     # time packages/agent/dist instead of the staged bundle
 pnpm bench stream --deltas 400  # longer stream (counts scale linearly; params differ from baseline, so no gating)
 pnpm bench --json               # machine output
+pnpm bench boot webview --strict  # also fail on timings >50 % worse than baseline
 pnpm bench --update             # record the current values in bench/baseline.json
 ```
 
-The table shows `metric  baseline  current  delta  status`. Status is `ok`, `improved`, `REGRESSED`, `new` (not in the baseline), `info` (timing or report-only), or `params differ` (the probe ran with different `--deltas`/`--messages` than the baseline). The command exits 1 when a probe fails or a gated metric regresses.
+The table shows `metric  baseline  current  delta  status`. Status is `ok`, `improved`, `REGRESSED`, `new` (not in the baseline), `info` (timing without `--strict`, or report-only), or `params differ` (the probe ran with different `--deltas`/`--messages` than the baseline). The command exits 1 when a probe fails or a gated metric regresses.
 
 ## Gating
 
-| kind  | metrics                                                   | rule                         |
-| ----- | --------------------------------------------------------- | ---------------------------- |
-| size  | `gui.*` bytes, `agent-bundle.*`                           | fails above baseline + 1 %   |
-| count | `stream.open.*`, `stream.deltas.*`, `stream.done.*`       | fails above baseline (exact) |
-| time  | `boot.*`, `contract.*`, `webview.*`, `*.render`, `*.wall` | printed only                 |
-| info  | `gui.*.chunks`, `stream.send.*`                           | printed only                 |
+| kind  | metrics                                                              | rule                                                                           |
+| ----- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| size  | `gui.*` bytes, `agent-bundle.*`                                      | fails above baseline + 1 %                                                     |
+| count | `stream.open.*`, `stream.deltas.*`, `stream.done.*`                  | fails above baseline (exact)                                                   |
+| time  | `boot.*`, `contract.*`, `webview.*`, `store.*`, `*.render`, `*.wall` | printed only; with `--strict`, fails above baseline + 50 % (and + 5 ms for ms) |
+| info  | `gui.*.chunks`, `stream.send.*`                                      | printed only                                                                   |
 
 Timing depends on the machine and its load, so compare timing probes against a run on the same machine, not against the checked-in baseline.
+
+`--strict` turns timings into gates. Every time metric is lower-is-better, including the byte-valued ones (`webview.heap`, `boot.rss.median`), so "worse" always means larger. The threshold is loose on purpose: back-to-back runs on one idle machine move single timings by 10 to 30 %, a busy machine or a different one moves them far more, and the 5 ms floor keeps the 1 to 2 ms `store.*` timings from failing on jitter. Use it for a before/after check on one machine with a baseline you recorded there. It is not in the pre-push hook, which stays on `size stream`: those are deterministic (bytes and counts), so a failure there always means the code changed, while a timing gate would fail pushes whenever the laptop was busy or the checked-in baseline came from another machine.
 
 When you land an improvement, run `pnpm bench --update` (or `pnpm bench <probe> --update`, which only rewrites that probe's entries) and commit `bench/baseline.json` with it.
 
@@ -70,11 +73,16 @@ The metric is "what the app re-does while one reply streams into a long chat". O
 
 Keep the fixture (`bench/stream/fixture.ts`) unchanged unless you also re-record the baseline and say why, since the counts are only comparable on the same input.
 
-**webview** serves the production build from the size probe over local HTTP and loads it in headless Chromium (Playwright from `gui`), faking `__TAURI_INTERNALS__.invoke` and the sidecar routes like `gui/test/browser` does. Median of `--runs` (default 5) cold browser contexts after one warm-up:
+**webview** serves the production build from the size probe over local HTTP and loads it in headless Chromium (Playwright from `gui`), faking `__TAURI_INTERNALS__.invoke` and the sidecar routes like `gui/test/browser` does (signed in, three chats, one project, so home renders its full layout). Median of `--runs` (default 5) browser contexts after one warm-up.
 
-- `webview.fcp`: first-contentful-paint.
-- `webview.home-ready`: until the home composer textbox is enabled.
-- `webview.script` / `webview.task`: CDP `ScriptDuration` / `TaskDuration` up to that point.
-- `webview.heap`: JS heap used.
+Home is ready when React has mounted it: the `Message` textbox is present and enabled and `<html>` no longer has `data-prerendered` (the static pre-painted home from `index.html` has the same textbox before any JS runs). A MutationObserver installed before the page loads reports that moment through a Playwright binding, which samples CDP `Performance.getMetrics` straight away, so idle work and the animated home canvas after ready stay out of the counters.
+
+- `webview.fcp`: first-contentful-paint, cold (empty storage).
+- `webview.home-ready`: until home is ready, cold.
+- `webview.script` / `webview.task`: CDP `ScriptDuration` / `TaskDuration` up to home-ready, cold.
+- `webview.heap`: JS heap used at home-ready, cold.
+- `webview.prepaint.fcp` / `webview.prepaint.home-ready`: in the same context, after the app has saved its pre-painted home to localStorage (a key starting with `moko.home-prepaint` or `moko:shell`; polled for up to 5 s), a reload, which paints from it. Skipped with a note when the pre-paint is never saved or the reload did not paint from it.
+
+The browser is launched with `--enable-gpu --ignore-gpu-blocklist --use-angle=gl` so WebGL (the home ASCII field) runs on the real GPU; headless Chromium's default SwiftShader costs tens of ms per frame on the CPU. The note line names the WebGL renderer. If the GPU launch fails or still gives a software renderer, the probe falls back to the default launch and says so; those numbers are not comparable with GPU runs.
 
 Chromium is not the app's WebView (WebKitGTK on Linux, WKWebView on macOS), so use it for before/after comparisons only. If the Playwright Chromium build is missing the probe is skipped with the install command rather than downloading it.

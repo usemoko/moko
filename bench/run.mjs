@@ -13,6 +13,8 @@ import { webview } from './probes/webview.mjs'
 const PROBES = { size, boot, contract, stream, webview, store }
 const BASELINE = join(REPO, 'bench', 'baseline.json')
 const SIZE_TOLERANCE = 0.01
+const TIME_TOLERANCE = 0.5
+const TIME_FLOOR_MS = 5
 
 const USAGE = `usage: pnpm bench [probe...] [options]
 
@@ -21,6 +23,9 @@ probes: ${Object.keys(PROBES).join(', ')} (default: all)
 options:
   --update        write the measured values to bench/baseline.json
   --json          print machine-readable JSON instead of the table
+  --strict        also gate timings: fail when one is more than 50 % (and, for ms,
+                  5 ms) worse than the baseline. Timings are noisy and machine-bound,
+                  so this is for before/after runs on one machine, not pre-push
   --runs <n>      samples per timing probe (default 7, webview 5)
   --deltas <n>    streamed deltas in the stream probe (default 100)
   --messages <n>  history messages in the stream probe (default 50)
@@ -33,6 +38,7 @@ function parseCli() {
     options: {
       update: { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
+      strict: { type: 'boolean', default: false },
       runs: { type: 'string' },
       deltas: { type: 'string', default: '100' },
       messages: { type: 'string', default: '50' },
@@ -60,16 +66,28 @@ function readBaseline() {
     ? JSON.parse(readFileSync(BASELINE, 'utf8'))
     : { probes: {}, metrics: {} }
 }
+function judgeTime(metric, previous) {
+  const slack = metric.unit === 'ms' ? TIME_FLOOR_MS : 0
+  const worse = metric.value - previous.value
+  if (worse > previous.value * TIME_TOLERANCE && worse > slack) {
+    return 'REGRESSED'
+  }
+  const better = -worse
+  return better > metric.value * TIME_TOLERANCE && better > slack ? 'improved' : 'ok'
+}
 
-function judge(metric, previous, paramsMatch) {
+function judge(metric, previous, { paramsMatch, strict }) {
   if (previous === undefined) {
     return 'new'
   }
-  if (metric.kind === 'time' || metric.kind === 'info') {
+  if (metric.kind === 'info' || (metric.kind === 'time' && !strict)) {
     return 'info'
   }
   if (!paramsMatch) {
     return 'params differ'
+  }
+  if (metric.kind === 'time') {
+    return judgeTime(metric, previous)
   }
   const limit = metric.kind === 'size' ? previous.value * (1 + SIZE_TOLERANCE) : previous.value
   if (metric.value > limit) {
@@ -156,7 +174,7 @@ async function main() {
         ...metric,
         probe: result.name,
         baseline: previous?.value,
-        status: judge(metric, previous, paramsMatch),
+        status: judge(metric, previous, { paramsMatch, strict: values.strict }),
       })
     }
   }
