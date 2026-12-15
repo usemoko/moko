@@ -23,10 +23,20 @@ interface Counters {
   markdownHistory: number
   markdownStream: number
   codeBlockMounts: number
+  requests: number
+  routes: Record<string, number>
 }
 
 function zeroCounters(): Counters {
-  return { commits: 0, renderMs: 0, markdownHistory: 0, markdownStream: 0, codeBlockMounts: 0 }
+  return {
+    commits: 0,
+    renderMs: 0,
+    markdownHistory: 0,
+    markdownStream: 0,
+    codeBlockMounts: 0,
+    requests: 0,
+    routes: {},
+  }
 }
 
 const CODE_BLOCK = '[data-slot="code-block"]'
@@ -75,10 +85,23 @@ function recordMarkdownRun(source: unknown): void {
   }
 }
 
+function recordRequest(route: string): void {
+  probe.counters.requests++
+  probe.counters.routes[route] = (probe.counters.routes[route] ?? 0) + 1
+}
+
 function recordCommit(actualDuration: number): void {
   probe.counters.commits++
   probe.counters.renderMs += actualDuration
 }
 
-export { probe, recordCommit, recordMarkdownRun, streamTap, takeCounters, watchCodeBlockMounts }
+export {
+  probe,
+  recordCommit,
+  recordMarkdownRun,
+  recordRequest,
+  streamTap,
+  takeCounters,
+  watchCodeBlockMounts,
+}
 export type { Counters }

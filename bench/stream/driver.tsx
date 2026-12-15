@@ -8,7 +8,7 @@ import { loadMathSupport } from '../../platform/ui/src/components/markdown'
 import { loadHighlighter } from '../../platform/ui/src/lib/highlighter'
 import { ATTRIBUTION, CHAT_ID, CREATED_AT } from './fixture'
 import type { BenchMessage } from './fixture'
-import { probe, recordCommit, streamTap, watchCodeBlockMounts } from './seams'
+import { probe, recordCommit, recordRequest, streamTap, watchCodeBlockMounts } from './seams'
 
 const ACCOUNT = {
   provider: ATTRIBUTION.provider,
@@ -58,6 +58,7 @@ function installSidecar(): void {
     const url = new URL(input instanceof Request ? input.url : String(input))
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
     const key = `${method} ${url.pathname}`
+    recordRequest(key)
     const route = ROUTES.get(key)
     if (route === undefined) {
       sidecar.unhandled.push(key)
