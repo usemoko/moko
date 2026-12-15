@@ -36,6 +36,11 @@
     },
     "macOS": {
       "entitlements": "Entitlements.plist"
+    },
+    "linux": {
+      "appimage": {
+        "bundleMediaFramework": true
+      }
     }
   }
 }
