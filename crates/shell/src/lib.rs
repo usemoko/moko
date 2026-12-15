@@ -15,6 +15,40 @@ async fn agent_connection(
     state.connection().await
 }
 
+/// The main window starts hidden so the native window never shows a blank
+/// webview; the GUI calls this once its first frame has painted.
+#[cfg(desktop)]
+#[tauri::command]
+fn show_main_window(window: tauri::WebviewWindow) {
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+/// If the GUI hasn't painted within 500 ms, show the window anyway so a slow
+/// start never looks like a dead click. The webview is pre-filled with the
+/// theme's background so that early window is never white.
+#[cfg(desktop)]
+fn show_main_window_fallback(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let dark = matches!(window.theme(), Ok(tauri::Theme::Dark));
+        let color = if dark {
+            tauri::window::Color(0x0f, 0x0f, 0x10, 0xff)
+        } else {
+            tauri::window::Color(0xff, 0xff, 0xff, 0xff)
+        };
+        let _ = window.set_background_color(Some(color));
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        if let Some(window) = app.get_webview_window("main") {
+            if !window.is_visible().unwrap_or(true) {
+                let _ = window.show();
+            }
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut builder = tauri::Builder::default();
@@ -44,10 +78,12 @@ pub fn run() {
                 app.manage(stt::Engine::spawn());
                 app.manage(stt::commands::VoiceModels::default());
                 voice::enable_capture(app.handle());
+                show_main_window_fallback(app.handle());
                 Ok(())
             })
             .invoke_handler(tauri::generate_handler![
                 agent_connection,
+                show_main_window,
                 stt::engine::stt_transcribe,
                 stt::engine::stt_load_active_model,
                 stt::commands::list_voice_models,

@@ -5,6 +5,33 @@
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Moko</title>
+    <script>
+      // Paint the theme background before any CSS or JS loads, so a window
+      // shown early (see show_main_window_fallback) is never white.
+      // Mirrors --background in platform/ui globals.css and lib/theme.ts.
+      ;(function () {
+        var bg = {
+          default: ['#ffffff', '#0f0f10'],
+          obsidian: ['#fafafa', '#171717'],
+          gruvbox: ['#fbf1c7', '#282828'],
+          kanagawa: ['#f2ecbc', '#1f1f28'],
+          claude: ['#faf9f5', '#262624'],
+        }
+        var theme, palette
+        try {
+          theme = localStorage.getItem('moko.theme')
+          palette = localStorage.getItem('moko.palette')
+        } catch (e) {}
+        if (!bg[palette]) palette = 'default'
+        var dark =
+          theme === 'dark' ||
+          (theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+        var root = document.documentElement
+        root.classList.toggle('dark', dark)
+        root.dataset.palette = palette
+        root.style.background = bg[palette][dark ? 1 : 0]
+      })()
+    </script>
   </head>
 
   <body>

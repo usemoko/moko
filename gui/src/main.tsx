@@ -5,6 +5,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 
 import { restoreAgentSession } from './lib/agent-auth'
+import { showWindowAfterFirstPaint } from './lib/show-window'
 import { applyPalette, applyTheme, readPalette, readThemePreference } from './lib/theme'
 import { whenIdle } from './lib/when-idle'
 import { router } from './router'
@@ -22,5 +23,7 @@ ReactDOM.createRoot(document.querySelector('#root') as HTMLElement).render(
     <RouterProvider router={router} />
   </React.StrictMode>,
 )
+
+showWindowAfterFirstPaint()
 
 whenIdle(() => void ChatEvent.expression)
