@@ -111,7 +111,39 @@ function deriveProgress(graph: PathGraph, facts: ProgressFacts): PathProgress {
   })
   const suggested = milestones.find((m) => m.id === graph.suggestedNext)
   const nextStep = suggested?.steps?.find((step) => !FINISHED.has(step.state))
-  return { milestones, ...(nextStep === undefined ? {} : { nextStepId: nextStep.id }) }
+  return {
+    milestones,
+    ...(nextStep === undefined ? {} : { nextStepId: nextStep.id }),
+    ...whatsNext(graph, passed, shown),
+  }
+}
+
+function whatsNext(
+  graph: PathGraph,
+  passed: (id: string) => boolean,
+  shown: (id: string) => boolean,
+): Pick<PathProgress, 'pickNext' | 'endOfPath'> {
+  const open = graph.milestones.filter((m) => !passed(m.id))
+  if (open.length === 0) {
+    return {
+      endOfPath: { notShown: graph.milestones.filter((m) => !shown(m.id)).map((m) => m.id) },
+    }
+  }
+  if (!passed(graph.suggestedNext)) return {}
+  const candidates = open.filter((m) => m.requires.every(passed))
+  const opens = (id: string) => open.filter((m) => m.requires.includes(id))
+  let preselected = candidates[0]!
+  for (const candidate of candidates) {
+    if (opens(candidate.id).length > opens(preselected.id).length) preselected = candidate
+  }
+  const named = opens(preselected.id).map((m) => m.outcome)
+  return {
+    pickNext: {
+      milestoneIds: candidates.map((m) => m.id),
+      preselected: preselected.id,
+      reason: named.length === 0 ? 'Next in the drafted order' : `Opens ${joinNames(named)}`,
+    },
+  }
 }
 
 export { deriveProgress }

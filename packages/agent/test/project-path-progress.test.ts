@@ -217,3 +217,56 @@ describe('Steps of the Suggested next', () => {
     expect(await progressOf('DataFrames')).toMatchObject({ shown: false, demonstratedTags: [] })
   })
 })
+
+describe('Pick what is next', () => {
+  it('preselects the Available milestone that opens the most, with a reason naming them', async () => {
+    const graph = {
+      ...SPARK_GRAPH,
+      milestones: [
+        ...SPARK_GRAPH.milestones,
+        milestone('streams', 'Streaming', ['streaming'], ['partitions']),
+      ],
+    }
+    const { app, project, ids, read } = await directionProject(graph)
+    const id = await ids()
+    expect((await read()).progress).not.toHaveProperty('pickNext')
+
+    await mark(app, project.id, 'mark', { targetKind: 'milestone', targetId: id.get('DataFrames') })
+    expect((await read()).progress.pickNext).toEqual({
+      milestoneIds: [id.get('Joins'), id.get('Partitioning')],
+      preselected: id.get('Partitioning'),
+      reason: 'Opens Pipeline and Streaming',
+    })
+  })
+
+  it('breaks a tie by draft order', async () => {
+    const { app, project, ids, read } = await directionProject()
+    const id = await ids()
+    await mark(app, project.id, 'mark', { targetKind: 'milestone', targetId: id.get('DataFrames') })
+    expect((await read()).progress.pickNext).toMatchObject({
+      preselected: id.get('Joins'),
+      reason: 'Opens Pipeline',
+    })
+  })
+})
+
+describe('End of path', () => {
+  it('is reported once every milestone is Shown or Moved on, listing the ones not shown', async () => {
+    const { app, project, ids, read, replay, progressOf } = await directionProject()
+    const id = await ids()
+    await replay.attempt({ tags: ['dataframes'], outcome: 'solved' })
+    await replay.attempt({ tags: ['dataframes'], outcome: 'solved' })
+    for (const outcome of ['DataFrames', 'Joins', 'Partitioning']) {
+      await mark(app, project.id, 'mark', { targetKind: 'milestone', targetId: id.get(outcome) })
+    }
+    expect((await progressOf('DataFrames')).status).toBe('shown')
+    expect((await read()).progress).not.toHaveProperty('endOfPath')
+
+    await mark(app, project.id, 'mark', { targetKind: 'milestone', targetId: id.get('Pipeline') })
+    const { progress } = await read()
+    expect(progress.endOfPath).toEqual({
+      notShown: [id.get('Joins'), id.get('Partitioning'), id.get('Pipeline')],
+    })
+    expect(progress).not.toHaveProperty('pickNext')
+  })
+})
