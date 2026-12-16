@@ -234,6 +234,7 @@ function prepareChatFiling(
       const project = learning.createProject(
         { title: intent.title, goal: intent.goal, path: [], nextStep: null },
         chat.id,
+        'filing',
       )
       learning.addProjectMatchTerms(project.id, intent.keywords)
       return {
