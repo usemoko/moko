@@ -9,8 +9,36 @@ A space for pursuing a learning goal across conversations, with a shared record 
 _Avoid_: Workspace
 
 **Suggested path**:
-A **Project**'s short plan toward its goal: one to five ordered steps, each naming something the learner will be able to do or show, plus one next step. A suggestion only: it never blocks or gates the learner, and the learner can edit it at any time. It carries no status; a step is never marked done or mastered.
+A **Project**'s direction toward its goal: one to five ordered steps, each naming something the learner will be able to do or show, plus one next step. A learner who chooses to set a direction gets a graph of **Milestones** instead, each building on the ones before it, with steps only for the near milestones and one suggested next. A suggestion only: it never blocks or gates the learner, and the learner can edit it at any time. It carries no status; a step is never marked done or mastered.
 _Avoid_: Curriculum, syllabus, roadmap
+
+**Milestone**:
+A node in a **Suggested path**'s graph naming something the learner will be able to do or show, with the **Concept tags** it covers and the milestones it builds on. Only the near milestones are broken into steps. It is never marked mastered.
+_Avoid_: Module, chapter, unit, lesson
+
+**Shown**:
+Said of a **Milestone** when every **Concept tag** it names is **Demonstrated**. It is computed from attempts, so it can lapse when later attempts go partial, and it is never a claim of mastery.
+_Avoid_: done, complete, mastered
+
+**Moved on**:
+A learner's own mark that they are past a **Milestone**. It counts toward what is offered next but is never **Learning evidence**; when the milestone isn't **Shown**, both are displayed side by side.
+_Avoid_: skipped, completed, checked off
+
+**Available**:
+Said of a **Milestone** when every milestone it builds on is **Shown** or **Moved on**. Milestones that aren't available stay open to the learner; nothing is locked.
+_Avoid_: unlocked, open
+
+**Suggested next**:
+The one **Milestone** a **Suggested path** points the learner to now, and the only one broken into steps ahead of time. When it becomes **Shown** or **Moved on**, the learner picks the next from the **Available** milestones, with one preselected.
+_Avoid_: current lesson, active milestone, next up
+
+**Step kind**:
+What a step of a **Milestone** asks the learner to do: Practice (**Practice problems** on a concept), Read (a chat ending in one recall question, marked only by the learner), Build (one stage of a small tested version of a mechanism) or Design (pseudocode or a design discussion). Only Practice and Build steps produce **Learning evidence**.
+_Avoid_: Lesson, exercise type, activity
+
+**Milestone source**:
+A paper, post or official doc that anchors a **Milestone**, linked only after Moko fetched and verified it, and kept with its title, author and date so it outlives the link.
+_Avoid_: Resource, reading list, reference
 
 **Path revision**:
 A change to a **Suggested path** that the tutor proposes and the learner accepts or dismisses. Nothing changes until the learner accepts, and every change to the path, by learner or tutor, is kept in the path's history.
@@ -30,7 +58,7 @@ A folder on the learner's machine holding their own code, attached to a **Projec
 _Avoid_: Workspace, repo source, codebase
 
 **Repo mode**:
-Teaching in a **Project** with a **Project folder**: the tutor reads the folder, plans the work as steps and poses each step as a **Practice problem**, and the learner writes the code. Each step's attempt is an **Independent attempt** or **Assisted attempt** like any other.
+Teaching in a **Project** with a **Project folder**: the tutor reads the folder, plans the work as steps and poses each step as a **Practice problem**, and the learner writes the code. Once the Project has a set direction, the steps are the Build steps of the **Suggested next** instead of ones the tutor plans in chat. Each step's attempt is an **Independent attempt** or **Assisted attempt** like any other.
 _Avoid_: Agent mode, pair programming, coding mode
 
 **Grounded turn**:
