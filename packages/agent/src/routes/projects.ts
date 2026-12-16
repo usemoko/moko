@@ -6,6 +6,8 @@ import type {
 } from '@moko/agent-contract'
 import {
   ChatSummary,
+  MilestoneParams,
+  PathHistoryResponse,
   PathProposalDecision,
   Project,
   ProjectDraftRequest,
@@ -14,7 +16,9 @@ import {
   ProjectListResponse,
   ProjectCreateRequest,
   ProjectPlan,
+  SimplePathRequest,
 } from '@moko/agent-contract'
+import { InvalidPathGraph } from '@moko/learning'
 import type { LearningStore } from '@moko/learning'
 import { type } from 'arktype'
 
@@ -226,6 +230,45 @@ function createProjectHandlers(
 
     acceptPath: pathDecision(learning, 'accept'),
     dismissPath: pathDecision(learning, 'dismiss'),
+
+    pathHistory: factory.createHandlers(
+      arktypeValidator('param', ProjectIdParams, failOnInvalid),
+      (c) => {
+        const { projectId } = c.req.valid('param')
+        const history = learning.pathHistory(projectId)
+        if (history === undefined) return c.json({ error: `unknown project: ${projectId}` }, 404)
+        return c.json(checked(PathHistoryResponse, { history }))
+      },
+    ),
+
+    useSimplePath: factory.createHandlers(
+      arktypeValidator('param', ProjectIdParams, failOnInvalid),
+      normalizeJsonBody,
+      arktypeValidator('json', SimplePathRequest, failOnInvalid),
+      (c) => {
+        const { projectId } = c.req.valid('param')
+        const project = learning.useSimplePath(projectId, c.req.valid('json'))
+        if (project === undefined) return c.json({ error: `unknown project: ${projectId}` }, 404)
+        return c.json(checked(Project, project))
+      },
+    ),
+
+    removeMilestone: factory.createHandlers(
+      arktypeValidator('param', MilestoneParams, failOnInvalid),
+      (c) => {
+        const { projectId, milestoneId } = c.req.valid('param')
+        try {
+          const project = learning.removeMilestone(projectId, milestoneId)
+          if (project === undefined) {
+            return c.json({ error: `no direction on project: ${projectId}` }, 404)
+          }
+          return c.json(checked(Project, project))
+        } catch (error) {
+          if (error instanceof InvalidPathGraph) return c.json({ error: error.message }, 409)
+          throw error
+        }
+      },
+    ),
 
     delete: factory.createHandlers(
       arktypeValidator('param', ProjectIdParams, failOnInvalid),

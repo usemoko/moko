@@ -684,7 +684,95 @@ const ProposedPath = lazy(() =>
   ),
 )
 
-const PathProposal = lazy(() =>
+const StepKind = lazy(() => type("'practice' | 'read' | 'build' | 'design'"))
+type StepKind = typeof StepKind.infer
+
+const MilestoneSource = lazy(() =>
+  type({
+    url: 'string.url',
+    title: NonBlankString,
+    'author?': 'string',
+    'date?': 'string',
+    'kind?': 'string',
+  }),
+)
+type MilestoneSource = typeof MilestoneSource.infer
+
+const PathStep = lazy(() =>
+  type({
+    id: NonBlankString,
+    kind: StepKind,
+    text: NonBlankString,
+    conceptTags: NonBlankString.array(),
+    'stage?': NonBlankString,
+    'repo?': { files: NonBlankString.array() },
+  }),
+)
+type PathStep = typeof PathStep.infer
+
+const Milestone = lazy(() =>
+  type({
+    id: NonBlankString,
+    outcome: NonBlankString,
+    conceptTags: NonBlankString.array().atLeastLength(1).atMostLength(3),
+    sources: MilestoneSource.array(),
+    requires: NonBlankString.array().atMostLength(4),
+    'steps?': PathStep.array().atLeastLength(2).atMostLength(6),
+  }),
+)
+type Milestone = typeof Milestone.infer
+
+function graphProblem(graph: {
+  milestones: readonly { id: string; requires: readonly string[] }[]
+  suggestedNext: string
+}): string | undefined {
+  const ids = new Set<string>()
+  for (const milestone of graph.milestones) {
+    if (ids.has(milestone.id)) return `duplicate milestone id ${milestone.id}`
+    ids.add(milestone.id)
+  }
+  for (const milestone of graph.milestones) {
+    const unknown = milestone.requires.find((id) => !ids.has(id))
+    if (unknown !== undefined) return `${milestone.id} requires unknown milestone ${unknown}`
+  }
+  if (!ids.has(graph.suggestedNext))
+    return `suggestedNext ${graph.suggestedNext} is not a milestone`
+  const requires = new Map(graph.milestones.map((m) => [m.id, m.requires]))
+  const state = new Map<string, 'visiting' | 'done'>()
+  const cyclic = (id: string): boolean => {
+    if (state.get(id) === 'done') return false
+    if (state.get(id) === 'visiting') return true
+    state.set(id, 'visiting')
+    if ((requires.get(id) ?? []).some(cyclic)) return true
+    state.set(id, 'done')
+    return false
+  }
+  const loop = graph.milestones.find((m) => cyclic(m.id))
+  return loop === undefined ? undefined : `prerequisites form a cycle through ${loop.id}`
+}
+
+const PathGraph = lazy(() =>
+  type({
+    milestones: Milestone.array().atLeastLength(3).atMostLength(12),
+    suggestedNext: NonBlankString,
+  }).narrow((graph, ctx) => {
+    const problem = graphProblem(graph)
+    return (
+      problem === undefined || ctx.reject({ expected: 'a valid milestone graph', actual: problem })
+    )
+  }),
+)
+type PathGraph = typeof PathGraph.infer
+
+const PathChangeKind = lazy(() => type("'added' | 'dropped' | 'renamed' | 'rewired' | 'detailed'"))
+type PathChangeKind = typeof PathChangeKind.infer
+
+const PathChange = lazy(() =>
+  type({ kind: PathChangeKind, milestoneId: NonBlankString, outcome: NonBlankString }),
+)
+type PathChange = typeof PathChange.infer
+
+const StepsPathProposal = lazy(() =>
   type({
     id: 'string',
     path: ProposedPath,
@@ -693,7 +781,49 @@ const PathProposal = lazy(() =>
     proposedAt: EpochMs,
   }),
 )
+
+const GraphPathProposal = lazy(() =>
+  type({
+    id: 'string',
+    graph: PathGraph,
+    changes: PathChange.array(),
+    reason: NonBlankString,
+    proposedAt: EpochMs,
+    'briefId?': 'string',
+  }),
+)
+type GraphPathProposal = typeof GraphPathProposal.infer
+
+const PathProposal = lazy(() => StepsPathProposal.or(GraphPathProposal))
 type PathProposal = typeof PathProposal.infer
+
+const PathSource = lazy(() => type("'learner' | 'tutor'"))
+type PathSource = typeof PathSource.infer
+
+const PathHistoryEntry = lazy(() =>
+  type({
+    source: PathSource,
+    changedAt: EpochMs,
+    'briefId?': 'string',
+  }).and(
+    type({ shape: "'steps'", path: 'string[]', nextStep: 'string | null' }).or({
+      shape: "'graph'",
+      graph: PathGraph,
+    }),
+  ),
+)
+type PathHistoryEntry = typeof PathHistoryEntry.infer
+
+const PathHistoryResponse = lazy(() => type({ history: PathHistoryEntry.array() }))
+type PathHistoryResponse = typeof PathHistoryResponse.infer
+
+const SimplePathRequest = lazy(() =>
+  type({ 'path?': ProjectPath, 'nextStep?': NonBlankString.or(type.null) }),
+)
+type SimplePathRequest = typeof SimplePathRequest.infer
+
+const MilestoneParams = lazy(() => type({ projectId: ProjectId, milestoneId: NonBlankString }))
+type MilestoneParams = typeof MilestoneParams.infer
 
 const ChatPathProposedPayload = lazy(() => type({ projectId: ProjectId, proposal: PathProposal }))
 type ChatPathProposedPayload = typeof ChatPathProposedPayload.infer
@@ -787,6 +917,7 @@ const Project = lazy(() =>
     createdAt: EpochMs,
     'lastActivityAt?': EpochMs,
     goalHistory: ProjectGoalChange.array(),
+    'graph?': PathGraph,
     'pathProposal?': PathProposal,
   }),
 )
@@ -914,9 +1045,23 @@ export {
   ModelOption,
   NonBlankString,
   PasteBody,
+  GraphPathProposal,
+  Milestone,
+  MilestoneParams,
+  MilestoneSource,
+  PathChange,
+  PathChangeKind,
   PathDecision,
+  PathGraph,
+  PathHistoryEntry,
+  PathHistoryResponse,
   PathProposal,
   PathProposalDecision,
+  PathSource,
+  PathStep,
+  SimplePathRequest,
+  StepKind,
+  graphProblem,
   PolicyScopeKind,
   FeedbackCorrection,
   PracticeAction,
