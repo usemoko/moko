@@ -19,7 +19,10 @@ interface ProjectDialogProps {
   includeFromChat?: { id: string; title: string }
   onClose: () => void
   onDraft: (input: ProjectDraftRequest) => Promise<ProjectPlan>
-  onSave: (plan: ProjectPlan, options?: { includeChatId?: string }) => Promise<void>
+  onSave: (
+    plan: ProjectPlan,
+    options?: { includeChatId?: string; simplePath?: boolean },
+  ) => Promise<void>
 }
 
 function pathToText(path: string[]): string {
@@ -48,6 +51,9 @@ function ProjectDialog({ project, includeFromChat, onClose, onDraft, onSave }: P
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
   const [includeChoice, setIncludeChoice] = useState<'include' | 'exclude' | undefined>()
+  const [simplePath, setSimplePath] = useState(false)
+  const hasDirection = project?.graph !== undefined
+  const showPath = !hasDirection || simplePath
 
   const goalTrimmed = goal.trim()
   const titleTrimmed = title.trim()
@@ -96,7 +102,9 @@ function ProjectDialog({ project, includeFromChat, onClose, onDraft, onSave }: P
       const options =
         includeFromChat !== undefined && includeChoice === 'include'
           ? { includeChatId: includeFromChat.id }
-          : undefined
+          : hasDirection && simplePath
+            ? { simplePath: true }
+            : undefined
       await onSave(
         {
           title: titleTrimmed,
@@ -257,57 +265,84 @@ function ProjectDialog({ project, includeFromChat, onClose, onDraft, onSave }: P
               </fieldset>
             )}
 
-            <Field>
-              <FieldLabel htmlFor={`${id}-path`}>
-                {suggestionPending ? 'Suggested path update' : 'Suggested path'}{' '}
-                <span className="text-muted-foreground">Optional</span>
-              </FieldLabel>
-              <Textarea
-                id={`${id}-path`}
-                name="path"
-                value={pathText}
-                placeholder="One step per line — leave empty to start chatting without a path"
-                disabled={busy}
-                aria-describedby={suggestionPending ? `${id}-path-hint` : undefined}
-                onChange={(event) => setPathText(event.target.value)}
-              />
-              {suggestionPending ? (
-                <FieldDescription id={`${id}-path-hint`}>
-                  Drafted from your edited goal. Edit freely, accept by saving, or skip to keep the
-                  previous path and next step.
+            {showPath ? undefined : (
+              <Field>
+                <FieldLabel>Direction</FieldLabel>
+                <FieldDescription>
+                  {project?.graph?.milestones.length} milestones toward this goal. Ask the tutor to
+                  add or rewire milestones.
                 </FieldDescription>
-              ) : undefined}
-            </Field>
-            <Field>
-              <FieldLabel htmlFor={`${id}-next`}>
-                Suggested next step <span className="text-muted-foreground">Optional</span>
-              </FieldLabel>
-              <Textarea
-                id={`${id}-next`}
-                name="nextStep"
-                value={nextStep}
-                disabled={busy}
-                onChange={(event) => setNextStep(event.target.value)}
-              />
-            </Field>
-            <div className="flex flex-wrap gap-2">
-              {editing ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={!goalChanged || busy || goalTrimmed.length === 0}
-                  onClick={() => void runDraft(true)}
-                >
-                  Suggest path update
-                </Button>
-              ) : undefined}
-              <Button type="button" variant="outline" disabled={busy} onClick={skipSuggestion}>
-                {suggestionPending ? 'Keep current path' : 'Skip suggested path'}
-              </Button>
-              <Button type="button" variant="outline" disabled={busy} onClick={clearPath}>
-                Clear path
-              </Button>
-            </div>
+                <div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => setSimplePath(true)}
+                  >
+                    Use a simple path instead
+                  </Button>
+                </div>
+              </Field>
+            )}
+            {showPath ? (
+              <>
+                <Field>
+                  <FieldLabel htmlFor={`${id}-path`}>
+                    {suggestionPending ? 'Suggested path update' : 'Suggested path'}{' '}
+                    <span className="text-muted-foreground">Optional</span>
+                  </FieldLabel>
+                  <Textarea
+                    id={`${id}-path`}
+                    name="path"
+                    value={pathText}
+                    placeholder={
+                      hasDirection
+                        ? 'One step per line — leave empty to restore your last simple path'
+                        : 'One step per line — leave empty to start chatting without a path'
+                    }
+                    disabled={busy}
+                    aria-describedby={suggestionPending ? `${id}-path-hint` : undefined}
+                    onChange={(event) => setPathText(event.target.value)}
+                  />
+                  {suggestionPending ? (
+                    <FieldDescription id={`${id}-path-hint`}>
+                      Drafted from your edited goal. Edit freely, accept by saving, or skip to keep
+                      the previous path and next step.
+                    </FieldDescription>
+                  ) : undefined}
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor={`${id}-next`}>
+                    Suggested next step <span className="text-muted-foreground">Optional</span>
+                  </FieldLabel>
+                  <Textarea
+                    id={`${id}-next`}
+                    name="nextStep"
+                    value={nextStep}
+                    disabled={busy}
+                    onChange={(event) => setNextStep(event.target.value)}
+                  />
+                </Field>
+                <div className="flex flex-wrap gap-2">
+                  {editing ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!goalChanged || busy || goalTrimmed.length === 0}
+                      onClick={() => void runDraft(true)}
+                    >
+                      Suggest path update
+                    </Button>
+                  ) : undefined}
+                  <Button type="button" variant="outline" disabled={busy} onClick={skipSuggestion}>
+                    {suggestionPending ? 'Keep current path' : 'Skip suggested path'}
+                  </Button>
+                  <Button type="button" variant="outline" disabled={busy} onClick={clearPath}>
+                    Clear path
+                  </Button>
+                </div>
+              </>
+            ) : undefined}
             {error ? (
               <p role="alert" className="text-destructive">
                 {error}

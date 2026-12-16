@@ -4,15 +4,26 @@ import { Route } from 'lucide-react'
 import { useState } from 'react'
 
 import { useWorkspace } from '../../lib/workspace'
+import { GraphRevisionCard } from '../focus/graph-revision-card'
 import { TeachingCue } from './teaching-cue'
 
-export function PathProposalCue({
+export function PathProposalCue(props: {
+  projectId: string
+  proposal: PathProposal
+  onSuggestChange: () => void
+}) {
+  const { proposal } = props
+  if ('graph' in proposal) return <GraphRevisionCard {...props} proposal={proposal} />
+  return <StepsProposalCue {...props} proposal={proposal} />
+}
+
+function StepsProposalCue({
   projectId,
   proposal,
   onSuggestChange,
 }: {
   projectId: string
-  proposal: PathProposal
+  proposal: Extract<PathProposal, { path: string[] }>
   onSuggestChange: () => void
 }) {
   const { decidePath } = useWorkspace()

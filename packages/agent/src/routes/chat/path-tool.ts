@@ -90,7 +90,7 @@ function pathGuidance(project: Project, planned: boolean): string {
   }
   if (project.pathProposal !== undefined) {
     parts.push(
-      `A suggestion is already waiting for the learner:\n${numbered(project.pathProposal.path)}\nThe learner was asked to read it over and either use it or tell you what is missing or should change. If they comment on it, call ${PROPOSE_PATH_UPDATE} again with a revised path that takes their comment into account; it replaces the waiting one. Otherwise do not suggest another unless something new has come up.`,
+      `A suggestion is already waiting for the learner:\n${numbered('path' in project.pathProposal ? project.pathProposal.path : project.pathProposal.graph.milestones.map((m) => m.outcome))}\nThe learner was asked to read it over and either use it or tell you what is missing or should change. If they comment on it, call ${PROPOSE_PATH_UPDATE} again with a revised path that takes their comment into account; it replaces the waiting one. Otherwise do not suggest another unless something new has come up.`,
     )
   }
   parts.push(

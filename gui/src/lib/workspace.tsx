@@ -14,6 +14,7 @@ import {
   listProjects,
   moveChat as moveChatRequest,
   updateProject as updateProjectRequest,
+  switchToSimplePath as switchToSimplePathRequest,
 } from './chat'
 import type { ChatDiscussionReference, ChatSummary, Project, ProjectPlan } from './chat'
 import { isRecordList, readSnapshot, writeSnapshot } from './startup-snapshot'
@@ -42,6 +43,10 @@ export interface WorkspaceValue {
   updateProject: (projectId: string, plan: ProjectPlan) => Promise<Project>
   deleteProject: (projectId: string) => Promise<void>
   decidePath: (projectId: string, proposalId: string, decision: PathDecision) => Promise<void>
+  switchToSimplePath: (
+    projectId: string,
+    steps: { path?: string[]; nextStep?: string | null },
+  ) => Promise<void>
   filing?: FilingNotice
   setFiling: (filing?: FilingNotice) => void
   projectDialog?: ProjectDialogState
@@ -177,6 +182,13 @@ function useCatalogActions(reload: () => Promise<void>) {
     },
     [reload],
   )
+  const switchToSimplePath = useCallback(
+    async (projectId: string, steps: { path?: string[]; nextStep?: string | null }) => {
+      await switchToSimplePathRequest(projectId, steps)
+      await reload()
+    },
+    [reload],
+  )
   return {
     createChat,
     deleteChat,
@@ -185,6 +197,7 @@ function useCatalogActions(reload: () => Promise<void>) {
     updateProject,
     deleteProject,
     decidePath,
+    switchToSimplePath,
   }
 }
 

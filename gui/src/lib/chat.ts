@@ -235,6 +235,16 @@ async function decidePathProposal(
   return Project.assert(await response.json())
 }
 
+async function switchToSimplePath(
+  projectId: string,
+  steps: { path?: string[]; nextStep?: string | null },
+): Promise<Project> {
+  const route = agentClient.projects[':projectId'].path.simple
+  const response = await route.$post({ param: { projectId }, json: steps })
+  if (!response.ok) throw await sidecarError(response)
+  return Project.assert(await response.json())
+}
+
 async function deleteProject(projectId: string): Promise<void> {
   await ensureOk(agentClient.projects[':projectId'].$delete({ param: { projectId } }))
 }
@@ -296,6 +306,7 @@ export {
   streamChat,
   undoAdaptation,
   updateProject,
+  switchToSimplePath,
   type AdaptationNote as AdaptationNoteData,
   type ChatCodeEditorOpenPayload,
   type ChatCodeNotesPayload,
