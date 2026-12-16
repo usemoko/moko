@@ -772,6 +772,57 @@ const PathChange = lazy(() =>
 )
 type PathChange = typeof PathChange.infer
 
+const MilestoneStatus = lazy(() =>
+  type("'shown' | 'moved-on-not-shown' | 'suggested-next' | 'available' | 'after'"),
+)
+type MilestoneStatus = typeof MilestoneStatus.infer
+
+const StepState = lazy(() => type("'not-started' | 'attempted' | 'solved' | 'ticked'"))
+type StepState = typeof StepState.infer
+
+const StepProgress = lazy(() => type({ id: NonBlankString, state: StepState }))
+type StepProgress = typeof StepProgress.infer
+
+const MilestoneProgress = lazy(() =>
+  type({
+    id: NonBlankString,
+    status: MilestoneStatus,
+    shown: 'boolean',
+    movedOn: 'boolean',
+    available: 'boolean',
+    demonstratedTags: 'string[]',
+    missingTags: 'string[]',
+    'lapse?': NonBlankString,
+    after: 'string[]',
+    'steps?': StepProgress.array(),
+  }),
+)
+type MilestoneProgress = typeof MilestoneProgress.infer
+
+const PickNext = lazy(() =>
+  type({ milestoneIds: 'string[]', preselected: NonBlankString, reason: NonBlankString }),
+)
+type PickNext = typeof PickNext.infer
+
+const PathProgress = lazy(() =>
+  type({
+    milestones: MilestoneProgress.array(),
+    'nextStepId?': NonBlankString,
+    'pickNext?': PickNext,
+    'endOfPath?': { notShown: 'string[]' },
+  }),
+)
+type PathProgress = typeof PathProgress.infer
+
+const MarkTargetKind = lazy(() => type("'milestone' | 'step'"))
+type MarkTargetKind = typeof MarkTargetKind.infer
+
+const MarkAction = lazy(() => type("'mark' | 'unmark'"))
+type MarkAction = typeof MarkAction.infer
+
+const PathMarkRequest = lazy(() => type({ targetKind: MarkTargetKind, targetId: NonBlankString }))
+type PathMarkRequest = typeof PathMarkRequest.infer
+
 const StepsPathProposal = lazy(() =>
   type({
     id: 'string',
@@ -918,6 +969,7 @@ const Project = lazy(() =>
     'lastActivityAt?': EpochMs,
     goalHistory: ProjectGoalChange.array(),
     'graph?': PathGraph,
+    'progress?': PathProgress,
     'pathProposal?': PathProposal,
   }),
 )
@@ -1054,6 +1106,15 @@ export {
   PathDecision,
   PathGraph,
   PathHistoryEntry,
+  PathMarkRequest,
+  PathProgress,
+  MarkAction,
+  MarkTargetKind,
+  MilestoneProgress,
+  MilestoneStatus,
+  PickNext,
+  StepProgress,
+  StepState,
   PathHistoryResponse,
   PathProposal,
   PathProposalDecision,

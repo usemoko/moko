@@ -1,4 +1,9 @@
-import type { ChatFiledPayload, PathDecision } from '@moko/agent-contract'
+import type {
+  ChatFiledPayload,
+  MarkAction,
+  PathDecision,
+  PathMarkRequest,
+} from '@moko/agent-contract'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 
@@ -15,6 +20,7 @@ import {
   moveChat as moveChatRequest,
   updateProject as updateProjectRequest,
   switchToSimplePath as switchToSimplePathRequest,
+  markPath as markPathRequest,
 } from './chat'
 import type { ChatDiscussionReference, ChatSummary, Project, ProjectPlan } from './chat'
 import { isRecordList, readSnapshot, writeSnapshot } from './startup-snapshot'
@@ -47,6 +53,7 @@ export interface WorkspaceValue {
     projectId: string,
     steps: { path?: string[]; nextStep?: string | null },
   ) => Promise<void>
+  markPath: (projectId: string, action: MarkAction, target: PathMarkRequest) => Promise<void>
   filing?: FilingNotice
   setFiling: (filing?: FilingNotice) => void
   projectDialog?: ProjectDialogState
@@ -189,6 +196,13 @@ function useCatalogActions(reload: () => Promise<void>) {
     },
     [reload],
   )
+  const markPath = useCallback(
+    async (projectId: string, action: MarkAction, target: PathMarkRequest) => {
+      await markPathRequest(projectId, action, target)
+      await reload()
+    },
+    [reload],
+  )
   return {
     createChat,
     deleteChat,
@@ -198,6 +212,7 @@ function useCatalogActions(reload: () => Promise<void>) {
     deleteProject,
     decidePath,
     switchToSimplePath,
+    markPath,
   }
 }
 

@@ -16,6 +16,12 @@ function moveTag(db: DatabaseSync, scope: Scope, from: string, to: string): void
   db.prepare(
     `DELETE FROM concept_tags WHERE tag = ? AND problem_id IN (${scopeProblems(scope)})`,
   ).run(from, scope.id)
+  if (scope.kind === 'project') {
+    db.prepare(
+      'UPDATE OR IGNORE project_path_tags SET tag = ? WHERE project_id = ? AND tag = ?',
+    ).run(to, scope.id, from)
+    db.prepare('DELETE FROM project_path_tags WHERE project_id = ? AND tag = ?').run(scope.id, from)
+  }
   db.prepare('UPDATE teaching_checks SET tag = ? WHERE scope_key = ? AND tag = ?').run(
     to,
     scope.id,
