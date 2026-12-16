@@ -119,3 +119,77 @@ describe('a model confirms the match', () => {
     expect(JSON.stringify(requests[2])).not.toContain('Garden Notes')
   })
 })
+
+describe('filing against a graph Project', () => {
+  it('shows the match call only the milestone outcomes', async () => {
+    const { app, learning } = await harness('kimi')
+    const spark = learning.createProject({
+      title: 'PySpark pipelines',
+      goal: 'Move into data engineering with PySpark',
+      path: [],
+      nextStep: null,
+    })
+    const source = { url: 'https://spark.apache.org/docs/latest/', title: 'Spark docs' }
+    const proposal = learning.proposePath(spark.id, {
+      graph: {
+        milestones: [
+          {
+            id: 'frames',
+            outcome: 'Reshape a DataFrame without collecting it',
+            conceptTags: ['lazy-evaluation-tag'],
+            sources: [source],
+            requires: [],
+            steps: [
+              { kind: 'practice', text: 'Filter a frame step text', conceptTags: [] },
+              { kind: 'read', text: 'Read about narrow transformations', conceptTags: [] },
+            ],
+          },
+          {
+            id: 'joins',
+            outcome: 'Join two large tables in PySpark',
+            conceptTags: ['broadcast-join-tag'],
+            sources: [],
+            requires: ['frames'],
+          },
+          {
+            id: 'pipeline',
+            outcome: 'Ship a nightly PySpark pipeline',
+            conceptTags: ['scheduling-tag'],
+            sources: [],
+            requires: ['joins'],
+          },
+        ],
+        suggestedNext: 'frames',
+      },
+      reason: 'You write pandas daily.',
+    })
+    learning.decidePathProposal(spark.id, proposal.id, 'accept')
+    const chat = learning.createChat()
+    const requests = mockSequence([
+      toolReply('file_chat', {
+        title: 'Spark joins',
+        goal: 'Join large tables in PySpark',
+        keywords: ['pyspark', 'joins', 'data engineering'],
+      }),
+      kimiChatReply('Broadcast the small side.'),
+      toolReply('pick_project', { project: 1 }),
+    ])
+
+    await collect(app, chat.id, 'how do I join two big tables in pyspark?')
+    const picker = JSON.stringify(requests[2])
+    expect(picker).toContain('PySpark pipelines')
+    expect(picker).toContain('Reshape a DataFrame without collecting it')
+    expect(picker).toContain('Join two large tables in PySpark')
+    expect(picker).toContain('Ship a nightly PySpark pipeline')
+    for (const hidden of [
+      '-tag',
+      'spark.apache.org',
+      'Spark docs',
+      'step text',
+      'narrow transformations',
+      'suggestedNext',
+    ]) {
+      expect(picker).not.toContain(hidden)
+    }
+  })
+})

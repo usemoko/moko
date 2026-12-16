@@ -193,10 +193,16 @@ function prepareChatFiling(
       if (intent === undefined) return undefined
       const previousProjectId = chat.projectId ?? null
       const stored = learning.projectMatchTerms()
-      const candidates = learning.listProjects().map((project) => ({
-        ...project,
-        keywords: [...project.path, ...(stored.get(project.id) ?? [])],
-      }))
+      const candidates = learning.listProjects().map((project) => {
+        const path = project.graph?.milestones.map((m) => m.outcome) ?? project.path
+        return {
+          id: project.id,
+          title: project.title,
+          goal: project.goal,
+          path,
+          keywords: [...path, ...(stored.get(project.id) ?? [])],
+        }
+      })
       const closest = rankProjects(intent, candidates)
       const picked =
         closest.length === 0 || pick === undefined ? undefined : await pick(intent, closest)
