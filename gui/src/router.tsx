@@ -69,8 +69,22 @@ const settingsRoute = createRoute({
   component: lazyRouteComponent(() => import('./routes/settings'), 'SettingsScreen'),
 })
 
+const prototypeRoutes = import.meta.env.DEV
+  ? [
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: '/prototypes/set-direction',
+        component: lazyRouteComponent(
+          () => import('./prototypes/set-direction/index'),
+          'SetDirectionPrototype',
+        ),
+      }),
+    ]
+  : []
+
 const routeTree = rootRoute.addChildren([
   welcomeRoute,
+  ...prototypeRoutes,
   appRoute.addChildren([
     homeRoute,
     notFoundRoute,
