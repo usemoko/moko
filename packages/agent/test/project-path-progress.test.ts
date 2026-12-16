@@ -151,3 +151,69 @@ describe('Moved on', () => {
     expect(unknown.status).toBe(404)
   })
 })
+
+const STEPPED_GRAPH = {
+  ...SPARK_GRAPH,
+  milestones: [
+    milestone('frames', 'DataFrames', ['dataframes', 'schemas'], [], {
+      steps: [
+        { kind: 'practice', text: 'Filter a frame', conceptTags: ['dataframes'] },
+        { kind: 'read', text: 'Read the DataFrame guide', conceptTags: [] },
+        { kind: 'design', text: 'Sketch a schema', conceptTags: ['schemas'] },
+        {
+          kind: 'build',
+          text: 'Build a tiny loader',
+          conceptTags: ['schemas'],
+          stage: 'Stage 1 of 2',
+        },
+      ],
+    }),
+    ...SPARK_GRAPH.milestones.slice(1),
+  ],
+}
+
+describe('Steps of the Suggested next', () => {
+  it('derive attempted, solved and ticked, and the next unfinished step', async () => {
+    const { app, project, read, replay, progressOf } = await directionProject(STEPPED_GRAPH)
+    const steps = (await read()).graph.milestones[0].steps.map((s: { id: string }) => s.id)
+    const [practice, reading, design, build] = steps
+    const state = async () => {
+      const progress = await progressOf('DataFrames')
+      return Object.fromEntries(progress.steps.map((s: any) => [s.id, s.state]))
+    }
+    const nextStep = async () => (await read()).progress.nextStepId
+
+    expect(await state()).toEqual({
+      [practice]: 'not-started',
+      [reading]: 'not-started',
+      [design]: 'not-started',
+      [build]: 'not-started',
+    })
+    expect(await nextStep()).toBe(practice)
+
+    await replay.attempt({ tags: ['dataframes'], outcome: 'partial' })
+    expect((await state())[practice]).toBe('attempted')
+    expect(await nextStep()).toBe(practice)
+
+    await replay.attempt({ tags: ['dataframes'], outcome: 'solved', help: 'assisted' })
+    expect((await state())[practice]).toBe('solved')
+    expect(await nextStep()).toBe(reading)
+
+    const ticked = await mark(app, project.id, 'mark', { targetKind: 'step', targetId: reading })
+    expect(ticked.status).toBe(200)
+    expect((await state())[reading]).toBe('ticked')
+    expect(await nextStep()).toBe(design)
+
+    await mark(app, project.id, 'mark', { targetKind: 'step', targetId: design })
+    expect(await nextStep()).toBe(build)
+    await mark(app, project.id, 'unmark', { targetKind: 'step', targetId: reading })
+    expect(await nextStep()).toBe(reading)
+
+    const practiceTick = await mark(app, project.id, 'mark', {
+      targetKind: 'step',
+      targetId: practice,
+    })
+    expect(practiceTick.status).toBe(409)
+    expect(await progressOf('DataFrames')).toMatchObject({ shown: false, demonstratedTags: [] })
+  })
+})
