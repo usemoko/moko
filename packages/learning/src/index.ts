@@ -107,7 +107,9 @@ import {
   problemTags,
   projectScopeState,
   scopeOfChat,
+  migratePathTags,
   scopeTags,
+  seedPathTags,
   writeProblemTags,
 } from './scope-state.js'
 import type { ScopeState } from './scope-state.js'
@@ -121,7 +123,7 @@ import type { TeachingPolicyStore } from './teaching-policy.js'
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
 
-const LEARNING_SCHEMA_VERSION = 33
+const LEARNING_SCHEMA_VERSION = 34
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -415,6 +417,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   migrateCodeNoteDismissals,
   migrateGraphPaths,
   migratePathMarks,
+  migratePathTags,
 ]
 
 function ensureIndexes(db: DatabaseSync): void {
@@ -1220,6 +1223,11 @@ class SqliteLearningStore implements LearningStore {
         this.#db
           .prepare("UPDATE projects SET path = '[]', next_step = NULL, graph = ? WHERE id = ?")
           .run(JSON.stringify(proposal.graph), projectId)
+        seedPathTags(
+          this.#db,
+          projectId,
+          proposal.graph.milestones.flatMap((m) => m.conceptTags),
+        )
         this.#paths.record(
           projectId,
           { shape: 'graph', graph: proposal.graph },

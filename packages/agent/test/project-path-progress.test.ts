@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { Replay, scriptedProvider } from './teaching/adaptation'
-import { teachingHarness } from './teaching/helpers'
+import { teachingHarness, teachingPrompt } from './teaching/helpers'
 
 const cleanups: (() => Promise<void>)[] = []
 
@@ -247,6 +247,31 @@ describe('Pick what is next', () => {
       preselected: id.get('Joins'),
       reason: 'Opens Pipeline',
     })
+  })
+})
+
+describe('Concept tags from a direction', () => {
+  it('seeds the milestone tags on accept and caps the scope at the path tags plus 10', async () => {
+    const { replay } = await directionProject()
+    const scopeTags = async () => {
+      await replay.say('Overview please')
+      const prompt = teachingPrompt(replay.provider.api.messages.at(-1)!)
+      const line = prompt.split('\n').find((l) => l.startsWith('Concept tags in this scope: '))
+      return line?.replace('Concept tags in this scope: ', '').split(', ')
+    }
+    const seeded = ['dataframes', 'joins', 'shuffles', 'partitioning', 'pipelines']
+    expect(await scopeTags()).toEqual(seeded)
+
+    await replay.attempt({ tags: ['Joins', 'extra 0'] })
+    for (let index = 1; index < 6; index += 1) {
+      await replay.attempt({ tags: [`extra ${index}a`, `extra ${index}b`] })
+    }
+    const tags = await scopeTags()
+    expect(tags).toHaveLength(15)
+    expect(tags!.slice(0, 5)).toEqual(seeded)
+    expect(tags).toContain('extra-0')
+    expect(tags).toContain('extra-5a')
+    expect(tags).not.toContain('extra-5b')
   })
 })
 
