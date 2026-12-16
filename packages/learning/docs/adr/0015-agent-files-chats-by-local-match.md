@@ -29,3 +29,12 @@ Filing is now two stages:
 This changes the isolation rule above for filing only. Up to 10 Projects' titles, goals and paths go to the provider, in a call separate from the teaching turn, numbered so no Project id leaves the machine. Chat content, sources and attempts from other Projects never do. The teaching turn itself still sees no other Project.
 
 This is a stopgap. Embedding-based retrieval would replace the word ranking when the cost is justified, and the picker call would stay as the decision step.
+
+## Amendment (2026-12-17): layered Suggested paths
+
+A Project's Suggested path can now be a Milestone graph (ADR 0018). Two things change for filing:
+
+- **The match call sees milestone outcomes for graph Projects.** In place of a path, a graph Project contributes the outcome of each Milestone, both to the local keyword ranking and to the picker call. Concept tags, Shown and Moved-on statuses, steps and sources never go to the picker, so filing sends no more learner state than it did with flat paths.
+- **A Project created by filing gets a tutor-proposed flat path.** It still starts with an empty path, which shows no Suggested path section. Moko records that filing created it, and until the tutor first suggests a path, that Project's turns tell the tutor not to ask where the learner stands. When the conversation shows what the learner is after, the tutor proposes a short flat path drawn from it through `propose_path_update`, as a revision the learner accepts or changes. The learner never set out to plan this Project, so an interview would interrupt the question that started it. Setting a direction later replaces that flat path with a graph like any other.
+
+This supersedes the consequence above that a filed Project's path waits for a learner edit or a Focus refresh.
