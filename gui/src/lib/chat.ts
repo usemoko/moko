@@ -18,7 +18,9 @@ import type {
   ChatDiscussionReference,
   ChatRequest,
   ChatSummary,
+  MarkAction,
   PathDecision,
+  PathMarkRequest,
   PracticeAction,
   ProjectDraftRequest,
   TeachingNote,
@@ -245,6 +247,17 @@ async function switchToSimplePath(
   return Project.assert(await response.json())
 }
 
+async function markPath(
+  projectId: string,
+  action: MarkAction,
+  target: PathMarkRequest,
+): Promise<Project> {
+  const route = agentClient.projects[':projectId']['path-marks'][action]
+  const response = await route.$post({ param: { projectId }, json: target })
+  if (!response.ok) throw await sidecarError(response)
+  return Project.assert(await response.json())
+}
+
 async function deleteProject(projectId: string): Promise<void> {
   await ensureOk(agentClient.projects[':projectId'].$delete({ param: { projectId } }))
 }
@@ -307,6 +320,7 @@ export {
   undoAdaptation,
   updateProject,
   switchToSimplePath,
+  markPath,
   type AdaptationNote as AdaptationNoteData,
   type ChatCodeEditorOpenPayload,
   type ChatCodeNotesPayload,
