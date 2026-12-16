@@ -820,9 +820,7 @@ type MarkTargetKind = typeof MarkTargetKind.infer
 const MarkAction = lazy(() => type("'mark' | 'unmark'"))
 type MarkAction = typeof MarkAction.infer
 
-const PathMarkRequest = lazy(() =>
-  type({ targetKind: MarkTargetKind, targetId: NonBlankString, action: MarkAction }),
-)
+const PathMarkRequest = lazy(() => type({ targetKind: MarkTargetKind, targetId: NonBlankString }))
 type PathMarkRequest = typeof PathMarkRequest.infer
 
 const StepsPathProposal = lazy(() =>

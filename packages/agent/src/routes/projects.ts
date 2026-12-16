@@ -1,6 +1,7 @@
 import type { Api, Credential, Model } from '@earendil-works/pi-ai'
 import { arktypeValidator } from '@hono/arktype-validator'
 import type {
+  MarkAction,
   PathDecision,
   ProjectDraftResult as ProjectDraftResultShape,
 } from '@moko/agent-contract'
@@ -8,6 +9,7 @@ import {
   ChatSummary,
   MilestoneParams,
   PathHistoryResponse,
+  PathMarkRequest,
   PathProposalDecision,
   Project,
   ProjectDraftRequest,
@@ -139,6 +141,27 @@ function pathDecision(learning: LearningStore, decision: PathDecision) {
   )
 }
 
+function pathMark(learning: LearningStore, action: MarkAction) {
+  return factory.createHandlers(
+    arktypeValidator('param', ProjectIdParams, failOnInvalid),
+    normalizeJsonBody,
+    arktypeValidator('json', PathMarkRequest, failOnInvalid),
+    (c) => {
+      const { projectId } = c.req.valid('param')
+      const { targetKind, targetId } = c.req.valid('json')
+      const result = learning.markPath(projectId, targetKind, targetId, action)
+      if (result === undefined) return c.json({ error: `unknown project: ${projectId}` }, 404)
+      if (result === 'unknown-target') {
+        return c.json({ error: `no ${targetKind} ${targetId} on this direction` }, 404)
+      }
+      if (result === 'not-markable') {
+        return c.json({ error: 'only Read and Design steps are ticked by hand' }, 409)
+      }
+      return c.json(checked(Project, result))
+    },
+  )
+}
+
 function createProjectHandlers(
   session: AgentSession,
   learning: LearningStore,
@@ -230,6 +253,8 @@ function createProjectHandlers(
 
     acceptPath: pathDecision(learning, 'accept'),
     dismissPath: pathDecision(learning, 'dismiss'),
+    markPath: pathMark(learning, 'mark'),
+    unmarkPath: pathMark(learning, 'unmark'),
 
     pathHistory: factory.createHandlers(
       arktypeValidator('param', ProjectIdParams, failOnInvalid),

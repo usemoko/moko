@@ -1,4 +1,10 @@
-import type { Milestone, MilestoneProgress, PathGraph, PathProgress } from '@moko/agent-contract'
+import type {
+  MarkTargetKind,
+  Milestone,
+  MilestoneProgress,
+  PathGraph,
+  PathProgress,
+} from '@moko/agent-contract'
 
 import { isDemonstrated, isIndependentSolve, normalizeConceptTag } from './scope-state.js'
 import type { ScopeAttempt } from './scope-state.js'
@@ -33,7 +39,12 @@ function lapseLine(lapsed: readonly string[], attemptsOn: TagAttempts): string |
   return lines.length === 0 ? undefined : lines.join('. ')
 }
 
-function deriveProgress(graph: PathGraph, attemptsOn: TagAttempts): PathProgress {
+interface ProgressFacts {
+  attemptsOn: TagAttempts
+  marked: (kind: MarkTargetKind, id: string) => boolean
+}
+
+function deriveProgress(graph: PathGraph, { attemptsOn, marked }: ProgressFacts): PathProgress {
   const evidence = new Map(
     graph.milestones.map((milestone) => {
       const tags = milestoneTags(milestone)
@@ -47,20 +58,23 @@ function deriveProgress(graph: PathGraph, attemptsOn: TagAttempts): PathProgress
     }),
   )
   const shown = (id: string) => evidence.get(id)?.missingTags.length === 0
+  const movedOn = (id: string) => marked('milestone', id)
+  const passed = (id: string) => shown(id) || movedOn(id)
   const milestones = graph.milestones.map((milestone): MilestoneProgress => {
     const { demonstratedTags, missingTags, lapse } = evidence.get(milestone.id)!
-    const after = milestone.requires.filter((id) => !shown(id))
+    const after = milestone.requires.filter((id) => !passed(id))
     const available = after.length === 0
     const isShown = shown(milestone.id)
     let status: MilestoneProgress['status'] = 'after'
     if (isShown) status = 'shown'
+    else if (movedOn(milestone.id)) status = 'moved-on-not-shown'
     else if (milestone.id === graph.suggestedNext) status = 'suggested-next'
     else if (available) status = 'available'
     return {
       id: milestone.id,
       status,
       shown: isShown,
-      movedOn: false,
+      movedOn: movedOn(milestone.id),
       available,
       demonstratedTags,
       missingTags,
@@ -72,4 +86,4 @@ function deriveProgress(graph: PathGraph, attemptsOn: TagAttempts): PathProgress
 }
 
 export { deriveProgress }
-export type { TagAttempts }
+export type { ProgressFacts }

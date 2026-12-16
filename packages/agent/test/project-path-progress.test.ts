@@ -30,6 +30,16 @@ const SPARK_GRAPH = {
   suggestedNext: 'frames',
 }
 
+type App = Awaited<ReturnType<typeof teachingHarness>>['app']
+
+function mark(app: App, projectId: string, action: 'mark' | 'unmark', body: unknown) {
+  return app.request(`http://127.0.0.1/projects/${projectId}/path-marks/${action}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
 async function directionProject(graph: unknown = SPARK_GRAPH) {
   const provider = scriptedProvider()
   const context = await teachingHarness()
@@ -101,5 +111,43 @@ describe('Shown', () => {
     const lapsed = await progressOf('DataFrames')
     expect(lapsed).toMatchObject({ status: 'suggested-next', shown: false })
     expect(lapsed.lapse).toBe('Recent attempts on dataframes were partial')
+  })
+})
+
+describe('Moved on', () => {
+  it('follows the latest mark, names the tags without evidence and never counts as evidence', async () => {
+    const { app, project, ids, progressOf } = await directionProject()
+    const frames = (await ids()).get('DataFrames')!
+    const evidence = async () =>
+      (await app.request(`http://127.0.0.1/projects/${project.id}/independence`)).json()
+    const before = await evidence()
+
+    const marked = await mark(app, project.id, 'mark', {
+      targetKind: 'milestone',
+      targetId: frames,
+    })
+    expect(marked.status).toBe(200)
+    expect(await progressOf('DataFrames')).toMatchObject({
+      status: 'moved-on-not-shown',
+      shown: false,
+      movedOn: true,
+      demonstratedTags: [],
+      missingTags: ['dataframes'],
+    })
+    expect(await progressOf('Joins')).toMatchObject({ status: 'available', available: true })
+    expect(await evidence()).toEqual(before)
+
+    await mark(app, project.id, 'unmark', { targetKind: 'milestone', targetId: frames })
+    expect(await progressOf('DataFrames')).toMatchObject({
+      status: 'suggested-next',
+      movedOn: false,
+    })
+    expect(await progressOf('Joins')).toMatchObject({ status: 'after', after: [frames] })
+
+    const unknown = await mark(app, project.id, 'mark', {
+      targetKind: 'milestone',
+      targetId: 'nope',
+    })
+    expect(unknown.status).toBe(404)
   })
 })

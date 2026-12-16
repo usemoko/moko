@@ -19,6 +19,8 @@ import type {
   PracticeHelpEvent,
   PracticeProblem,
   PathDecision,
+  MarkAction,
+  MarkTargetKind,
   PathGraph,
   PathHistoryEntry,
   PathProgress,
@@ -63,6 +65,8 @@ import {
 } from './learner-profile.js'
 import type { LearnerProfileStore } from './learner-profile.js'
 import { assignIds, diffGraphs, removeMilestone } from './path-graph.js'
+import { createPathMarks, migratePathMarks } from './path-marks.js'
+import type { PathMarks } from './path-marks.js'
 import { deriveProgress } from './path-progress.js'
 import { createPathRevisions, migrateGraphPaths, migratePathRevisions } from './path-revisions.js'
 import type { BriefGrounding, PathDraft, PathRevisions } from './path-revisions.js'
@@ -117,7 +121,7 @@ import type { TeachingPolicyStore } from './teaching-policy.js'
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
 
-const LEARNING_SCHEMA_VERSION = 32
+const LEARNING_SCHEMA_VERSION = 33
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -410,6 +414,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   migrateCodeVersions,
   migrateCodeNoteDismissals,
   migrateGraphPaths,
+  migratePathMarks,
 ]
 
 function ensureIndexes(db: DatabaseSync): void {
@@ -726,6 +731,12 @@ interface LearningStore {
     decision: PathDecision,
   ): Project | 'stale' | undefined
   removeMilestone(projectId: string, milestoneId: string): Project | undefined
+  markPath(
+    projectId: string,
+    targetKind: MarkTargetKind,
+    targetId: string,
+    action: MarkAction,
+  ): Project | 'unknown-target' | 'not-markable' | undefined
   useSimplePath(
     projectId: string,
     steps?: { path?: readonly string[]; nextStep?: string | null },
@@ -766,6 +777,7 @@ class SqliteLearningStore implements LearningStore {
   readonly generation: PolicyGenerationRuns
   readonly codeVersions: CodeVersions
   readonly #paths: PathRevisions
+  readonly #marks: PathMarks
 
   private constructor(db: DatabaseSync) {
     this.#db = db
@@ -778,6 +790,7 @@ class SqliteLearningStore implements LearningStore {
     this.execution = createExecutionSetupStore(db)
     this.repo = createProjectRepoStore(db)
     this.#paths = createPathRevisions(db)
+    this.#marks = createPathMarks(db)
     this.codeVersions = createCodeVersions(db)
     this.tests = createPracticeTestStore(db)
     this.predictions = createPredictionCheckStore(db)
@@ -1230,7 +1243,33 @@ class SqliteLearningStore implements LearningStore {
   #progress(projectId: string, graph: PathGraph): PathProgress {
     const state = projectScopeState(this.#db, { kind: 'project', id: projectId })
     const byTag = new Map(state.byTag.map((entry) => [entry.tag, entry.attempts]))
-    return deriveProgress(graph, (tag) => byTag.get(tag) ?? [])
+    const marked = this.#marks.marked(projectId)
+    return deriveProgress(graph, {
+      attemptsOn: (tag) => byTag.get(tag) ?? [],
+      marked: (kind, id) => marked.has(`${kind}:${id}`),
+    })
+  }
+
+  markPath(
+    projectId: string,
+    targetKind: MarkTargetKind,
+    targetId: string,
+    action: MarkAction,
+  ): Project | 'unknown-target' | 'not-markable' | undefined {
+    return this.#transaction(() => {
+      const project = this.readProject(projectId)
+      if (project === undefined) return undefined
+      const milestones = project.graph?.milestones ?? []
+      if (targetKind === 'milestone') {
+        if (!milestones.some((m) => m.id === targetId)) return 'unknown-target'
+      } else {
+        const step = milestones.flatMap((m) => m.steps ?? []).find((s) => s.id === targetId)
+        if (step === undefined) return 'unknown-target'
+        if (step.kind !== 'read' && step.kind !== 'design') return 'not-markable'
+      }
+      this.#marks.record(projectId, targetKind, targetId, action)
+      return this.readProject(projectId)
+    })
   }
 
   #keepFlatPathInHistory(projectId: string): void {
