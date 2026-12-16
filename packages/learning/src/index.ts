@@ -122,8 +122,9 @@ import type { TeachingPolicyStore } from './teaching-policy.js'
 
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
+type ProjectCreator = 'learner' | 'filing'
 
-const LEARNING_SCHEMA_VERSION = 34
+const LEARNING_SCHEMA_VERSION = 35
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -416,6 +417,11 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   migrateCodeVersions,
   migrateCodeNoteDismissals,
   migrateGraphPaths,
+  (db) => {
+    db.exec(
+      "ALTER TABLE projects ADD COLUMN created_by TEXT NOT NULL DEFAULT 'learner' CHECK (created_by IN ('learner', 'filing'))",
+    )
+  },
   migratePathMarks,
   migratePathTags,
 ]
@@ -723,7 +729,8 @@ interface LearningStore {
   ): boolean
   listProjects(): Project[]
   readProject(id: string): Project | undefined
-  createProject(plan: ProjectPlan, includeChatId?: string): Project
+  createProject(plan: ProjectPlan, includeChatId?: string, createdBy?: ProjectCreator): Project
+  createdByFiling(projectId: string): boolean
   updateProject(id: string, plan: ProjectPlan): Project | undefined
   deleteProject(id: string): boolean
   proposePath(projectId: string, draft: PathDraft): PathProposal
@@ -1113,15 +1120,27 @@ class SqliteLearningStore implements LearningStore {
         )
   }
 
-  createProject(plan: ProjectPlan, includeChatId?: string): Project {
+  createProject(
+    plan: ProjectPlan,
+    includeChatId?: string,
+    createdBy: ProjectCreator = 'learner',
+  ): Project {
     const id = randomUUID()
     const createdAt = Date.now()
     this.#transaction(() => {
       this.#db
         .prepare(
-          'INSERT INTO projects (id, title, goal, path, next_step, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+          'INSERT INTO projects (id, title, goal, path, next_step, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
         )
-        .run(id, plan.title, plan.goal, JSON.stringify(plan.path), plan.nextStep, createdAt)
+        .run(
+          id,
+          plan.title,
+          plan.goal,
+          JSON.stringify(plan.path),
+          plan.nextStep,
+          createdAt,
+          createdBy,
+        )
       this.#db
         .prepare('INSERT INTO project_goal_history (project_id, goal, changed_at) VALUES (?, ?, ?)')
         .run(id, plan.goal, createdAt)
@@ -1202,6 +1221,13 @@ class SqliteLearningStore implements LearningStore {
     })
     if (proposal === undefined) throw new Error(`unknown project: ${projectId}`)
     return proposal
+  }
+
+  createdByFiling(projectId: string): boolean {
+    const row = this.#db.prepare('SELECT created_by FROM projects WHERE id = ?').get(projectId) as
+      | { created_by: string }
+      | undefined
+    return row?.created_by === 'filing'
   }
 
   hasPathProposals(projectId: string): boolean {
@@ -1898,7 +1924,7 @@ export type {
   ProfileNoteProposal,
   PromptProfileEntry,
 } from './learner-profile.js'
-export type { ChatLearningState, LearningEffect, LearningStore }
+export type { ChatLearningState, LearningEffect, LearningStore, ProjectCreator }
 export type { ExecutionSetupStore } from './execution-setup.js'
 export type { ProjectRepoStore } from './project-repo.js'
 export type { PredictionCheckStore, PredictionSnippet } from './prediction-checks.js'

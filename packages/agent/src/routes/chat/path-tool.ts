@@ -74,12 +74,16 @@ function numbered(path: readonly string[]): string {
   return path.map((step, i) => `${i + 1}. ${step}`).join('\n')
 }
 
-function pathGuidance(project: Project, planned: boolean): string {
+function pathGuidance(project: Project, planned: boolean, filed: boolean): string {
   const parts = [
     '## Planning this Project',
     `The Suggested path is your short plan toward the goal; the learner sees it on the Project page. It is a suggestion only: never block or gate the learner on it, and honour any request that leaves it.`,
   ]
-  if (!planned) {
+  if (!planned && filed) {
+    parts.push(
+      `Moko created this Project when it filed the learner's chat, so the learner never set out to plan it. Do not ask where they stand or interview them about their level, and do not interrupt their question. When the conversation already shows what they are after, call ${PROPOSE_PATH_UPDATE} with a short flat path of 2-4 steps drawn from what they asked and showed here, and cite that in the reason. If it does not yet, keep teaching and suggest one once it does.`,
+    )
+  } else if (!planned) {
     parts.push(
       `You have not yet suggested a path from what the learner told you. If you have not asked where they stand, do that before teaching, with a short, open conversation: ask them to describe the gap between what they can do now and the goal, and any weak spots they already know about, or to rate themselves in their own words. One or two questions, not quiz questions. Wait for their answer. Once they have answered, or said skip or just start, call ${PROPOSE_PATH_UPDATE} with a path shaped by what they told you.`,
     )
@@ -116,7 +120,11 @@ function preparePathPlanning(
   const state: PathState = { draft: undefined }
   return {
     tool: pathTool(state),
-    guidance: pathGuidance(project, learning.hasPathProposals(projectId)),
+    guidance: pathGuidance(
+      project,
+      learning.hasPathProposals(projectId),
+      learning.createdByFiling(projectId),
+    ),
     apply: () => {
       if (state.draft === undefined || learning.readProject(projectId) === undefined) {
         return undefined
