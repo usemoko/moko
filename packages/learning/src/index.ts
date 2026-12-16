@@ -21,6 +21,7 @@ import type {
   PathDecision,
   PathGraph,
   PathHistoryEntry,
+  PathProgress,
   PathProposal,
   Project,
   ProjectPlan,
@@ -62,6 +63,7 @@ import {
 } from './learner-profile.js'
 import type { LearnerProfileStore } from './learner-profile.js'
 import { assignIds, diffGraphs, removeMilestone } from './path-graph.js'
+import { deriveProgress } from './path-progress.js'
 import { createPathRevisions, migrateGraphPaths, migratePathRevisions } from './path-revisions.js'
 import type { BriefGrounding, PathDraft, PathRevisions } from './path-revisions.js'
 import { createPolicyGenerationRuns, migratePolicyGeneration } from './policy-generation.js'
@@ -600,7 +602,9 @@ function toProject(
   row: ProjectRow,
   history: { goal: string; changed_at: number }[],
   pathProposal: PathProposal | undefined,
+  progress?: (graph: PathGraph) => PathProgress,
 ): Project {
+  const graph = row.graph === null ? undefined : (JSON.parse(row.graph) as PathGraph)
   return {
     id: row.id,
     title: row.title,
@@ -610,7 +614,8 @@ function toProject(
     createdAt: row.created_at,
     lastActivityAt: row.last_activity_at ?? row.created_at,
     goalHistory: history.map((h) => ({ goal: h.goal, changedAt: h.changed_at })),
-    ...(row.graph === null ? {} : { graph: JSON.parse(row.graph) as PathGraph }),
+    ...(graph === undefined ? {} : { graph }),
+    ...(graph === undefined || progress === undefined ? {} : { progress: progress(graph) }),
     ...(pathProposal !== undefined ? { pathProposal } : {}),
   }
 }
@@ -1046,7 +1051,11 @@ class SqliteLearningStore implements LearningStore {
       (entry) => entry.project_id,
     )
     const proposals = this.#paths.pendingByProject()
-    return rows.map((row) => toProject(row, histories.get(row.id) ?? [], proposals.get(row.id)))
+    return rows.map((row) =>
+      toProject(row, histories.get(row.id) ?? [], proposals.get(row.id), (graph) =>
+        this.#progress(row.id, graph),
+      ),
+    )
   }
 
   projectMatchTerms(): Map<string, string[]> {
@@ -1083,7 +1092,9 @@ class SqliteLearningStore implements LearningStore {
       .get(id) as ProjectRow | undefined
     return row === undefined
       ? undefined
-      : toProject(row, this.#goalHistory(id), this.#paths.pending(id))
+      : toProject(row, this.#goalHistory(id), this.#paths.pending(id), (graph) =>
+          this.#progress(id, graph),
+        )
   }
 
   createProject(plan: ProjectPlan, includeChatId?: string): Project {
@@ -1214,6 +1225,12 @@ class SqliteLearningStore implements LearningStore {
       }
       return this.readProject(projectId)
     })
+  }
+
+  #progress(projectId: string, graph: PathGraph): PathProgress {
+    const state = projectScopeState(this.#db, { kind: 'project', id: projectId })
+    const byTag = new Map(state.byTag.map((entry) => [entry.tag, entry.attempts]))
+    return deriveProgress(graph, (tag) => byTag.get(tag) ?? [])
   }
 
   #keepFlatPathInHistory(projectId: string): void {

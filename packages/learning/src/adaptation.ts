@@ -5,7 +5,13 @@ import type { AdaptationNote } from '@moko/agent-contract'
 
 import { TEACHING_DIALS } from './policy-renderer.js'
 import type { AnyDialLevel } from './policy-renderer.js'
-import { problemTags, projectScopeState, scopeOfChat } from './scope-state.js'
+import {
+  DEMONSTRATED_WINDOW,
+  isIndependentSolve,
+  problemTags,
+  projectScopeState,
+  scopeOfChat,
+} from './scope-state.js'
 import type { Scope, ScopeAttempt } from './scope-state.js'
 import type { DialSet, PolicyBody, PolicySnapshot, TeachingPolicyStore } from './teaching-policy.js'
 
@@ -74,7 +80,6 @@ const MORE_SUPPORT = -1
 const LESS_SUPPORT = 1
 const STICKING_WINDOW = 3
 const STICKING_THRESHOLD = 2
-const DEMONSTRATED_WINDOW = 2
 
 function migrateAdaptation(db: DatabaseSync): void {
   db.exec(`
@@ -102,10 +107,6 @@ function migrateAdaptation(db: DatabaseSync): void {
 
 function isStruggling(attempt: ScopeAttempt): boolean {
   return attempt.outcome === 'partial' || attempt.outcome === 'not_yet'
-}
-
-function isIndependentSolve(attempt: ScopeAttempt): boolean {
-  return attempt.help === 'independent' && attempt.outcome === 'solved'
 }
 
 function step(

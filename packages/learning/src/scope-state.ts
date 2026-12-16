@@ -5,6 +5,7 @@ import type { AttemptOutcome } from '@moko/agent-contract'
 const CONCEPT_TAG_SOFT_CAP = 20
 const CONCEPT_TAGS_PER_PROBLEM = 2
 const CONCEPT_TAG_MAX_LENGTH = 40
+const DEMONSTRATED_WINDOW = 2
 const MISCONCEPTION_MAX_LENGTH = 160
 const ATTEMPT_OUTCOMES: readonly AttemptOutcome[] = ['solved', 'partial', 'not_yet']
 
@@ -125,6 +126,15 @@ function normalizeMisconception(raw: unknown): string | undefined {
 
 function isAttemptOutcome(value: unknown): value is AttemptOutcome {
   return ATTEMPT_OUTCOMES.includes(value as AttemptOutcome)
+}
+
+function isIndependentSolve(attempt: ScopeAttempt): boolean {
+  return attempt.help === 'independent' && attempt.outcome === 'solved'
+}
+
+function isDemonstrated(attempts: readonly ScopeAttempt[]): boolean {
+  const last = attempts.slice(-DEMONSTRATED_WINDOW)
+  return last.length === DEMONSTRATED_WINDOW && last.every(isIndependentSolve)
 }
 
 function scopeOfChat(db: DatabaseSync, chatId: string): Scope | undefined {
@@ -266,8 +276,11 @@ function projectScopeState(
 
 export {
   CONCEPT_TAG_SOFT_CAP,
+  DEMONSTRATED_WINDOW,
   conceptTagsFor,
   isAttemptOutcome,
+  isDemonstrated,
+  isIndependentSolve,
   migrateScopeState,
   normalizeConceptTag,
   normalizeConceptTags,

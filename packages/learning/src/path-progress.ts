@@ -1,0 +1,75 @@
+import type { Milestone, MilestoneProgress, PathGraph, PathProgress } from '@moko/agent-contract'
+
+import { isDemonstrated, isIndependentSolve, normalizeConceptTag } from './scope-state.js'
+import type { ScopeAttempt } from './scope-state.js'
+
+type TagAttempts = (tag: string) => readonly ScopeAttempt[]
+
+function milestoneTags(milestone: Milestone): string[] {
+  const tags = milestone.conceptTags.map(normalizeConceptTag)
+  return [...new Set(tags.filter((tag) => tag !== undefined))]
+}
+
+function everDemonstrated(attempts: readonly ScopeAttempt[]): boolean {
+  return attempts.some((_, index) => isDemonstrated(attempts.slice(0, index + 1)))
+}
+
+function lapseWords(attempts: readonly ScopeAttempt[]): string {
+  const latest = attempts.findLast((attempt) => !isIndependentSolve(attempt))
+  if (latest?.outcome === 'partial') return 'were partial'
+  if (latest?.outcome === 'not_yet') return "weren't solved yet"
+  if (latest?.outcome === 'solved') return 'needed help'
+  return 'have no outcome yet'
+}
+
+function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names.join('')
+  return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+}
+
+function lapseLine(lapsed: readonly string[], attemptsOn: TagAttempts): string | undefined {
+  const groups = Map.groupBy(lapsed, (tag) => lapseWords(attemptsOn(tag)))
+  const lines = [...groups].map(([words, tags]) => `Recent attempts on ${joinNames(tags)} ${words}`)
+  return lines.length === 0 ? undefined : lines.join('. ')
+}
+
+function deriveProgress(graph: PathGraph, attemptsOn: TagAttempts): PathProgress {
+  const evidence = new Map(
+    graph.milestones.map((milestone) => {
+      const tags = milestoneTags(milestone)
+      const demonstratedTags = tags.filter((tag) => isDemonstrated(attemptsOn(tag)))
+      const missingTags = tags.filter((tag) => !demonstratedTags.includes(tag))
+      const lapsed = missingTags.filter((tag) => everDemonstrated(attemptsOn(tag)))
+      return [
+        milestone.id,
+        { demonstratedTags, missingTags, lapse: lapseLine(lapsed, attemptsOn) },
+      ] as const
+    }),
+  )
+  const shown = (id: string) => evidence.get(id)?.missingTags.length === 0
+  const milestones = graph.milestones.map((milestone): MilestoneProgress => {
+    const { demonstratedTags, missingTags, lapse } = evidence.get(milestone.id)!
+    const after = milestone.requires.filter((id) => !shown(id))
+    const available = after.length === 0
+    const isShown = shown(milestone.id)
+    let status: MilestoneProgress['status'] = 'after'
+    if (isShown) status = 'shown'
+    else if (milestone.id === graph.suggestedNext) status = 'suggested-next'
+    else if (available) status = 'available'
+    return {
+      id: milestone.id,
+      status,
+      shown: isShown,
+      movedOn: false,
+      available,
+      demonstratedTags,
+      missingTags,
+      ...(lapse === undefined ? {} : { lapse }),
+      after,
+    }
+  })
+  return { milestones }
+}
+
+export { deriveProgress }
+export type { TagAttempts }
