@@ -93,3 +93,88 @@ describe('Graph path revisions', () => {
     ])
   })
 })
+
+describe('Graph validation', () => {
+  const step = (text: string) => ({ kind: 'practice', text, conceptTags: [] })
+  const replaceFirst = (first: unknown) => ({
+    ...SPARK_GRAPH,
+    milestones: [first, ...SPARK_GRAPH.milestones.slice(1)],
+  })
+  const invalid: [string, unknown][] = [
+    [
+      'duplicate ids',
+      { ...SPARK_GRAPH, milestones: [...SPARK_GRAPH.milestones, milestone('joins', 'Again')] },
+    ],
+    [
+      'unknown requires',
+      {
+        ...SPARK_GRAPH,
+        milestones: [...SPARK_GRAPH.milestones, milestone('streams', 'Streams', ['kafka'])],
+      },
+    ],
+    ['a cycle', replaceFirst(milestone('frames', 'DataFrames', ['pipeline']))],
+    ['fewer than 3 milestones', { ...SPARK_GRAPH, milestones: SPARK_GRAPH.milestones.slice(0, 2) }],
+    [
+      'more than 12 milestones',
+      {
+        milestones: Array.from({ length: 13 }, (_, i) => milestone(`m${i}`, `Milestone ${i}`)),
+        suggestedNext: 'm0',
+      },
+    ],
+    [
+      'more than 4 requires',
+      {
+        milestones: [
+          ...Array.from({ length: 5 }, (_, i) => milestone(`m${i}`, `Milestone ${i}`)),
+          milestone('end', 'End', ['m0', 'm1', 'm2', 'm3', 'm4']),
+        ],
+        suggestedNext: 'm0',
+      },
+    ],
+    ['no concept tags', replaceFirst({ ...milestone('frames', 'DataFrames'), conceptTags: [] })],
+    [
+      'more than 3 concept tags',
+      replaceFirst({ ...milestone('frames', 'DataFrames'), conceptTags: ['a', 'b', 'c', 'd'] }),
+    ],
+    [
+      'a single detailed step',
+      replaceFirst(milestone('frames', 'DataFrames', [], { steps: [step('Load a CSV')] })),
+    ],
+    ['a missing suggestedNext', { ...SPARK_GRAPH, suggestedNext: 'streams' }],
+  ]
+
+  const EXPECTED: Record<string, RegExp> = {
+    'duplicate ids': /duplicate milestone id joins/,
+    'unknown requires': /requires unknown milestone kafka/,
+    'a cycle': /cycle/,
+    'fewer than 3 milestones': /milestones must be at least length 3/,
+    'more than 12 milestones': /milestones must be at most length 12/,
+    'more than 4 requires': /requires must be at most length 4/,
+    'no concept tags': /conceptTags must be non-empty/,
+    'more than 3 concept tags': /conceptTags must be at most length 3/,
+    'a single detailed step': /steps must be at least length 2/,
+    'a missing suggestedNext': /suggestedNext streams is not a milestone/,
+  }
+
+  it.each(invalid)('rejects a graph with %s', async (label, graph) => {
+    const { app, learning, project } = await sparkProject()
+    expect(() =>
+      learning.proposePath(project.id, { graph: graph as typeof SPARK_GRAPH, reason: 'Try it.' }),
+    ).toThrow(EXPECTED[label])
+    expect((await readProject(app, project.id)).pathProposal).toBeUndefined()
+  })
+
+  it('accepts detailed steps on the Suggested next', async () => {
+    const { app, learning, project } = await sparkProject()
+    const read = { kind: 'read', text: 'Read the docs', conceptTags: [] }
+    learning.proposePath(project.id, {
+      graph: replaceFirst(
+        milestone('frames', 'DataFrames', [], { steps: [step('Load a CSV'), read] }),
+      ) as typeof SPARK_GRAPH,
+      reason: 'Start with frames.',
+    })
+    const steps = (await readProject(app, project.id)).pathProposal.graph.milestones[0].steps
+    expect(steps.map((s: { kind: string }) => s.kind)).toEqual(['practice', 'read'])
+    expect(new Set(steps.map((s: { id: string }) => s.id)).size).toBe(2)
+  })
+})
