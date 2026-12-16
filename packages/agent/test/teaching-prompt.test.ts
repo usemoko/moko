@@ -41,7 +41,7 @@ describe('message trace (#135)', () => {
     expect(messages[1]).toMatchObject({
       role: 'assistant',
       trace: {
-        constitutionVersion: 'constitution-v1',
+        constitutionVersion: 'constitution-v2',
         rendererVersion: 'policy-renderer-v1',
         toolProtocolVersion: 'tool-protocol-v6',
         policySnapshotId: expect.any(String),
@@ -208,7 +208,7 @@ describe('"How Moko always teaches" summary (#135)', () => {
       principles: { text: string; waivable: boolean }[]
     }
     expect(body.version).toBe(TUTOR_CONSTITUTION_VERSION)
-    expect(body.principles.filter(({ waivable }) => waivable)).toHaveLength(3)
+    expect(body.principles.filter(({ waivable }) => waivable)).toHaveLength(5)
     expect(body.principles.some(({ text }) => /request/u.test(text))).toBe(true)
     expect(body.principles.some(({ text }) => /master/u.test(text))).toBe(true)
   })
