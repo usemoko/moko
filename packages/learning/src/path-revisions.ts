@@ -1,37 +1,68 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 
-import type { PathProposal } from '@moko/agent-contract'
+import type {
+  PathChange,
+  PathGraph,
+  PathHistoryEntry,
+  PathProposal,
+  PathSource,
+} from '@moko/agent-contract'
 
-type PathSource = 'learner' | 'tutor'
+import type { GraphDraft } from './path-graph.js'
 
-interface PathDraft {
-  path: readonly string[]
-  nextStep: string | null
+type PathDraft =
+  | { path: readonly string[]; nextStep: string | null; reason: string }
+  | { graph: GraphDraft; reason: string; briefId?: string }
+
+type StoredPath =
+  | { shape: 'steps'; path: readonly string[]; nextStep: string | null }
+  | { shape: 'graph'; graph: PathGraph }
+
+type BriefGrounding = 'hosted' | 'registry' | 'none'
+
+interface GraphProposal {
+  graph: PathGraph
+  changes: PathChange[]
   reason: string
+  briefId?: string
 }
 
+type ProposalDraft =
+  | { path: readonly string[]; nextStep: string | null; reason: string }
+  | GraphProposal
+
 interface PathRevisions {
-  propose: (projectId: string, draft: PathDraft) => PathProposal | undefined
+  propose: (projectId: string, draft: ProposalDraft) => PathProposal | undefined
   pending: (projectId: string) => PathProposal | undefined
   pendingByProject: () => Map<string, PathProposal>
   everProposed: (projectId: string) => boolean
   supersede: (projectId: string) => void
   settle: (projectId: string, proposalId: string, status: 'accepted' | 'dismissed') => boolean
-  record: (
-    projectId: string,
-    path: readonly string[],
-    nextStep: string | null,
-    source: PathSource,
-  ) => void
+  record: (projectId: string, path: StoredPath, source: PathSource, briefId?: string) => void
+  history: (projectId: string) => PathHistoryEntry[]
+  lastSteps: (projectId: string) => { path: string[]; nextStep: string | null } | undefined
+  recordBrief: (projectId: string, grounding: BriefGrounding, brief: unknown) => string
 }
 
 interface ProposalRow {
   id: string
   path: string
   next_step: string | null
+  graph: string | null
+  changes: string | null
+  brief_id: string | null
   reason: string
   proposed_at: number
+}
+
+interface HistoryRow {
+  path: string
+  next_step: string | null
+  graph: string | null
+  brief_id: string | null
+  source: PathSource
+  changed_at: number
 }
 
 function migratePathRevisions(db: DatabaseSync): void {
@@ -59,19 +90,52 @@ function migratePathRevisions(db: DatabaseSync): void {
   `)
 }
 
+function migrateGraphPaths(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE project_path_briefs (
+      id TEXT PRIMARY KEY NOT NULL,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      grounding TEXT NOT NULL CHECK (grounding IN ('hosted', 'registry', 'none')),
+      brief TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX idx_project_path_briefs ON project_path_briefs(project_id, created_at);
+    ALTER TABLE projects ADD COLUMN graph TEXT;
+    ALTER TABLE project_path_proposals ADD COLUMN graph TEXT;
+    ALTER TABLE project_path_proposals ADD COLUMN changes TEXT;
+    ALTER TABLE project_path_proposals ADD COLUMN brief_id TEXT
+      REFERENCES project_path_briefs(id) ON DELETE SET NULL;
+    ALTER TABLE project_path_history ADD COLUMN graph TEXT;
+    ALTER TABLE project_path_history ADD COLUMN brief_id TEXT
+      REFERENCES project_path_briefs(id) ON DELETE SET NULL;
+  `)
+}
+
+const PROPOSAL_COLUMNS = 'id, path, next_step, graph, changes, brief_id, reason, proposed_at'
+
 function createPathRevisions(db: DatabaseSync): PathRevisions {
-  const toProposal = (row: ProposalRow): PathProposal => ({
-    id: row.id,
-    path: JSON.parse(row.path) as string[],
-    nextStep: row.next_step,
-    reason: row.reason,
-    proposedAt: row.proposed_at,
-  })
+  const toProposal = (row: ProposalRow): PathProposal =>
+    row.graph === null
+      ? {
+          id: row.id,
+          path: JSON.parse(row.path) as string[],
+          nextStep: row.next_step,
+          reason: row.reason,
+          proposedAt: row.proposed_at,
+        }
+      : {
+          id: row.id,
+          graph: JSON.parse(row.graph) as PathGraph,
+          changes: JSON.parse(row.changes ?? '[]') as PathChange[],
+          reason: row.reason,
+          proposedAt: row.proposed_at,
+          ...(row.brief_id === null ? {} : { briefId: row.brief_id }),
+        }
 
   const pending = (projectId: string): PathProposal | undefined => {
     const row = db
       .prepare(
-        `SELECT id, path, next_step, reason, proposed_at FROM project_path_proposals
+        `SELECT ${PROPOSAL_COLUMNS} FROM project_path_proposals
          WHERE project_id = ? AND status = 'pending'`,
       )
       .get(projectId) as ProposalRow | undefined
@@ -81,7 +145,7 @@ function createPathRevisions(db: DatabaseSync): PathRevisions {
   const pendingByProject = (): Map<string, PathProposal> => {
     const rows = db
       .prepare(
-        `SELECT project_id, id, path, next_step, reason, proposed_at FROM project_path_proposals
+        `SELECT project_id, ${PROPOSAL_COLUMNS} FROM project_path_proposals
          WHERE status = 'pending' ORDER BY rowid DESC`,
       )
       .all() as unknown as (ProposalRow & { project_id: string })[]
@@ -94,6 +158,14 @@ function createPathRevisions(db: DatabaseSync): PathRevisions {
        WHERE project_id = ? AND status = 'pending'`,
     ).run(Date.now(), projectId)
   }
+
+  const historyRows = (projectId: string): HistoryRow[] =>
+    db
+      .prepare(
+        `SELECT path, next_step, graph, brief_id, source, changed_at FROM project_path_history
+         WHERE project_id = ? ORDER BY id ASC`,
+      )
+      .all(projectId) as unknown as HistoryRow[]
 
   return {
     pending,
@@ -108,11 +180,22 @@ function createPathRevisions(db: DatabaseSync): PathRevisions {
       }
       const now = Date.now()
       supersede(projectId)
+      const graph = 'graph' in draft ? draft : undefined
       db.prepare(
         `INSERT INTO project_path_proposals
-           (id, project_id, path, next_step, reason, status, proposed_at)
-         VALUES (?, ?, ?, ?, ?, 'pending', ?)`,
-      ).run(randomUUID(), projectId, JSON.stringify(draft.path), draft.nextStep, draft.reason, now)
+           (id, project_id, path, next_step, graph, changes, brief_id, reason, status, proposed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+      ).run(
+        randomUUID(),
+        projectId,
+        JSON.stringify('path' in draft ? draft.path : []),
+        'nextStep' in draft ? draft.nextStep : null,
+        graph === undefined ? null : JSON.stringify(graph.graph),
+        graph === undefined ? null : JSON.stringify(graph.changes),
+        graph?.briefId ?? null,
+        draft.reason,
+        now,
+      )
       return pending(projectId)
     },
     settle: (projectId, proposalId, status) =>
@@ -124,14 +207,52 @@ function createPathRevisions(db: DatabaseSync): PathRevisions {
           )
           .run(status, Date.now(), proposalId, projectId).changes,
       ) > 0,
-    record: (projectId, path, nextStep, source) => {
+    record: (projectId, path, source, briefId) => {
       db.prepare(
-        `INSERT INTO project_path_history (project_id, path, next_step, source, changed_at)
+        `INSERT INTO project_path_history
+           (project_id, path, next_step, graph, brief_id, source, changed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        projectId,
+        JSON.stringify(path.shape === 'steps' ? path.path : []),
+        path.shape === 'steps' ? path.nextStep : null,
+        path.shape === 'graph' ? JSON.stringify(path.graph) : null,
+        briefId ?? null,
+        source,
+        Date.now(),
+      )
+    },
+    history: (projectId) =>
+      historyRows(projectId).map((row) => ({
+        source: row.source,
+        changedAt: row.changed_at,
+        ...(row.brief_id === null ? {} : { briefId: row.brief_id }),
+        ...(row.graph === null
+          ? {
+              shape: 'steps' as const,
+              path: JSON.parse(row.path) as string[],
+              nextStep: row.next_step,
+            }
+          : { shape: 'graph' as const, graph: JSON.parse(row.graph) as PathGraph }),
+      })),
+    lastSteps: (projectId) => {
+      const row = historyRows(projectId)
+        .filter((entry) => entry.graph === null)
+        .at(-1)
+      return row === undefined
+        ? undefined
+        : { path: JSON.parse(row.path) as string[], nextStep: row.next_step }
+    },
+    recordBrief: (projectId, grounding, brief) => {
+      const id = randomUUID()
+      db.prepare(
+        `INSERT INTO project_path_briefs (id, project_id, grounding, brief, created_at)
          VALUES (?, ?, ?, ?, ?)`,
-      ).run(projectId, JSON.stringify(path), nextStep, source, Date.now())
+      ).run(id, projectId, grounding, JSON.stringify(brief), Date.now())
+      return id
     },
   }
 }
 
-export { createPathRevisions, migratePathRevisions }
-export type { PathDraft, PathRevisions }
+export { createPathRevisions, migrateGraphPaths, migratePathRevisions }
+export type { BriefGrounding, PathDraft, PathRevisions, StoredPath }
