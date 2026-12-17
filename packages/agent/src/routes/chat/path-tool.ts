@@ -105,6 +105,7 @@ function pathGuidance(project: Project, planned: boolean, filed: boolean): strin
 
 interface PathPlanning {
   tool: AgentTool
+  tools: AgentTool[]
   guidance: string
   apply: () => ChatPathProposedPayload | undefined
 }
@@ -118,8 +119,45 @@ function preparePathPlanning(
   const project = learning.readProject(projectId)
   if (project === undefined) return undefined
   const state: PathState = { draft: undefined }
+  const setSuggestedNext: AgentTool | undefined =
+    project.graph === undefined
+      ? undefined
+      : {
+          name: 'set_suggested_next',
+          label: 'Choose the next milestone',
+          description:
+            'Apply the learner’s choice of which available milestone to work on next. Use the milestone id from the Project context.',
+          parameters: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              id: { type: 'string', enum: project.graph.milestones.map((item) => item.id) },
+            },
+            required: ['id'],
+          },
+          execute: async (_id, params) => {
+            const id = clean(field(params, 'id'), 100)
+            const current = learning.readProject(projectId)
+            if (
+              id === undefined ||
+              current?.graph === undefined ||
+              !current.graph.milestones.some((item) => item.id === id)
+            )
+              return result('Choose a milestone id from the current Project graph.', true)
+            const updated = learning.updateDirection(projectId, {
+              ...current.graph,
+              suggestedNext: id,
+            })
+            if (updated === undefined)
+              return result('The Project direction is no longer available.', true)
+            return result(
+              `Suggested next: ${updated.graph?.milestones.find((item) => item.id === id)?.outcome ?? id}.`,
+            )
+          },
+        }
   return {
     tool: pathTool(state),
+    tools: [pathTool(state), ...(setSuggestedNext === undefined ? [] : [setSuggestedNext])],
     guidance: pathGuidance(
       project,
       learning.hasPathProposals(projectId),

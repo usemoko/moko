@@ -272,6 +272,40 @@ function profileSection(
 }
 
 function projectSection(project: Project): string {
+  if (project.graph !== undefined) {
+    const progress = new Map(project.progress?.milestones.map((item) => [item.id, item]) ?? [])
+    const lines = project.graph.milestones.map((milestone) => {
+      const state = progress.get(milestone.id)
+      const status = state?.shown
+        ? 'Shown'
+        : state?.movedOn
+          ? 'Moved on'
+          : state?.available
+            ? milestone.id === project.graph?.suggestedNext
+              ? 'Suggested next'
+              : 'Available'
+            : `After ${state?.after.join(', ') ?? milestone.requires.join(', ')}`
+      return `${milestone.id}: ${milestone.outcome} | tags ${milestone.conceptTags.join(', ')} | requires ${milestone.requires.join(', ') || 'none'} | ${status}`
+    })
+    const next = project.graph.milestones.find((item) => item.id === project.graph?.suggestedNext)
+    const expanded =
+      next === undefined
+        ? []
+        : [
+            `Suggested next steps: ${(next.steps ?? []).map((step) => `${step.kind}${step.stage ? ` (${step.stage})` : ''}: ${step.text}`).join('; ') || '(none)'}`,
+            `Sources: ${next.sources.map((source) => `${source.title} by ${source.author ?? 'unknown'} — ${source.url}`).join('; ') || '(none)'}`,
+          ]
+    return capText(
+      [
+        'Project context (this chat belongs to a Project):',
+        `Title: ${project.title}`,
+        `Goal: ${project.goal}`,
+        `Milestone graph (statuses are derived; do not claim mastery):\n${lines.join('\n')}`,
+        ...expanded,
+      ].join('\n'),
+      SECTION_CAPS.project,
+    )
+  }
   const path =
     project.path.length > 0
       ? project.path.map((step, i) => `${i + 1}. ${step}`).join('\n')

@@ -650,7 +650,7 @@ async function resolveTurn(
   ].join('\n\n')
   const contextTools = [
     ...(projectContext?.tools ?? []),
-    ...(planning !== undefined ? [planning.tool] : []),
+    ...(planning?.tools ?? []),
     ...(filing !== undefined ? [filing.tool] : []),
     ...(codeNotes?.tool !== undefined ? [codeNotes.tool] : []),
     ...(editor !== undefined ? [editor.tool] : []),
