@@ -55,6 +55,63 @@ describe('message trace (#135)', () => {
   })
 })
 
+describe('graph Project context', () => {
+  it('includes the compact graph and expands only the suggested next milestone', () => {
+    const milestones = Array.from({ length: 12 }, (_, index) => ({
+      id: `m${index}`,
+      outcome: `Outcome ${index}`,
+      conceptTags: [`tag-${index}`],
+      sources: [
+        { title: `Source ${index}`, author: 'A. Author', url: `https://example.com/${index}` },
+      ],
+      requires: index === 0 ? [] : [`m${index - 1}`],
+      ...(index === 11
+        ? {
+            steps: [
+              {
+                id: 's1',
+                kind: 'practice' as const,
+                text: 'Join two tables',
+                conceptTags: ['joins'],
+              },
+              { id: 's2', kind: 'read' as const, text: 'Read the docs', conceptTags: ['joins'] },
+            ],
+          }
+        : {}),
+    }))
+    const project = {
+      id: '550e8400-e29b-41d4-a716-446655440000',
+      title: 'Data engineering',
+      goal: 'Learn PySpark',
+      path: [],
+      nextStep: null,
+      createdAt: 0,
+      goalHistory: [],
+      graph: { milestones, suggestedNext: 'm11' },
+      progress: {
+        milestones: milestones.map((m, index) => ({
+          id: m.id,
+          status: index === 11 ? ('suggested-next' as const) : ('after' as const),
+          shown: false,
+          movedOn: false,
+          available: index === 0 || index === 11,
+          demonstratedTags: [],
+          missingTags: m.conceptTags,
+          after: index ? [`m${index - 1}`] : [],
+        })),
+      },
+    }
+    const { sections } = buildTeachingPrompt({ mode: 'normal', project })
+    const section = sections.find(({ id }) => id === 'project')!.text
+    expect(section).toContain('Milestone graph')
+    expect(section).toContain('m0: Outcome 0')
+    expect(section).toContain('Join two tables')
+    expect(section).toContain('https://example.com/11')
+    expect(section).not.toContain('https://example.com/0')
+    expect(section.length).toBeLessThanOrEqual(SECTION_CAPS.project)
+  })
+})
+
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu
 
 function stableIds(text: string): string {
