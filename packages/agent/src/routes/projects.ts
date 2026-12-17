@@ -9,6 +9,7 @@ import {
   ChatSummary,
   MilestoneParams,
   PathHistoryResponse,
+  PathGraph,
   PathMarkRequest,
   PathProposalDecision,
   Project,
@@ -287,6 +288,24 @@ function createProjectHandlers(
           if (project === undefined) {
             return c.json({ error: `no direction on project: ${projectId}` }, 404)
           }
+          return c.json(checked(Project, project))
+        } catch (error) {
+          if (error instanceof InvalidPathGraph) return c.json({ error: error.message }, 409)
+          throw error
+        }
+      },
+    ),
+
+    updateDirection: factory.createHandlers(
+      arktypeValidator('param', ProjectIdParams, failOnInvalid),
+      normalizeJsonBody,
+      arktypeValidator('json', PathGraph, failOnInvalid),
+      (c) => {
+        const { projectId } = c.req.valid('param')
+        try {
+          const project = learning.updateDirection(projectId, c.req.valid('json'))
+          if (project === undefined)
+            return c.json({ error: `no direction on project: ${projectId}` }, 404)
           return c.json(checked(Project, project))
         } catch (error) {
           if (error instanceof InvalidPathGraph) return c.json({ error: error.message }, 409)

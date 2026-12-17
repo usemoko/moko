@@ -247,6 +247,15 @@ async function switchToSimplePath(
   return Project.assert(await response.json())
 }
 
+async function updateDirection(projectId: string, graph: Project['graph']): Promise<Project> {
+  const response = await agentClient.projects[':projectId'].direction.$put({
+    param: { projectId },
+    json: graph,
+  })
+  if (!response.ok) throw await sidecarError(response)
+  return Project.assert(await response.json())
+}
+
 async function markPath(
   projectId: string,
   action: MarkAction,
@@ -319,6 +328,7 @@ export {
   streamChat,
   undoAdaptation,
   updateProject,
+  updateDirection,
   switchToSimplePath,
   markPath,
   type AdaptationNote as AdaptationNoteData,
