@@ -18,6 +18,7 @@ import {
 } from '@moko/ui/components/item'
 import { Label } from '@moko/ui/components/label'
 import { SectionHeader } from '@moko/ui/components/section-header'
+import { useState } from 'react'
 
 import type { Project } from '../../lib/chat'
 import { useWorkspace } from '../../lib/workspace'
@@ -69,6 +70,26 @@ function ProjectDirection({
   onEdit: () => void
 }) {
   const proposal = project.pathProposal
+  const [selectedId, setSelectedId] = useState(graph.suggestedNext)
+  const selected =
+    graph.milestones.find((milestone) => milestone.id === selectedId) ?? graph.milestones[0]
+  const selectedProgress = project.progress?.milestones.find((item) => item.id === selected.id)
+  const depth = new Map<string, number>()
+  const byId = new Map(graph.milestones.map((item) => [item.id, item]))
+  const getDepth = (id: string): number => {
+    const cached = depth.get(id)
+    if (cached !== undefined) return cached
+    const value =
+      Math.max(-1, ...(byId.get(id)?.requires ?? []).map((required) => getDepth(required))) + 1
+    depth.set(id, value)
+    return value
+  }
+  const columns = Array.from(
+    { length: Math.max(...graph.milestones.map((item) => getDepth(item.id))) + 1 },
+    (_, index) => graph.milestones.filter((item) => getDepth(item.id) === index),
+  )
+  const progressFor = (id: string) => project.progress?.milestones.find((item) => item.id === id)
+  const { markPath, updateDirection } = useWorkspace()
   return (
     <section aria-label="Direction" className="flex flex-col gap-3">
       <SectionHeader
@@ -81,15 +102,96 @@ function ProjectDirection({
         }
       />
       <p className="text-ui text-muted-foreground">Toward: {project.goal}</p>
+      <div aria-label="Milestone map" className="flex gap-3 overflow-x-auto rounded-lg border p-3">
+        {columns.map((column, index) => (
+          <div key={index} className="flex min-w-48 flex-col gap-2">
+            {column.map((milestone) => {
+              const state = progressFor(milestone.id)
+              const unavailable = state?.available === false && !state.shown && !state.movedOn
+              return (
+                <Item
+                  key={milestone.id}
+                  render={
+                    <button
+                      type="button"
+                      aria-pressed={selected.id === milestone.id}
+                      onClick={() => setSelectedId(milestone.id)}
+                    />
+                  }
+                  variant="outline"
+                  size="xs"
+                  className={`cursor-pointer ${unavailable ? 'border-dashed' : ''} ${milestone.id === graph.suggestedNext ? 'ring-2 ring-primary/30' : ''}`}
+                >
+                  <ItemContent>
+                    <ItemTitle className="text-ui">{milestone.outcome}</ItemTitle>
+                    {state ? (
+                      <ItemDescription className="text-meta">
+                        {statusWords(graph, state)}
+                      </ItemDescription>
+                    ) : undefined}
+                  </ItemContent>
+                </Item>
+              )
+            })}
+          </div>
+        ))}
+      </div>
       <ItemGroup className="max-w-2xl gap-1.5">
-        {graph.milestones.map((milestone) => (
-          <MilestoneRow
-            key={milestone.id}
-            projectId={project.id}
-            graph={graph}
-            milestone={milestone}
-            progress={project.progress?.milestones.find((m) => m.id === milestone.id)}
-          />
+        <MilestoneRow
+          projectId={project.id}
+          graph={graph}
+          milestone={selected}
+          progress={selectedProgress}
+        />
+        {selected.id !== graph.suggestedNext ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={() => setSelectedId(graph.suggestedNext)}
+          >
+            Back to the suggested next
+          </Button>
+        ) : undefined}
+        <div className="flex flex-wrap gap-2">
+          {selectedProgress?.shown ? undefined : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={() =>
+                void markPath(project.id, selectedProgress?.movedOn ? 'unmark' : 'mark', {
+                  targetKind: 'milestone',
+                  targetId: selected.id,
+                })
+              }
+            >
+              {selectedProgress?.movedOn ? 'Undo moved on' : "I've moved on"}
+            </Button>
+          )}
+          {selected.id !== graph.suggestedNext ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="xs"
+              onClick={() =>
+                void updateDirection(project.id, { ...graph, suggestedNext: selected.id })
+              }
+            >
+              Make this next
+            </Button>
+          ) : undefined}
+        </div>
+        {selected.sources.map((source) => (
+          <a
+            key={source.url}
+            className="text-ui text-primary underline"
+            href={source.url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {source.title}
+          </a>
         ))}
       </ItemGroup>
       {project.progress?.endOfPath === undefined ? undefined : (

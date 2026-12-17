@@ -741,6 +741,7 @@ interface LearningStore {
     decision: PathDecision,
   ): Project | 'stale' | undefined
   removeMilestone(projectId: string, milestoneId: string): Project | undefined
+  updateDirection(projectId: string, graph: PathGraph): Project | undefined
   markPath(
     projectId: string,
     targetKind: MarkTargetKind,
@@ -1334,6 +1335,18 @@ class SqliteLearningStore implements LearningStore {
         .prepare('UPDATE projects SET graph = ? WHERE id = ?')
         .run(JSON.stringify(next), projectId)
       this.#paths.record(projectId, { shape: 'graph', graph: next }, 'learner')
+      this.#paths.supersede(projectId)
+      return this.readProject(projectId)
+    })
+  }
+
+  updateDirection(projectId: string, graph: PathGraph): Project | undefined {
+    return this.#transaction(() => {
+      if (this.readProject(projectId)?.graph === undefined) return undefined
+      this.#db
+        .prepare('UPDATE projects SET graph = ? WHERE id = ?')
+        .run(JSON.stringify(graph), projectId)
+      this.#paths.record(projectId, { shape: 'graph', graph }, 'learner')
       this.#paths.supersede(projectId)
       return this.readProject(projectId)
     })

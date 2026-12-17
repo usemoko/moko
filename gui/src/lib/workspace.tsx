@@ -19,6 +19,7 @@ import {
   listProjects,
   moveChat as moveChatRequest,
   updateProject as updateProjectRequest,
+  updateDirection as updateDirectionRequest,
   switchToSimplePath as switchToSimplePathRequest,
   markPath as markPathRequest,
 } from './chat'
@@ -53,6 +54,7 @@ export interface WorkspaceValue {
     projectId: string,
     steps: { path?: string[]; nextStep?: string | null },
   ) => Promise<void>
+  updateDirection: (projectId: string, graph: NonNullable<Project['graph']>) => Promise<void>
   markPath: (projectId: string, action: MarkAction, target: PathMarkRequest) => Promise<void>
   filing?: FilingNotice
   setFiling: (filing?: FilingNotice) => void
@@ -196,6 +198,13 @@ function useCatalogActions(reload: () => Promise<void>) {
     },
     [reload],
   )
+  const updateDirection = useCallback(
+    async (projectId: string, graph: NonNullable<Project['graph']>) => {
+      await updateDirectionRequest(projectId, graph)
+      await reload()
+    },
+    [reload],
+  )
   const markPath = useCallback(
     async (projectId: string, action: MarkAction, target: PathMarkRequest) => {
       await markPathRequest(projectId, action, target)
@@ -212,6 +221,7 @@ function useCatalogActions(reload: () => Promise<void>) {
     deleteProject,
     decidePath,
     switchToSimplePath,
+    updateDirection,
     markPath,
   }
 }
