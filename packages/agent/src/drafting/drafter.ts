@@ -39,7 +39,10 @@ interface ChangeRequest {
 }
 
 interface PathDrafter {
-  draftDirection: (projectId: string, input: { gist?: string }) => Promise<Drafted>
+  draftDirection: (
+    projectId: string,
+    input: { gist?: string; sourceChatId?: string },
+  ) => Promise<Drafted>
   requestChange: (
     projectId: string,
     request: ChangeRequest,
@@ -332,7 +335,14 @@ function createPathDrafter(session: AgentSession, learning: LearningStore): Path
         if (next !== undefined && next.steps === undefined) {
           throw new DraftProblem('write 2-6 steps for the Suggested next')
         }
-        return propose(projectId, anchorBrief(brief, output), 'none', graph, output.reason)
+        return propose(
+          projectId,
+          anchorBrief(brief, output),
+          'none',
+          graph,
+          output.reason,
+          input.sourceChatId,
+        )
       })
     },
 
@@ -381,9 +391,10 @@ function createPathDrafter(session: AgentSession, learning: LearningStore): Path
       if (inflight.has(key)) return
       inflight.add(key)
       learning.setDetailing(projectId, target.id)
+      learning.setDetailingError(projectId, undefined)
       const work = async (): Promise<void> => {
         const ready = await prepare(prepared)
-        if (typeof ready === 'string') return
+        if (typeof ready === 'string') throw new DraftProblem(ready)
         const stored = learning.pathBrief(projectId)
         const brief = readBrief(stored?.brief)
         const source = brief === undefined ? undefined : anchorFor(brief, target.conceptTags)
@@ -425,7 +436,12 @@ function createPathDrafter(session: AgentSession, learning: LearningStore): Path
         )
       }
       void work()
-        .catch(() => undefined)
+        .catch((error: unknown) => {
+          learning.setDetailingError(projectId, {
+            milestoneId: target.id,
+            message: error instanceof Error ? error.message : String(error),
+          })
+        })
         .finally(() => {
           inflight.delete(key)
           learning.setDetailing(projectId, undefined)

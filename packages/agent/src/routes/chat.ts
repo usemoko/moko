@@ -42,6 +42,8 @@ import type { Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
 
 import type { PathDrafter } from '../drafting/drafter.js'
+import { PLAN_ACTION_TEXT } from '../drafting/planning.js'
+import type { DirectionPlanner, PlanTurn } from '../drafting/planning.js'
 import { groundingRecipient, groundingTrainingNote } from '../grounding/policy.js'
 import { reusedAttemptConfirmation } from '../grounding/reuse.js'
 import type { PolicyGenerator } from '../policy-generation.js'
@@ -96,6 +98,7 @@ interface PreparedChat {
   codeNotes?: TurnContext['codeNotes']
   codeEditorOpened?: TurnContext['codeEditorOpened']
   formatPlan?: FormatPlan
+  toolless?: boolean
 }
 
 function resolveMode(
@@ -166,6 +169,10 @@ function resolveMode(
       skipThisTurn: false,
       effectsPrelude: [],
     }
+  }
+
+  if ('action' in body && body.action === 'plan') {
+    return { mode: 'normal', userText: PLAN_ACTION_TEXT, skipThisTurn: false, effectsPrelude: [] }
   }
 
   if (!('text' in body)) {
@@ -364,6 +371,7 @@ async function resolveTurn(
   learning: LearningStore,
   body: ChatRequestBody,
   drafter?: PathDrafter,
+  planner?: DirectionPlanner,
 ): Promise<PreparedChat | Response> {
   const chatId = body.chatId
   if (!learning.hasChat(chatId)) {
@@ -413,6 +421,13 @@ async function resolveTurn(
   const modeResult = resolveMode(c, learning, body, detail.chat, detail.messages)
   if (modeResult instanceof Response) {
     return modeResult
+  }
+  const planTurn: PlanTurn | undefined =
+    modeResult.mode === 'normal' && planner !== undefined
+      ? await planner.turn(chatId, preparation)
+      : undefined
+  if ('action' in body && body.action === 'plan' && planTurn?.stage !== 'questions') {
+    return c.json({ error: 'this chat has no open planning questions' }, 409)
   }
 
   const teaching = learning.teachingState(chatId)
@@ -607,45 +622,42 @@ async function resolveTurn(
     formatSection !== undefined ? `${systemPrompt}\n\n${formatSection}` : systemPrompt
 
   const repoMode =
-    project !== null && grounding.grounding?.kind === 'grounded'
+    planTurn === undefined && project !== null && grounding.grounding?.kind === 'grounded'
       ? await prepareRepoMode(learning, project.id)
       : undefined
 
-  const filing =
-    modeResult.mode === 'normal'
-      ? prepareChatFiling(
-          learning,
-          detail.chat,
-          createProjectPicker(session, preparation.model, preparation.credential),
-        )
-      : undefined
-  const planning =
-    modeResult.mode === 'normal'
-      ? preparePathPlanning(
-          learning,
-          detail.chat,
-          drafter === undefined ? undefined : { drafter, prepared: preparation },
-        )
-      : undefined
-  const codeNotes =
-    modeResult.mode === 'normal'
-      ? prepareCodeNotes(learning, {
-          chatId,
-          attachments,
-          practice: learnerPractice,
-          hintStart: turnPolicy.levels.hint_start,
-        })
-      : undefined
-  const editor = modeResult.mode === 'normal' ? prepareCodeEditorOpening() : undefined
-  const projectContext =
-    modeResult.mode === 'normal'
-      ? prepareProjectChatContext(learning, detail.chat, {
-          omitGrounded,
-          newChat: detail.messages.length === 0,
-          provider: preparation.selection.provider,
-          account: preparation.selection.account,
-        })
-      : undefined
+  const ordinary = modeResult.mode === 'normal' && planTurn === undefined
+  const filing = ordinary
+    ? prepareChatFiling(
+        learning,
+        detail.chat,
+        createProjectPicker(session, preparation.model, preparation.credential),
+      )
+    : undefined
+  const planning = ordinary
+    ? preparePathPlanning(
+        learning,
+        detail.chat,
+        drafter === undefined ? undefined : { drafter, prepared: preparation },
+      )
+    : undefined
+  const codeNotes = ordinary
+    ? prepareCodeNotes(learning, {
+        chatId,
+        attachments,
+        practice: learnerPractice,
+        hintStart: turnPolicy.levels.hint_start,
+      })
+    : undefined
+  const editor = ordinary ? prepareCodeEditorOpening() : undefined
+  const projectContext = ordinary
+    ? prepareProjectChatContext(learning, detail.chat, {
+        omitGrounded,
+        newChat: detail.messages.length === 0,
+        provider: preparation.selection.provider,
+        account: preparation.selection.account,
+      })
+    : undefined
   const guidedPrompt = [
     formattedPrompt,
     ...(projectContext !== undefined ? [projectContext.guidance] : []),
@@ -653,7 +665,8 @@ async function resolveTurn(
     ...(filing !== undefined ? [filing.guidance] : []),
     ...(codeNotes !== undefined ? [codeNotes.guidance] : []),
     ...(editor !== undefined ? [editor.guidance] : []),
-    ...(sourceFiles.length > 0 && detail.chat.projectId !== undefined
+    ...(planTurn !== undefined ? [planTurn.guidance] : []),
+    ...(sourceFiles.length > 0 && detail.chat.projectId !== undefined && ordinary
       ? [attachmentGuidance(sourceFiles)]
       : []),
   ].join('\n\n')
@@ -663,7 +676,7 @@ async function resolveTurn(
     ...(filing !== undefined ? [filing.tool] : []),
     ...(codeNotes?.tool !== undefined ? [codeNotes.tool] : []),
     ...(editor !== undefined ? [editor.tool] : []),
-    ...(sourceFiles.length > 0 && detail.chat.projectId !== undefined
+    ...(sourceFiles.length > 0 && detail.chat.projectId !== undefined && ordinary
       ? [saveAttachmentTool(learning, detail.chat.projectId, sourceFiles)]
       : []),
   ]
@@ -690,6 +703,7 @@ async function resolveTurn(
     ...(contextTools.length > 0 ? { contextTools } : {}),
     ...(filing !== undefined ? { filed: filing.apply } : {}),
     ...(planning !== undefined ? { pathProposed: planning.apply } : {}),
+    ...(planTurn !== undefined ? { pathProposed: planTurn.finish, toolless: true } : {}),
     ...(codeNotes !== undefined ? { codeNotes: codeNotes.apply } : {}),
     ...(editor !== undefined ? { codeEditorOpened: editor.apply } : {}),
     ...(formatPlan !== undefined ? { formatPlan } : {}),
@@ -729,6 +743,7 @@ function createChatHandlers(
   generator?: PolicyGenerator,
   runner?: PracticeRunner,
   drafter?: PathDrafter,
+  planner?: DirectionPlanner,
 ) {
   const inflight = new Set<string>()
 
@@ -857,7 +872,7 @@ function createChatHandlers(
         inflight.add(chatId)
 
         try {
-          const prepared = await resolveTurn(c, session, learning, body, drafter)
+          const prepared = await resolveTurn(c, session, learning, body, drafter, planner)
           if (prepared instanceof Response) {
             inflight.delete(chatId)
             return prepared
@@ -901,6 +916,7 @@ function createChatHandlers(
                   ? { codeEditorOpened: prepared.codeEditorOpened }
                   : {}),
                 ...(prepared.reasoning !== undefined ? { reasoning: prepared.reasoning } : {}),
+                ...(prepared.toolless === true ? { toolless: true } : {}),
                 expectedAttemptId: prepared.expectedAttemptId,
                 problemId: prepared.problemId,
                 allowFocusRevise: prepared.allowFocusRevise,

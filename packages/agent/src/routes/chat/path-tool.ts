@@ -173,6 +173,9 @@ function pathGuidance(project: Project, planned: boolean, filed: boolean): strin
     return parts.join('\n\n')
   }
   parts.push(
+    'If the learner asks for a plan, a roadmap or what to learn in what order, mention once in this chat that they can set a direction for this Project: "Set a direction" on the Project page or in its menu walks them through a few questions and suggests milestones. Do not mention it otherwise, and do not repeat it.',
+  )
+  parts.push(
     `Call ${PROPOSE_PATH_UPDATE} without being asked whenever the plan should change: the learner already knows a step, a sticking point shows a missing prerequisite, or the goal has shifted. Give 1-5 steps, each naming something the learner will be able to do or show (e.g. "Parse two flags with clap and print usage on bad input"), one next step, and a one-sentence reason addressed to the learner that cites what they said or did. The learner sees it as a card in chat and either uses it or tells you what to change, so still answer their message in text, do not restate the path, and invite them to look it over.`,
   )
   return parts.join('\n\n')

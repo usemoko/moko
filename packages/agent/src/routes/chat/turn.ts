@@ -69,7 +69,11 @@ interface TurnContext {
   repoTools?: AgentTool[]
   contextTools?: AgentTool[]
   filed?: () => Promise<ChatFiledPayload | undefined>
-  pathProposed?: () => ChatPathProposedPayload | undefined
+  pathProposed?: () =>
+    | ChatPathProposedPayload
+    | undefined
+    | Promise<ChatPathProposedPayload | undefined>
+  toolless?: boolean
   codeNotes?: () => ChatCodeNotesPayload | undefined
   codeEditorOpened?: () => ChatCodeEditorOpenPayload | undefined
   runner?: PracticeRunner
@@ -213,7 +217,7 @@ async function writeDone(
       data: JSON.stringify(checked(ChatFiledPayload, filed)),
     })
   }
-  const proposed = ctx.pathProposed?.()
+  const proposed = await ctx.pathProposed?.()
   if (proposed !== undefined) {
     await ctx.stream.writeSSE({
       event: 'path-proposed',
@@ -363,7 +367,7 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
   let lockFurtherProviderCalls = isStructuredMode(ctx.mode)
   const models = modelsForCredential(ctx.session.models, ctx.selection.provider, ctx.credential)
 
-  const modeTools = toolsForMode(run)
+  const modeTools = ctx.toolless === true ? [] : toolsForMode(run)
   const freeTools = [...(ctx.repoTools ?? []), ...(ctx.contextTools ?? [])]
   const freeNames = new Set(freeTools.map((tool) => tool.name))
   const isFreeTool = (name: string): boolean => isRepoTool(name) || freeNames.has(name)
