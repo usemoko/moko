@@ -104,6 +104,13 @@ export function GraphRevisionCard({
               {proposal.checked.length === 1 ? 'source' : 'sources'}: {proposal.checked.join(', ')}
             </p>
           )}
+          {proposal.searchCost === undefined ? undefined : (
+            <p className="text-muted-foreground">
+              {proposal.searchCost.searches} web{' '}
+              {proposal.searchCost.searches === 1 ? 'search' : 'searches'}, up to $
+              {proposal.searchCost.usd.toFixed(2)} on your API bill
+            </p>
+          )}
           {error === undefined ? undefined : (
             <p role="status" className="text-destructive">
               Couldn't update the direction: {error}

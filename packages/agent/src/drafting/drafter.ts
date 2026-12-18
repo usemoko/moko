@@ -207,12 +207,16 @@ function createPathDrafter(
 
   const complete =
     (prepared: Prepared): Complete =>
-    (systemPrompt, messages, tools) =>
+    (systemPrompt, messages, tools, hooks) =>
       modelsForCredential(
         session.models,
         prepared.model.provider,
         prepared.credential,
-      ).completeSimple(prepared.model, { systemPrompt, messages, tools }, { transport: 'sse' })
+      ).completeSimple(
+        prepared.model,
+        { systemPrompt, messages, tools },
+        { transport: 'sse', ...hooks },
+      )
 
   const researchFor = async (
     prepared: Prepared,

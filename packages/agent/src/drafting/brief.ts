@@ -43,6 +43,7 @@ type Brief = typeof BriefOutput.infer & {
   goal: string
   anchors?: BriefAnchor[]
   checked?: string[]
+  searchCost?: { searches: number; usd: number }
 }
 
 function anchorFor(brief: Brief, tags: readonly string[]): BriefSource | undefined {
