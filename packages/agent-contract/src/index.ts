@@ -290,7 +290,7 @@ const ChatRequest = lazy(() =>
     .or({
       '+': 'reject',
       chatId: ChatId,
-      action: "'plan'",
+      action: "'plan' | 'prediction-check'",
       'grounding?': "'general-help'",
     }),
 )
@@ -997,9 +997,12 @@ const ContinueTarget = lazy(() =>
 type ContinueTarget = typeof ContinueTarget.infer
 
 const DirectionPlanStage = lazy(() =>
-  type("'questions' | 'answers' | 'draft' | 'proposed' | 'ended'"),
+  type("'questions' | 'answers' | 'diagnostic' | 'draft' | 'proposed' | 'ended'"),
 )
 type DirectionPlanStage = typeof DirectionPlanStage.infer
+
+const DiagnosticNext = lazy(() => type("'practice' | 'prediction-check' | 'draft'"))
+type DiagnosticNext = typeof DiagnosticNext.infer
 
 const DirectionPlan = lazy(() =>
   type({
@@ -1011,6 +1014,7 @@ const DirectionPlan = lazy(() =>
     'goalDecision?': "'use' | 'keep'",
     'proposalId?': 'string',
     'error?': 'string',
+    'diagnostic?': { items: 'number.integer >= 0', 'next?': DiagnosticNext },
   }),
 )
 type DirectionPlan = typeof DirectionPlan.infer
@@ -1198,6 +1202,7 @@ export {
   DirectionGoalRequest,
   DirectionPlan,
   DirectionPlanStage,
+  DiagnosticNext,
   DetailingError,
   PathProposalDecision,
   PathSource,

@@ -37,7 +37,7 @@ interface ChangeRequest {
 interface PathDrafter {
   draftDirection: (
     projectId: string,
-    input: { gist?: string; sourceChatId?: string },
+    input: { gist?: string; evidence?: string; sourceChatId?: string },
   ) => Promise<Drafted>
   requestChange: (
     projectId: string,
@@ -272,9 +272,13 @@ function createPathDrafter(
           stated: statedEntries(),
           ...(input.gist === undefined ? {} : { gist: input.gist }),
         })
+        const prompt = [
+          briefText(brief),
+          ...(input.evidence === undefined ? [] : [input.evidence]),
+        ].join('\n')
         const output = parse(
           DraftOutput,
-          await call(ready, DRAFT_SYSTEM_PROMPT, briefText(brief), DRAFT_TOOL),
+          await call(ready, DRAFT_SYSTEM_PROMPT, prompt, DRAFT_TOOL),
           'draft',
         )
         const graph = composeGraph(brief, { ...output, newConcepts: [] }, project.graph)
