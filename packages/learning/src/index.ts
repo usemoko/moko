@@ -125,7 +125,7 @@ const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
 type ProjectCreator = 'learner' | 'filing'
 
-const LEARNING_SCHEMA_VERSION = 36
+const LEARNING_SCHEMA_VERSION = 37
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -425,6 +425,12 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   },
   migratePathMarks,
   migratePathTags,
+  (db) => {
+    db.exec(`
+      ALTER TABLE project_focus_recaps ADD COLUMN graph_snapshot_json TEXT;
+      ALTER TABLE project_focus_recaps ADD COLUMN since_last_time TEXT;
+    `)
+  },
   (db) => {
     db.exec(`
       ALTER TABLE chats ADD COLUMN milestone_id TEXT;
