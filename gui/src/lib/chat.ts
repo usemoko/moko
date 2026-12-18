@@ -1,9 +1,9 @@
 import {
   AdaptationNote,
   ChatEvent,
+  ChatSummary,
   PracticeProblem,
   Project,
-  ProjectCreateRequest,
   ProjectPlan,
   type ChatCodeEditorOpenPayload,
   type ChatCodeNotesPayload,
@@ -17,11 +17,11 @@ import type {
   ChatMessage,
   ChatDiscussionReference,
   ChatRequest,
-  ChatSummary,
   MarkAction,
   PathDecision,
   PathMarkRequest,
   PracticeAction,
+  ProjectCreateRequest,
   ProjectDraftRequest,
   TeachingNote,
 } from '@moko/agent-contract'
@@ -165,13 +165,25 @@ async function listChats(): Promise<ChatSummary[]> {
   return body.chats
 }
 
-async function createChat(projectId?: string): Promise<ChatSummary> {
+async function createChat(projectId?: string, milestoneId?: string): Promise<ChatSummary> {
   if (projectId === undefined) {
     return readJson(agentClient.chats.$post())
   }
-  const response = await agentClient.projects[':projectId'].chats.$post({ param: { projectId } })
+  const response = await agentClient.projects[':projectId'].chats.$post({
+    param: { projectId },
+    json: milestoneId === undefined ? {} : { milestoneId },
+  })
   if (response.status !== 201) throw await sidecarError(response)
-  return response.json()
+  return ChatSummary.assert(await response.json())
+}
+
+async function setChatMilestone(chatId: string, milestoneId: string | null): Promise<ChatSummary> {
+  const response = await agentClient.chats[':chatId'].milestone.$patch({
+    param: { chatId },
+    json: { milestoneId },
+  })
+  if (response.status !== 200) throw await sidecarError(response)
+  return ChatSummary.assert(await response.json())
 }
 
 async function getChat(chatId: string): Promise<ChatDetail> {
@@ -247,7 +259,10 @@ async function switchToSimplePath(
   return Project.assert(await response.json())
 }
 
-async function updateDirection(projectId: string, graph: Project['graph']): Promise<Project> {
+async function updateDirection(
+  projectId: string,
+  graph: NonNullable<Project['graph']>,
+): Promise<Project> {
   const response = await agentClient.projects[':projectId'].direction.$put({
     param: { projectId },
     json: graph,
@@ -325,6 +340,7 @@ export {
   getPractice,
   listChats,
   listProjects,
+  setChatMilestone,
   streamChat,
   undoAdaptation,
   updateProject,
