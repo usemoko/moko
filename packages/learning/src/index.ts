@@ -15,6 +15,7 @@ import type {
   ChatMessage,
   TeachingNote,
   ChatSummary,
+  ContinueTarget,
   PracticeAction,
   PracticeHelpEvent,
   PracticeProblem,
@@ -124,7 +125,7 @@ const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
 type ProjectCreator = 'learner' | 'filing'
 
-const LEARNING_SCHEMA_VERSION = 35
+const LEARNING_SCHEMA_VERSION = 36
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -424,6 +425,14 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   },
   migratePathMarks,
   migratePathTags,
+  (db) => {
+    db.exec(`
+      ALTER TABLE chats ADD COLUMN milestone_id TEXT;
+      ALTER TABLE chats ADD COLUMN milestone_set_at INTEGER;
+      CREATE INDEX idx_chats_milestone ON chats(project_id, milestone_id);
+      ALTER TABLE project_path_proposals ADD COLUMN source_chat_id TEXT;
+    `)
+  },
 ]
 
 function ensureIndexes(db: DatabaseSync): void {
@@ -497,6 +506,8 @@ interface ChatRow {
   title: string
   created_at: number
   project_id: string | null
+  milestone_id: string | null
+  milestone_set_at?: number | null
   last_activity_at?: number | null
 }
 
@@ -559,6 +570,7 @@ function toChatSummary(row: ChatRow): ChatSummary {
     createdAt: row.created_at,
     lastActivityAt: row.last_activity_at ?? row.created_at,
     ...(row.project_id !== null ? { projectId: row.project_id } : {}),
+    ...(row.milestone_id !== null ? { milestoneId: row.milestone_id } : {}),
   } as ChatSummary
 }
 
@@ -617,8 +629,14 @@ function toProject(
   history: { goal: string; changed_at: number }[],
   pathProposal: PathProposal | undefined,
   progress?: (graph: PathGraph) => PathProgress,
+  continueTarget?: (graph: PathGraph, progress: PathProgress) => ContinueTarget | undefined,
 ): Project {
   const graph = row.graph === null ? undefined : (JSON.parse(row.graph) as PathGraph)
+  const pathProgress = graph !== undefined && progress !== undefined ? progress(graph) : undefined
+  const target =
+    graph !== undefined && pathProgress !== undefined
+      ? continueTarget?.(graph, pathProgress)
+      : undefined
   return {
     id: row.id,
     title: row.title,
@@ -629,8 +647,9 @@ function toProject(
     lastActivityAt: row.last_activity_at ?? row.created_at,
     goalHistory: history.map((h) => ({ goal: h.goal, changedAt: h.changed_at })),
     ...(graph === undefined ? {} : { graph }),
-    ...(graph === undefined || progress === undefined ? {} : { progress: progress(graph) }),
+    ...(pathProgress === undefined ? {} : { progress: pathProgress }),
     ...(pathProposal !== undefined ? { pathProposal } : {}),
+    ...(target === undefined ? {} : { continueTarget: target }),
   }
 }
 
@@ -715,11 +734,15 @@ interface LearningStore {
   readonly codeVersions: CodeVersions
   close(): void
   listChats(): ChatSummary[]
-  createChat(projectId?: string): ChatSummary
+  createChat(projectId?: string, milestoneId?: string | null): ChatSummary
   hasChat(chatId: string): boolean
   readChat(chatId: string, options?: { forProvider: true }): ChatDetail | undefined
   deleteChat(chatId: string): boolean
   moveChat(chatId: string, projectId: string | null): ChatSummary | undefined
+  setChatMilestone(
+    chatId: string,
+    milestoneId: string | null,
+  ): ChatSummary | 'unknown-chat' | 'unknown-milestone'
   commitTurn(
     chatId: string,
     text: string,
@@ -733,7 +756,7 @@ interface LearningStore {
   createdByFiling(projectId: string): boolean
   updateProject(id: string, plan: ProjectPlan): Project | undefined
   deleteProject(id: string): boolean
-  proposePath(projectId: string, draft: PathDraft): PathProposal
+  proposePath(projectId: string, draft: PathDraft, sourceChatId?: string): PathProposal
   hasPathProposals(projectId: string): boolean
   decidePathProposal(
     projectId: string,
@@ -830,7 +853,7 @@ class SqliteLearningStore implements LearningStore {
   listChats(): ChatSummary[] {
     const rows = this.#db
       .prepare(
-        `SELECT id, title, created_at, project_id,
+        `SELECT id, title, created_at, project_id, milestone_id, milestone_set_at,
            COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.chat_id = chats.id), created_at) AS last_activity_at
          FROM chats ORDER BY last_activity_at DESC, created_at DESC, id DESC`,
       )
@@ -838,20 +861,22 @@ class SqliteLearningStore implements LearningStore {
     return rows.map(toChatSummary)
   }
 
-  createChat(projectId?: string): ChatSummary {
+  createChat(projectId?: string, milestoneId?: string | null): ChatSummary {
     const id = randomUUID()
     const createdAt = Date.now()
+    const milestone = milestoneId ?? null
     this.#db
       .prepare(
-        'INSERT INTO chats (id, title, created_at, project_id, practice_skipped) VALUES (?, ?, ?, ?, 0)',
+        'INSERT INTO chats (id, title, created_at, project_id, practice_skipped, milestone_id, milestone_set_at) VALUES (?, ?, ?, ?, 0, ?, ?)',
       )
-      .run(id, '', createdAt, projectId ?? null)
+      .run(id, '', createdAt, projectId ?? null, milestone, milestone === null ? null : createdAt)
     if (projectId === undefined) this.policy.current({ kind: 'chat', id })
     return toChatSummary({
       id,
       title: '',
       created_at: createdAt,
       project_id: projectId ?? null,
+      milestone_id: milestone,
     })
   }
 
@@ -861,7 +886,9 @@ class SqliteLearningStore implements LearningStore {
 
   readChat(chatId: string, options?: { forProvider: true }): ChatDetail | undefined {
     const chat = this.#db
-      .prepare('SELECT id, title, created_at, project_id FROM chats WHERE id = ?')
+      .prepare(
+        'SELECT id, title, created_at, project_id, milestone_id, milestone_set_at FROM chats WHERE id = ?',
+      )
       .get(chatId) as ChatRow | undefined
     if (chat === undefined) return undefined
     const rows = this.#db
@@ -915,8 +942,40 @@ class SqliteLearningStore implements LearningStore {
     return this.listChats().find((chat) => chat.id === chatId)
   }
 
+  setChatMilestone(
+    chatId: string,
+    milestoneId: string | null,
+  ): ChatSummary | 'unknown-chat' | 'unknown-milestone' {
+    const chat = this.#db.prepare('SELECT project_id FROM chats WHERE id = ?').get(chatId) as
+      | { project_id: string | null }
+      | undefined
+    if (chat === undefined) return 'unknown-chat'
+    if (milestoneId !== null) {
+      if (chat.project_id === null) return 'unknown-milestone'
+      const project = this.readProject(chat.project_id)
+      if (!project?.graph?.milestones.some((item) => item.id === milestoneId)) {
+        return 'unknown-milestone'
+      }
+    }
+    this.#db
+      .prepare('UPDATE chats SET milestone_id = ?, milestone_set_at = ? WHERE id = ?')
+      .run(milestoneId, milestoneId === null ? null : Date.now(), chatId)
+    return this.listChats().find((item) => item.id === chatId)!
+  }
+
   #rescopeChat(chatId: string, projectId: string | null): void {
-    this.#db.prepare('UPDATE chats SET project_id = ? WHERE id = ?').run(projectId, chatId)
+    const current = this.#db.prepare('SELECT project_id FROM chats WHERE id = ?').get(chatId) as
+      | { project_id: string | null }
+      | undefined
+    if (current?.project_id !== projectId) {
+      this.#db
+        .prepare(
+          'UPDATE chats SET project_id = ?, milestone_id = NULL, milestone_set_at = NULL WHERE id = ?',
+        )
+        .run(projectId, chatId)
+    } else {
+      this.#db.prepare('UPDATE chats SET project_id = ? WHERE id = ?').run(projectId, chatId)
+    }
     this.#db
       .prepare('UPDATE teaching_checks SET scope_key = ? WHERE chat_id = ?')
       .run(projectId ?? chatId, chatId)
@@ -1076,8 +1135,12 @@ class SqliteLearningStore implements LearningStore {
     )
     const proposals = this.#paths.pendingByProject()
     return rows.map((row) =>
-      toProject(row, histories.get(row.id) ?? [], proposals.get(row.id), (graph) =>
-        this.#progress(row.id, graph),
+      toProject(
+        row,
+        histories.get(row.id) ?? [],
+        proposals.get(row.id),
+        (graph) => this.#progress(row.id, graph),
+        (graph, progress) => this.#continueTarget(row.id, graph, progress),
       ),
     )
   }
@@ -1116,8 +1179,12 @@ class SqliteLearningStore implements LearningStore {
       .get(id) as ProjectRow | undefined
     return row === undefined
       ? undefined
-      : toProject(row, this.#goalHistory(id), this.#paths.pending(id), (graph) =>
-          this.#progress(id, graph),
+      : toProject(
+          row,
+          this.#goalHistory(id),
+          this.#paths.pending(id),
+          (graph) => this.#progress(id, graph),
+          (graph, progress) => this.#continueTarget(id, graph, progress),
         )
   }
 
@@ -1208,17 +1275,21 @@ class SqliteLearningStore implements LearningStore {
     return this.#db.prepare('DELETE FROM projects WHERE id = ?').run(id).changes > 0
   }
 
-  proposePath(projectId: string, draft: PathDraft): PathProposal {
+  proposePath(projectId: string, draft: PathDraft, sourceChatId?: string): PathProposal {
     const proposal = this.#transaction(() => {
-      if (!('graph' in draft)) return this.#paths.propose(projectId, draft)
+      if (!('graph' in draft)) return this.#paths.propose(projectId, draft, sourceChatId)
       const current = this.readProject(projectId)?.graph
       const graph = assignIds(draft.graph, current)
-      return this.#paths.propose(projectId, {
-        graph,
-        changes: diffGraphs(current, graph),
-        reason: draft.reason,
-        ...(draft.briefId === undefined ? {} : { briefId: draft.briefId }),
-      })
+      return this.#paths.propose(
+        projectId,
+        {
+          graph,
+          changes: diffGraphs(current, graph),
+          reason: draft.reason,
+          ...(draft.briefId === undefined ? {} : { briefId: draft.briefId }),
+        },
+        sourceChatId,
+      )
     })
     if (proposal === undefined) throw new Error(`unknown project: ${projectId}`)
     return proposal
@@ -1283,6 +1354,41 @@ class SqliteLearningStore implements LearningStore {
       attemptsOn: (tag) => byTag.get(tag) ?? [],
       marked: (kind, id) => marked.has(`${kind}:${id}`),
     })
+  }
+
+  #continueTarget(projectId: string, graph: PathGraph, progress: PathProgress): ContinueTarget {
+    if (progress.nextStepId !== undefined) {
+      const chat = this.#db
+        .prepare(
+          `SELECT c.id FROM chats c
+           WHERE c.project_id = ? AND trim(c.title) != 'Setting a direction'
+           ORDER BY COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.chat_id = c.id), c.created_at) DESC,
+                    c.created_at DESC, c.id DESC
+           LIMIT 1`,
+        )
+        .get(projectId) as { id: string } | undefined
+      return {
+        kind: 'step',
+        milestoneId: graph.suggestedNext,
+        stepId: progress.nextStepId,
+        ...(chat === undefined ? {} : { chatId: chat.id }),
+      }
+    }
+    const chat = this.#db
+      .prepare(
+        `SELECT c.id FROM chats c
+         WHERE c.project_id = ? AND c.milestone_id = ?
+         ORDER BY COALESCE(c.milestone_set_at, c.created_at) DESC,
+                  COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.chat_id = c.id), c.created_at) DESC,
+                  c.created_at DESC, c.id DESC
+         LIMIT 1`,
+      )
+      .get(projectId, graph.suggestedNext) as { id: string } | undefined
+    return {
+      kind: 'chat',
+      milestoneId: graph.suggestedNext,
+      ...(chat === undefined ? {} : { chatId: chat.id }),
+    }
   }
 
   markPath(

@@ -112,7 +112,7 @@ interface PathPlanning {
 
 function preparePathPlanning(
   learning: LearningStore,
-  chat: { projectId?: string },
+  chat: { id: string; projectId?: string },
 ): PathPlanning | undefined {
   const projectId = chat.projectId
   if (projectId === undefined) return undefined
@@ -167,7 +167,7 @@ function preparePathPlanning(
       if (state.draft === undefined || learning.readProject(projectId) === undefined) {
         return undefined
       }
-      return { projectId, proposal: learning.proposePath(projectId, state.draft) }
+      return { projectId, proposal: learning.proposePath(projectId, state.draft, chat.id) }
     },
   }
 }
