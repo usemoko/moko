@@ -5,9 +5,12 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { collect, toolReply } from './kimi-turn-helpers'
+import { kimiChatReply } from './kimi/helpers'
 import {
   SPARK_BRIEF,
   SPARK_DRAFT,
+  acceptedDirection,
+  htmlPage,
   readProject,
   resetWeb,
   scriptModel,
@@ -192,5 +195,80 @@ describe('What the research pass sees', () => {
     } finally {
       await rm(folder, { recursive: true, force: true })
     }
+  })
+})
+
+function recheckDraft(idOf: (outcome: string) => string) {
+  return {
+    milestones: SPARK_DRAFT.milestones.map((m) => ({
+      ...m,
+      id: idOf(m.outcome),
+      source: m.id === 'joins' ? 'joins-guide' : m.source,
+    })),
+    suggestedNext: idOf('Shape data with DataFrames'),
+    reason: 'The joins guide now covers broadcast hints.',
+  }
+}
+
+const JOINS_GUIDE = {
+  id: 'joins-guide',
+  title: 'Spark join strategy hints',
+  url: 'https://spark.apache.org/docs/latest/sql-ref-syntax-qry-select-hints.html',
+  kind: 'docs',
+  feasible: true,
+}
+
+describe('Check sources again', () => {
+  it('re-runs the research pass and posts the result as a revision', async () => {
+    const { app, project, idOf } = await acceptedDirection()
+    const seen = scriptModel({
+      research: [
+        toolReply('lookup_package', { registry: 'pypi', name: 'pyspark' }),
+        toolReply('submit_brief', {
+          ...SPARK_BRIEF,
+          sources: [...SPARK_BRIEF.sources, JOINS_GUIDE],
+        }),
+      ],
+      draft_graph: recheckDraft(idOf),
+      web: {
+        [PYPI]: () => Response.json({ info: { version: '4.0.1' } }),
+        [JOINS_GUIDE.url]: () => htmlPage('Hints'),
+      },
+    })
+
+    const response = await send(app, `/projects/${project.id}/direction/check-sources`)
+    expect(response.status).toBe(200)
+
+    const proposal = (await readProject(app, project.id)).pathProposal
+    expect(proposal.reason).toBe('The joins guide now covers broadcast hints.')
+    expect(proposal.grounding).toBe('registry')
+    expect(proposal.checked).toEqual([GUIDE.title, PAPER.title, JOINS_GUIDE.title, 'PyPI pyspark'])
+    const joins = proposal.graph.milestones.find((m: any) => m.id === idOf('Join two DataFrames'))
+    expect(joins.sources).toEqual([
+      { url: JOINS_GUIDE.url, title: JOINS_GUIDE.title, kind: 'docs' },
+    ])
+    expect(proposal.graph.milestones.map((m: any) => m.id)).toEqual(
+      SPARK_DRAFT.milestones.map((m) => idOf(m.outcome)),
+    )
+    expect(JSON.stringify(seen.submit_brief![0])).toContain('partitioning')
+  })
+
+  it('runs when the learner asks the tutor', async () => {
+    const { app, learning, project, idOf } = await acceptedDirection()
+    scriptModel({
+      submit_brief: SPARK_BRIEF,
+      draft_graph: recheckDraft(idOf),
+      chat: [toolReply('check_sources', {}), kimiChatReply('I checked the sources again.')],
+    })
+    const chat = learning.createChat(project.id)
+
+    const events = await collect(app, chat.id, 'Can you check the sources again?')
+
+    const proposed = events.find((event) => event.event === 'path-proposed')
+    expect(proposed).toBeDefined()
+    const { proposal } = JSON.parse(proposed!.data) as { proposal: Record<string, any> }
+    expect(proposal.reason).toBe('The joins guide now covers broadcast hints.')
+    expect(proposal.sourceChatId).toBe(chat.id)
+    expect(proposal.checked).toEqual([GUIDE.title, PAPER.title])
   })
 })

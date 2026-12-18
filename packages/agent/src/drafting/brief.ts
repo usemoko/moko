@@ -91,6 +91,22 @@ function briefFromGraph(goal: string, graph: PathGraph): Brief {
   }
 }
 
+function refreshBrief(stored: Brief, fresh: Brief): Brief {
+  const concepts = new Map(stored.concepts.map((c) => [c.tag, c]))
+  for (const c of fresh.concepts) concepts.set(c.tag, c)
+  const sources = new Set(fresh.sources.map((s) => s.id))
+  const key = (e: BriefEdge): string => `${e.concept} ${e.requires}`
+  const edges = new Map<string, BriefEdge>()
+  for (const { source, judgment: _judgment, ...e } of stored.edges) {
+    edges.set(
+      key(e),
+      source !== undefined && sources.has(source) ? { ...e, source } : { ...e, judgment: true },
+    )
+  }
+  for (const e of fresh.edges) edges.set(key(e), e)
+  return { ...fresh, concepts: [...concepts.values()], edges: [...edges.values()] }
+}
+
 function readBrief(stored: unknown): Brief | undefined {
   if (stored === null || typeof stored !== 'object' || !('goal' in stored)) return undefined
   const output = BriefOutput(stored)
@@ -135,5 +151,14 @@ function briefText(brief: Brief): string {
   return lines.join('\n')
 }
 
-export { BriefOutput, anchorFor, briefFromGraph, briefText, normalizeBrief, readBrief, tagOf }
+export {
+  BriefOutput,
+  anchorFor,
+  briefFromGraph,
+  briefText,
+  normalizeBrief,
+  readBrief,
+  refreshBrief,
+  tagOf,
+}
 export type { Brief, BriefAnchor, BriefEdge, BriefSource, BriefVersion }

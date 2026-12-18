@@ -335,6 +335,20 @@ function createProjectHandlers(
       },
     ),
 
+    checkSources: factory.createHandlers(
+      arktypeValidator('param', ProjectIdParams, failOnInvalid),
+      async (c) => {
+        const { projectId } = c.req.valid('param')
+        if (learning.readProject(projectId)?.graph === undefined) {
+          return c.json({ error: `no direction on project: ${projectId}` }, 404)
+        }
+        if (drafter === undefined) return c.json({ error: 'drafting is unavailable' }, 503)
+        const result = await drafter.checkSources(projectId)
+        if (!result.ok) return c.json({ error: result.error }, 502)
+        return c.json(checked(Project, learning.readProject(projectId)))
+      },
+    ),
+
     delete: factory.createHandlers(
       arktypeValidator('param', ProjectIdParams, failOnInvalid),
       (c) => {

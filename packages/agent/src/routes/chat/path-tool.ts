@@ -5,6 +5,7 @@ import type { LearningStore, PathDraft } from '@moko/learning'
 import type { PathDrafter } from '../../drafting/drafter.js'
 
 const PROPOSE_PATH_UPDATE = 'propose_path_update'
+const CHECK_SOURCES = 'check_sources'
 const MAX_STEPS = 5
 const MAX_STEP = 160
 const MAX_REASON = 240
@@ -139,6 +140,36 @@ function changeTool(
   }
 }
 
+function checkSourcesTool(
+  state: PathState,
+  projectId: string,
+  chatId: string,
+  drafting: Drafting,
+): AgentTool {
+  return {
+    name: CHECK_SOURCES,
+    label: 'Check sources again',
+    description:
+      "Check the Project's direction against current sources again when the learner asks. Moko re-runs its research and shows any revision as a card.",
+    parameters: { type: 'object', additionalProperties: false, properties: {} },
+    execute: async () => {
+      if (state.proposal !== undefined)
+        return result('A change was already drafted this turn.', true)
+      const drafted = await drafting.drafter.checkSources(projectId, drafting.prepared, chatId)
+      if (!drafted.ok) {
+        return result(
+          `The sources could not be checked (${drafted.error}). Answer the learner.`,
+          true,
+        )
+      }
+      state.proposal = drafted.proposal
+      return result(
+        'Checked. The learner sees the revision as a card, with the sources Moko checked. Now answer the learner.',
+      )
+    },
+  }
+}
+
 function numbered(path: readonly string[]): string {
   return path.map((step, i) => `${i + 1}. ${step}`).join('\n')
 }
@@ -168,7 +199,7 @@ function pathGuidance(project: Project, planned: boolean, filed: boolean): strin
   }
   if (project.graph !== undefined) {
     parts.push(
-      `To change the direction, call ${PROPOSE_PATH_UPDATE} with a change request: what should change, why, and the affected milestone ids. Moko drafts the full revision and shows it as a card. Request a change without being asked only when the shape is wrong: a missing prerequisite, a changed goal, or a milestone that does not fit. Still answer the learner's message in text.`,
+      `To change the direction, call ${PROPOSE_PATH_UPDATE} with a change request: what should change, why, and the affected milestone ids. Moko drafts the full revision and shows it as a card. Request a change without being asked only when the shape is wrong: a missing prerequisite, a changed goal, or a milestone that does not fit. When the learner asks to check sources again, call ${CHECK_SOURCES}. Still answer the learner's message in text.`,
     )
     return parts.join('\n\n')
   }
@@ -242,9 +273,17 @@ function preparePathPlanning(
           drafting,
         )
       : pathTool(state)
+  const recheck =
+    project.graph !== undefined && drafting !== undefined
+      ? checkSourcesTool(state, projectId, chat.id, drafting)
+      : undefined
   return {
     tool: proposeTool,
-    tools: [proposeTool, ...(setSuggestedNext === undefined ? [] : [setSuggestedNext])],
+    tools: [
+      proposeTool,
+      ...(setSuggestedNext === undefined ? [] : [setSuggestedNext]),
+      ...(recheck === undefined ? [] : [recheck]),
+    ],
     guidance: pathGuidance(
       project,
       learning.hasPathProposals(projectId),

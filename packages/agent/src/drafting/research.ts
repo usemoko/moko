@@ -21,6 +21,7 @@ interface ResearchInput {
   goal: string
   stated: readonly string[]
   gist?: string
+  concepts?: readonly string[]
   scope?: { outcome: string; conceptTags: readonly string[] }
 }
 
@@ -170,6 +171,9 @@ function researchPrompt(input: ResearchInput): string {
     ...(input.gist === undefined || input.gist.trim() === ''
       ? []
       : ['What the learner confirmed while planning:', input.gist.trim()]),
+    ...(input.concepts === undefined || input.concepts.length === 0
+      ? []
+      : [`Concepts the current direction already covers: ${input.concepts.join(', ')}`]),
     ...(input.scope === undefined
       ? []
       : [

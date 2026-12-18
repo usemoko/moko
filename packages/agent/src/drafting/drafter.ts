@@ -6,7 +6,7 @@ import { type } from 'arktype'
 
 import type { AgentSession } from '../session.js'
 import { modelsForCredential } from '../session/turn.js'
-import { anchorFor, briefFromGraph, briefText, readBrief } from './brief.js'
+import { anchorFor, briefFromGraph, briefText, readBrief, refreshBrief } from './brief.js'
 import type { Brief } from './brief.js'
 import {
   DraftOutput,
@@ -41,6 +41,7 @@ interface PathDrafter {
     prepared?: Prepared,
     sourceChatId?: string,
   ) => Promise<Drafted>
+  checkSources: (projectId: string, prepared?: Prepared, sourceChatId?: string) => Promise<Drafted>
   detailSuggestedNext: (projectId: string, prepared?: Prepared, sourceChatId?: string) => void
 }
 
@@ -69,6 +70,9 @@ const CHANGE_SYSTEM_PROMPT = [
   'Reuse the id of every milestone you keep; a new id means a new milestone. Kept milestones keep their steps unless you rewrite them.',
   'When the change needs concepts the brief lacks, add them in newConcepts with the concepts each requires.',
 ].join('\n')
+
+const RECHECK_CHANGE =
+  'Check the direction against the sources and versions just checked: fix outdated versions, add missing prerequisites, and anchor milestones on the checked sources. Keep everything that still holds.'
 
 const DETAIL_SYSTEM_PROMPT = [
   "You write the steps for one Milestone of an adult learner's Project.",
@@ -308,6 +312,47 @@ function createPathDrafter(
           anchorBrief(extended, output),
           stored?.grounding ?? 'none',
           drafted,
+          output.reason,
+          sourceChatId,
+        )
+      })
+    },
+
+    checkSources: async (projectId, prepared, sourceChatId) => {
+      const project = learning.readProject(projectId)
+      if (project?.graph === undefined) {
+        return { ok: false, error: 'this Project has no direction to check' }
+      }
+      const graph = project.graph
+      const ready = await prepare(prepared)
+      if (typeof ready === 'string') return { ok: false, error: ready }
+      return run(async () => {
+        const current =
+          readBrief(learning.pathBrief(projectId)?.brief) ?? briefFromGraph(project.goal, graph)
+        const fresh = await researchFor(ready, {
+          goal: project.goal,
+          stated: statedEntries(),
+          concepts: graph.milestones.flatMap((m) => m.conceptTags),
+        })
+        const brief = refreshBrief(current, fresh.brief)
+        const prompt = [
+          briefText(brief),
+          'Current direction (id: outcome [concepts]):',
+          graphText(graph, statuses(projectId)),
+          `Change: ${RECHECK_CHANGE}`,
+          'Why: the learner asked to check sources again.',
+        ].join('\n')
+        const output = parse(
+          DraftOutput,
+          await call(ready, CHANGE_SYSTEM_PROMPT, prompt, DRAFT_TOOL),
+          'draft',
+        )
+        const extended = extendBrief(brief, output)
+        return propose(
+          projectId,
+          anchorBrief(extended, output),
+          fresh.grounding,
+          composeGraph(extended, output, graph),
           output.reason,
           sourceChatId,
         )
