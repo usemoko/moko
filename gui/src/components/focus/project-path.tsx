@@ -18,11 +18,14 @@ import {
 } from '@moko/ui/components/item'
 import { Label } from '@moko/ui/components/label'
 import { SectionHeader } from '@moko/ui/components/section-header'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import type { Project } from '../../lib/chat'
 import { useWorkspace } from '../../lib/workspace'
+import { LoadingIndicator } from '../loading-indicator'
 import { GraphRevisionCard } from './graph-revision-card'
+
+const DETAILING_POLL_MS = 2000
 
 export function ProjectPath({ project, onEdit }: { project: Project; onEdit: () => void }) {
   if (project.graph !== undefined) {
@@ -89,7 +92,13 @@ function ProjectDirection({
     (_, index) => graph.milestones.filter((item) => getDepth(item.id) === index),
   )
   const progressFor = (id: string) => project.progress?.milestones.find((item) => item.id === id)
-  const { markPath, updateDirection } = useWorkspace()
+  const { markPath, updateDirection, reload } = useWorkspace()
+  const detailing = project.detailing
+  useEffect(() => {
+    if (detailing === undefined) return
+    const timer = setInterval(() => void reload(), DETAILING_POLL_MS)
+    return () => clearInterval(timer)
+  }, [detailing, reload])
   return (
     <section aria-label="Direction" className="flex flex-col gap-3">
       <SectionHeader
@@ -102,6 +111,9 @@ function ProjectDirection({
         }
       />
       <p className="text-ui text-muted-foreground">Toward: {project.goal}</p>
+      {project.grounding === 'none' ? (
+        <p className="text-meta text-muted-foreground">Not checked against current sources</p>
+      ) : undefined}
       <div aria-label="Milestone map" className="flex gap-3 overflow-x-auto rounded-lg border p-3">
         {columns.map((column, index) => (
           <div key={index} className="flex min-w-48 flex-col gap-2">
@@ -143,6 +155,9 @@ function ProjectDirection({
           milestone={selected}
           progress={selectedProgress}
         />
+        {detailing !== undefined && detailing === selected.id ? (
+          <LoadingIndicator label="Drafting steps…" className="text-ui text-muted-foreground" />
+        ) : undefined}
         {selected.id !== graph.suggestedNext ? (
           <Button
             type="button"
