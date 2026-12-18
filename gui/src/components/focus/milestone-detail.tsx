@@ -9,8 +9,10 @@ import type {
 import { Button } from '@moko/ui/components/button'
 import { Checkbox } from '@moko/ui/components/checkbox'
 import { Label } from '@moko/ui/components/label'
+import { useEffect } from 'react'
 
 import { useWorkspace } from '../../lib/workspace'
+import { LoadingIndicator } from '../loading-indicator'
 import { useStepLaunch } from './use-step-launch'
 
 function outcomes(graph: PathGraph, ids: readonly string[]): string {
@@ -112,16 +114,29 @@ function StepRow({
   )
 }
 
+const DETAILING_POLL_MS = 2000
+
+function useDetailingReload(detailing: string | undefined): void {
+  const { reload } = useWorkspace()
+  useEffect(() => {
+    if (detailing === undefined) return
+    const timer = setInterval(() => void reload(), DETAILING_POLL_MS)
+    return () => clearInterval(timer)
+  }, [detailing, reload])
+}
+
 function MilestoneDetail({
   projectId,
   graph,
   milestone,
   progress,
+  detailing,
 }: {
   projectId: string
   graph: PathGraph
   milestone: Milestone
   progress: MilestoneProgress | undefined
+  detailing?: string
 }) {
   const { markPath, updateDirection } = useWorkspace()
   const launch = useStepLaunch(projectId)
@@ -130,6 +145,8 @@ function MilestoneDetail({
       ? `Demonstrated: ${progress.demonstratedTags.join(', ')}. Not yet: ${progress.missingTags.join(', ')}.`
       : undefined
   const steps = milestone.id === graph.suggestedNext ? milestone.steps : undefined
+  const drafting = steps === undefined && detailing === milestone.id
+  useDetailingReload(drafting ? detailing : undefined)
   const showMovedOn = progress !== undefined && !(progress.shown && !progress.movedOn)
   return (
     <div className="flex flex-col gap-2">
@@ -139,6 +156,9 @@ function MilestoneDetail({
       {progress?.lapse === undefined ? undefined : (
         <p className="text-meta text-muted-foreground">{progress.lapse}</p>
       )}
+      {drafting ? (
+        <LoadingIndicator label="Drafting steps…" className="text-ui text-muted-foreground" />
+      ) : undefined}
       {steps === undefined ? undefined : (
         <ol className="flex flex-col gap-1.5 ps-1 text-ui">
           {steps.map((step) => (

@@ -96,6 +96,9 @@ export function GraphRevisionCard({
               ))}
             </ul>
           )}
+          {proposal.grounding === 'none' ? (
+            <p className="text-muted-foreground">Not checked against current sources</p>
+          ) : undefined}
           {error === undefined ? undefined : (
             <p role="status" className="text-destructive">
               Couldn't update the direction: {error}

@@ -41,6 +41,7 @@ import type { TeachingTurnMode } from '@moko/learning/teaching'
 import type { Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
 
+import type { PathDrafter } from '../drafting/drafter.js'
 import { groundingRecipient, groundingTrainingNote } from '../grounding/policy.js'
 import { reusedAttemptConfirmation } from '../grounding/reuse.js'
 import type { PolicyGenerator } from '../policy-generation.js'
@@ -362,6 +363,7 @@ async function resolveTurn(
   session: AgentSession,
   learning: LearningStore,
   body: ChatRequestBody,
+  drafter?: PathDrafter,
 ): Promise<PreparedChat | Response> {
   const chatId = body.chatId
   if (!learning.hasChat(chatId)) {
@@ -618,7 +620,13 @@ async function resolveTurn(
         )
       : undefined
   const planning =
-    modeResult.mode === 'normal' ? preparePathPlanning(learning, detail.chat) : undefined
+    modeResult.mode === 'normal'
+      ? preparePathPlanning(
+          learning,
+          detail.chat,
+          drafter === undefined ? undefined : { drafter, prepared: preparation },
+        )
+      : undefined
   const codeNotes =
     modeResult.mode === 'normal'
       ? prepareCodeNotes(learning, {
@@ -720,6 +728,7 @@ function createChatHandlers(
   learning: LearningStore,
   generator?: PolicyGenerator,
   runner?: PracticeRunner,
+  drafter?: PathDrafter,
 ) {
   const inflight = new Set<string>()
 
@@ -848,7 +857,7 @@ function createChatHandlers(
         inflight.add(chatId)
 
         try {
-          const prepared = await resolveTurn(c, session, learning, body)
+          const prepared = await resolveTurn(c, session, learning, body, drafter)
           if (prepared instanceof Response) {
             inflight.delete(chatId)
             return prepared

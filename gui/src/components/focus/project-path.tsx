@@ -85,6 +85,9 @@ function ProjectDirection({
         }
       />
       <p className="text-ui text-muted-foreground">Toward: {project.goal}</p>
+      {project.grounding === 'none' ? (
+        <p className="text-meta text-muted-foreground">Not checked against current sources</p>
+      ) : undefined}
       <div aria-label="Milestone map" className="flex gap-3 overflow-x-auto rounded-lg border p-3">
         {columns.map((column, index) => (
           <div key={index} className="flex min-w-48 flex-col gap-2">
@@ -134,6 +137,7 @@ function ProjectDirection({
             graph={graph}
             milestone={selected}
             progress={selectedProgress}
+            detailing={project.detailing}
           />
         </div>
       </Item>

@@ -135,6 +135,7 @@ function Frontier({
                 graph={graph}
                 milestone={upNext}
                 progress={upNextProgress}
+                detailing={project.detailing}
               />
             </CardContent>
           </Card>

@@ -2,6 +2,8 @@ import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 import type { ChatPathProposedPayload, Project } from '@moko/agent-contract'
 import type { LearningStore, PathDraft } from '@moko/learning'
 
+import type { PathDrafter } from '../../drafting/drafter.js'
+
 const PROPOSE_PATH_UPDATE = 'propose_path_update'
 const MAX_STEPS = 5
 const MAX_STEP = 160
@@ -9,7 +11,16 @@ const MAX_REASON = 240
 
 interface PathState {
   draft: PathDraft | undefined
+  proposal?: ChatPathProposedPayload['proposal']
 }
+
+type Drafting = {
+  drafter: PathDrafter
+  prepared: Parameters<PathDrafter['requestChange']>[2]
+}
+
+const MAX_CHANGE = 400
+const MAX_IDS = 12
 
 function result(text: string, isError = false): AgentToolResult {
   return {
@@ -70,6 +81,64 @@ function pathTool(state: PathState): AgentTool {
   }
 }
 
+function changeTool(
+  state: PathState,
+  projectId: string,
+  chatId: string,
+  milestoneIds: readonly string[],
+  drafting: Drafting,
+): AgentTool {
+  return {
+    name: PROPOSE_PATH_UPDATE,
+    label: "Request a change to this Project's direction",
+    description:
+      "Request a change to the Project's milestone graph. Say what should change, why (citing what the learner said or did), and which milestone ids it affects. Moko drafts the full revision and shows it to the learner as a card; the current direction stays until they use it.",
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        change: { type: 'string' },
+        why: { type: 'string' },
+        milestoneIds: {
+          type: 'array',
+          items: { type: 'string', enum: [...milestoneIds] },
+          maxItems: MAX_IDS,
+        },
+      },
+      required: ['change', 'why', 'milestoneIds'],
+    },
+    execute: async (_id, params) => {
+      if (state.proposal !== undefined)
+        return result('A change was already drafted this turn.', true)
+      const change = clean(field(params, 'change'), MAX_CHANGE)
+      const why = clean(field(params, 'why'), MAX_REASON)
+      if (change === undefined || why === undefined) {
+        return result('Say what should change and why.', true)
+      }
+      const ids = field(params, 'milestoneIds')
+      const affected = Array.isArray(ids)
+        ? ids.filter((id): id is string => typeof id === 'string' && milestoneIds.includes(id))
+        : []
+      const drafted = await drafting.drafter.requestChange(
+        projectId,
+        { change, why, milestoneIds: affected },
+        drafting.prepared,
+        chatId,
+      )
+      if (!drafted.ok) {
+        return result(
+          `The change could not be drafted (${drafted.error}). Answer the learner.`,
+          true,
+        )
+      }
+      state.proposal = drafted.proposal
+      return result(
+        'Drafted. The learner sees the revision as a card and will use it or ask for changes. Now answer the learner.',
+      )
+    },
+  }
+}
+
 function numbered(path: readonly string[]): string {
   return path.map((step, i) => `${i + 1}. ${step}`).join('\n')
 }
@@ -97,6 +166,12 @@ function pathGuidance(project: Project, planned: boolean, filed: boolean): strin
       `A suggestion is already waiting for the learner:\n${numbered('path' in project.pathProposal ? project.pathProposal.path : project.pathProposal.graph.milestones.map((m) => m.outcome))}\nThe learner was asked to read it over and either use it or tell you what is missing or should change. If they comment on it, call ${PROPOSE_PATH_UPDATE} again with a revised path that takes their comment into account; it replaces the waiting one. Otherwise do not suggest another unless something new has come up.`,
     )
   }
+  if (project.graph !== undefined) {
+    parts.push(
+      `To change the direction, call ${PROPOSE_PATH_UPDATE} with a change request: what should change, why, and the affected milestone ids. Moko drafts the full revision and shows it as a card. Request a change without being asked only when the shape is wrong: a missing prerequisite, a changed goal, or a milestone that does not fit. Still answer the learner's message in text.`,
+    )
+    return parts.join('\n\n')
+  }
   parts.push(
     `Call ${PROPOSE_PATH_UPDATE} without being asked whenever the plan should change: the learner already knows a step, a sticking point shows a missing prerequisite, or the goal has shifted. Give 1-5 steps, each naming something the learner will be able to do or show (e.g. "Parse two flags with clap and print usage on bad input"), one next step, and a one-sentence reason addressed to the learner that cites what they said or did. The learner sees it as a card in chat and either uses it or tells you what to change, so still answer their message in text, do not restate the path, and invite them to look it over.`,
   )
@@ -113,6 +188,7 @@ interface PathPlanning {
 function preparePathPlanning(
   learning: LearningStore,
   chat: { id: string; projectId?: string },
+  drafting?: Drafting,
 ): PathPlanning | undefined {
   const projectId = chat.projectId
   if (projectId === undefined) return undefined
@@ -150,20 +226,32 @@ function preparePathPlanning(
             })
             if (updated === undefined)
               return result('The Project direction is no longer available.', true)
+            drafting?.drafter.detailSuggestedNext(projectId, drafting.prepared, chat.id)
             return result(
               `Suggested next: ${updated.graph?.milestones.find((item) => item.id === id)?.outcome ?? id}.`,
             )
           },
         }
+  const proposeTool =
+    project.graph !== undefined && drafting !== undefined
+      ? changeTool(
+          state,
+          projectId,
+          chat.id,
+          project.graph.milestones.map((m) => m.id),
+          drafting,
+        )
+      : pathTool(state)
   return {
-    tool: pathTool(state),
-    tools: [pathTool(state), ...(setSuggestedNext === undefined ? [] : [setSuggestedNext])],
+    tool: proposeTool,
+    tools: [proposeTool, ...(setSuggestedNext === undefined ? [] : [setSuggestedNext])],
     guidance: pathGuidance(
       project,
       learning.hasPathProposals(projectId),
       learning.createdByFiling(projectId),
     ),
     apply: () => {
+      if (state.proposal !== undefined) return { projectId, proposal: state.proposal }
       if (state.draft === undefined || learning.readProject(projectId) === undefined) {
         return undefined
       }
