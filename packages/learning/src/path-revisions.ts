@@ -65,6 +65,7 @@ interface ProposalRow {
   brief_id: string | null
   grounding: BriefGrounding | null
   checked: string | null
+  search_cost: string | null
   source_chat_id: string | null
   reason: string
   proposed_at: number
@@ -128,7 +129,9 @@ function migrateGraphPaths(db: DatabaseSync): void {
 const PROPOSAL_COLUMNS = `id, path, next_step, graph, changes, brief_id, source_chat_id, reason,
   proposed_at, (SELECT grounding FROM project_path_briefs b WHERE b.id = brief_id) AS grounding,
   (SELECT json_extract(brief, '$.checked') FROM project_path_briefs b WHERE b.id = brief_id)
-    AS checked`
+    AS checked,
+  (SELECT json_extract(brief, '$.searchCost') FROM project_path_briefs b WHERE b.id = brief_id)
+    AS search_cost`
 
 function checkedSources(column: string | null): { checked?: string[] } {
   if (column === null) return {}
@@ -137,6 +140,16 @@ function checkedSources(column: string | null): { checked?: string[] } {
     ? parsed.filter((item): item is string => typeof item === 'string' && item.trim() !== '')
     : []
   return checked.length === 0 ? {} : { checked }
+}
+
+function searchCost(column: string | null): { searchCost?: { searches: number; usd: number } } {
+  if (column === null) return {}
+  const parsed = JSON.parse(column) as { searches?: unknown; usd?: unknown }
+  return typeof parsed.searches === 'number' &&
+    parsed.searches > 0 &&
+    typeof parsed.usd === 'number'
+    ? { searchCost: { searches: parsed.searches, usd: parsed.usd } }
+    : {}
 }
 
 function createPathRevisions(db: DatabaseSync): PathRevisions {
@@ -160,6 +173,7 @@ function createPathRevisions(db: DatabaseSync): PathRevisions {
           ...(row.brief_id === null ? {} : { briefId: row.brief_id }),
           ...(row.grounding === null ? {} : { grounding: row.grounding }),
           ...checkedSources(row.checked),
+          ...searchCost(row.search_cost),
         }
 
   const pending = (projectId: string): PathProposal | undefined => {
