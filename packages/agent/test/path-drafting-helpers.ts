@@ -13,6 +13,7 @@ interface Script {
   submit_brief?: Record<string, unknown>
   draft_graph?: Record<string, unknown>
   detail_milestone?: Record<string, unknown>
+  detail?: string[]
   chat?: string[]
   web?: Record<string, () => Response>
 }
@@ -36,6 +37,7 @@ function scriptModel(script: Script): Record<string, Record<string, unknown>[]> 
   const web = { ...SPARK_WEB, ...script.web }
   let chatTurn = 0
   let researchTurn = 0
+  let detailTurn = 0
   setWebSourceNetworkForTests({
     resolve: async () => [{ address: '93.184.216.34', family: 4 }],
     transport: async (target, { signal }) =>
@@ -60,6 +62,11 @@ function scriptModel(script: Script): Record<string, Record<string, unknown>[]> 
           if (name === 'submit_brief' && script.research !== undefined) {
             const reply = script.research[researchTurn++]
             if (reply === undefined) throw new Error('unscripted research turn')
+            return sseResponse(reply)
+          }
+          if (name === 'detail_milestone' && script.detail !== undefined) {
+            const reply = script.detail[detailTurn++]
+            if (reply === undefined) throw new Error('unscripted detail turn')
             return sseResponse(reply)
           }
           const args = script[name]

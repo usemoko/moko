@@ -6,7 +6,12 @@ import { type } from 'arktype'
 import { tagOf } from './brief.js'
 import type { Brief, BriefSource } from './brief.js'
 
-const DraftStep = type({ kind: StepKind, text: 'string > 0', 'conceptTags?': 'string[]' })
+const DraftStep = type({
+  kind: StepKind,
+  text: 'string > 0',
+  'conceptTags?': 'string[]',
+  'files?': 'string[]',
+})
 
 const DraftMilestone = type({
   id: 'string > 0',
@@ -40,18 +45,28 @@ function composeSteps(
   steps: readonly DraftStep[],
   milestoneTags: readonly string[],
   feasible: boolean,
+  inRepo = false,
 ): StepDraft[] {
   if (steps.length < MIN_STEPS || steps.length > MAX_STEPS) {
     throw new DraftProblem(`give ${MIN_STEPS}-${MAX_STEPS} steps, not ${steps.length}`)
   }
-  if (!feasible && steps.some((s) => s.kind !== 'read' && s.kind !== 'design')) {
+  const drill = (s: DraftStep): boolean => s.kind === 'practice' || (s.kind === 'build' && !inRepo)
+  if (!feasible && steps.some(drill)) {
     throw new DraftProblem(
-      'a source that fails the feasibility test gets Read and Design steps only',
+      inRepo
+        ? 'a source that fails the feasibility test gets no Practice steps'
+        : 'a source that fails the feasibility test gets Read and Design steps only',
     )
   }
   const builds = steps.filter((s) => s.kind === 'build').length
   if (builds > 0 && (builds < MIN_STAGES || builds > MAX_STAGES)) {
     throw new DraftProblem(`a Build has ${MIN_STAGES}-${MAX_STAGES} stages, not ${builds}`)
+  }
+  const filesOf = (step: DraftStep): string[] => [
+    ...new Set((step.files ?? []).map((f) => f.trim()).filter((f) => f !== '')),
+  ]
+  if (inRepo && steps.some((s) => s.kind === 'build' && filesOf(s).length === 0)) {
+    throw new DraftProblem('an in-repo Build step names the files it changes')
   }
   let stage = 0
   return steps.map((step) => {
@@ -61,6 +76,7 @@ function composeSteps(
       text: step.text.trim(),
       conceptTags: own.length > 0 ? [...new Set(own)] : [...milestoneTags],
       ...(step.kind === 'build' ? { stage: `Stage ${++stage} of ${builds}` } : {}),
+      ...(inRepo && step.kind === 'build' ? { repo: { files: filesOf(step) } } : {}),
     }
   })
 }
@@ -99,7 +115,12 @@ function milestoneSource(source: BriefSource): MilestoneSource[] {
   ]
 }
 
-function composeGraph(brief: Brief, output: DraftOutput, current?: PathGraph): GraphDraft {
+function composeGraph(
+  brief: Brief,
+  output: DraftOutput,
+  current?: PathGraph,
+  inRepo = false,
+): GraphDraft {
   const known = new Set(brief.concepts.map((c) => c.tag))
   const owner = new Map<string, string>()
   for (const milestone of output.milestones) {
@@ -140,6 +161,7 @@ function composeGraph(brief: Brief, output: DraftOutput, current?: PathGraph): G
               m.steps,
               conceptTags,
               m.source === undefined || feasible.get(m.source) !== false,
+              inRepo,
             )
       return {
         id: m.id,

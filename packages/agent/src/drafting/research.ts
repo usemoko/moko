@@ -39,6 +39,7 @@ interface ResearchInput {
   gist?: string
   concepts?: readonly string[]
   scope?: { outcome: string; conceptTags: readonly string[] }
+  packages?: readonly { name: string; version: string }[]
 }
 
 interface ResearchCaps {
@@ -193,6 +194,12 @@ function researchPrompt(input: ResearchInput): string {
     ...(input.concepts === undefined || input.concepts.length === 0
       ? []
       : [`Concepts the current direction already covers: ${input.concepts.join(', ')}`]),
+    ...(input.packages === undefined || input.packages.length === 0
+      ? []
+      : [
+          "Packages in the learner's project folder (from its manifests):",
+          ...input.packages.map((p) => `- ${p.name} ${p.version}`),
+        ]),
     ...(input.scope === undefined
       ? []
       : [
