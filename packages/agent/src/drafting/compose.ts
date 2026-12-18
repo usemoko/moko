@@ -1,5 +1,5 @@
 import { StepKind, graphProblem } from '@moko/agent-contract'
-import type { PathGraph } from '@moko/agent-contract'
+import type { MilestoneSource, PathGraph } from '@moko/agent-contract'
 import type { GraphDraft } from '@moko/learning'
 import { type } from 'arktype'
 
@@ -110,6 +110,20 @@ function composeGraph(brief: Brief, output: DraftOutput, current?: PathGraph): G
   if (cycle !== undefined) throw new DraftProblem(cycle)
   const reduced = withoutImplied(requires)
   const feasible = new Map(brief.sources.map((s) => [s.id, s.feasible]))
+  const byId = new Map(brief.sources.map((s) => [s.id, s]))
+  const sourcesFor = (id: string | undefined): MilestoneSource[] | undefined => {
+    const source = id === undefined ? undefined : byId.get(id)
+    if (source?.url === undefined) return undefined
+    return [
+      {
+        url: source.url,
+        title: source.title,
+        ...(source.author === undefined ? {} : { author: source.author }),
+        ...(source.date === undefined ? {} : { date: source.date }),
+        kind: source.kind,
+      },
+    ]
+  }
   const kept = new Map(current?.milestones.map((m) => [m.id, m]) ?? [])
   return {
     suggestedNext: output.suggestedNext,
@@ -127,7 +141,7 @@ function composeGraph(brief: Brief, output: DraftOutput, current?: PathGraph): G
         id: m.id,
         outcome: m.outcome.trim(),
         conceptTags,
-        sources: kept.get(m.id)?.sources ?? [],
+        sources: sourcesFor(m.source) ?? kept.get(m.id)?.sources ?? [],
         requires: reduced.get(m.id) ?? [],
         ...(steps === undefined ? {} : { steps }),
       }

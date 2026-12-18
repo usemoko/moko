@@ -854,6 +854,7 @@ const GraphPathProposal = lazy(() =>
     'sourceChatId?': NonBlankString,
     'briefId?': 'string',
     'grounding?': PathGrounding,
+    'checked?': NonBlankString.array(),
   }),
 )
 type GraphPathProposal = typeof GraphPathProposal.infer

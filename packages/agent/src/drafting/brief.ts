@@ -4,6 +4,8 @@ import { type } from 'arktype'
 const BriefSource = type({
   id: 'string > 0',
   title: 'string > 0',
+  'url?': 'string',
+  'author?': 'string',
   kind: 'string',
   'date?': 'string',
   feasible: 'boolean',
@@ -18,9 +20,11 @@ const BriefEdge = type({
   'judgment?': 'boolean',
 })
 
+const BriefVersion = type({ name: 'string > 0', version: 'string > 0', 'registry?': 'string' })
+
 const BriefOutput = type({
   sources: BriefSource.array(),
-  versions: type({ name: 'string > 0', version: 'string > 0' }).array(),
+  versions: BriefVersion.array(),
   concepts: BriefConcept.array().atLeastLength(1),
   edges: BriefEdge.array(),
 })
@@ -29,12 +33,17 @@ const BriefAnchors = type({ tags: 'string[]', source: 'string' }).array()
 
 type BriefSource = typeof BriefSource.infer
 type BriefEdge = typeof BriefEdge.infer
+type BriefVersion = typeof BriefVersion.infer
 interface BriefAnchor {
   tags: string[]
   source: string
 }
 
-type Brief = typeof BriefOutput.infer & { goal: string; anchors?: BriefAnchor[] }
+type Brief = typeof BriefOutput.infer & {
+  goal: string
+  anchors?: BriefAnchor[]
+  checked?: string[]
+}
 
 function anchorFor(brief: Brief, tags: readonly string[]): BriefSource | undefined {
   const anchor = brief.anchors?.find((a) => a.tags.some((tag) => tags.includes(tag)))
@@ -87,10 +96,12 @@ function readBrief(stored: unknown): Brief | undefined {
   const output = BriefOutput(stored)
   if (output instanceof type.errors || typeof stored.goal !== 'string') return undefined
   const anchors = BriefAnchors('anchors' in stored ? stored.anchors : [])
+  const checked = type('string[]')('checked' in stored ? stored.checked : [])
   return {
     ...output,
     goal: stored.goal,
     ...(anchors instanceof type.errors ? {} : { anchors }),
+    ...(checked instanceof type.errors || checked.length === 0 ? {} : { checked }),
   }
 }
 
@@ -103,7 +114,11 @@ function briefText(brief: Brief): string {
   }
   if (brief.sources.length === 0) lines.push('- (none)')
   lines.push('Current versions:')
-  lines.push(...brief.versions.map((v) => `- ${v.name} ${v.version}`))
+  lines.push(
+    ...brief.versions.map(
+      (v) => `- ${v.name} ${v.version}${v.registry === undefined ? '' : ` (${v.registry})`}`,
+    ),
+  )
   if (brief.versions.length === 0) lines.push('- (none)')
   lines.push('Concepts:')
   lines.push(
@@ -121,4 +136,4 @@ function briefText(brief: Brief): string {
 }
 
 export { BriefOutput, anchorFor, briefFromGraph, briefText, normalizeBrief, readBrief, tagOf }
-export type { Brief, BriefAnchor, BriefEdge, BriefSource }
+export type { Brief, BriefAnchor, BriefEdge, BriefSource, BriefVersion }
