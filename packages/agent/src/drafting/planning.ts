@@ -32,7 +32,7 @@ const GIST_SYSTEM_PROMPT = [
 const INTAKE_SYSTEM_PROMPT = [
   "You turn a learner's answers from a planning chat into notes for drafting their Project's direction.",
   'Call record_intake exactly once. Do not use any other tool.',
-  'summary: what the learner told you about their aim, prior work and constraints, in their terms. When earlier-chat notes are given, keep only what the learner confirmed or did not correct in their answers.',
+  "summary: what the learner told you about their aim, prior work and constraints, in their terms. When earlier-chat notes are given, include a fact from them only when the learner's answers confirm it; leave out anything they corrected or did not address. Moko treats the summary as confirmed by the learner.",
   "goal: only when the learner's answers make their goal clearer than the Project goal, a one-line refined goal in their words. Otherwise leave it out.",
   'remember: up to four short facts about the learner worth keeping across Projects (background, time, aims), each a plain sentence they would agree with. Skip anything they said "skip" to.',
 ].join('\n')

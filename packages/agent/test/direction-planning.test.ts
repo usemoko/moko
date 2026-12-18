@@ -389,3 +389,50 @@ describe('An ordinary chat', () => {
     expect(systemPrompt(seen.chat![0]!)).toContain('Set a direction')
   })
 })
+
+describe('Suggesting a change to the card', () => {
+  it('redrafts the waiting first direction from a change request in the same chat', async () => {
+    const { app, project, chat } = await answeredPlan()
+    await turn(app, { chatId: chat.id, text: 'Data engineering, pandas, 5h.' })
+    const first = (await readProject(app, project.id)).pathProposal
+    const ids = first.graph.milestones.map((m: any) => m.id as string)
+    const seen = scriptModel({
+      submit_brief: BRIEF,
+      draft_graph: {
+        milestones: [
+          { id: ids[0], outcome: 'Stream data lazily with generators', concepts: ['generators'] },
+          { id: ids[1], outcome: 'Transform DataFrames in PySpark', concepts: ['dataframes'] },
+          { id: ids[2], outcome: 'Load one table into a warehouse', concepts: ['pipelines'] },
+        ],
+        newConcepts: [],
+        suggestedNext: ids[0],
+        reason: 'You asked for something smaller than a whole pipeline.',
+      },
+      chat: [
+        toolReply('propose_path_update', {
+          change: 'Make the pipeline milestone smaller',
+          why: 'The learner wants a smaller last milestone.',
+          milestoneIds: [ids[2]],
+        }),
+        kimiChatReply('I redrafted it without the pipeline.'),
+      ],
+    })
+
+    const events = await turn(app, {
+      chatId: chat.id,
+      text: 'About the suggested direction: the pipeline is too big',
+    })
+
+    expect(events.map((event) => event.event)).toContain('path-proposed')
+    expect(toolNames(seen.chat![0]!)).toContain('propose_path_update')
+    const after = await readProject(app, project.id)
+    expect(after.graph).toBeUndefined()
+    expect(after.pathProposal).toMatchObject({
+      sourceChatId: chat.id,
+      reason: 'You asked for something smaller than a whole pipeline.',
+    })
+    expect(after.pathProposal.graph.milestones.map((m: any) => m.outcome)).toContain(
+      'Load one table into a warehouse',
+    )
+  })
+})

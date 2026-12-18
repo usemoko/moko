@@ -348,10 +348,12 @@ function createPathDrafter(session: AgentSession, learning: LearningStore): Path
 
     requestChange: async (projectId, request, prepared, sourceChatId) => {
       const project = learning.readProject(projectId)
-      if (project?.graph === undefined) {
+      const waiting = project?.pathProposal
+      const graph =
+        project?.graph ?? (waiting !== undefined && 'graph' in waiting ? waiting.graph : undefined)
+      if (project === undefined || graph === undefined) {
         return { ok: false, error: 'this Project has no direction to change' }
       }
-      const graph = project.graph
       const ready = await prepare(prepared)
       if (typeof ready === 'string') return { ok: false, error: ready }
       return run(async () => {
