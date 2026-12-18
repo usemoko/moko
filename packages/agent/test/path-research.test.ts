@@ -1,6 +1,10 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { toolReply } from './kimi-turn-helpers'
+import { collect, toolReply } from './kimi-turn-helpers'
 import {
   SPARK_BRIEF,
   SPARK_DRAFT,
@@ -138,5 +142,55 @@ describe('The free floor', () => {
 
     expect(seen.web!.filter((call) => call.url === PYPI)).toHaveLength(5)
     expect((await readProject(app, project.id)).pathProposal).toBeDefined()
+  })
+})
+
+describe('What the research pass sees', () => {
+  it('gets the goal, Stated entries and the confirmed gist, never sources, folders or chats', async () => {
+    const { app, learning, project } = await sparkProject()
+    const folder = await mkdtemp(join(tmpdir(), 'moko-research-'))
+    try {
+      await writeFile(join(folder, 'pipeline.py'), 'FOLDER_CONTENT_MARKER = 1\n')
+      scriptModel({ submit_brief: SPARK_BRIEF, draft_graph: SPARK_DRAFT })
+      expect(
+        (await send(app, `/projects/${project.id}/repo`, { rootPath: folder }, 'PUT')).status,
+      ).toBe(200)
+      expect(
+        (
+          await send(app, `/projects/${project.id}/sources`, {
+            kind: 'text',
+            name: 'Team notes',
+            text: 'PROJECT_SOURCE_MARKER about our cluster.',
+          })
+        ).status,
+      ).toBe(201)
+      expect(
+        (await send(app, '/profile/entries', { text: 'Five years writing pandas' })).status,
+      ).toBe(201)
+      const chat = learning.createChat(project.id)
+      await collect(app, chat.id, 'UNCONFIRMED_CHAT_MARKER at work')
+
+      const seen = scriptModel({ submit_brief: SPARK_BRIEF, draft_graph: SPARK_DRAFT })
+      await send(app, `/projects/${project.id}/direction/draft`, {
+        gist: 'They batch-process logs nightly',
+      })
+
+      const research = JSON.stringify(seen.submit_brief)
+      expect(research).toContain('Move into data engineering with PySpark')
+      expect(research).toContain('Five years writing pandas')
+      expect(research).toContain('They batch-process logs nightly')
+      for (const marker of [
+        'PROJECT_SOURCE_MARKER',
+        'Team notes',
+        'FOLDER_CONTENT_MARKER',
+        'pipeline.py',
+        folder,
+        'UNCONFIRMED_CHAT_MARKER',
+      ]) {
+        expect(research).not.toContain(marker)
+      }
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
   })
 })
