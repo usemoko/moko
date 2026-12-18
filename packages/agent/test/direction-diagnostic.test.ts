@@ -3,11 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { detectToolchains } from '../src/runner/code-runner'
 import {
   answeredPlan,
+  BRIEF,
+  DRAFT,
   practiceItem,
   pythonProject,
   readProject,
   scriptModel,
   send,
+  startPlan,
   systemPrompt,
   toolNames,
   turn,
@@ -229,5 +232,89 @@ describe('Existing evidence', () => {
     expect(JSON.stringify(seen.draft_graph![0]!.messages)).toContain(
       'Already Demonstrated in this Project: loops',
     )
+  })
+})
+
+describe('Setting a new direction', () => {
+  async function graphProject() {
+    const context = await pythonProject()
+    const { app, learning, project } = context
+    const proposal = learning.proposePath(project.id, {
+      graph: {
+        milestones: [
+          { id: 'a', outcome: 'Write loops', conceptTags: ['loops'], sources: [], requires: [] },
+          {
+            id: 'b',
+            outcome: 'Use generators',
+            conceptTags: ['generators'],
+            sources: [],
+            requires: ['a'],
+          },
+          {
+            id: 'c',
+            outcome: 'Read a CSV',
+            conceptTags: ['csv'],
+            sources: [],
+            requires: ['a'],
+          },
+        ],
+        suggestedNext: 'a',
+      },
+      reason: 'First direction.',
+    } as never)
+    expect(
+      (await send(app, `/projects/${project.id}/path-proposal/accept`, { proposalId: proposal.id }))
+        .status,
+    ).toBe(200)
+    const ids = new Map<string, string>(
+      (await readProject(app, project.id)).graph.milestones.map((m: any) => [m.outcome, m.id]),
+    )
+    const loops = ids.get('Write loops')!
+    const marked = await send(app, `/projects/${project.id}/path-marks/mark`, {
+      targetKind: 'milestone',
+      targetId: loops,
+    })
+    expect(marked.status).toBe(200)
+    return { ...context, loops, csv: ids.get('Read a CSV')! }
+  }
+
+  it('shows the planning chat and the draft the current graph, and keeps marks on reused ids', async () => {
+    const { app, project, loops, csv } = await graphProject()
+    const seen = scriptModel({
+      submit_brief: BRIEF,
+      draft_graph: {
+        ...DRAFT,
+        milestones: [
+          { id: loops, outcome: 'Write loops', concepts: ['loops'] },
+          ...DRAFT.milestones,
+        ],
+      },
+      chat: [kimiChatReply('What should change?')],
+    })
+    const chat = await startPlan(app, project.id)
+
+    await turn(app, { chatId: chat.id, action: 'plan' })
+
+    const questions = systemPrompt(seen.chat![0]!)
+    expect(questions).toContain(`${loops}: Write loops`)
+    expect(questions).toContain('moved-on')
+    const drafted = await send(app, `/projects/${project.id}/direction/draft`, { chatId: chat.id })
+    expect(drafted.status).toBe(200)
+    const draftInput = JSON.stringify(seen.draft_graph![0]!.messages)
+    expect(draftInput).toContain(`${loops}: Write loops`)
+    expect(draftInput).toContain(csv)
+    const proposalId = ((await drafted.json()) as Record<string, any>).pathProposal.id
+
+    const accepted = await send(app, `/projects/${project.id}/direction/accept`, {
+      proposalId,
+      remember: [],
+    })
+
+    const after = (await accepted.json()) as Record<string, any>
+    expect(after.graph.milestones.map((m: any) => m.id)).toContain(loops)
+    expect(after.graph.milestones.map((m: any) => m.id)).not.toContain(csv)
+    expect(after.progress.milestones.find((m: any) => m.id === loops)).toMatchObject({
+      movedOn: true,
+    })
   })
 })
