@@ -9,6 +9,13 @@ import { sseResponse } from './chat/helpers'
 import { findAccount, harness, listSessionAccounts } from './grounded-turns-harness'
 import { toolReply } from './kimi-turn-helpers'
 import { CHAT_COMPLETIONS_URL, kimiChatReply } from './kimi/helpers'
+import {
+  acceptedDirection,
+  readProject,
+  resetWeb,
+  scriptModel,
+  send as sendJson,
+} from './path-drafting-helpers'
 import { expectSseOk, readSse } from './sse'
 import type { SseEvent } from './sse'
 
@@ -28,6 +35,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.unstubAllGlobals()
+  resetWeb()
   await rm(base, { recursive: true, force: true })
 })
 
@@ -185,5 +193,74 @@ describe('Repo mode with a direction', () => {
     const [first] = graph.milestones[0].steps
     const steps = progress.milestones.find((m: any) => m.id === graph.suggestedNext).steps
     expect(steps.find((s: any) => s.id === first.id).state).toBe('solved')
+  })
+})
+
+describe('Detailing in a folder Project', () => {
+  it('reads the folder and names files in Build steps', async () => {
+    const { app, project, graph, idOf } = await acceptedDirection()
+    await sendJson(app, `/projects/${project.id}/repo`, { rootPath: root }, 'PUT')
+    const joins = idOf('Join two DataFrames')
+    const seen = scriptModel({
+      submit_brief: { sources: [], versions: [], concepts: [{ tag: 'joins' }], edges: [] },
+      detail: [
+        toolReply('read_repo_file', { path: 'src/app.js' }),
+        toolReply('detail_milestone', {
+          steps: [
+            { kind: 'practice', text: 'Join two small lists of records' },
+            { kind: 'build', text: 'Join todos to their owners', files: ['src/app.js'] },
+            { kind: 'build', text: 'Index owners before joining', files: ['src/app.js'] },
+          ],
+        }),
+      ],
+    })
+
+    await sendJson(
+      app,
+      `/projects/${project.id}/direction`,
+      { ...graph, suggestedNext: joins },
+      'PUT',
+    )
+    await vi.waitFor(async () => {
+      expect((await readProject(app, project.id)).detailing).toBeUndefined()
+    })
+
+    const first = seen.detail_milestone![0]!
+    expect(JSON.stringify(first.tools)).toContain('read_repo_file')
+    expect(JSON.stringify(first)).toContain('in named files')
+    expect(JSON.stringify(seen.detail_milestone![1])).toContain('addTodo')
+    const proposal = (await readProject(app, project.id)).pathProposal
+    const steps = proposal.graph.milestones.find((m: any) => m.id === joins).steps
+    expect(steps.map((s: any) => [s.kind, s.repo])).toEqual([
+      ['practice', undefined],
+      ['build', { files: ['src/app.js'] }],
+      ['build', { files: ['src/app.js'] }],
+    ])
+  })
+
+  it('rejects in-repo Build steps that name no files', async () => {
+    const { app, project, graph, idOf } = await acceptedDirection()
+    await sendJson(app, `/projects/${project.id}/repo`, { rootPath: root }, 'PUT')
+    const joins = idOf('Join two DataFrames')
+    scriptModel({
+      submit_brief: { sources: [], versions: [], concepts: [{ tag: 'joins' }], edges: [] },
+      detail_milestone: {
+        steps: [
+          { kind: 'build', text: 'Join todos to their owners' },
+          { kind: 'build', text: 'Index owners before joining' },
+        ],
+      },
+    })
+
+    await sendJson(
+      app,
+      `/projects/${project.id}/direction`,
+      { ...graph, suggestedNext: joins },
+      'PUT',
+    )
+    await vi.waitFor(async () => {
+      expect((await readProject(app, project.id)).detailing).toBeUndefined()
+    })
+    expect((await readProject(app, project.id)).pathProposal).toBeUndefined()
   })
 })
