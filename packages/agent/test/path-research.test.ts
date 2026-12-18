@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
+import { toolReply } from './kimi-turn-helpers'
 import {
   SPARK_BRIEF,
   SPARK_DRAFT,
@@ -93,5 +94,49 @@ describe('Grounding without checked sources', () => {
     expect(proposal.grounding).toBe('none')
     expect(proposal).not.toHaveProperty('checked')
     expect(proposal.graph.milestones.every((m: any) => m.sources.length === 0)).toBe(true)
+  })
+})
+
+const PYPI = 'https://pypi.org/pypi/pyspark/json'
+
+describe('The free floor', () => {
+  it('puts registry facts in the brief over the versions the model remembers', async () => {
+    const { app, project } = await sparkProject()
+    const seen = scriptModel({
+      research: [
+        toolReply('lookup_package', { registry: 'pypi', name: 'pyspark' }),
+        toolReply('submit_brief', SPARK_BRIEF),
+      ],
+      draft_graph: SPARK_DRAFT,
+      web: { [PYPI]: () => Response.json({ info: { version: '4.0.1' } }) },
+    })
+
+    await send(app, `/projects/${project.id}/direction/draft`, {})
+
+    expect(JSON.stringify(seen.submit_brief![1])).toContain('pyspark 4.0.1')
+    const draftPrompt = JSON.stringify(seen.draft_graph![0])
+    expect(draftPrompt).toContain('pyspark 4.0.1 (PyPI)')
+    expect(draftPrompt).not.toContain('pyspark 3.5')
+    const proposal = (await readProject(app, project.id)).pathProposal
+    expect(proposal.checked).toEqual([GUIDE.title, PAPER.title, 'PyPI pyspark'])
+    expect(proposal.grounding).toBe('registry')
+  })
+
+  it('stops looking things up after five searches', async () => {
+    const { app, project } = await sparkProject()
+    const lookup = toolReply('lookup_package', { registry: 'pypi', name: 'pyspark' })
+    const seen = scriptModel({
+      research: [
+        ...Array.from({ length: 7 }, () => lookup),
+        toolReply('submit_brief', SPARK_BRIEF),
+      ],
+      draft_graph: SPARK_DRAFT,
+      web: { [PYPI]: () => Response.json({ info: { version: '4.0.1' } }) },
+    })
+
+    await send(app, `/projects/${project.id}/direction/draft`, {})
+
+    expect(seen.web!.filter((call) => call.url === PYPI)).toHaveLength(5)
+    expect((await readProject(app, project.id)).pathProposal).toBeDefined()
   })
 })
