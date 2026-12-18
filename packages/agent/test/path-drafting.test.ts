@@ -140,6 +140,36 @@ describe('Detailing the Suggested next', () => {
     expect((await readProject(app, project.id)).pathProposal).toBeUndefined()
   })
 
+  it('shows a failed detailing on the Project and clears it on a retry', async () => {
+    const { app, project, graph, idOf } = await acceptedDirection()
+    const joins = idOf('Join two DataFrames')
+
+    await send(app, `/projects/${project.id}/direction`, { ...graph, suggestedNext: joins }, 'PUT')
+    await vi.waitFor(async () => {
+      expect((await readProject(app, project.id)).detailingError).toMatchObject({
+        milestoneId: joins,
+        message: expect.any(String),
+      })
+    })
+    expect((await readProject(app, project.id)).detailing).toBeUndefined()
+
+    scriptModel({
+      detail_milestone: {
+        steps: [
+          { kind: 'practice', text: 'Join two small DataFrames' },
+          { kind: 'read', text: 'Read the join section' },
+        ],
+      },
+    })
+    const retried = await send(app, `/projects/${project.id}/direction/detail`)
+    expect(await retried.json()).not.toHaveProperty('detailingError')
+    await vi.waitFor(async () => {
+      expect((await readProject(app, project.id)).pathProposal?.changes).toContainEqual(
+        expect.objectContaining({ kind: 'detailed', milestoneId: joins }),
+      )
+    })
+  })
+
   it('leaves a milestone that already has steps alone', async () => {
     const { app, project, graph } = await acceptedDirection()
     const moved = await send(app, `/projects/${project.id}/direction`, graph, 'PUT')

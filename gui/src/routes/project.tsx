@@ -8,6 +8,11 @@ import { usePracticeProblem } from '../components/chat/use-practice-problem'
 import { DeleteConfirm } from '../components/delete-confirm'
 import type { DeleteTarget } from '../components/delete-confirm'
 import { runProjectFocusRefresh } from '../components/focus-recap-lib'
+import {
+  DirectionBanner,
+  offersDirection,
+  useSetDirection,
+} from '../components/focus/direction-banner'
 import { PracticeBanner } from '../components/focus/practice-banner'
 import { ProjectChats } from '../components/focus/project-chats'
 import { ProjectHeaderActions } from '../components/focus/project-header-actions'
@@ -128,6 +133,7 @@ function ProjectHeader({
 }) {
   const navigation = useAppNavigation()
   const { openProjectDialog } = useWorkspace()
+  const direction = useSetDirection(projectId)
   const title = project?.title ?? 'Project'
   const handleSources = (): void => void navigation.sources(projectId)
   const handleEditGoal = (): void => {
@@ -143,6 +149,9 @@ function ProjectHeader({
           onPolicy={onPolicy}
           onEditGoal={handleEditGoal}
           onDelete={handleDelete}
+          {...(project !== undefined && offersDirection(project)
+            ? { onSetDirection: direction.start }
+            : {})}
         />
       }
     />
@@ -237,6 +246,7 @@ function ProjectBody({ projectId, project }: { projectId: string; project: Proje
           </Button>
         </div>
       </section>
+      {project ? <DirectionBanner project={project} /> : undefined}
       {project ? <ProjectPath project={project} onEdit={handleEditGoal} /> : undefined}
       {blocked ? <PracticeBanner onReturn={handleReturn} /> : undefined}
       {launch.error ? <InlineError message={launch.error} /> : undefined}

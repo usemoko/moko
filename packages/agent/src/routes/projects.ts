@@ -28,6 +28,7 @@ import type { LearningStore } from '@moko/learning'
 import { type } from 'arktype'
 
 import type { PathDrafter } from '../drafting/drafter.js'
+import type { DirectionPlanner } from '../drafting/planning.js'
 import type { PolicyGenerator } from '../policy-generation.js'
 import type { AgentSession } from '../session.js'
 import { modelsForCredential } from '../session/turn.js'
@@ -171,6 +172,7 @@ function createProjectHandlers(
   learning: LearningStore,
   generator?: PolicyGenerator,
   drafter?: PathDrafter,
+  planner?: DirectionPlanner,
 ) {
   return {
     list: factory.createHandlers((c) => {
@@ -329,7 +331,13 @@ function createProjectHandlers(
           return c.json({ error: `unknown project: ${projectId}` }, 404)
         }
         if (drafter === undefined) return c.json({ error: 'drafting is unavailable' }, 503)
-        const result = await drafter.draftDirection(projectId, c.req.valid('json'))
+        const { chatId, ...input } = c.req.valid('json')
+        const result =
+          chatId === undefined
+            ? await drafter.draftDirection(projectId, input)
+            : planner === undefined
+              ? ({ ok: false, error: 'planning is unavailable' } as const)
+              : await planner.justPlan(projectId, chatId)
         if (!result.ok) return c.json({ error: result.error }, 502)
         return c.json(checked(Project, learning.readProject(projectId)))
       },

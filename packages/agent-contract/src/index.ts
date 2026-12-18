@@ -286,6 +286,12 @@ const ChatRequest = lazy(() =>
       action: "'feedback'",
       problemId: ChatId,
       'grounding?': "'general-help'",
+    })
+    .or({
+      '+': 'reject',
+      chatId: ChatId,
+      action: "'plan'",
+      'grounding?': "'general-help'",
     }),
 )
 type ChatRequest = typeof ChatRequest.infer
@@ -994,6 +1000,28 @@ const ContinueTarget = lazy(() =>
 )
 type ContinueTarget = typeof ContinueTarget.infer
 
+const DirectionPlanStage = lazy(() =>
+  type("'questions' | 'answers' | 'draft' | 'proposed' | 'ended'"),
+)
+type DirectionPlanStage = typeof DirectionPlanStage.infer
+
+const DirectionPlan = lazy(() =>
+  type({
+    chatId: NonBlankString,
+    stage: DirectionPlanStage,
+    lessEvidence: 'boolean',
+    remember: 'string[]',
+    'refinedGoal?': NonBlankString,
+    'goalDecision?': "'use' | 'keep'",
+    'proposalId?': 'string',
+    'error?': 'string',
+  }),
+)
+type DirectionPlan = typeof DirectionPlan.infer
+
+const DetailingError = lazy(() => type({ milestoneId: NonBlankString, message: 'string' }))
+type DetailingError = typeof DetailingError.infer
+
 const Project = lazy(() =>
   ProjectPlan.and({
     id: ProjectId,
@@ -1006,12 +1034,23 @@ const Project = lazy(() =>
     'continueTarget?': ContinueTarget,
     'grounding?': PathGrounding,
     'detailing?': NonBlankString,
+    'detailingError?': DetailingError,
+    'directionBanner?': "'shown' | 'dismissed'",
+    'directionPlan?': DirectionPlan,
   }),
 )
 type Project = typeof Project.infer
 
-const DirectionDraftRequest = lazy(() => type({ 'gist?': 'string' }))
+const DirectionDraftRequest = lazy(() => type({ 'gist?': 'string', 'chatId?': ChatId }))
 type DirectionDraftRequest = typeof DirectionDraftRequest.infer
+
+const DirectionAcceptRequest = lazy(() =>
+  type({ '+': 'reject', proposalId: NonBlankString, remember: 'string[]' }),
+)
+type DirectionAcceptRequest = typeof DirectionAcceptRequest.infer
+
+const DirectionGoalRequest = lazy(() => type({ '+': 'reject', decision: "'use' | 'keep'" }))
+type DirectionGoalRequest = typeof DirectionGoalRequest.infer
 
 const ProjectListResponse = lazy(() => type({ projects: Project.array() }))
 type ProjectListResponse = typeof ProjectListResponse.infer
@@ -1160,6 +1199,11 @@ export {
   PathGrounding,
   SearchCost,
   DirectionDraftRequest,
+  DirectionAcceptRequest,
+  DirectionGoalRequest,
+  DirectionPlan,
+  DirectionPlanStage,
+  DetailingError,
   PathProposalDecision,
   PathSource,
   PathStep,

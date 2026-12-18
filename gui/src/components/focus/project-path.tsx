@@ -165,6 +165,7 @@ function ProjectDirection({
             milestone={selected}
             progress={selectedProgress}
             detailing={project.detailing}
+            detailingError={project.detailingError}
           />
         </div>
       </Item>

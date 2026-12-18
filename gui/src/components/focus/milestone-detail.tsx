@@ -1,4 +1,5 @@
 import type {
+  DetailingError,
   Milestone,
   MilestoneProgress,
   MilestoneSource,
@@ -12,6 +13,7 @@ import { Checkbox } from '@moko/ui/components/checkbox'
 import { Label } from '@moko/ui/components/label'
 import { useEffect, useState } from 'react'
 
+import { retryDetailing } from '../../lib/direction'
 import { useWorkspace } from '../../lib/workspace'
 import { LoadingIndicator } from '../loading-indicator'
 import { createSource } from '../sources/api'
@@ -127,6 +129,26 @@ function useDetailingReload(detailing: string | undefined): void {
   }, [detailing, reload])
 }
 
+function DetailingFailed({ projectId, error }: { projectId: string; error: DetailingError }) {
+  const { reload } = useWorkspace()
+  const [busy, setBusy] = useState(false)
+  const retry = (): void => {
+    setBusy(true)
+    retryDetailing(projectId)
+      .then(reload)
+      .catch(() => reload())
+      .finally(() => setBusy(false))
+  }
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-2 text-ui">
+      <span className="text-destructive">Couldn't draft steps: {error.message}</span>
+      <Button type="button" variant="ghost" size="xs" disabled={busy} onClick={retry}>
+        Try again
+      </Button>
+    </div>
+  )
+}
+
 function MilestoneSourceRow({ projectId, source }: { projectId: string; source: MilestoneSource }) {
   const [state, setState] = useState<'idle' | 'adding' | 'added'>('idle')
   const [error, setError] = useState<string | undefined>(undefined)
@@ -179,12 +201,14 @@ function MilestoneDetail({
   milestone,
   progress,
   detailing,
+  detailingError,
 }: {
   projectId: string
   graph: PathGraph
   milestone: Milestone
   progress: MilestoneProgress | undefined
   detailing?: string
+  detailingError?: DetailingError
 }) {
   const { markPath, updateDirection } = useWorkspace()
   const launch = useStepLaunch(projectId)
@@ -206,6 +230,12 @@ function MilestoneDetail({
       )}
       {drafting ? (
         <LoadingIndicator label="Drafting steps…" className="text-ui text-muted-foreground" />
+      ) : undefined}
+      {!drafting &&
+      milestone.id === graph.suggestedNext &&
+      steps === undefined &&
+      detailingError?.milestoneId === milestone.id ? (
+        <DetailingFailed projectId={projectId} error={detailingError} />
       ) : undefined}
       {steps === undefined ? undefined : (
         <ol className="flex flex-col gap-1.5 ps-1 text-ui">
