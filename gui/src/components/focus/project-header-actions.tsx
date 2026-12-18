@@ -12,6 +12,7 @@ interface ProjectHeaderActionsProps {
   onPolicy: () => void
   onEditGoal: () => void
   onDelete: () => void
+  onSetDirection?: () => void
 }
 
 export function ProjectHeaderActions({
@@ -19,6 +20,7 @@ export function ProjectHeaderActions({
   onPolicy,
   onEditGoal,
   onDelete,
+  onSetDirection,
 }: ProjectHeaderActionsProps) {
   return (
     <div className="flex items-center gap-1">
@@ -36,6 +38,9 @@ export function ProjectHeaderActions({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onClick={onEditGoal}>Edit goal</DropdownMenuItem>
+          {onSetDirection === undefined ? undefined : (
+            <DropdownMenuItem onClick={onSetDirection}>Set a direction</DropdownMenuItem>
+          )}
           <DropdownMenuItem variant="destructive" onClick={onDelete}>
             Delete
           </DropdownMenuItem>

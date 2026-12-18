@@ -150,9 +150,14 @@ function ChatScreen() {
     composerStart?.chatId !== chatId &&
     search.start === undefined
   useDiscardWhenEmpty(chatId, loaded)
-  const handleSuggestPathChange = (): void => session.prefillComposer('About the suggested path: ')
   const chatProject = projects.find((project) => project.id === selected?.chat.projectId)
   const pending = chatProject?.pathProposal
+  const handleSuggestPathChange = (): void =>
+    session.prefillComposer(
+      pending !== undefined && 'graph' in pending
+        ? 'About the suggested direction: '
+        : 'About the suggested path: ',
+    )
   const proposal =
     chatProject === undefined ||
     pending === undefined ||
