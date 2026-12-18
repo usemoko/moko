@@ -1,6 +1,7 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core'
+import type { Project } from '@moko/agent-contract'
 import type { LearningStore } from '@moko/learning'
-import { REPO_MODE_GUIDANCE } from '@moko/learning/repo-mode'
+import { repoModeGuidance } from '@moko/learning/repo-mode'
 
 import { createRepoReader } from '../../repo/reader.js'
 import { repoTools } from './repo-tools.js'
@@ -16,13 +17,13 @@ function hasAttachedRepo(learning: LearningStore, projectId: string | undefined)
 
 async function prepareRepoMode(
   learning: LearningStore,
-  projectId: string,
+  project: Project,
 ): Promise<RepoMode | undefined> {
-  const repo = learning.repo.read(projectId)
+  const repo = learning.repo.read(project.id)
   if (repo === undefined) return undefined
   try {
     const reader = await createRepoReader(repo.rootPath)
-    return { tools: repoTools(reader), guidance: REPO_MODE_GUIDANCE }
+    return { tools: repoTools(reader), guidance: repoModeGuidance(project) }
   } catch {
     return undefined
   }

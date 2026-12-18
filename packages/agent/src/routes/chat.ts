@@ -608,7 +608,7 @@ async function resolveTurn(
 
   const repoMode =
     project !== null && grounding.grounding?.kind === 'grounded'
-      ? await prepareRepoMode(learning, project.id)
+      ? await prepareRepoMode(learning, project)
       : undefined
 
   const filing =

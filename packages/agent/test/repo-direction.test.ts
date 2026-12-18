@@ -1,0 +1,189 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+
+import type { AgentApp } from '../src/index'
+import { sseResponse } from './chat/helpers'
+import { findAccount, harness, listSessionAccounts } from './grounded-turns-harness'
+import { toolReply } from './kimi-turn-helpers'
+import { CHAT_COMPLETIONS_URL, kimiChatReply } from './kimi/helpers'
+import { expectSseOk, readSse } from './sse'
+import type { SseEvent } from './sse'
+
+const APP_SOURCE = 'export function addTodo(list, item) {\n  return list\n}\n'
+const BUILD_ONE = 'Make addTodo return a new list that ends with item'
+const BUILD_TWO = 'Add removeTodo next to addTodo'
+
+let base = ''
+let root = ''
+
+beforeEach(async () => {
+  base = await mkdtemp(join(tmpdir(), 'moko-repo-direction-'))
+  root = join(base, 'todo')
+  await mkdir(join(root, 'src'), { recursive: true })
+  await writeFile(join(root, 'src', 'app.js'), APP_SOURCE)
+})
+
+afterEach(async () => {
+  vi.unstubAllGlobals()
+  await rm(base, { recursive: true, force: true })
+})
+
+type Reply = string | ((body: Record<string, unknown>) => string)
+
+function mockChat(replies: Reply[]): Record<string, unknown>[] {
+  const chats: Record<string, unknown>[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (url !== CHAT_COMPLETIONS_URL) throw new Error(`unexpected fetch: ${url}`)
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
+      if (JSON.stringify(body.tools ?? []).includes('propose_teaching_policy')) {
+        return sseResponse(kimiChatReply('{}'))
+      }
+      chats.push(body)
+      const reply = replies[Math.min(chats.length - 1, replies.length - 1)]!
+      return sseResponse(typeof reply === 'string' ? reply : reply(body))
+    }),
+  )
+  return chats
+}
+
+async function send(app: AgentApp, path: string, method: string, body?: unknown) {
+  return app.request(`http://127.0.0.1${path}`, {
+    method,
+    headers: { 'content-type': 'application/json' },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  })
+}
+
+async function turn(app: AgentApp, body: Record<string, unknown>): Promise<SseEvent[]> {
+  const response = await send(app, '/chat', 'POST', body)
+  expectSseOk(response)
+  const events: SseEvent[] = []
+  for await (const event of readSse(response.body as ReadableStream<Uint8Array>)) {
+    events.push(event)
+    if (event.event === 'done' || event.event === 'error') break
+    if (event.event === 'confirmation-required') break
+  }
+  return events
+}
+
+function systemPrompt(body: Record<string, unknown>): string {
+  const messages = body.messages as { role: string; content: unknown }[]
+  return messages
+    .filter((message) => message.role === 'system')
+    .map((message) => JSON.stringify(message.content))
+    .join('\n')
+}
+
+function milestone(id: string, outcome: string, tags: string[], requires: string[] = []) {
+  return { id, outcome, conceptTags: tags, sources: [], requires }
+}
+
+const TODO_GRAPH = {
+  milestones: [
+    {
+      ...milestone('lists', 'Update lists without mutating them', ['immutability']),
+      steps: [
+        {
+          kind: 'build',
+          text: BUILD_ONE,
+          conceptTags: ['immutability'],
+          stage: 'Stage 1 of 2',
+          repo: { files: ['src/app.js'] },
+        },
+        {
+          kind: 'build',
+          text: BUILD_TWO,
+          conceptTags: ['immutability'],
+          stage: 'Stage 2 of 2',
+          repo: { files: ['src/app.js'] },
+        },
+        { kind: 'read', text: 'Read about structural sharing', conceptTags: [] },
+      ],
+    },
+    milestone('state', 'Keep app state in one place', ['state']),
+    milestone('persist', 'Save todos between runs', ['persistence'], ['lists', 'state']),
+  ],
+  suggestedNext: 'lists',
+}
+
+async function project(graph: unknown = TODO_GRAPH) {
+  const h = await harness('kimi')
+  const account = findAccount(await listSessionAccounts(h.session), { provider: 'kimi-coding' })!
+  const created = h.learning.createProject({
+    title: 'Todo app',
+    goal: 'Build a todo app',
+    path: ['Write addTodo'],
+    nextStep: 'Write addTodo',
+  })
+  if (graph !== undefined) {
+    const proposal = h.learning.proposePath(created.id, {
+      graph: graph as never,
+      reason: 'Drafted for the test.',
+    })
+    const accepted = await send(h.app, `/projects/${created.id}/path-proposal/accept`, 'POST', {
+      proposalId: proposal.id,
+    })
+    expect(accepted.status).toBe(200)
+  }
+  const chat = h.learning.createChat(created.id)
+  const read = async (): Promise<Record<string, any>> => {
+    const listed = (await (await h.app.request('http://127.0.0.1/projects')).json()) as {
+      projects: Record<string, any>[]
+    }
+    return listed.projects.find((p) => p.id === created.id)!
+  }
+  const attach = async () => {
+    const response = await send(h.app, `/projects/${created.id}/repo`, 'PUT', { rootPath: root })
+    expect(response.status).toBe(200)
+    h.learning.grounding.confirm(created.id, 'kimi-coding', account.key)
+  }
+  return { ...h, account, projectId: created.id, chatId: chat.id, read, attach }
+}
+
+describe('Repo mode with a direction', () => {
+  it('poses the current path step as the Practice problem, and the in-repo attempt counts', async () => {
+    const { app, learning, chatId, read, attach } = await project()
+    await attach()
+    const chats = mockChat([
+      toolReply('read_repo_file', { path: 'src/app.js' }),
+      toolReply('propose_practice_problem', {
+        statement: `${BUILD_ONE} in src/app.js.`,
+        solution: 'return [...list, item]',
+        tags: ['immutability'],
+      }),
+    ])
+
+    const events = await turn(app, { chatId, action: 'practice' })
+    expect(events.map((event) => event.event)).toContain('practice')
+
+    const prompt = systemPrompt(chats[0]!)
+    expect(prompt).toContain(BUILD_ONE)
+    expect(prompt).toContain('src/app.js')
+    expect(prompt).not.toContain('Plan the work as small ordered steps')
+
+    const practice = learning.readPractice(chatId)!
+    const submitted = await send(app, `/chats/${chatId}/practice/${practice.id}`, 'POST', {
+      action: 'submit',
+      response: 'Changed addTodo in src/app.js',
+    })
+    expect(submitted.status).toBe(200)
+    const attemptId = ((await submitted.json()) as { attempt: { id: string } }).attempt.id
+
+    mockChat([
+      toolReply('read_repo_file', { path: 'src/app.js' }),
+      toolReply('give_attempt_feedback', { attemptId, text: 'Works.', outcome: 'solved' }),
+    ])
+    await turn(app, { chatId, action: 'feedback', problemId: practice.id })
+
+    const { progress, graph } = await read()
+    const [first] = graph.milestones[0].steps
+    const steps = progress.milestones.find((m: any) => m.id === graph.suggestedNext).steps
+    expect(steps.find((s: any) => s.id === first.id).state).toBe('solved')
+  })
+})
