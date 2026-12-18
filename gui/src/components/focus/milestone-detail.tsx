@@ -72,12 +72,14 @@ function StepRow({
   step,
   state,
   busy,
+  inRepo,
   onStart,
 }: {
   projectId: string
   step: PathStep
   state: StepProgress['state'] | undefined
   busy: boolean
+  inRepo: boolean
   onStart: () => void
 }) {
   const { markPath } = useWorkspace()
@@ -109,6 +111,11 @@ function StepRow({
     <li className="flex items-baseline gap-2 ps-6">
       <span>
         {step.text} <span className="text-muted-foreground">({kind})</span>
+        {inRepo && step.repo !== undefined ? (
+          <span className="block text-meta text-muted-foreground">
+            In {step.repo.files.join(', ')}
+          </span>
+        ) : undefined}
       </span>
       {words === undefined ? undefined : (
         <span className="text-meta text-muted-foreground">{words}</span>
@@ -246,6 +253,7 @@ function MilestoneDetail({
               step={step}
               state={progress?.steps?.find((s) => s.id === step.id)?.state}
               busy={launch.busy}
+              inRepo={launch.inRepo}
               onStart={() => void launch.launchStep(milestone.id, step)}
             />
           ))}
