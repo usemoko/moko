@@ -264,3 +264,57 @@ describe('Detailing in a folder Project', () => {
     expect((await readProject(app, project.id)).pathProposal).toBeUndefined()
   })
 })
+
+describe('The research pass in a folder Project', () => {
+  it('sees only package names and versions from the manifests', async () => {
+    const SECRET = 'INTERNAL_CODENAME_MUST_NOT_LEAK'
+    await writeFile(
+      join(root, 'package.json'),
+      JSON.stringify({
+        name: 'todo',
+        description: SECRET,
+        scripts: { deploy: `curl https://${SECRET}.example` },
+        dependencies: { react: '^18.3.1' },
+        devDependencies: { vitest: '3.2.4' },
+      }),
+    )
+    await writeFile(join(root, 'requirements.txt'), `fastapi==0.115.0\n# ${SECRET}\n`)
+    await writeFile(
+      join(root, 'Cargo.toml'),
+      `[package]\nname = "${SECRET}"\n\n[dependencies]\nserde = { version = "1.0", features = ["derive"] }\n`,
+    )
+    const { app, project } = await acceptedDirection()
+    await sendJson(app, `/projects/${project.id}/repo`, { rootPath: root }, 'PUT')
+    const seen = scriptModel({
+      submit_brief: { sources: [], versions: [], concepts: [{ tag: 'dataframes' }], edges: [] },
+      draft_graph: {
+        milestones: [
+          {
+            id: 'a',
+            outcome: 'A',
+            concepts: ['dataframes'],
+            steps: [
+              { kind: 'practice', text: 'Do a' },
+              { kind: 'read', text: 'Read a' },
+            ],
+          },
+          { id: 'b', outcome: 'B', concepts: ['dataframes'] },
+          { id: 'c', outcome: 'C', concepts: ['dataframes'] },
+        ],
+        suggestedNext: 'a',
+        reason: 'x',
+      },
+    })
+
+    await sendJson(app, `/projects/${project.id}/direction/draft`, {})
+
+    const research = JSON.stringify(seen.submit_brief![0])
+    expect(research).toContain('react ^18.3.1')
+    expect(research).toContain('vitest 3.2.4')
+    expect(research).toContain('fastapi 0.115.0')
+    expect(research).toContain('serde 1.0')
+    expect(research).not.toContain(SECRET)
+    expect(research).not.toContain('addTodo')
+    expect(research).not.toContain(root)
+  })
+})

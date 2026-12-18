@@ -5,6 +5,7 @@ import { InvalidPathGraph } from '@moko/learning'
 import type { BriefGrounding, GraphDraft, LearningStore } from '@moko/learning'
 import { type } from 'arktype'
 
+import { manifestPackages } from '../repo/manifests.js'
 import { createRepoReader } from '../repo/reader.js'
 import { MAX_REPO_ROUNDS, repoTools } from '../routes/chat/repo-tools.js'
 import type { AgentSession } from '../session.js'
@@ -203,9 +204,28 @@ function createPathDrafter(
         prepared.credential,
       ).completeSimple(prepared.model, { systemPrompt, messages, tools }, { transport: 'sse' })
 
-  const researchFor = (prepared: Prepared, input: ResearchInput): Promise<Researched> => {
+  const researchFor = async (
+    prepared: Prepared,
+    projectId: string,
+    input: ResearchInput,
+  ): Promise<Researched> => {
     const route = options.searchRoutes?.(prepared)
-    return research(complete(prepared), input, route === undefined ? {} : { route })
+    const packages = await packagesFor(projectId)
+    return research(
+      complete(prepared),
+      packages.length === 0 ? input : { ...input, packages },
+      route === undefined ? {} : { route },
+    )
+  }
+
+  const packagesFor = async (projectId: string) => {
+    const repo = learning.repo.read(projectId)
+    if (repo === undefined) return []
+    try {
+      return await manifestPackages(await createRepoReader(repo.rootPath))
+    } catch {
+      return []
+    }
   }
 
   const statedEntries = (): string[] =>
@@ -345,7 +365,7 @@ function createPathDrafter(
       const ready = await prepare()
       if (typeof ready === 'string') return { ok: false, error: ready }
       return run(async () => {
-        const { brief, grounding } = await researchFor(ready, {
+        const { brief, grounding } = await researchFor(ready, projectId, {
           goal: project.goal,
           stated: statedEntries(),
           ...(input.gist === undefined ? {} : { gist: input.gist }),
@@ -413,7 +433,7 @@ function createPathDrafter(
       return run(async () => {
         const current =
           readBrief(learning.pathBrief(projectId)?.brief) ?? briefFromGraph(project.goal, graph)
-        const fresh = await researchFor(ready, {
+        const fresh = await researchFor(ready, projectId, {
           goal: project.goal,
           stated: statedEntries(),
           concepts: graph.milestones.flatMap((m) => m.conceptTags),
@@ -463,7 +483,7 @@ function createPathDrafter(
         const scoped =
           target.sources.length > 0
             ? []
-            : await researchFor(ready, {
+            : await researchFor(ready, projectId, {
                 goal,
                 stated: statedEntries(),
                 scope: { outcome: target.outcome, conceptTags: target.conceptTags },
