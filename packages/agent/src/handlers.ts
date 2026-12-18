@@ -1,5 +1,6 @@
 import { HealthResponse } from '@moko/agent-contract'
 
+import { createPathDrafter } from './drafting/drafter.js'
 import { createPolicyGenerator } from './policy-generation.js'
 import { createAdaptationHandlers } from './routes/adaptation.js'
 import { createAuthHandlers } from './routes/auth.js'
@@ -23,6 +24,7 @@ import type { AgentServices } from './services.js'
 function createHandlers(services: AgentServices) {
   const { session, login, learning, execution } = services
   const generator = createPolicyGenerator(session, learning)
+  const drafter = createPathDrafter(session, learning)
   return {
     health: factory.createHandlers((c) => c.json(checked(HealthResponse, { ok: true }))),
     chat: createChatHandlers(session, learning, generator, execution),
@@ -30,7 +32,7 @@ function createHandlers(services: AgentServices) {
     predictionChecks: createPredictionCheckHandlers(learning, execution),
     focus: createFocusHandlers(session, learning),
     auth: createAuthHandlers(session, login),
-    projects: createProjectHandlers(session, learning, generator),
+    projects: createProjectHandlers(session, learning, generator, drafter),
     sources: createProjectSourceHandlers(learning),
     grounding: createGroundingHandlers(learning, generator),
     teaching: createTeachingHandlers(),

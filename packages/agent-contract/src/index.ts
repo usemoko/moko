@@ -833,6 +833,9 @@ const StepsPathProposal = lazy(() =>
   }),
 )
 
+const PathGrounding = lazy(() => type("'hosted' | 'registry' | 'none'"))
+type PathGrounding = typeof PathGrounding.infer
+
 const GraphPathProposal = lazy(() =>
   type({
     id: 'string',
@@ -841,6 +844,7 @@ const GraphPathProposal = lazy(() =>
     reason: NonBlankString,
     proposedAt: EpochMs,
     'briefId?': 'string',
+    'grounding?': PathGrounding,
   }),
 )
 type GraphPathProposal = typeof GraphPathProposal.infer
@@ -971,9 +975,14 @@ const Project = lazy(() =>
     'graph?': PathGraph,
     'progress?': PathProgress,
     'pathProposal?': PathProposal,
+    'grounding?': PathGrounding,
+    'detailing?': NonBlankString,
   }),
 )
 type Project = typeof Project.infer
+
+const DirectionDraftRequest = lazy(() => type({ 'gist?': 'string' }))
+type DirectionDraftRequest = typeof DirectionDraftRequest.infer
 
 const ProjectListResponse = lazy(() => type({ projects: Project.array() }))
 type ProjectListResponse = typeof ProjectListResponse.infer
@@ -1117,6 +1126,8 @@ export {
   StepState,
   PathHistoryResponse,
   PathProposal,
+  PathGrounding,
+  DirectionDraftRequest,
   PathProposalDecision,
   PathSource,
   PathStep,

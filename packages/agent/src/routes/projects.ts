@@ -7,6 +7,7 @@ import type {
 } from '@moko/agent-contract'
 import {
   ChatSummary,
+  DirectionDraftRequest,
   MilestoneParams,
   PathHistoryResponse,
   PathGraph,
@@ -25,6 +26,7 @@ import { InvalidPathGraph } from '@moko/learning'
 import type { LearningStore } from '@moko/learning'
 import { type } from 'arktype'
 
+import type { PathDrafter } from '../drafting/drafter.js'
 import type { PolicyGenerator } from '../policy-generation.js'
 import type { AgentSession } from '../session.js'
 import { modelsForCredential } from '../session/turn.js'
@@ -167,6 +169,7 @@ function createProjectHandlers(
   session: AgentSession,
   learning: LearningStore,
   generator?: PolicyGenerator,
+  drafter?: PathDrafter,
 ) {
   return {
     list: factory.createHandlers((c) => {
@@ -306,11 +309,28 @@ function createProjectHandlers(
           const project = learning.updateDirection(projectId, c.req.valid('json'))
           if (project === undefined)
             return c.json({ error: `no direction on project: ${projectId}` }, 404)
-          return c.json(checked(Project, project))
+          drafter?.detailSuggestedNext(projectId)
+          return c.json(checked(Project, learning.readProject(projectId) ?? project))
         } catch (error) {
           if (error instanceof InvalidPathGraph) return c.json({ error: error.message }, 409)
           throw error
         }
+      },
+    ),
+
+    draftDirection: factory.createHandlers(
+      arktypeValidator('param', ProjectIdParams, failOnInvalid),
+      normalizeJsonBody,
+      arktypeValidator('json', DirectionDraftRequest, failOnInvalid),
+      async (c) => {
+        const { projectId } = c.req.valid('param')
+        if (learning.readProject(projectId) === undefined) {
+          return c.json({ error: `unknown project: ${projectId}` }, 404)
+        }
+        if (drafter === undefined) return c.json({ error: 'drafting is unavailable' }, 503)
+        const result = await drafter.draftDirection(projectId, c.req.valid('json'))
+        if (!result.ok) return c.json({ error: result.error }, 502)
+        return c.json(checked(Project, learning.readProject(projectId)))
       },
     ),
 

@@ -69,7 +69,7 @@ import { createPathMarks, migratePathMarks } from './path-marks.js'
 import type { PathMarks } from './path-marks.js'
 import { deriveProgress } from './path-progress.js'
 import { createPathRevisions, migrateGraphPaths, migratePathRevisions } from './path-revisions.js'
-import type { BriefGrounding, PathDraft, PathRevisions } from './path-revisions.js'
+import type { BriefGrounding, PathDraft, PathRevisions, StoredBrief } from './path-revisions.js'
 import { createPolicyGenerationRuns, migratePolicyGeneration } from './policy-generation.js'
 import type { PolicyGenerationRuns } from './policy-generation.js'
 import {
@@ -617,6 +617,7 @@ function toProject(
   history: { goal: string; changed_at: number }[],
   pathProposal: PathProposal | undefined,
   progress?: (graph: PathGraph) => PathProgress,
+  direction: { grounding?: BriefGrounding; detailing?: string } = {},
 ): Project {
   const graph = row.graph === null ? undefined : (JSON.parse(row.graph) as PathGraph)
   return {
@@ -631,6 +632,12 @@ function toProject(
     ...(graph === undefined ? {} : { graph }),
     ...(graph === undefined || progress === undefined ? {} : { progress: progress(graph) }),
     ...(pathProposal !== undefined ? { pathProposal } : {}),
+    ...(graph === undefined || direction.grounding === undefined
+      ? {}
+      : { grounding: direction.grounding }),
+    ...(graph === undefined || direction.detailing === undefined
+      ? {}
+      : { detailing: direction.detailing }),
   }
 }
 
@@ -754,6 +761,8 @@ interface LearningStore {
   ): Project | undefined
   pathHistory(projectId: string): PathHistoryEntry[] | undefined
   recordPathBrief(projectId: string, grounding: BriefGrounding, brief: unknown): string
+  pathBrief(projectId: string): StoredBrief | undefined
+  setDetailing(projectId: string, milestoneId: string | undefined): void
   projectMatchTerms(): Map<string, string[]>
   addProjectMatchTerms(projectId: string, terms: readonly string[]): void
   readPractice(chatId: string): PracticeProblem | null
@@ -789,6 +798,7 @@ class SqliteLearningStore implements LearningStore {
   readonly codeVersions: CodeVersions
   readonly #paths: PathRevisions
   readonly #marks: PathMarks
+  readonly #detailing = new Map<string, string>()
 
   private constructor(db: DatabaseSync) {
     this.#db = db
@@ -1076,8 +1086,12 @@ class SqliteLearningStore implements LearningStore {
     )
     const proposals = this.#paths.pendingByProject()
     return rows.map((row) =>
-      toProject(row, histories.get(row.id) ?? [], proposals.get(row.id), (graph) =>
-        this.#progress(row.id, graph),
+      toProject(
+        row,
+        histories.get(row.id) ?? [],
+        proposals.get(row.id),
+        (graph) => this.#progress(row.id, graph),
+        this.#direction(row.id),
       ),
     )
   }
@@ -1116,8 +1130,12 @@ class SqliteLearningStore implements LearningStore {
       .get(id) as ProjectRow | undefined
     return row === undefined
       ? undefined
-      : toProject(row, this.#goalHistory(id), this.#paths.pending(id), (graph) =>
-          this.#progress(id, graph),
+      : toProject(
+          row,
+          this.#goalHistory(id),
+          this.#paths.pending(id),
+          (graph) => this.#progress(id, graph),
+          this.#direction(id),
         )
   }
 
@@ -1378,6 +1396,24 @@ class SqliteLearningStore implements LearningStore {
 
   recordPathBrief(projectId: string, grounding: BriefGrounding, brief: unknown): string {
     return this.#paths.recordBrief(projectId, grounding, brief)
+  }
+
+  pathBrief(projectId: string): StoredBrief | undefined {
+    return this.#paths.latestBrief(projectId)
+  }
+
+  setDetailing(projectId: string, milestoneId: string | undefined): void {
+    if (milestoneId === undefined) this.#detailing.delete(projectId)
+    else this.#detailing.set(projectId, milestoneId)
+  }
+
+  #direction(projectId: string): { grounding?: BriefGrounding; detailing?: string } {
+    const grounding = this.#paths.latestBrief(projectId)?.grounding
+    const detailing = this.#detailing.get(projectId)
+    return {
+      ...(grounding === undefined ? {} : { grounding }),
+      ...(detailing === undefined ? {} : { detailing }),
+    }
   }
 
   practiceSolution(chatId: string, problemId: string): string | undefined {
@@ -1966,7 +2002,7 @@ export type {
   TurnPolicy,
 } from './teaching-policy.js'
 export type { ChatSharingStore } from './chat-sharing.js'
-export type { BriefGrounding, PathDraft } from './path-revisions.js'
+export type { BriefGrounding, PathDraft, StoredBrief } from './path-revisions.js'
 export type { GraphDraft } from './path-graph.js'
 export { InvalidPathGraph } from './path-graph.js'
 export type { CodeAttachment, CodeNoteDraft, CodeVersions } from './code-versions.js'

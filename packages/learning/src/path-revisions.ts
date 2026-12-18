@@ -43,6 +43,13 @@ interface PathRevisions {
   history: (projectId: string) => PathHistoryEntry[]
   lastSteps: (projectId: string) => { path: string[]; nextStep: string | null } | undefined
   recordBrief: (projectId: string, grounding: BriefGrounding, brief: unknown) => string
+  latestBrief: (projectId: string) => StoredBrief | undefined
+}
+
+interface StoredBrief {
+  id: string
+  grounding: BriefGrounding
+  brief: unknown
 }
 
 interface ProposalRow {
@@ -52,6 +59,7 @@ interface ProposalRow {
   graph: string | null
   changes: string | null
   brief_id: string | null
+  grounding: BriefGrounding | null
   reason: string
   proposed_at: number
 }
@@ -111,7 +119,8 @@ function migrateGraphPaths(db: DatabaseSync): void {
   `)
 }
 
-const PROPOSAL_COLUMNS = 'id, path, next_step, graph, changes, brief_id, reason, proposed_at'
+const PROPOSAL_COLUMNS = `id, path, next_step, graph, changes, brief_id, reason, proposed_at,
+  (SELECT grounding FROM project_path_briefs b WHERE b.id = brief_id) AS grounding`
 
 function createPathRevisions(db: DatabaseSync): PathRevisions {
   const toProposal = (row: ProposalRow): PathProposal =>
@@ -130,6 +139,7 @@ function createPathRevisions(db: DatabaseSync): PathRevisions {
           reason: row.reason,
           proposedAt: row.proposed_at,
           ...(row.brief_id === null ? {} : { briefId: row.brief_id }),
+          ...(row.grounding === null ? {} : { grounding: row.grounding }),
         }
 
   const pending = (projectId: string): PathProposal | undefined => {
@@ -251,8 +261,20 @@ function createPathRevisions(db: DatabaseSync): PathRevisions {
       ).run(id, projectId, grounding, JSON.stringify(brief), Date.now())
       return id
     },
+    latestBrief: (projectId) => {
+      const row = db
+        .prepare(
+          `SELECT b.id, b.grounding, b.brief FROM project_path_history h
+           JOIN project_path_briefs b ON b.id = h.brief_id
+           WHERE h.project_id = ? ORDER BY h.id DESC LIMIT 1`,
+        )
+        .get(projectId) as { id: string; grounding: BriefGrounding; brief: string } | undefined
+      return row === undefined
+        ? undefined
+        : { id: row.id, grounding: row.grounding, brief: JSON.parse(row.brief) as unknown }
+    },
   }
 }
 
 export { createPathRevisions, migrateGraphPaths, migratePathRevisions }
-export type { BriefGrounding, PathDraft, PathRevisions, StoredPath }
+export type { BriefGrounding, PathDraft, PathRevisions, StoredBrief, StoredPath }
