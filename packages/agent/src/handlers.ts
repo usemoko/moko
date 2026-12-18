@@ -27,7 +27,7 @@ function createHandlers(services: AgentServices) {
   const drafter = createPathDrafter(session, learning)
   return {
     health: factory.createHandlers((c) => c.json(checked(HealthResponse, { ok: true }))),
-    chat: createChatHandlers(session, learning, generator, execution),
+    chat: createChatHandlers(session, learning, generator, execution, drafter),
     practiceTests: createPracticeTestHandlers(learning, execution),
     predictionChecks: createPredictionCheckHandlers(learning, execution),
     focus: createFocusHandlers(session, learning),
