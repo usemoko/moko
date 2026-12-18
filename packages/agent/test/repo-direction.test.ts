@@ -411,3 +411,27 @@ function toolNames(body: Record<string, unknown>): string[] {
   const tools = Array.isArray(body.tools) ? (body.tools as { function?: { name?: string } }[]) : []
   return tools.map((tool) => tool.function?.name ?? '')
 }
+
+describe('The planning chat in a folder Project', () => {
+  it('may read the folder for context, and never counts its code as evidence', async () => {
+    const { app, projectId, attach } = await project(undefined)
+    await attach()
+    const started = await send(app, `/projects/${projectId}/direction/plan`, 'POST')
+    const plan = (await started.json()) as { id: string }
+    const chats = mockChat([
+      toolReply('read_repo_file', { path: 'src/app.js' }),
+      kimiChatReply('I see a todo list in src/app.js. What do you want it to do next?'),
+    ])
+
+    await turn(app, { chatId: plan.id, action: 'plan' })
+
+    expect(toolNames(chats[0]!)).toEqual(
+      expect.arrayContaining(['list_repo_files', 'read_repo_file', 'search_repo']),
+    )
+    expect(JSON.stringify(chats[1]!.messages)).toContain('addTodo')
+    const prompt = systemPrompt(chats[0]!)
+    expect(prompt).toContain('never evidence')
+    expect(prompt).toContain('standalone')
+    expect(prompt).not.toContain('Plan the work as small ordered steps')
+  })
+})
