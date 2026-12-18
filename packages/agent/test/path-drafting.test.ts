@@ -297,6 +297,7 @@ describe('The tutor on a graph Project', () => {
     expect(proposed).toBeDefined()
     const { proposal } = JSON.parse(proposed!.data) as { proposal: Record<string, any> }
     expect(proposal.reason).toBe('You said your team moves to streaming next quarter.')
+    expect(proposal.sourceChatId).toBe(chat.id)
     const kept = proposal.graph.milestones.filter((m: any) => m.outcome !== 'Window a stream')
     expect(kept.map((m: any) => m.id)).toEqual([
       ids.frames,
