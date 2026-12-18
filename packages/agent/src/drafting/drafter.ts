@@ -66,6 +66,7 @@ const REPO_STEP_KINDS = [
   '- read: a chat launch point on reading something, ending in one recall question.',
   "- build: one of 2-5 staged changes in the learner's repo. Each passes the feasibility test: one change that fits one sitting, in named files. Give each its files, as paths relative to the folder root. Give all stages of a build in order.",
   '- design: pseudocode or a design discussion.',
+  'A milestone whose source fails the feasibility test gets no practice steps.',
 ].join('\n')
 
 const DRAFT_SYSTEM_PROMPT = [
@@ -78,11 +79,17 @@ const DRAFT_SYSTEM_PROMPT = [
   'reason: one sentence addressed to the learner.',
 ].join('\n')
 
-const CHANGE_SYSTEM_PROMPT = [
-  DRAFT_SYSTEM_PROMPT,
+const CHANGE_RULES = [
   'You are revising the current direction to carry out a change request. Write the full graph after the change.',
   'Reuse the id of every milestone you keep; a new id means a new milestone. Kept milestones keep their steps unless you rewrite them.',
   'When the change needs concepts the brief lacks, add them in newConcepts with the concepts each requires.',
+]
+
+const CHANGE_SYSTEM_PROMPT = [DRAFT_SYSTEM_PROMPT, ...CHANGE_RULES].join('\n')
+
+const CHANGE_REPO_PROMPT = [
+  DRAFT_SYSTEM_PROMPT.replace(STEP_KINDS, REPO_STEP_KINDS),
+  ...CHANGE_RULES,
 ].join('\n')
 
 const MAX_MILESTONE_SOURCES = 3
@@ -404,13 +411,14 @@ function createPathDrafter(
           `Why: ${request.why}`,
           `Affected milestones: ${request.milestoneIds.join(', ') || '(none named)'}`,
         ].join('\n')
+        const inRepo = learning.repo.read(projectId) !== undefined
         const output = parse(
           DraftOutput,
-          await call(ready, CHANGE_SYSTEM_PROMPT, prompt, DRAFT_TOOL),
+          await call(ready, inRepo ? CHANGE_REPO_PROMPT : CHANGE_SYSTEM_PROMPT, prompt, DRAFT_TOOL),
           'draft',
         )
         const extended = extendBrief(brief, output)
-        const drafted = composeGraph(extended, output, graph)
+        const drafted = composeGraph(extended, output, graph, inRepo)
         return propose(
           projectId,
           anchorBrief(extended, output),
@@ -501,10 +509,12 @@ function createPathDrafter(
           ...(scoped.length === 0
             ? []
             : ['Checked sources for it:', ...scoped.map((s) => `- ${s.title} (${s.kind})`)]),
-          ...(repo !== undefined || source === undefined || source.feasible
+          ...(source === undefined || source.feasible
             ? []
             : [
-                `Its source ${source.title} fails the feasibility test: read and design steps only.`,
+                repo === undefined
+                  ? `Its source ${source.title} fails the feasibility test: read and design steps only.`
+                  : `Its source ${source.title} fails the feasibility test: no practice steps.`,
               ]),
         ].join('\n')
         const output = parse(

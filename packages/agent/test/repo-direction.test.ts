@@ -318,3 +318,96 @@ describe('The research pass in a folder Project', () => {
     expect(research).not.toContain(root)
   })
 })
+
+const CHAT_BUILDS = {
+  ...TODO_GRAPH,
+  milestones: TODO_GRAPH.milestones.map((m) =>
+    m.steps === undefined ? m : { ...m, steps: m.steps.map(({ repo: _repo, ...step }) => step) },
+  ),
+}
+
+describe('Attaching or removing a folder', () => {
+  it('offers once to move the Build steps into the repo, and drafts the move with files', async () => {
+    const { app, learning, projectId, chatId, read, attach } = await project(CHAT_BUILDS)
+    await attach()
+    const first = mockChat([kimiChatReply('Want me to move the Build steps into your repo?')])
+    await turn(app, { chatId, text: 'I attached my folder.' })
+    expect(systemPrompt(first[0]!)).toContain('offer once to move')
+
+    const lists = (await read()).graph.suggestedNext
+    const seen = scriptModel({
+      draft_graph: {
+        milestones: [
+          {
+            id: lists,
+            outcome: 'Update lists without mutating them',
+            concepts: ['immutability'],
+            steps: [
+              { kind: 'build', text: BUILD_ONE, files: ['src/app.js'] },
+              { kind: 'build', text: BUILD_TWO, files: ['src/app.js'] },
+              { kind: 'read', text: 'Read about structural sharing' },
+            ],
+          },
+          ...(await read()).graph.milestones
+            .filter((m: any) => m.id !== lists)
+            .map((m: any) => ({ id: m.id, outcome: m.outcome, concepts: m.conceptTags })),
+        ],
+        suggestedNext: lists,
+        reason: 'Your Build steps now happen in src/app.js.',
+      },
+      chat: [
+        toolReply('propose_path_update', {
+          change: 'Move the Build steps of the Suggested next into src/app.js',
+          why: 'The learner attached their folder and said yes.',
+          milestoneIds: [lists],
+        }),
+        kimiChatReply('Here is the move.'),
+      ],
+    })
+    await turn(app, { chatId, text: 'Yes, move them.' })
+
+    expect(systemPrompt(seen.chat![0]!)).not.toContain('offer once to move')
+    expect(JSON.stringify(seen.draft_graph![0])).toContain('in named files')
+    const proposal = (await read()).pathProposal
+    const steps = proposal.graph.milestones.find((m: any) => m.id === lists).steps
+    expect(steps.map((s: any) => s.repo)).toEqual([
+      { files: ['src/app.js'] },
+      { files: ['src/app.js'] },
+      undefined,
+    ])
+    expect(learning.repo.read(projectId)).toBeDefined()
+  })
+
+  it('makes no offer when the Build steps are already in the repo', async () => {
+    const { app, chatId, attach } = await project()
+    await attach()
+    const chats = mockChat([kimiChatReply('OK.')])
+    await turn(app, { chatId, text: 'I attached my folder.' })
+    expect(systemPrompt(chats[0]!)).not.toContain('offer once to move')
+  })
+
+  it('launches in-repo Build steps as ordinary chat steps once the folder is removed', async () => {
+    const { app, projectId, chatId, attach } = await project()
+    await attach()
+    await send(app, `/projects/${projectId}/repo`, 'DELETE')
+    const chats = mockChat([
+      toolReply('propose_practice_problem', {
+        statement: BUILD_ONE,
+        solution: 'return [...list, item]',
+        tags: ['immutability'],
+      }),
+    ])
+
+    await turn(app, { chatId, action: 'practice' })
+
+    expect(toolNames(chats[0]!)).not.toContain('read_repo_file')
+    const prompt = systemPrompt(chats[0]!)
+    expect(prompt).not.toContain('Repo mode')
+    expect(prompt).not.toContain('src/app.js')
+  })
+})
+
+function toolNames(body: Record<string, unknown>): string[] {
+  const tools = Array.isArray(body.tools) ? (body.tools as { function?: { name?: string } }[]) : []
+  return tools.map((tool) => tool.function?.name ?? '')
+}

@@ -23,7 +23,7 @@ async function prepareRepoMode(
   if (repo === undefined) return undefined
   try {
     const reader = await createRepoReader(repo.rootPath)
-    return { tools: repoTools(reader), guidance: repoModeGuidance(project) }
+    return { tools: repoTools(reader), guidance: repoModeGuidance(project, repo.attachedAt) }
   } catch {
     return undefined
   }

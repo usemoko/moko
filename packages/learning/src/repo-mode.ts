@@ -37,7 +37,15 @@ function poseLine(step: PathStep): string {
   }
 }
 
-function directionGuidance(milestone: Milestone, step: PathStep | undefined): string {
+const MOVE_OFFER =
+  "The learner just attached this folder, and the Suggested next's Build steps are still chat steps. In this reply, offer once to move them into the repo. If the learner agrees, read the repo, then call propose_path_update with a change request naming the files each Build step will change. Do not offer again."
+
+function directionGuidance(
+  milestone: Milestone,
+  step: PathStep | undefined,
+  justAttached: boolean,
+): string {
+  const chatBuilds = milestone.steps?.some((s) => s.kind === 'build' && s.repo === undefined)
   return [
     ...REPO_MODE_INTRO,
     `The learner set a direction. The steps of the Suggested next (${milestone.outcome}) are the repo work items: do not plan your own step list.`,
@@ -52,18 +60,21 @@ function directionGuidance(milestone: Milestone, step: PathStep | undefined): st
             poseLine(step),
             "Tag the Practice problem with the step's concept tags.",
           ]),
+    ...(justAttached && chatBuilds === true ? [MOVE_OFFER] : []),
     ...REPO_MODE_CLOSE,
   ].join('\n')
 }
 
-function repoModeGuidance(project: Project): string {
+function repoModeGuidance(project: Project, attachedAt: number): string {
   const graph = project.graph
   const milestone = graph?.milestones.find((m) => m.id === graph.suggestedNext)
   if (milestone === undefined) return REPO_MODE_GUIDANCE
   const nextStepId = project.progress?.nextStepId
+  const justAttached = project.lastActivityAt === undefined || project.lastActivityAt <= attachedAt
   return directionGuidance(
     milestone,
     milestone.steps?.find((s) => s.id === nextStepId),
+    justAttached,
   )
 }
 

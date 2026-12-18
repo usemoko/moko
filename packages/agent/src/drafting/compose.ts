@@ -50,9 +50,12 @@ function composeSteps(
   if (steps.length < MIN_STEPS || steps.length > MAX_STEPS) {
     throw new DraftProblem(`give ${MIN_STEPS}-${MAX_STEPS} steps, not ${steps.length}`)
   }
-  if (!inRepo && !feasible && steps.some((s) => s.kind !== 'read' && s.kind !== 'design')) {
+  const drill = (s: DraftStep): boolean => s.kind === 'practice' || (s.kind === 'build' && !inRepo)
+  if (!feasible && steps.some(drill)) {
     throw new DraftProblem(
-      'a source that fails the feasibility test gets Read and Design steps only',
+      inRepo
+        ? 'a source that fails the feasibility test gets no Practice steps'
+        : 'a source that fails the feasibility test gets Read and Design steps only',
     )
   }
   const builds = steps.filter((s) => s.kind === 'build').length
