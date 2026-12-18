@@ -2,6 +2,7 @@ import type {
   DetailingError,
   Milestone,
   MilestoneProgress,
+  MilestoneSource,
   PathGraph,
   PathProgress,
   PathStep,
@@ -15,6 +16,7 @@ import { useEffect, useState } from 'react'
 import { retryDetailing } from '../../lib/direction'
 import { useWorkspace } from '../../lib/workspace'
 import { LoadingIndicator } from '../loading-indicator'
+import { createSource } from '../sources/api'
 import { useStepLaunch } from './use-step-launch'
 
 function outcomes(graph: PathGraph, ids: readonly string[]): string {
@@ -147,6 +149,52 @@ function DetailingFailed({ projectId, error }: { projectId: string; error: Detai
   )
 }
 
+function MilestoneSourceRow({ projectId, source }: { projectId: string; source: MilestoneSource }) {
+  const [state, setState] = useState<'idle' | 'adding' | 'added'>('idle')
+  const [error, setError] = useState<string | undefined>(undefined)
+  const byline = [source.author, source.date].filter((part) => part !== undefined).join(' · ')
+  const add = (): void => {
+    setState('adding')
+    setError(undefined)
+    createSource(projectId, { kind: 'url', url: source.url })
+      .then(() => setState('added'))
+      .catch((reason: unknown) => {
+        setState('idle')
+        setError(reason instanceof Error ? reason.message : String(reason))
+      })
+  }
+  return (
+    <li className="flex flex-col gap-0.5">
+      <div className="flex items-baseline gap-2">
+        <a
+          className="text-ui text-primary underline"
+          href={source.url}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {source.title}
+        </a>
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          className="ms-auto shrink-0"
+          disabled={state !== 'idle'}
+          onClick={add}
+        >
+          {state === 'added' ? 'Added' : state === 'adding' ? 'Adding…' : 'Add as Project source'}
+        </Button>
+      </div>
+      {byline === '' ? undefined : <p className="text-meta text-muted-foreground">{byline}</p>}
+      {error === undefined ? undefined : (
+        <p role="alert" className="text-meta text-destructive">
+          {error}
+        </p>
+      )}
+    </li>
+  )
+}
+
 function MilestoneDetail({
   projectId,
   graph,
@@ -209,19 +257,11 @@ function MilestoneDetail({
         </p>
       )}
       {milestone.sources.length === 0 ? undefined : (
-        <div className="flex flex-col gap-1">
+        <ul aria-label="Milestone sources" className="flex flex-col gap-2">
           {milestone.sources.map((source) => (
-            <a
-              key={source.url}
-              className="text-ui text-primary underline"
-              href={source.url}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {source.title}
-            </a>
+            <MilestoneSourceRow key={source.url} projectId={projectId} source={source} />
           ))}
-        </div>
+        </ul>
       )}
       {!showMovedOn && milestone.id === graph.suggestedNext ? undefined : (
         <div className="flex flex-wrap items-center gap-2">

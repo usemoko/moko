@@ -813,7 +813,7 @@ interface LearningStore {
   ): Project | undefined
   pathHistory(projectId: string): PathHistoryEntry[] | undefined
   recordPathBrief(projectId: string, grounding: BriefGrounding, brief: unknown): string
-  pathBrief(projectId: string): StoredBrief | undefined
+  pathBrief(projectId: string, briefId?: string): StoredBrief | undefined
   setDetailing(projectId: string, milestoneId: string | undefined): void
   setDetailingError(
     projectId: string,
@@ -1536,8 +1536,10 @@ class SqliteLearningStore implements LearningStore {
     return this.#paths.recordBrief(projectId, grounding, brief)
   }
 
-  pathBrief(projectId: string): StoredBrief | undefined {
-    return this.#paths.latestBrief(projectId)
+  pathBrief(projectId: string, briefId?: string): StoredBrief | undefined {
+    return briefId === undefined
+      ? this.#paths.latestBrief(projectId)
+      : this.#paths.briefById(projectId, briefId)
   }
 
   setDetailing(projectId: string, milestoneId: string | undefined): void {

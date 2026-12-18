@@ -21,6 +21,7 @@ import {
   setChatMilestone as setChatMilestoneRequest,
   updateProject as updateProjectRequest,
   updateDirection as updateDirectionRequest,
+  checkSources as checkSourcesRequest,
   switchToSimplePath as switchToSimplePathRequest,
   markPath as markPathRequest,
 } from './chat'
@@ -58,6 +59,7 @@ export interface WorkspaceValue {
   ) => Promise<void>
   updateDirection: (projectId: string, graph: NonNullable<Project['graph']>) => Promise<void>
   markPath: (projectId: string, action: MarkAction, target: PathMarkRequest) => Promise<void>
+  checkSources: (projectId: string) => Promise<void>
   filing?: FilingNotice
   setFiling: (filing?: FilingNotice) => void
   projectDialog?: ProjectDialogState
@@ -222,6 +224,13 @@ function useCatalogActions(reload: () => Promise<void>) {
     },
     [reload],
   )
+  const checkSources = useCallback(
+    async (projectId: string) => {
+      await checkSourcesRequest(projectId)
+      await reload()
+    },
+    [reload],
+  )
   return {
     createChat,
     deleteChat,
@@ -234,6 +243,7 @@ function useCatalogActions(reload: () => Promise<void>) {
     switchToSimplePath,
     updateDirection,
     markPath,
+    checkSources,
   }
 }
 

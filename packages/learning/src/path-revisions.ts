@@ -48,6 +48,7 @@ interface PathRevisions {
   lastSteps: (projectId: string) => { path: string[]; nextStep: string | null } | undefined
   recordBrief: (projectId: string, grounding: BriefGrounding, brief: unknown) => string
   latestBrief: (projectId: string) => StoredBrief | undefined
+  briefById: (projectId: string, briefId: string) => StoredBrief | undefined
 }
 
 interface StoredBrief {
@@ -64,6 +65,7 @@ interface ProposalRow {
   changes: string | null
   brief_id: string | null
   grounding: BriefGrounding | null
+  checked: string | null
   source_chat_id: string | null
   reason: string
   proposed_at: number
@@ -125,7 +127,18 @@ function migrateGraphPaths(db: DatabaseSync): void {
 }
 
 const PROPOSAL_COLUMNS = `id, path, next_step, graph, changes, brief_id, source_chat_id, reason,
-  proposed_at, (SELECT grounding FROM project_path_briefs b WHERE b.id = brief_id) AS grounding`
+  proposed_at, (SELECT grounding FROM project_path_briefs b WHERE b.id = brief_id) AS grounding,
+  (SELECT json_extract(brief, '$.checked') FROM project_path_briefs b WHERE b.id = brief_id)
+    AS checked`
+
+function checkedSources(column: string | null): { checked?: string[] } {
+  if (column === null) return {}
+  const parsed = JSON.parse(column) as unknown
+  const checked = Array.isArray(parsed)
+    ? parsed.filter((item): item is string => typeof item === 'string' && item.trim() !== '')
+    : []
+  return checked.length === 0 ? {} : { checked }
+}
 
 function createPathRevisions(db: DatabaseSync): PathRevisions {
   const toProposal = (row: ProposalRow): PathProposal =>
@@ -147,6 +160,7 @@ function createPathRevisions(db: DatabaseSync): PathRevisions {
           ...(row.source_chat_id === null ? {} : { sourceChatId: row.source_chat_id }),
           ...(row.brief_id === null ? {} : { briefId: row.brief_id }),
           ...(row.grounding === null ? {} : { grounding: row.grounding }),
+          ...checkedSources(row.checked),
         }
 
   const pending = (projectId: string): PathProposal | undefined => {
@@ -268,6 +282,18 @@ function createPathRevisions(db: DatabaseSync): PathRevisions {
          VALUES (?, ?, ?, ?, ?)`,
       ).run(id, projectId, grounding, JSON.stringify(brief), Date.now())
       return id
+    },
+    briefById: (projectId, briefId) => {
+      const row = db
+        .prepare(
+          'SELECT id, grounding, brief FROM project_path_briefs WHERE project_id = ? AND id = ?',
+        )
+        .get(projectId, briefId) as
+        | { id: string; grounding: BriefGrounding; brief: string }
+        | undefined
+      return row === undefined
+        ? undefined
+        : { id: row.id, grounding: row.grounding, brief: JSON.parse(row.brief) as unknown }
     },
     latestBrief: (projectId) => {
       const row = db

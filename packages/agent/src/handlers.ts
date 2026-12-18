@@ -24,9 +24,13 @@ import { createTeachingHandlers } from './routes/teaching.js'
 import type { AgentServices } from './services.js'
 
 function createHandlers(services: AgentServices) {
-  const { session, login, learning, execution } = services
+  const { session, login, learning, execution, searchRoutes } = services
   const generator = createPolicyGenerator(session, learning)
-  const drafter = createPathDrafter(session, learning)
+  const drafter = createPathDrafter(
+    session,
+    learning,
+    searchRoutes === undefined ? {} : { searchRoutes },
+  )
   const planner = createDirectionPlanner(session, learning, drafter)
   return {
     health: factory.createHandlers((c) => c.json(checked(HealthResponse, { ok: true }))),

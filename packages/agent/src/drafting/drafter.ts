@@ -1,4 +1,4 @@
-import type { Api, Credential, Model } from '@earendil-works/pi-ai'
+import type { Api, Credential, Model, Tool as ModelTool } from '@earendil-works/pi-ai'
 import type { GraphPathProposal, PathGraph } from '@moko/agent-contract'
 import { InvalidPathGraph } from '@moko/learning'
 import type { BriefGrounding, GraphDraft, LearningStore } from '@moko/learning'
@@ -6,14 +6,7 @@ import { type } from 'arktype'
 
 import type { AgentSession } from '../session.js'
 import { modelsForCredential } from '../session/turn.js'
-import {
-  BriefOutput,
-  anchorFor,
-  briefFromGraph,
-  briefText,
-  normalizeBrief,
-  readBrief,
-} from './brief.js'
+import { anchorFor, briefFromGraph, briefText, readBrief, refreshBrief } from './brief.js'
 import type { Brief } from './brief.js'
 import {
   DraftOutput,
@@ -23,7 +16,10 @@ import {
   composeGraph,
   composeSteps,
   extendBrief,
+  milestoneSource,
 } from './compose.js'
+import { research } from './research.js'
+import type { Complete, ResearchInput, Researched, SearchRoute } from './research.js'
 
 interface Prepared {
   model: Model<Api>
@@ -49,6 +45,7 @@ interface PathDrafter {
     prepared?: Prepared,
     sourceChatId?: string,
   ) => Promise<Drafted>
+  checkSources: (projectId: string, prepared?: Prepared, sourceChatId?: string) => Promise<Drafted>
   detailSuggestedNext: (projectId: string, prepared?: Prepared, sourceChatId?: string) => void
 }
 
@@ -59,15 +56,6 @@ const STEP_KINDS = [
   '- build: one of 2-5 staged Practice problems with tests, each one sitting, single process, no I/O. Give all stages of a build in order.',
   '- design: pseudocode or a design discussion.',
   'A milestone whose source fails the feasibility test gets read and design steps only.',
-].join('\n')
-
-const BRIEF_SYSTEM_PROMPT = [
-  "You prepare a short research brief for an adult learner's goal. No search is available: rely on what you know.",
-  'Call submit_brief exactly once. Do not use any other tool.',
-  'sources: what a learner would read (docs, papers, engineering posts), each with an id, kind and date when known, and feasible = whether it passes all four questions: it names one mechanism; a test can drive that mechanism in one process with no I/O; its prerequisites are covered; each stage fits one sitting.',
-  'versions: current versions of the tools the goal involves.',
-  'concepts: 4-30 short lowercase Concept tags the goal needs.',
-  'edges: concept requires concept. Each edge cites a source id, or sets judgment true when it is your own judgment.',
 ].join('\n')
 
 const DRAFT_SYSTEM_PROMPT = [
@@ -87,6 +75,11 @@ const CHANGE_SYSTEM_PROMPT = [
   'When the change needs concepts the brief lacks, add them in newConcepts with the concepts each requires.',
 ].join('\n')
 
+const MAX_MILESTONE_SOURCES = 3
+
+const RECHECK_CHANGE =
+  'Check the direction against the sources and versions just checked: fix outdated versions, add missing prerequisites, and anchor milestones on the checked sources. Keep everything that still holds.'
+
 const DETAIL_SYSTEM_PROMPT = [
   "You write the steps for one Milestone of an adult learner's Project.",
   'Call detail_milestone exactly once with 2-6 steps. Do not use any other tool.',
@@ -104,60 +97,6 @@ const stepSchema = {
   required: ['kind', 'text'],
   additionalProperties: false,
 } as const
-
-const BRIEF_TOOL = {
-  name: 'submit_brief',
-  description: 'Submit the research brief: sources, current versions, concepts and their edges.',
-  parameters: {
-    type: 'object',
-    properties: {
-      sources: {
-        type: 'array',
-        items: {
-          type: 'object',
-          properties: {
-            id: { type: 'string' },
-            title: { type: 'string' },
-            kind: { type: 'string' },
-            date: { type: 'string' },
-            feasible: { type: 'boolean' },
-          },
-          required: ['id', 'title', 'kind', 'feasible'],
-        },
-      },
-      versions: {
-        type: 'array',
-        items: {
-          type: 'object',
-          properties: { name: { type: 'string' }, version: { type: 'string' } },
-          required: ['name', 'version'],
-        },
-      },
-      concepts: {
-        type: 'array',
-        items: {
-          type: 'object',
-          properties: { tag: { type: 'string' }, summary: { type: 'string' } },
-          required: ['tag'],
-        },
-      },
-      edges: {
-        type: 'array',
-        items: {
-          type: 'object',
-          properties: {
-            concept: { type: 'string' },
-            requires: { type: 'string' },
-            source: { type: 'string' },
-            judgment: { type: 'boolean' },
-          },
-          required: ['concept', 'requires'],
-        },
-      },
-    },
-    required: ['sources', 'versions', 'concepts', 'edges'],
-  },
-}
 
 const DRAFT_TOOL = {
   name: 'draft_graph',
@@ -210,7 +149,7 @@ const DETAIL_TOOL = {
   },
 }
 
-type Tool = typeof BRIEF_TOOL | typeof DRAFT_TOOL | typeof DETAIL_TOOL
+type Tool = typeof DRAFT_TOOL | typeof DETAIL_TOOL
 
 function graphText(graph: PathGraph, statuses: Map<string, string>): string {
   return graph.milestones
@@ -221,7 +160,13 @@ function graphText(graph: PathGraph, statuses: Map<string, string>): string {
     .join('\n')
 }
 
-function createPathDrafter(session: AgentSession, learning: LearningStore): PathDrafter {
+type SearchRoutes = (prepared: Prepared) => SearchRoute | undefined
+
+function createPathDrafter(
+  session: AgentSession,
+  learning: LearningStore,
+  options: { searchRoutes?: SearchRoutes } = {},
+): PathDrafter {
   const prepare = async (prepared?: Prepared): Promise<Prepared | string> => {
     if (prepared !== undefined) return prepared
     const preparation = await session.prepareTurn()
@@ -231,24 +176,36 @@ function createPathDrafter(session: AgentSession, learning: LearningStore): Path
     return 'model catalog temporarily unavailable'
   }
 
+  const complete =
+    (prepared: Prepared): Complete =>
+    (systemPrompt, messages, tools) =>
+      modelsForCredential(
+        session.models,
+        prepared.model.provider,
+        prepared.credential,
+      ).completeSimple(prepared.model, { systemPrompt, messages, tools }, { transport: 'sse' })
+
+  const researchFor = (prepared: Prepared, input: ResearchInput): Promise<Researched> => {
+    const route = options.searchRoutes?.(prepared)
+    return research(complete(prepared), input, route === undefined ? {} : { route })
+  }
+
+  const statedEntries = (): string[] =>
+    learning.profile
+      .promptEntries()
+      .filter((entry) => entry.kind === 'stated')
+      .map((entry) => entry.text)
+
   const call = async (
     prepared: Prepared,
     systemPrompt: string,
     prompt: string,
     tool: Tool,
   ): Promise<unknown> => {
-    const reply = await modelsForCredential(
-      session.models,
-      prepared.model.provider,
-      prepared.credential,
-    ).completeSimple(
-      prepared.model,
-      {
-        systemPrompt,
-        messages: [{ role: 'user', content: prompt, timestamp: Date.now() }],
-        tools: [tool],
-      },
-      { transport: 'sse' },
+    const reply = await complete(prepared)(
+      systemPrompt,
+      [{ role: 'user', content: prompt, timestamp: Date.now() }],
+      [tool as ModelTool],
     )
     if (reply.stopReason === 'error' || reply.stopReason === 'aborted') {
       throw new DraftProblem(reply.errorMessage?.trim() || 'provider request failed')
@@ -310,21 +267,11 @@ function createPathDrafter(session: AgentSession, learning: LearningStore): Path
       const ready = await prepare()
       if (typeof ready === 'string') return { ok: false, error: ready }
       return run(async () => {
-        const stated = learning.profile
-          .promptEntries()
-          .filter((entry) => entry.kind === 'stated')
-          .map((entry) => `- ${entry.text}`)
-        const prompt = [
-          `Goal: ${project.goal}`,
-          ...(stated.length === 0 ? [] : ['What the learner has told Moko:', ...stated]),
-          ...(input.gist === undefined || input.gist.trim() === ''
-            ? []
-            : ['What the learner said while planning:', input.gist.trim()]),
-        ].join('\n')
-        const brief = normalizeBrief(
-          project.goal,
-          parse(BriefOutput, await call(ready, BRIEF_SYSTEM_PROMPT, prompt, BRIEF_TOOL), 'brief'),
-        )
+        const { brief, grounding } = await researchFor(ready, {
+          goal: project.goal,
+          stated: statedEntries(),
+          ...(input.gist === undefined ? {} : { gist: input.gist }),
+        })
         const output = parse(
           DraftOutput,
           await call(ready, DRAFT_SYSTEM_PROMPT, briefText(brief), DRAFT_TOOL),
@@ -338,7 +285,7 @@ function createPathDrafter(session: AgentSession, learning: LearningStore): Path
         return propose(
           projectId,
           anchorBrief(brief, output),
-          'none',
+          grounding,
           graph,
           output.reason,
           input.sourceChatId,
@@ -357,8 +304,12 @@ function createPathDrafter(session: AgentSession, learning: LearningStore): Path
       const ready = await prepare(prepared)
       if (typeof ready === 'string') return { ok: false, error: ready }
       return run(async () => {
-        const brief =
-          readBrief(learning.pathBrief(projectId)?.brief) ?? briefFromGraph(project.goal, graph)
+        const stored =
+          project.graph === undefined && waiting !== undefined && 'graph' in waiting
+            ? learning.pathBrief(projectId, waiting.briefId)
+            : learning.pathBrief(projectId)
+        const { checked: _checked, ...brief } =
+          readBrief(stored?.brief) ?? briefFromGraph(project.goal, graph)
         const prompt = [
           briefText(brief),
           'Current direction (id: outcome [concepts]):',
@@ -377,8 +328,49 @@ function createPathDrafter(session: AgentSession, learning: LearningStore): Path
         return propose(
           projectId,
           anchorBrief(extended, output),
-          'none',
+          stored?.grounding ?? 'none',
           drafted,
+          output.reason,
+          sourceChatId,
+        )
+      })
+    },
+
+    checkSources: async (projectId, prepared, sourceChatId) => {
+      const project = learning.readProject(projectId)
+      if (project?.graph === undefined) {
+        return { ok: false, error: 'this Project has no direction to check' }
+      }
+      const graph = project.graph
+      const ready = await prepare(prepared)
+      if (typeof ready === 'string') return { ok: false, error: ready }
+      return run(async () => {
+        const current =
+          readBrief(learning.pathBrief(projectId)?.brief) ?? briefFromGraph(project.goal, graph)
+        const fresh = await researchFor(ready, {
+          goal: project.goal,
+          stated: statedEntries(),
+          concepts: graph.milestones.flatMap((m) => m.conceptTags),
+        })
+        const brief = refreshBrief(current, fresh.brief)
+        const prompt = [
+          briefText(brief),
+          'Current direction (id: outcome [concepts]):',
+          graphText(graph, statuses(projectId)),
+          `Change: ${RECHECK_CHANGE}`,
+          'Why: the learner asked to check sources again.',
+        ].join('\n')
+        const output = parse(
+          DraftOutput,
+          await call(ready, CHANGE_SYSTEM_PROMPT, prompt, DRAFT_TOOL),
+          'draft',
+        )
+        const extended = extendBrief(brief, output)
+        return propose(
+          projectId,
+          anchorBrief(extended, output),
+          fresh.grounding,
+          composeGraph(extended, output, graph),
           output.reason,
           sourceChatId,
         )
@@ -401,14 +393,28 @@ function createPathDrafter(session: AgentSession, learning: LearningStore): Path
         const brief = readBrief(stored?.brief)
         const source = brief === undefined ? undefined : anchorFor(brief, target.conceptTags)
         const byId = new Map(graph.milestones.map((m) => [m.id, m]))
+        const goal = learning.readProject(projectId)?.goal ?? ''
+        const scoped =
+          target.sources.length > 0
+            ? []
+            : await researchFor(ready, {
+                goal,
+                stated: statedEntries(),
+                scope: { outcome: target.outcome, conceptTags: target.conceptTags },
+              })
+                .then((found) => found.brief.sources.slice(0, MAX_MILESTONE_SOURCES))
+                .catch(() => [])
         const prompt = [
-          `Goal: ${learning.readProject(projectId)?.goal ?? ''}`,
+          `Goal: ${goal}`,
           `Milestone: ${target.outcome}`,
           `Concept tags: ${target.conceptTags.join(', ')}`,
           `Builds on: ${target.requires.map((id) => byId.get(id)?.outcome ?? id).join('; ') || 'nothing'}`,
           ...(brief === undefined
             ? []
             : ['Current versions:', ...brief.versions.map((v) => `- ${v.name} ${v.version}`)]),
+          ...(scoped.length === 0
+            ? []
+            : ['Checked sources for it:', ...scoped.map((s) => `- ${s.title} (${s.kind})`)]),
           ...(source === undefined || source.feasible
             ? []
             : [
@@ -429,7 +435,17 @@ function createPathDrafter(session: AgentSession, learning: LearningStore): Path
           {
             graph: {
               ...current,
-              milestones: current.milestones.map((m) => (m.id === target.id ? { ...m, steps } : m)),
+              milestones: current.milestones.map((m) =>
+                m.id !== target.id
+                  ? m
+                  : {
+                      ...m,
+                      steps,
+                      ...(m.sources.length > 0 || scoped.length === 0
+                        ? {}
+                        : { sources: scoped.flatMap(milestoneSource) }),
+                    },
+              ),
             },
             reason: `Steps for ${target.outcome}.`,
             ...(stored === undefined ? {} : { briefId: stored.id }),
@@ -453,4 +469,4 @@ function createPathDrafter(session: AgentSession, learning: LearningStore): Path
 }
 
 export { createPathDrafter }
-export type { ChangeRequest, Drafted, PathDrafter }
+export type { ChangeRequest, Drafted, PathDrafter, SearchRoutes }
