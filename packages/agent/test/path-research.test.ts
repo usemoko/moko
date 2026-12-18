@@ -4,6 +4,7 @@ import { join } from 'node:path'
 
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
+import { createAgentServer } from '../src/index'
 import { collect, toolReply } from './kimi-turn-helpers'
 import { kimiChatReply } from './kimi/helpers'
 import {
@@ -317,5 +318,41 @@ describe('Detailing with a scoped research pass', () => {
       { url: JOINS_GUIDE.url, title: JOINS_GUIDE.title, kind: 'docs' },
     ])
     expect(detailed.steps).toHaveLength(2)
+  })
+})
+
+describe('A search route', () => {
+  it('offers web_search and grounds the direction as hosted', async () => {
+    const { session, learning, project } = await sparkProject()
+    const queries: string[] = []
+    const app = createAgentServer({
+      session,
+      learningStore: learning,
+      searchRoutes: () => ({
+        search: async (query) => {
+          queries.push(query)
+          return [{ title: JOINS_GUIDE.title, url: JOINS_GUIDE.url, snippet: 'Broadcast hints' }]
+        },
+      }),
+    })
+    const seen = scriptModel({
+      research: [
+        toolReply('web_search', { query: 'spark join hints' }),
+        toolReply('submit_brief', {
+          ...SPARK_BRIEF,
+          sources: [...SPARK_BRIEF.sources, JOINS_GUIDE],
+        }),
+      ],
+      draft_graph: SPARK_DRAFT,
+      web: { [JOINS_GUIDE.url]: () => htmlPage('Hints') },
+    })
+
+    await send(app, `/projects/${project.id}/direction/draft`, {})
+
+    expect(queries).toEqual(['spark join hints'])
+    expect(JSON.stringify(seen.submit_brief![1])).toContain(JOINS_GUIDE.url)
+    const proposal = (await readProject(app, project.id)).pathProposal
+    expect(proposal.grounding).toBe('hosted')
+    expect(proposal.checked).toContain(JOINS_GUIDE.title)
   })
 })
