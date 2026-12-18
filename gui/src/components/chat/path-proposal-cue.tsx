@@ -5,6 +5,7 @@ import { useState } from 'react'
 
 import { useWorkspace } from '../../lib/workspace'
 import { GraphRevisionCard } from '../focus/graph-revision-card'
+import { DirectionProposalCard } from './direction-proposal-card'
 import { TeachingCue } from './teaching-cue'
 
 export function PathProposalCue(props: {
@@ -13,7 +14,27 @@ export function PathProposalCue(props: {
   onSuggestChange: () => void
 }) {
   const { proposal } = props
-  if ('graph' in proposal) return <GraphRevisionCard {...props} proposal={proposal} />
+  const { projects } = useWorkspace()
+  if ('graph' in proposal) {
+    const project = projects.find((item) => item.id === props.projectId)
+    const plan = project?.directionPlan
+    if (
+      project !== undefined &&
+      project.graph === undefined &&
+      plan !== undefined &&
+      proposal.sourceChatId === plan.chatId
+    ) {
+      return (
+        <DirectionProposalCard
+          project={project}
+          plan={plan}
+          proposal={proposal}
+          onSuggestChange={props.onSuggestChange}
+        />
+      )
+    }
+    return <GraphRevisionCard {...props} proposal={proposal} />
+  }
   return <StepsProposalCue {...props} proposal={proposal} />
 }
 

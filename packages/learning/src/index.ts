@@ -5,6 +5,7 @@ import type { DatabaseSync } from 'node:sqlite'
 
 import { preparePrivateStorePath } from '@moko/agent-auth/private-store'
 import type {
+  DirectionPlan,
   AdaptationNote,
   AttemptOutcome,
   ChatDetail,
@@ -52,6 +53,8 @@ import {
   migrateCodeVersions,
 } from './code-versions.js'
 import type { CodeVersions } from './code-versions.js'
+import { createDirectionPlans, migrateDirectionPlans } from './direction-plans.js'
+import type { DirectionPlans, StoredPlan } from './direction-plans.js'
 import { createExecutionSetupStore, migrateExecutionSetup } from './execution-setup.js'
 import type { ExecutionSetupStore } from './execution-setup.js'
 import { createFocusStore, migrateFocus, migrateProjectFocus } from './focus.js'
@@ -125,7 +128,8 @@ const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
 type ProjectCreator = 'learner' | 'filing'
 
-const LEARNING_SCHEMA_VERSION = 37
+const LEARNING_SCHEMA_VERSION = 38
+const PLANNING_CHAT_TITLE = 'Setting a direction'
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -439,6 +443,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
       ALTER TABLE project_path_proposals ADD COLUMN source_chat_id TEXT;
     `)
   },
+  migrateDirectionPlans,
 ]
 
 function ensureIndexes(db: DatabaseSync): void {
@@ -636,7 +641,7 @@ function toProject(
   pathProposal: PathProposal | undefined,
   progress?: (graph: PathGraph) => PathProgress,
   continueTarget?: (graph: PathGraph, progress: PathProgress) => ContinueTarget | undefined,
-  direction: { grounding?: BriefGrounding; detailing?: string } = {},
+  direction: ProjectDirection = {},
 ): Project {
   const graph = row.graph === null ? undefined : (JSON.parse(row.graph) as PathGraph)
   const pathProgress = graph !== undefined && progress !== undefined ? progress(graph) : undefined
@@ -663,7 +668,25 @@ function toProject(
     ...(graph === undefined || direction.detailing === undefined
       ? {}
       : { detailing: direction.detailing }),
+    ...(graph === undefined || direction.detailingError === undefined
+      ? {}
+      : { detailingError: direction.detailingError }),
+    ...(direction.banner === undefined ? {} : { directionBanner: direction.banner }),
+    ...(direction.plan === undefined ? {} : { directionPlan: direction.plan }),
   }
+}
+
+function publicPlan(plan: StoredPlan): DirectionPlan {
+  const { projectId: _project, turns: _turns, gist: _gist, ...rest } = plan
+  return rest
+}
+
+interface ProjectDirection {
+  grounding?: BriefGrounding
+  detailing?: string
+  detailingError?: { milestoneId: string; message: string }
+  banner?: 'shown' | 'dismissed'
+  plan?: DirectionPlan
 }
 
 function solutionVisible(row: PracticeJoinRow): boolean {
@@ -790,8 +813,14 @@ interface LearningStore {
   ): Project | undefined
   pathHistory(projectId: string): PathHistoryEntry[] | undefined
   recordPathBrief(projectId: string, grounding: BriefGrounding, brief: unknown): string
-  pathBrief(projectId: string): StoredBrief | undefined
+  pathBrief(projectId: string, briefId?: string): StoredBrief | undefined
   setDetailing(projectId: string, milestoneId: string | undefined): void
+  setDetailingError(
+    projectId: string,
+    error: { milestoneId: string; message: string } | undefined,
+  ): void
+  readonly plans: DirectionPlans
+  startDirectionPlan(projectId: string): ChatSummary | undefined
   projectMatchTerms(): Map<string, string[]>
   addProjectMatchTerms(projectId: string, terms: readonly string[]): void
   readPractice(chatId: string): PracticeProblem | null
@@ -828,6 +857,8 @@ class SqliteLearningStore implements LearningStore {
   readonly #paths: PathRevisions
   readonly #marks: PathMarks
   readonly #detailing = new Map<string, string>()
+  readonly #detailingErrors = new Map<string, { milestoneId: string; message: string }>()
+  readonly plans: DirectionPlans
 
   private constructor(db: DatabaseSync) {
     this.#db = db
@@ -841,6 +872,7 @@ class SqliteLearningStore implements LearningStore {
     this.repo = createProjectRepoStore(db)
     this.#paths = createPathRevisions(db)
     this.#marks = createPathMarks(db)
+    this.plans = createDirectionPlans(db)
     this.codeVersions = createCodeVersions(db)
     this.tests = createPracticeTestStore(db)
     this.predictions = createPredictionCheckStore(db)
@@ -1379,7 +1411,7 @@ class SqliteLearningStore implements LearningStore {
       const chat = this.#db
         .prepare(
           `SELECT c.id FROM chats c
-           WHERE c.project_id = ? AND trim(c.title) != 'Setting a direction'
+           WHERE c.project_id = ? AND trim(c.title) != '${PLANNING_CHAT_TITLE}'
            ORDER BY COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.chat_id = c.id), c.created_at) DESC,
                     c.created_at DESC, c.id DESC
            LIMIT 1`,
@@ -1504,8 +1536,10 @@ class SqliteLearningStore implements LearningStore {
     return this.#paths.recordBrief(projectId, grounding, brief)
   }
 
-  pathBrief(projectId: string): StoredBrief | undefined {
-    return this.#paths.latestBrief(projectId)
+  pathBrief(projectId: string, briefId?: string): StoredBrief | undefined {
+    return briefId === undefined
+      ? this.#paths.latestBrief(projectId)
+      : this.#paths.briefById(projectId, briefId)
   }
 
   setDetailing(projectId: string, milestoneId: string | undefined): void {
@@ -1513,12 +1547,40 @@ class SqliteLearningStore implements LearningStore {
     else this.#detailing.set(projectId, milestoneId)
   }
 
-  #direction(projectId: string): { grounding?: BriefGrounding; detailing?: string } {
+  setDetailingError(
+    projectId: string,
+    error: { milestoneId: string; message: string } | undefined,
+  ): void {
+    if (error === undefined) this.#detailingErrors.delete(projectId)
+    else this.#detailingErrors.set(projectId, error)
+  }
+
+  startDirectionPlan(projectId: string): ChatSummary | undefined {
+    return this.#transaction(() => {
+      if (this.readProject(projectId) === undefined) return undefined
+      const open = this.plans.latest(projectId)
+      if (open !== undefined && open.stage !== 'proposed' && open.stage !== 'ended') {
+        const chat = this.listChats().find((item) => item.id === open.chatId)
+        if (chat !== undefined) return chat
+      }
+      const chat = this.createChat(projectId)
+      this.#db.prepare('UPDATE chats SET title = ? WHERE id = ?').run(PLANNING_CHAT_TITLE, chat.id)
+      this.plans.insert(chat.id, projectId)
+      return { ...chat, title: PLANNING_CHAT_TITLE }
+    })
+  }
+
+  #direction(projectId: string): ProjectDirection {
     const grounding = this.#paths.latestBrief(projectId)?.grounding
     const detailing = this.#detailing.get(projectId)
+    const detailingError = this.#detailingErrors.get(projectId)
+    const plan = this.plans.latest(projectId)
     return {
       ...(grounding === undefined ? {} : { grounding }),
       ...(detailing === undefined ? {} : { detailing }),
+      ...(detailingError === undefined ? {} : { detailingError }),
+      banner: this.plans.bannerDismissed(projectId) ? 'dismissed' : 'shown',
+      ...(plan === undefined ? {} : { plan: publicPlan(plan) }),
     }
   }
 
@@ -2109,6 +2171,8 @@ export type {
 } from './teaching-policy.js'
 export type { ChatSharingStore } from './chat-sharing.js'
 export type { BriefGrounding, PathDraft, StoredBrief } from './path-revisions.js'
+export type { DirectionPlans, PlanPatch, StoredPlan } from './direction-plans.js'
+export { PLANNING_CHAT_TITLE }
 export type { GraphDraft } from './path-graph.js'
 export { InvalidPathGraph } from './path-graph.js'
 export type { CodeAttachment, CodeNoteDraft, CodeVersions } from './code-versions.js'
