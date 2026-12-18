@@ -48,6 +48,7 @@ interface PathRevisions {
   lastSteps: (projectId: string) => { path: string[]; nextStep: string | null } | undefined
   recordBrief: (projectId: string, grounding: BriefGrounding, brief: unknown) => string
   latestBrief: (projectId: string) => StoredBrief | undefined
+  briefById: (projectId: string, briefId: string) => StoredBrief | undefined
 }
 
 interface StoredBrief {
@@ -281,6 +282,18 @@ function createPathRevisions(db: DatabaseSync): PathRevisions {
          VALUES (?, ?, ?, ?, ?)`,
       ).run(id, projectId, grounding, JSON.stringify(brief), Date.now())
       return id
+    },
+    briefById: (projectId, briefId) => {
+      const row = db
+        .prepare(
+          'SELECT id, grounding, brief FROM project_path_briefs WHERE project_id = ? AND id = ?',
+        )
+        .get(projectId, briefId) as
+        | { id: string; grounding: BriefGrounding; brief: string }
+        | undefined
+      return row === undefined
+        ? undefined
+        : { id: row.id, grounding: row.grounding, brief: JSON.parse(row.brief) as unknown }
     },
     latestBrief: (projectId) => {
       const row = db

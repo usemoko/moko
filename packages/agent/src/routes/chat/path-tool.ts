@@ -192,6 +192,16 @@ function pathGuidance(project: Project, planned: boolean, filed: boolean): strin
       `This Project has no path yet. Once you know where the learner stands, call ${PROPOSE_PATH_UPDATE}.`,
     )
   }
+  if (
+    project.graph === undefined &&
+    project.pathProposal !== undefined &&
+    'graph' in project.pathProposal
+  ) {
+    parts.push(
+      `A suggested direction is waiting for the learner as a card (milestone id: outcome):\n${project.pathProposal.graph.milestones.map((m) => `- ${m.id}: ${m.outcome}`).join('\n')}\nIf they ask for a change to it, call ${PROPOSE_PATH_UPDATE} with a change request: what should change, why, and the affected milestone ids. Moko redrafts it as a new card. Still answer the learner in text.`,
+    )
+    return parts.join('\n\n')
+  }
   if (project.pathProposal !== undefined) {
     parts.push(
       `A suggestion is already waiting for the learner:\n${numbered('path' in project.pathProposal ? project.pathProposal.path : project.pathProposal.graph.milestones.map((m) => m.outcome))}\nThe learner was asked to read it over and either use it or tell you what is missing or should change. If they comment on it, call ${PROPOSE_PATH_UPDATE} again with a revised path that takes their comment into account; it replaces the waiting one. Otherwise do not suggest another unless something new has come up.`,
@@ -203,6 +213,9 @@ function pathGuidance(project: Project, planned: boolean, filed: boolean): strin
     )
     return parts.join('\n\n')
   }
+  parts.push(
+    'If the learner asks for a plan, a roadmap or what to learn in what order, mention once in this chat that they can set a direction for this Project: "Set a direction" on the Project page or in its menu walks them through a few questions and suggests milestones. Do not mention it otherwise, and do not repeat it.',
+  )
   parts.push(
     `Call ${PROPOSE_PATH_UPDATE} without being asked whenever the plan should change: the learner already knows a step, a sticking point shows a missing prerequisite, or the goal has shifted. Give 1-5 steps, each naming something the learner will be able to do or show (e.g. "Parse two flags with clap and print usage on bad input"), one next step, and a one-sentence reason addressed to the learner that cites what they said or did. The learner sees it as a card in chat and either uses it or tells you what to change, so still answer their message in text, do not restate the path, and invite them to look it over.`,
   )
@@ -263,13 +276,16 @@ function preparePathPlanning(
             )
           },
         }
+  const waiting = project.pathProposal
+  const direction =
+    project.graph ?? (waiting !== undefined && 'graph' in waiting ? waiting.graph : undefined)
   const proposeTool =
-    project.graph !== undefined && drafting !== undefined
+    direction !== undefined && drafting !== undefined
       ? changeTool(
           state,
           projectId,
           chat.id,
-          project.graph.milestones.map((m) => m.id),
+          direction.milestones.map((m) => m.id),
           drafting,
         )
       : pathTool(state)

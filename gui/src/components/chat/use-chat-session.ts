@@ -500,6 +500,9 @@ function bodyFromSearch(
   if (search.start === 'practice') {
     return { chatId, action: 'practice' }
   }
+  if (search.start === 'plan') {
+    return { chatId, action: 'plan' }
+  }
   if (search.start === 'feedback') {
     const problemId = search.problemId ?? practice?.id
     return problemId === undefined ? undefined : { chatId, action: 'feedback', problemId }

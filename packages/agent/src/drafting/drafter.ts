@@ -39,7 +39,10 @@ interface ChangeRequest {
 }
 
 interface PathDrafter {
-  draftDirection: (projectId: string, input: { gist?: string }) => Promise<Drafted>
+  draftDirection: (
+    projectId: string,
+    input: { gist?: string; sourceChatId?: string },
+  ) => Promise<Drafted>
   requestChange: (
     projectId: string,
     request: ChangeRequest,
@@ -387,20 +390,32 @@ function createPathDrafter(
         if (next !== undefined && next.steps === undefined) {
           throw new DraftProblem('write 2-6 steps for the Suggested next')
         }
-        return propose(projectId, anchorBrief(brief, output), grounding, graph, output.reason)
+        return propose(
+          projectId,
+          anchorBrief(brief, output),
+          grounding,
+          graph,
+          output.reason,
+          input.sourceChatId,
+        )
       })
     },
 
     requestChange: async (projectId, request, prepared, sourceChatId) => {
       const project = learning.readProject(projectId)
-      if (project?.graph === undefined) {
+      const waiting = project?.pathProposal
+      const graph =
+        project?.graph ?? (waiting !== undefined && 'graph' in waiting ? waiting.graph : undefined)
+      if (project === undefined || graph === undefined) {
         return { ok: false, error: 'this Project has no direction to change' }
       }
-      const graph = project.graph
       const ready = await prepare(prepared)
       if (typeof ready === 'string') return { ok: false, error: ready }
       return run(async () => {
-        const stored = learning.pathBrief(projectId)
+        const stored =
+          project.graph === undefined && waiting !== undefined && 'graph' in waiting
+            ? learning.pathBrief(projectId, waiting.briefId)
+            : learning.pathBrief(projectId)
         const { checked: _checked, ...brief } =
           readBrief(stored?.brief) ?? briefFromGraph(project.goal, graph)
         const prompt = [
@@ -479,9 +494,10 @@ function createPathDrafter(
       if (inflight.has(key)) return
       inflight.add(key)
       learning.setDetailing(projectId, target.id)
+      learning.setDetailingError(projectId, undefined)
       const work = async (): Promise<void> => {
         const ready = await prepare(prepared)
-        if (typeof ready === 'string') return
+        if (typeof ready === 'string') throw new DraftProblem(ready)
         const repo = await repoFor(projectId)
         const stored = learning.pathBrief(projectId)
         const brief = readBrief(stored?.brief)
@@ -557,7 +573,12 @@ function createPathDrafter(
         )
       }
       void work()
-        .catch(() => undefined)
+        .catch((error: unknown) => {
+          learning.setDetailingError(projectId, {
+            milestoneId: target.id,
+            message: error instanceof Error ? error.message : String(error),
+          })
+        })
         .finally(() => {
           inflight.delete(key)
           learning.setDetailing(projectId, undefined)
