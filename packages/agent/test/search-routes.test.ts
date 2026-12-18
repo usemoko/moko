@@ -6,10 +6,20 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { createAgentServer } from '../src/index'
 import { setWebSourceNetworkForTests } from '../src/routes/web-source'
+import { KIMI_CONSOLE_KEY } from './grounded-turns-harness'
 import { createTempCredentialStore } from './helpers'
 import type { TempCredentialStore } from './helpers'
+import { toolReply } from './kimi-turn-helpers'
 import { codexAccessToken, readRequestBody } from './openai-codex/helpers'
-import { SPARK_BRIEF, SPARK_DRAFT, htmlPage, readProject, send } from './path-drafting-helpers'
+import {
+  SPARK_BRIEF,
+  SPARK_DRAFT,
+  htmlPage,
+  readProject,
+  scriptModel,
+  send,
+  sparkProject,
+} from './path-drafting-helpers'
 
 const GUIDE = SPARK_BRIEF.sources[0]!
 const HINTS = {
@@ -417,6 +427,56 @@ describe('Hosted search on a Gemini API key', () => {
     expect(JSON.stringify(toolsOf(calls[0]!))).not.toContain('googleSearch')
     const proposal = (await readProject(app, project.id)).pathProposal
     expect(proposal.grounding).toBe('registry')
+    expect(proposal).not.toHaveProperty('searchCost')
+  })
+})
+
+const KIMI_SEARCH_URL = 'https://api.kimi.com/coding/v1/search'
+
+describe("Kimi Code's search endpoint", () => {
+  it('is called as a Moko web_search tool, with no cost shown on the plan', async () => {
+    const { app, project } = await sparkProject()
+    const seen = scriptModel({
+      research: [
+        toolReply('web_search', { query: 'spark join hints' }),
+        toolReply('submit_brief', { ...SPARK_BRIEF, sources: [GUIDE, HINTS] }),
+      ],
+      draft_graph: SPARK_DRAFT,
+      web: { [HINTS.url]: () => htmlPage('Hints') },
+    })
+    const searches: { body: Record<string, unknown>; authorization: string | null }[] = []
+    const inner = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) !== KIMI_SEARCH_URL) return inner(input, init)
+      searches.push({
+        body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+        authorization: new Headers(init?.headers).get('authorization'),
+      })
+      return Response.json({
+        search_results: [
+          {
+            site_name: 'spark.apache.org',
+            title: HINTS.title,
+            url: HINTS.url,
+            snippet: 'Join strategy hints',
+          },
+        ],
+      })
+    })
+
+    expect((await send(app, `/projects/${project.id}/direction/draft`, {})).status).toBe(200)
+
+    expect(searches).toEqual([
+      {
+        body: expect.objectContaining({ text_query: 'spark join hints' }),
+        authorization: `Bearer ${KIMI_CONSOLE_KEY}`,
+      },
+    ])
+    expect(JSON.stringify(seen.submit_brief![0]!.tools)).toContain('"web_search"')
+    expect(JSON.stringify(seen.submit_brief![1])).toContain(HINTS.url)
+    const proposal = (await readProject(app, project.id)).pathProposal
+    expect(proposal.grounding).toBe('hosted')
+    expect(proposal.checked).toEqual([GUIDE.title, HINTS.title])
     expect(proposal).not.toHaveProperty('searchCost')
   })
 })

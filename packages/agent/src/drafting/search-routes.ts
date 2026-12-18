@@ -1,6 +1,7 @@
 import type { Api, Credential, Model } from '@earendil-works/pi-ai'
+import { type } from 'arktype'
 
-import type { HostedSearchRoute, SearchRoute } from './research.js'
+import type { HostedSearchRoute, SearchHit, SearchRoute, ToolSearchRoute } from './research.js'
 
 interface Account {
   model: Model<Api>
@@ -109,6 +110,37 @@ const GEMINI: HostedSearchRoute = {
   },
 }
 
+const KIMI_SEARCH_URL = 'https://api.kimi.com/coding/v1/search'
+const KIMI_SEARCH_TIMEOUT_MS = 30_000
+
+const KimiResults = type({
+  search_results: type({ title: 'string', url: 'string', 'snippet?': 'string' }).array(),
+})
+
+function kimiSearch(key: string): ToolSearchRoute {
+  return {
+    search: async (query): Promise<SearchHit[]> => {
+      const response = await fetch(KIMI_SEARCH_URL, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          text_query: query,
+          limit: 5,
+          enable_page_crawling: false,
+          timeout_seconds: KIMI_SEARCH_TIMEOUT_MS / 1000,
+        }),
+        signal: AbortSignal.timeout(KIMI_SEARCH_TIMEOUT_MS),
+      })
+      if (!response.ok) throw new Error(`Kimi search failed: ${response.status}`)
+      const found = KimiResults(await response.json())
+      if (found instanceof type.errors) throw new Error(`Kimi search: ${found.summary}`)
+      return found.search_results.map(({ title, url, snippet }) =>
+        snippet === undefined ? { title, url } : { title, url, snippet },
+      )
+    },
+  }
+}
+
 const geminiGeneration = (id: string): number => Number(/^gemini-(\d+)/u.exec(id)?.[1] ?? 0)
 
 function searchRouteFor({ model, credential }: Account): SearchRoute | undefined {
@@ -121,6 +153,10 @@ function searchRouteFor({ model, credential }: Account): SearchRoute | undefined
       return CODEX
     case 'google\0api_key\0google-generative-ai':
       return geminiGeneration(model.id) >= 3 ? GEMINI : undefined
+    case 'kimi-coding\0api_key\0openai-completions':
+      return credential.type === 'api_key' && credential.key !== undefined
+        ? kimiSearch(credential.key)
+        : undefined
     default:
       return undefined
   }
