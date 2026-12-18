@@ -17,6 +17,12 @@ type ModelNextStep = typeof FocusModelNextStep.infer
 const FORBIDDEN_CLAIM =
   /\bmastery\b|\bpercent(?:age)?\b|\b\d+\s*%|\breview[-\s]?due\b|\bspaced\s+repetition\b|\bpersistent\s+misconception\b|\bmisconception\b/iu
 
+const FORBIDDEN_GRAPH_CLAIM = /\bshown\b/iu
+
+interface ClaimFilterOptions {
+  graph?: boolean
+}
+
 const SELF_REPORT =
   /\bi\s+(?:think\s+)?(?:i\s+)?(?:understand|get\s+it|got\s+it|see\s+it)\b|\bthat\s+makes\s+sense\b|\bi(?:'m|\s+am)\s+(?:good|clear|fine|set)\b|\bi\s+follow\b/iu
 
@@ -58,8 +64,12 @@ function asModelNextStep(raw: unknown): ModelNextStep | undefined {
   }
 }
 
-function isForbiddenClaim(text: string): boolean {
-  return FORBIDDEN_CLAIM.test(text)
+function isForbiddenClaim(text: string, options: ClaimFilterOptions = {}): boolean {
+  return FORBIDDEN_CLAIM.test(text) || (options.graph === true && FORBIDDEN_GRAPH_CLAIM.test(text))
+}
+
+function isGraphShownClaim(text: string): boolean {
+  return FORBIDDEN_GRAPH_CLAIM.test(text)
 }
 
 function labelSelfAssessment(text: string): string {
@@ -83,13 +93,17 @@ function uniqueAllowedIds(ids: unknown[], allowed: Set<string>): string[] {
   return out
 }
 
-function claimFromEntry(entry: unknown, allowedAttempts: Set<string>): FocusClaim | undefined {
+function claimFromEntry(
+  entry: unknown,
+  allowedAttempts: Set<string>,
+  options: ClaimFilterOptions,
+): FocusClaim | undefined {
   const parsed = asModelClaim(entry)
   if (parsed === undefined) {
     return
   }
   const text = labelSelfAssessment(parsed.text)
-  if (text.length === 0 || isForbiddenClaim(text)) {
+  if (text.length === 0 || isForbiddenClaim(text, options)) {
     return
   }
   const attemptIds = uniqueAllowedIds(parsed.attemptIds, allowedAttempts)
@@ -103,9 +117,13 @@ function claimFromEntry(entry: unknown, allowedAttempts: Set<string>): FocusClai
   return claim
 }
 
-function filterClaims(rawClaims: unknown[], allowedAttempts: Set<string>): FocusClaim[] {
+function filterClaims(
+  rawClaims: unknown[],
+  allowedAttempts: Set<string>,
+  options: ClaimFilterOptions = {},
+): FocusClaim[] {
   return rawClaims.flatMap((entry) => {
-    const claim = claimFromEntry(entry, allowedAttempts)
+    const claim = claimFromEntry(entry, allowedAttempts, options)
     return claim === undefined ? [] : [claim]
   })
 }
@@ -113,13 +131,14 @@ function filterClaims(rawClaims: unknown[], allowedAttempts: Set<string>): Focus
 function nextStepMatchingRequired(
   raw: unknown,
   required: FocusNextStepKind,
+  options: ClaimFilterOptions,
 ): FocusNextStep | undefined {
   const parsed = asModelNextStep(raw)
   if (parsed === undefined) {
     return
   }
   const text = parsed.text.trim()
-  if (text.length === 0 || isForbiddenClaim(text) || parsed.kind !== required) {
+  if (text.length === 0 || isForbiddenClaim(text, options) || parsed.kind !== required) {
     return
   }
   return { kind: required, text }
@@ -128,6 +147,7 @@ function nextStepMatchingRequired(
 function parseNextStep(
   raw: unknown,
   required: FocusNextStepKind | null,
+  options: ClaimFilterOptions = {},
 ): FocusNextStep | null | undefined {
   if (required === JSON_NULL) {
     return raw === JSON_NULL || raw === undefined ? JSON_NULL : undefined
@@ -135,7 +155,7 @@ function parseNextStep(
   if (raw === JSON_NULL || raw === undefined) {
     return
   }
-  return nextStepMatchingRequired(raw, required)
+  return nextStepMatchingRequired(raw, required, options)
 }
 
 function storedClaimEntry(entry: unknown): FocusClaim | undefined {
@@ -256,13 +276,14 @@ function isProjectRole(role: string): role is ProjectFocusClaim['role'] {
 function projectClaimFromEntry(
   entry: unknown,
   attempts: ReadonlyMap<string, ProjectAttemptEvidence>,
+  options: ClaimFilterOptions,
 ): ProjectFocusClaim | undefined {
   const parsed = asProjectModelClaim(entry)
   if (parsed === undefined) {
     return
   }
   const text = labelSelfAssessment(parsed.text)
-  if (text.length === 0 || isForbiddenClaim(text)) {
+  if (text.length === 0 || isForbiddenClaim(text, options)) {
     return
   }
   const work = parsed.work.trim()
@@ -302,9 +323,10 @@ function projectClaimFromEntry(
 function filterProjectClaims(
   rawClaims: unknown[],
   attempts: ReadonlyMap<string, ProjectAttemptEvidence>,
+  options: ClaimFilterOptions = {},
 ): ProjectFocusClaim[] {
   return rawClaims.flatMap((entry) => {
-    const claim = projectClaimFromEntry(entry, attempts)
+    const claim = projectClaimFromEntry(entry, attempts, options)
     return claim === undefined ? [] : [claim]
   })
 }
@@ -338,6 +360,7 @@ export {
   parseProjectModelReplyJson,
   parseStoredProjectClaims,
   isForbiddenClaim,
+  isGraphShownClaim,
   labelSelfAssessment,
   parseModelReplyJson,
   parseNextStep,
@@ -345,4 +368,4 @@ export {
   parseStoredNextStep,
   SELF_REPORT,
 }
-export type { ProjectAttemptEvidence }
+export type { ClaimFilterOptions, ProjectAttemptEvidence }

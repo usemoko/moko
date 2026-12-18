@@ -44,8 +44,9 @@ interface PathDrafter {
     projectId: string,
     request: ChangeRequest,
     prepared?: Prepared,
+    sourceChatId?: string,
   ) => Promise<Drafted>
-  detailSuggestedNext: (projectId: string, prepared?: Prepared) => void
+  detailSuggestedNext: (projectId: string, prepared?: Prepared, sourceChatId?: string) => void
 }
 
 const STEP_KINDS = [
@@ -273,9 +274,10 @@ function createPathDrafter(session: AgentSession, learning: LearningStore): Path
     grounding: BriefGrounding,
     graph: GraphDraft,
     reason: string,
+    sourceChatId?: string,
   ): GraphPathProposal => {
     const briefId = learning.recordPathBrief(projectId, grounding, brief)
-    const proposal = learning.proposePath(projectId, { graph, reason, briefId })
+    const proposal = learning.proposePath(projectId, { graph, reason, briefId }, sourceChatId)
     if (!('graph' in proposal)) throw new DraftProblem('expected a graph revision')
     return proposal
   }
@@ -334,7 +336,7 @@ function createPathDrafter(session: AgentSession, learning: LearningStore): Path
       })
     },
 
-    requestChange: async (projectId, request, prepared) => {
+    requestChange: async (projectId, request, prepared, sourceChatId) => {
       const project = learning.readProject(projectId)
       if (project?.graph === undefined) {
         return { ok: false, error: 'this Project has no direction to change' }
@@ -360,11 +362,18 @@ function createPathDrafter(session: AgentSession, learning: LearningStore): Path
         )
         const extended = extendBrief(brief, output)
         const drafted = composeGraph(extended, output, graph)
-        return propose(projectId, anchorBrief(extended, output), 'none', drafted, output.reason)
+        return propose(
+          projectId,
+          anchorBrief(extended, output),
+          'none',
+          drafted,
+          output.reason,
+          sourceChatId,
+        )
       })
     },
 
-    detailSuggestedNext: (projectId, prepared) => {
+    detailSuggestedNext: (projectId, prepared, sourceChatId) => {
       const graph = learning.readProject(projectId)?.graph
       const target = graph?.milestones.find((m) => m.id === graph.suggestedNext)
       if (graph === undefined || target === undefined || target.steps !== undefined) return
@@ -402,14 +411,18 @@ function createPathDrafter(session: AgentSession, learning: LearningStore): Path
         const current = learning.readProject(projectId)?.graph
         const still = current?.milestones.find((m) => m.id === target.id)
         if (current === undefined || still === undefined || still.steps !== undefined) return
-        learning.proposePath(projectId, {
-          graph: {
-            ...current,
-            milestones: current.milestones.map((m) => (m.id === target.id ? { ...m, steps } : m)),
+        learning.proposePath(
+          projectId,
+          {
+            graph: {
+              ...current,
+              milestones: current.milestones.map((m) => (m.id === target.id ? { ...m, steps } : m)),
+            },
+            reason: `Steps for ${target.outcome}.`,
+            ...(stored === undefined ? {} : { briefId: stored.id }),
           },
-          reason: `Steps for ${target.outcome}.`,
-          ...(stored === undefined ? {} : { briefId: stored.id }),
-        })
+          sourceChatId,
+        )
       }
       void work()
         .catch(() => undefined)

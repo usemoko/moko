@@ -12,6 +12,7 @@ import type {
 import {
   ChatDetail,
   ChatIdParams,
+  ChatMilestoneRequest,
   ChatMoveRequest,
   ChatListResponse,
   ChatRequest,
@@ -782,6 +783,24 @@ function createChatHandlers(
           return c.json({ error: `unknown chat or project: ${chatId}` }, 404)
         }
         return c.json(checked(ChatSummary, moved), 200)
+      },
+    ),
+
+    milestone: factory.createHandlers(
+      arktypeValidator('param', ChatIdParams, failOnInvalid),
+      normalizeJsonBody,
+      arktypeValidator('json', ChatMilestoneRequest, failOnInvalid),
+      (c) => {
+        const { chatId } = c.req.valid('param')
+        const { milestoneId } = c.req.valid('json')
+        const result = learning.setChatMilestone(chatId, milestoneId)
+        if (result === 'unknown-chat') {
+          return c.json({ error: `unknown chat: ${chatId}` }, 404)
+        }
+        if (result === 'unknown-milestone') {
+          return c.json({ error: `unknown milestone: ${milestoneId}` }, 400)
+        }
+        return c.json(checked(ChatSummary, result), 200)
       },
     ),
 

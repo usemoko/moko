@@ -84,6 +84,7 @@ function pathTool(state: PathState): AgentTool {
 function changeTool(
   state: PathState,
   projectId: string,
+  chatId: string,
   milestoneIds: readonly string[],
   drafting: Drafting,
 ): AgentTool {
@@ -122,6 +123,7 @@ function changeTool(
         projectId,
         { change, why, milestoneIds: affected },
         drafting.prepared,
+        chatId,
       )
       if (!drafted.ok) {
         return result(
@@ -185,7 +187,7 @@ interface PathPlanning {
 
 function preparePathPlanning(
   learning: LearningStore,
-  chat: { projectId?: string },
+  chat: { id: string; projectId?: string },
   drafting?: Drafting,
 ): PathPlanning | undefined {
   const projectId = chat.projectId
@@ -224,7 +226,7 @@ function preparePathPlanning(
             })
             if (updated === undefined)
               return result('The Project direction is no longer available.', true)
-            drafting?.drafter.detailSuggestedNext(projectId, drafting.prepared)
+            drafting?.drafter.detailSuggestedNext(projectId, drafting.prepared, chat.id)
             return result(
               `Suggested next: ${updated.graph?.milestones.find((item) => item.id === id)?.outcome ?? id}.`,
             )
@@ -235,6 +237,7 @@ function preparePathPlanning(
       ? changeTool(
           state,
           projectId,
+          chat.id,
           project.graph.milestones.map((m) => m.id),
           drafting,
         )
@@ -252,7 +255,7 @@ function preparePathPlanning(
       if (state.draft === undefined || learning.readProject(projectId) === undefined) {
         return undefined
       }
-      return { projectId, proposal: learning.proposePath(projectId, state.draft) }
+      return { projectId, proposal: learning.proposePath(projectId, state.draft, chat.id) }
     },
   }
 }

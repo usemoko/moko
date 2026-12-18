@@ -152,10 +152,13 @@ function ChatScreen() {
   useDiscardWhenEmpty(chatId, loaded)
   const handleSuggestPathChange = (): void => session.prefillComposer('About the suggested path: ')
   const chatProject = projects.find((project) => project.id === selected?.chat.projectId)
+  const pending = chatProject?.pathProposal
   const proposal =
-    chatProject?.pathProposal === undefined
+    chatProject === undefined ||
+    pending === undefined ||
+    (pending.sourceChatId !== undefined && pending.sourceChatId !== chatId)
       ? undefined
-      : { projectId: chatProject.id, proposal: chatProject.pathProposal }
+      : { projectId: chatProject.id, proposal: pending }
   const handleNoteChosen = async (): Promise<void> => {
     state.setSelected(mergeInto(await getChat(chatId)))
     setPolicyKey((key) => key + 1)

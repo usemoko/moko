@@ -1,0 +1,241 @@
+import type {
+  Milestone,
+  MilestoneProgress,
+  PathGraph,
+  PathProgress,
+  PathStep,
+  StepProgress,
+} from '@moko/agent-contract'
+import { Button } from '@moko/ui/components/button'
+import { Checkbox } from '@moko/ui/components/checkbox'
+import { Label } from '@moko/ui/components/label'
+import { useEffect } from 'react'
+
+import { useWorkspace } from '../../lib/workspace'
+import { LoadingIndicator } from '../loading-indicator'
+import { useStepLaunch } from './use-step-launch'
+
+function outcomes(graph: PathGraph, ids: readonly string[]): string {
+  const names = ids.map((id) => graph.milestones.find((m) => m.id === id)?.outcome ?? id)
+  if (names.length <= 1) return names.join('')
+  return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+}
+
+function statusWords(graph: PathGraph, progress: MilestoneProgress): string {
+  switch (progress.status) {
+    case 'shown':
+      return 'Shown'
+    case 'moved-on-not-shown':
+      return `Moved on, not shown yet: ${progress.missingTags.join(', ')}`
+    case 'suggested-next':
+      return 'Suggested next'
+    case 'available':
+      return 'Available'
+    case 'after':
+      return `After ${outcomes(graph, progress.after)}`
+  }
+}
+
+const STEP_KIND_WORDS: Record<PathStep['kind'], string> = {
+  practice: 'Practice',
+  read: 'Read',
+  build: 'Build',
+  design: 'Design',
+}
+
+const STEP_STATE_WORDS: Partial<Record<StepProgress['state'], string>> = {
+  attempted: 'Attempted',
+  solved: 'Solved',
+}
+
+function StartButton({ busy, onStart }: { busy: boolean; onStart: () => void }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="xs"
+      className="ms-auto shrink-0"
+      disabled={busy}
+      onClick={onStart}
+    >
+      Start
+    </Button>
+  )
+}
+
+function StepRow({
+  projectId,
+  step,
+  state,
+  busy,
+  onStart,
+}: {
+  projectId: string
+  step: PathStep
+  state: StepProgress['state'] | undefined
+  busy: boolean
+  onStart: () => void
+}) {
+  const { markPath } = useWorkspace()
+  const kind = [STEP_KIND_WORDS[step.kind], step.stage].filter(Boolean).join(' · ')
+  const finished = state === 'solved' || state === 'ticked'
+  if (step.kind === 'read' || step.kind === 'design') {
+    return (
+      <li className="flex items-center gap-2">
+        <Label className="flex items-center gap-2 text-ui font-normal">
+          <Checkbox
+            checked={state === 'ticked'}
+            onCheckedChange={(checked) =>
+              void markPath(projectId, checked ? 'mark' : 'unmark', {
+                targetKind: 'step',
+                targetId: step.id,
+              })
+            }
+          />
+          <span>
+            {step.text} <span className="text-muted-foreground">({kind})</span>
+          </span>
+        </Label>
+        {finished ? undefined : <StartButton busy={busy} onStart={onStart} />}
+      </li>
+    )
+  }
+  const words = state === undefined ? undefined : STEP_STATE_WORDS[state]
+  return (
+    <li className="flex items-baseline gap-2 ps-6">
+      <span>
+        {step.text} <span className="text-muted-foreground">({kind})</span>
+      </span>
+      {words === undefined ? undefined : (
+        <span className="text-meta text-muted-foreground">{words}</span>
+      )}
+      {finished ? undefined : <StartButton busy={busy} onStart={onStart} />}
+    </li>
+  )
+}
+
+const DETAILING_POLL_MS = 2000
+
+function useDetailingReload(detailing: string | undefined): void {
+  const { reload } = useWorkspace()
+  useEffect(() => {
+    if (detailing === undefined) return
+    const timer = setInterval(() => void reload(), DETAILING_POLL_MS)
+    return () => clearInterval(timer)
+  }, [detailing, reload])
+}
+
+function MilestoneDetail({
+  projectId,
+  graph,
+  milestone,
+  progress,
+  detailing,
+}: {
+  projectId: string
+  graph: PathGraph
+  milestone: Milestone
+  progress: MilestoneProgress | undefined
+  detailing?: string
+}) {
+  const { markPath, updateDirection } = useWorkspace()
+  const launch = useStepLaunch(projectId)
+  const partial =
+    progress !== undefined && !progress.shown && progress.demonstratedTags.length > 0
+      ? `Demonstrated: ${progress.demonstratedTags.join(', ')}. Not yet: ${progress.missingTags.join(', ')}.`
+      : undefined
+  const steps = milestone.id === graph.suggestedNext ? milestone.steps : undefined
+  const drafting = steps === undefined && detailing === milestone.id
+  useDetailingReload(drafting ? detailing : undefined)
+  const showMovedOn = progress !== undefined && !(progress.shown && !progress.movedOn)
+  return (
+    <div className="flex flex-col gap-2">
+      {partial === undefined ? undefined : (
+        <p className="text-meta text-muted-foreground">{partial}</p>
+      )}
+      {progress?.lapse === undefined ? undefined : (
+        <p className="text-meta text-muted-foreground">{progress.lapse}</p>
+      )}
+      {drafting ? (
+        <LoadingIndicator label="Drafting steps…" className="text-ui text-muted-foreground" />
+      ) : undefined}
+      {steps === undefined ? undefined : (
+        <ol className="flex flex-col gap-1.5 ps-1 text-ui">
+          {steps.map((step) => (
+            <StepRow
+              key={step.id}
+              projectId={projectId}
+              step={step}
+              state={progress?.steps?.find((s) => s.id === step.id)?.state}
+              busy={launch.busy}
+              onStart={() => void launch.launchStep(milestone.id, step)}
+            />
+          ))}
+        </ol>
+      )}
+      {launch.error === undefined ? undefined : (
+        <p role="alert" className="text-meta text-destructive">
+          {launch.error}
+        </p>
+      )}
+      {milestone.sources.length === 0 ? undefined : (
+        <div className="flex flex-col gap-1">
+          {milestone.sources.map((source) => (
+            <a
+              key={source.url}
+              className="text-ui text-primary underline"
+              href={source.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {source.title}
+            </a>
+          ))}
+        </div>
+      )}
+      {!showMovedOn && milestone.id === graph.suggestedNext ? undefined : (
+        <div className="flex flex-wrap items-center gap-2">
+          {showMovedOn && progress !== undefined ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={() =>
+                void markPath(projectId, progress.movedOn ? 'unmark' : 'mark', {
+                  targetKind: 'milestone',
+                  targetId: milestone.id,
+                })
+              }
+            >
+              {progress.movedOn ? 'Undo moved on' : "I've moved on"}
+            </Button>
+          ) : undefined}
+          {milestone.id !== graph.suggestedNext ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="xs"
+              onClick={() =>
+                void updateDirection(projectId, { ...graph, suggestedNext: milestone.id })
+              }
+            >
+              Make this next
+            </Button>
+          ) : undefined}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function EndOfPath({ graph, progress }: { graph: PathGraph; progress: PathProgress }) {
+  const notShown = progress.endOfPath?.notShown ?? []
+  return (
+    <div className="flex flex-col gap-1 text-ui text-muted-foreground">
+      <p>Every milestone is Shown or Moved on.</p>
+      {notShown.length === 0 ? undefined : <p>Not shown yet: {outcomes(graph, notShown)}.</p>}
+    </div>
+  )
+}
+
+export { EndOfPath, MilestoneDetail, outcomes, statusWords }

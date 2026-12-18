@@ -1,7 +1,8 @@
 /* oxlint-disable import/no-nodejs-modules -- learning store is Node/SQLite only */
 import type { DatabaseSync } from 'node:sqlite'
 
-import type { FocusNextStepKind } from '@moko/agent-contract/focus'
+import type { PathGraph } from '@moko/agent-contract'
+import type { FocusGraph, FocusNextStepKind } from '@moko/agent-contract/focus'
 
 import { projectAttempt } from './attempt-projection.js'
 import type { ChatScopeRow, MessageEvidenceRow, PracticeEvidenceRow } from './focus-activity.js'
@@ -16,6 +17,8 @@ interface StoredFocusRow {
 
 interface StoredProjectFocusRow extends StoredFocusRow {
   goal_at_generation: string
+  graph_snapshot_json: string | null
+  since_last_time: string | null
 }
 
 interface HelpRow {
@@ -28,6 +31,7 @@ interface ProjectScopeRow {
   goal: string
   path: string
   next_step: string | null
+  graph: string | null
   created_at: number
 }
 
@@ -39,7 +43,7 @@ function loadChat(db: DatabaseSync, chatId: string): ChatScopeRow | undefined {
 
 function loadProject(db: DatabaseSync, projectId: string): ProjectScopeRow | undefined {
   return db
-    .prepare(`SELECT id, goal, path, next_step, created_at FROM projects WHERE id = ?`)
+    .prepare(`SELECT id, goal, path, next_step, graph, created_at FROM projects WHERE id = ?`)
     .get(projectId) as ProjectScopeRow | undefined
 }
 
@@ -149,7 +153,8 @@ function readStored(db: DatabaseSync, chatId: string): StoredFocusRow | undefine
 function readStoredProject(db: DatabaseSync, projectId: string): StoredProjectFocusRow | undefined {
   return db
     .prepare(
-      `SELECT claims_json, next_step_json, generated_at, goal_at_generation
+      `SELECT claims_json, next_step_json, generated_at, goal_at_generation,
+              graph_snapshot_json, since_last_time
        FROM project_focus_recaps WHERE project_id = ?`,
     )
     .get(projectId) as StoredProjectFocusRow | undefined
@@ -198,14 +203,16 @@ function buildProjectEvidencePayload(input: {
   db: DatabaseSync
   required: FocusNextStepKind | null
   path: string[]
+  graph?: FocusGraph
   reuseAttempts: readonly ReuseAttempt[]
 }): string {
-  const { project, chats, messages, problems, db, required, path, reuseAttempts } = input
+  const { project, chats, messages, problems, db, required, path, graph, reuseAttempts } = input
   return JSON.stringify({
     projectId: project.id,
     goal: project.goal,
     path,
     pathIsOptionalSuggestion: true,
+    ...(graph === undefined ? {} : { graph }),
     requiredNextStepKind: required,
     chatIds: chats.map((chat) => chat.id),
     recentMessages: messages.slice(-20).map((message) => ({
@@ -229,6 +236,12 @@ function buildProjectEvidencePayload(input: {
       'Path steps are optional suggestions only — never block or gate the learner.',
       'Do not mention hidden solutions or unaccepted hint text.',
       'A reused attempt can count as progress only when directGoal is true and directlyTestsGoal is explicitly true: the exact task must exercise the action in the current goal, not merely share its topic or vocabulary.',
+      ...(graph === undefined
+        ? []
+        : [
+            'Relate claims to the Concept tags on graph.milestones; never state that a milestone is Shown.',
+            'Prefer the next unfinished step of graph.suggestedNext for nextStep.text when its Step kind matches requiredNextStepKind.',
+          ]),
     ],
   })
 }
@@ -290,6 +303,23 @@ function parsePathJson(raw: string): string[] {
   }
 }
 
+function parseGraphJson(raw: string | null): PathGraph | undefined {
+  if (raw === null) return
+  try {
+    const value: unknown = JSON.parse(raw)
+    if (
+      !value ||
+      typeof value !== 'object' ||
+      !('milestones' in value) ||
+      !('suggestedNext' in value)
+    )
+      return
+    return value as PathGraph
+  } catch {
+    return
+  }
+}
+
 export {
   attemptIdsInChat,
   attemptIdsInProject,
@@ -303,6 +333,7 @@ export {
   loadProjectChats,
   loadProjectMessages,
   loadProjectProblems,
+  parseGraphJson,
   parsePathJson,
   projectAsChatScope,
   readStored,
