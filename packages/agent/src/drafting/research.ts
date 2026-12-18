@@ -1,4 +1,4 @@
-import type { AssistantMessage, Message, Tool } from '@earendil-works/pi-ai'
+import type { AssistantMessage, Message, SimpleStreamOptions, Tool } from '@earendil-works/pi-ai'
 import type { BriefGrounding } from '@moko/learning'
 import { type } from 'arktype'
 
@@ -13,8 +13,24 @@ interface SearchHit {
   snippet?: string
 }
 
-interface SearchRoute {
+interface ToolSearchRoute {
   search: (query: string) => Promise<SearchHit[]>
+  perSearchUsd?: number
+}
+
+interface HostedSearchRoute {
+  hosted: {
+    inject: (payload: unknown, maxSearches: number) => unknown
+    searches: (event: unknown) => number
+  }
+  perSearchUsd?: number
+}
+
+type SearchRoute = ToolSearchRoute | HostedSearchRoute
+
+interface SearchCost {
+  searches: number
+  usd: number
 }
 
 interface ResearchInput {
@@ -35,10 +51,13 @@ interface Researched {
   grounding: BriefGrounding
 }
 
+type RequestHooks = Pick<SimpleStreamOptions, 'onPayload' | 'onProviderStreamEvent'>
+
 type Complete = (
   systemPrompt: string,
   messages: Message[],
   tools: Tool[],
+  hooks?: RequestHooks,
 ) => Promise<AssistantMessage>
 
 const CREATION_CAPS: ResearchCaps = { searches: 5, fetches: 3 }
@@ -267,7 +286,14 @@ async function research(
 ): Promise<Researched> {
   const caps = options.caps ?? (input.scope === undefined ? CREATION_CAPS : DETAIL_CAPS)
   const route = options.route
-  const tools = [BRIEF_TOOL, LOOKUP_TOOL, FETCH_TOOL, ...(route === undefined ? [] : [SEARCH_TOOL])]
+  const toolRoute = route !== undefined && 'search' in route ? route : undefined
+  const hosted = route !== undefined && 'hosted' in route ? route.hosted : undefined
+  const tools = [
+    BRIEF_TOOL,
+    LOOKUP_TOOL,
+    FETCH_TOOL,
+    ...(toolRoute === undefined ? [] : [SEARCH_TOOL]),
+  ]
   const prompt = systemPrompt(caps, route !== undefined)
   const messages: Message[] = [
     { role: 'user', content: researchPrompt(input), timestamp: Date.now() },
@@ -276,7 +302,7 @@ async function research(
   const fetched = new Map<string, Page>()
   let searches = 0
   let fetches = 0
-  let searched = false
+  let webSearches = 0
 
   const run = async (name: string, args: Record<string, unknown>): Promise<string> => {
     if (name === LOOKUP_TOOL.name || name === SEARCH_TOOL.name) {
@@ -294,9 +320,9 @@ async function research(
     }
     if (name === SEARCH_TOOL.name) {
       const query = text(args.query)
-      if (route === undefined || query === undefined) return 'Give a query.'
-      searched = true
-      const hits = await route.search(query).catch(() => [])
+      if (toolRoute === undefined || query === undefined) return 'Give a query.'
+      webSearches += 1
+      const hits = await toolRoute.search(query).catch(() => [])
       if (hits.length === 0) return 'No results.'
       return hits
         .slice(0, 8)
@@ -319,7 +345,20 @@ async function research(
   const rounds = caps.searches + caps.fetches + 2
   let submitted: unknown
   for (let round = 0; round <= rounds && submitted === undefined; round += 1) {
-    const reply = await complete(prompt, messages, round === rounds ? [BRIEF_TOOL] : tools)
+    const last = round === rounds
+    const left = caps.searches - searches
+    const hooks: RequestHooks | undefined =
+      hosted === undefined || last || left <= 0
+        ? undefined
+        : {
+            onPayload: (payload) => hosted.inject(payload, left),
+            onProviderStreamEvent: (event) => {
+              const ran = hosted.searches(event)
+              searches += ran
+              webSearches += ran
+            },
+          }
+    const reply = await complete(prompt, messages, last ? [BRIEF_TOOL] : tools, hooks)
     if (reply.stopReason === 'error' || reply.stopReason === 'aborted') {
       throw new DraftProblem(reply.errorMessage?.trim() || 'provider request failed')
     }
@@ -366,9 +405,29 @@ async function research(
   ]
   const brief = normalizeBrief(input.goal, { ...output, sources, versions })
   const checked = [...sources.map((s) => s.title), ...facts.map((f) => `${f.registry} ${f.name}`)]
-  const grounding: BriefGrounding = searched ? 'hosted' : checked.length > 0 ? 'registry' : 'none'
-  return { brief: { ...brief, checked }, grounding }
+  const grounding: BriefGrounding =
+    webSearches > 0 ? 'hosted' : checked.length > 0 ? 'registry' : 'none'
+  const perSearch = route?.perSearchUsd
+  const searchCost: SearchCost | undefined =
+    perSearch === undefined || webSearches === 0
+      ? undefined
+      : { searches: webSearches, usd: Math.round(webSearches * perSearch * 1000) / 1000 }
+  return {
+    brief: { ...brief, checked, ...(searchCost === undefined ? {} : { searchCost }) },
+    grounding,
+  }
 }
 
 export { research }
-export type { Complete, ResearchCaps, ResearchInput, Researched, SearchHit, SearchRoute }
+export type {
+  Complete,
+  HostedSearchRoute,
+  RequestHooks,
+  ResearchCaps,
+  ResearchInput,
+  Researched,
+  SearchCost,
+  SearchHit,
+  SearchRoute,
+  ToolSearchRoute,
+}
