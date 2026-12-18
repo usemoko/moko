@@ -33,7 +33,11 @@ type ProposalDraft =
   | GraphProposal
 
 interface PathRevisions {
-  propose: (projectId: string, draft: ProposalDraft) => PathProposal | undefined
+  propose: (
+    projectId: string,
+    draft: ProposalDraft,
+    sourceChatId?: string,
+  ) => PathProposal | undefined
   pending: (projectId: string) => PathProposal | undefined
   pendingByProject: () => Map<string, PathProposal>
   everProposed: (projectId: string) => boolean
@@ -52,6 +56,7 @@ interface ProposalRow {
   graph: string | null
   changes: string | null
   brief_id: string | null
+  source_chat_id: string | null
   reason: string
   proposed_at: number
 }
@@ -111,7 +116,8 @@ function migrateGraphPaths(db: DatabaseSync): void {
   `)
 }
 
-const PROPOSAL_COLUMNS = 'id, path, next_step, graph, changes, brief_id, reason, proposed_at'
+const PROPOSAL_COLUMNS =
+  'id, path, next_step, graph, changes, brief_id, source_chat_id, reason, proposed_at'
 
 function createPathRevisions(db: DatabaseSync): PathRevisions {
   const toProposal = (row: ProposalRow): PathProposal =>
@@ -122,6 +128,7 @@ function createPathRevisions(db: DatabaseSync): PathRevisions {
           nextStep: row.next_step,
           reason: row.reason,
           proposedAt: row.proposed_at,
+          ...(row.source_chat_id === null ? {} : { sourceChatId: row.source_chat_id }),
         }
       : {
           id: row.id,
@@ -129,6 +136,7 @@ function createPathRevisions(db: DatabaseSync): PathRevisions {
           changes: JSON.parse(row.changes ?? '[]') as PathChange[],
           reason: row.reason,
           proposedAt: row.proposed_at,
+          ...(row.source_chat_id === null ? {} : { sourceChatId: row.source_chat_id }),
           ...(row.brief_id === null ? {} : { briefId: row.brief_id }),
         }
 
@@ -174,7 +182,7 @@ function createPathRevisions(db: DatabaseSync): PathRevisions {
     everProposed: (projectId) =>
       db.prepare('SELECT 1 FROM project_path_proposals WHERE project_id = ?').get(projectId) !==
       undefined,
-    propose: (projectId, draft) => {
+    propose: (projectId, draft, sourceChatId) => {
       if (db.prepare('SELECT 1 FROM projects WHERE id = ?').get(projectId) === undefined) {
         return undefined
       }
@@ -183,8 +191,8 @@ function createPathRevisions(db: DatabaseSync): PathRevisions {
       const graph = 'graph' in draft ? draft : undefined
       db.prepare(
         `INSERT INTO project_path_proposals
-           (id, project_id, path, next_step, graph, changes, brief_id, reason, status, proposed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+           (id, project_id, path, next_step, graph, changes, brief_id, source_chat_id, reason, status, proposed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
       ).run(
         randomUUID(),
         projectId,
@@ -193,6 +201,7 @@ function createPathRevisions(db: DatabaseSync): PathRevisions {
         graph === undefined ? null : JSON.stringify(graph.graph),
         graph === undefined ? null : JSON.stringify(graph.changes),
         graph?.briefId ?? null,
+        sourceChatId ?? null,
         draft.reason,
         now,
       )

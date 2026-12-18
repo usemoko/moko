@@ -306,12 +306,19 @@ const ChatSummary = lazy(() =>
     createdAt: EpochMs,
     'lastActivityAt?': EpochMs,
     'projectId?': ProjectId,
+    'milestoneId?': NonBlankString,
   }),
 )
 type ChatSummary = typeof ChatSummary.infer
 
 const ChatMoveRequest = lazy(() => type({ projectId: ProjectId.or(type.null) }))
 type ChatMoveRequest = typeof ChatMoveRequest.infer
+
+const ChatMilestoneRequest = lazy(() => type({ milestoneId: NonBlankString.or(type.null) }))
+type ChatMilestoneRequest = typeof ChatMilestoneRequest.infer
+
+const ProjectChatCreateRequest = lazy(() => type({ 'milestoneId?': NonBlankString }).or(type.null))
+type ProjectChatCreateRequest = typeof ProjectChatCreateRequest.infer
 
 const ChatListResponse = lazy(() => type({ chats: ChatSummary.array() }))
 type ChatListResponse = typeof ChatListResponse.infer
@@ -830,6 +837,7 @@ const StepsPathProposal = lazy(() =>
     nextStep: NonBlankString.or(type.null),
     reason: NonBlankString,
     proposedAt: EpochMs,
+    'sourceChatId?': NonBlankString,
   }),
 )
 
@@ -840,6 +848,7 @@ const GraphPathProposal = lazy(() =>
     changes: PathChange.array(),
     reason: NonBlankString,
     proposedAt: EpochMs,
+    'sourceChatId?': NonBlankString,
     'briefId?': 'string',
   }),
 )
@@ -962,6 +971,20 @@ type ProjectDraftResult = typeof ProjectDraftResult.infer
 const ProjectGoalChange = lazy(() => type({ goal: NonBlankString, changedAt: EpochMs }))
 type ProjectGoalChange = typeof ProjectGoalChange.infer
 
+const ContinueTarget = lazy(() =>
+  type({
+    kind: "'step'",
+    milestoneId: NonBlankString,
+    stepId: NonBlankString,
+    'chatId?': NonBlankString,
+  }).or({
+    kind: "'chat'",
+    milestoneId: NonBlankString,
+    'chatId?': NonBlankString,
+  }),
+)
+type ContinueTarget = typeof ContinueTarget.infer
+
 const Project = lazy(() =>
   ProjectPlan.and({
     id: ProjectId,
@@ -971,6 +994,7 @@ const Project = lazy(() =>
     'graph?': PathGraph,
     'progress?': PathProgress,
     'pathProposal?': PathProposal,
+    'continueTarget?': ContinueTarget,
   }),
 )
 type Project = typeof Project.infer
@@ -1058,7 +1082,9 @@ export {
   ChatIdParams,
   ChatLearningState,
   ChatListResponse,
+  ChatMilestoneRequest,
   ChatMoveRequest,
+  ContinueTarget,
   ChatSharingSettings,
   ChatSharingUpdate,
   ChatCodeNotesPayload,
@@ -1120,6 +1146,7 @@ export {
   PathProposalDecision,
   PathSource,
   PathStep,
+  ProjectChatCreateRequest,
   SimplePathRequest,
   StepKind,
   graphProblem,

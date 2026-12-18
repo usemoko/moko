@@ -17,6 +17,7 @@ import {
   ProjectDraftResult,
   ProjectIdParams,
   ProjectListResponse,
+  ProjectChatCreateRequest,
   ProjectCreateRequest,
   ProjectPlan,
   SimplePathRequest,
@@ -327,12 +328,19 @@ function createProjectHandlers(
 
     createChat: factory.createHandlers(
       arktypeValidator('param', ProjectIdParams, failOnInvalid),
+      normalizeJsonBody,
+      arktypeValidator('json', ProjectChatCreateRequest, failOnInvalid),
       (c) => {
         const { projectId } = c.req.valid('param')
-        if (learning.readProject(projectId) === undefined) {
+        const project = learning.readProject(projectId)
+        if (project === undefined) {
           return c.json({ error: `unknown project: ${projectId}` }, 404)
         }
-        const chat = learning.createChat(projectId)
+        const milestoneId = c.req.valid('json')?.milestoneId ?? null
+        if (milestoneId !== null && !project.graph?.milestones.some((m) => m.id === milestoneId)) {
+          return c.json({ error: `unknown milestone: ${milestoneId}` }, 400)
+        }
+        const chat = learning.createChat(projectId, milestoneId)
         return c.json(checked(ChatSummary, chat), 201)
       },
     ),
