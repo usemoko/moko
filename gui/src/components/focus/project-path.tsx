@@ -5,6 +5,7 @@ import { SectionHeader } from '@moko/ui/components/section-header'
 import { useState } from 'react'
 
 import type { Project } from '../../lib/chat'
+import { useWorkspace } from '../../lib/workspace'
 import { GraphRevisionCard } from './graph-revision-card'
 import { EndOfPath, MilestoneDetail, statusWords } from './milestone-detail'
 
@@ -41,6 +42,34 @@ export function ProjectPath({ project, onEdit }: { project: Project; onEdit: () 
         <GraphRevisionCard projectId={project.id} proposal={proposal} />
       ) : undefined}
     </section>
+  )
+}
+
+function SourcesCheck({ project }: { project: Project }) {
+  const { checkSources } = useWorkspace()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | undefined>(undefined)
+  const check = (): void => {
+    setBusy(true)
+    setError(undefined)
+    checkSources(project.id)
+      .catch((reason: unknown) =>
+        setError(reason instanceof Error ? reason.message : String(reason)),
+      )
+      .finally(() => setBusy(false))
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-meta text-muted-foreground">
+      {project.grounding === 'none' ? <span>Not checked against current sources</span> : undefined}
+      <Button type="button" variant="ghost" size="xs" disabled={busy} onClick={check}>
+        {busy ? 'Checking sources…' : 'Check sources again'}
+      </Button>
+      {error === undefined ? undefined : (
+        <span role="status" className="text-destructive">
+          Couldn't check sources: {error}
+        </span>
+      )}
+    </div>
   )
 }
 
@@ -85,9 +114,7 @@ function ProjectDirection({
         }
       />
       <p className="text-ui text-muted-foreground">Toward: {project.goal}</p>
-      {project.grounding === 'none' ? (
-        <p className="text-meta text-muted-foreground">Not checked against current sources</p>
-      ) : undefined}
+      <SourcesCheck project={project} />
       <div aria-label="Milestone map" className="flex gap-3 overflow-x-auto rounded-lg border p-3">
         {columns.map((column, index) => (
           <div key={index} className="flex min-w-48 flex-col gap-2">

@@ -98,7 +98,12 @@ export function GraphRevisionCard({
           )}
           {proposal.grounding === 'none' ? (
             <p className="text-muted-foreground">Not checked against current sources</p>
-          ) : undefined}
+          ) : proposal.checked === undefined ? undefined : (
+            <p className="text-muted-foreground">
+              Checked {proposal.checked.length}{' '}
+              {proposal.checked.length === 1 ? 'source' : 'sources'}: {proposal.checked.join(', ')}
+            </p>
+          )}
           {error === undefined ? undefined : (
             <p role="status" className="text-destructive">
               Couldn't update the direction: {error}
