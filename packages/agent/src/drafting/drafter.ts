@@ -16,6 +16,7 @@ import {
   composeGraph,
   composeSteps,
   extendBrief,
+  milestoneSource,
 } from './compose.js'
 import { research } from './research.js'
 import type { Complete, ResearchInput, Researched, SearchRoute } from './research.js'
@@ -70,6 +71,8 @@ const CHANGE_SYSTEM_PROMPT = [
   'Reuse the id of every milestone you keep; a new id means a new milestone. Kept milestones keep their steps unless you rewrite them.',
   'When the change needs concepts the brief lacks, add them in newConcepts with the concepts each requires.',
 ].join('\n')
+
+const MAX_MILESTONE_SOURCES = 3
 
 const RECHECK_CHANGE =
   'Check the direction against the sources and versions just checked: fix outdated versions, add missing prerequisites, and anchor milestones on the checked sources. Keep everything that still holds.'
@@ -374,14 +377,28 @@ function createPathDrafter(
         const brief = readBrief(stored?.brief)
         const source = brief === undefined ? undefined : anchorFor(brief, target.conceptTags)
         const byId = new Map(graph.milestones.map((m) => [m.id, m]))
+        const goal = learning.readProject(projectId)?.goal ?? ''
+        const scoped =
+          target.sources.length > 0
+            ? []
+            : await researchFor(ready, {
+                goal,
+                stated: statedEntries(),
+                scope: { outcome: target.outcome, conceptTags: target.conceptTags },
+              })
+                .then((found) => found.brief.sources.slice(0, MAX_MILESTONE_SOURCES))
+                .catch(() => [])
         const prompt = [
-          `Goal: ${learning.readProject(projectId)?.goal ?? ''}`,
+          `Goal: ${goal}`,
           `Milestone: ${target.outcome}`,
           `Concept tags: ${target.conceptTags.join(', ')}`,
           `Builds on: ${target.requires.map((id) => byId.get(id)?.outcome ?? id).join('; ') || 'nothing'}`,
           ...(brief === undefined
             ? []
             : ['Current versions:', ...brief.versions.map((v) => `- ${v.name} ${v.version}`)]),
+          ...(scoped.length === 0
+            ? []
+            : ['Checked sources for it:', ...scoped.map((s) => `- ${s.title} (${s.kind})`)]),
           ...(source === undefined || source.feasible
             ? []
             : [
@@ -402,7 +419,17 @@ function createPathDrafter(
           {
             graph: {
               ...current,
-              milestones: current.milestones.map((m) => (m.id === target.id ? { ...m, steps } : m)),
+              milestones: current.milestones.map((m) =>
+                m.id !== target.id
+                  ? m
+                  : {
+                      ...m,
+                      steps,
+                      ...(m.sources.length > 0 || scoped.length === 0
+                        ? {}
+                        : { sources: scoped.flatMap(milestoneSource) }),
+                    },
+              ),
             },
             reason: `Steps for ${target.outcome}.`,
             ...(stored === undefined ? {} : { briefId: stored.id }),

@@ -4,7 +4,7 @@ import type { GraphDraft } from '@moko/learning'
 import { type } from 'arktype'
 
 import { tagOf } from './brief.js'
-import type { Brief } from './brief.js'
+import type { Brief, BriefSource } from './brief.js'
 
 const DraftStep = type({ kind: StepKind, text: 'string > 0', 'conceptTags?': 'string[]' })
 
@@ -86,6 +86,19 @@ function withoutImplied(requires: Map<string, Set<string>>): Map<string, string[
   )
 }
 
+function milestoneSource(source: BriefSource): MilestoneSource[] {
+  if (source.url === undefined) return []
+  return [
+    {
+      url: source.url,
+      title: source.title,
+      ...(source.author === undefined ? {} : { author: source.author }),
+      ...(source.date === undefined ? {} : { date: source.date }),
+      kind: source.kind,
+    },
+  ]
+}
+
 function composeGraph(brief: Brief, output: DraftOutput, current?: PathGraph): GraphDraft {
   const known = new Set(brief.concepts.map((c) => c.tag))
   const owner = new Map<string, string>()
@@ -113,16 +126,7 @@ function composeGraph(brief: Brief, output: DraftOutput, current?: PathGraph): G
   const byId = new Map(brief.sources.map((s) => [s.id, s]))
   const sourcesFor = (id: string | undefined): MilestoneSource[] | undefined => {
     const source = id === undefined ? undefined : byId.get(id)
-    if (source?.url === undefined) return undefined
-    return [
-      {
-        url: source.url,
-        title: source.title,
-        ...(source.author === undefined ? {} : { author: source.author }),
-        ...(source.date === undefined ? {} : { date: source.date }),
-        kind: source.kind,
-      },
-    ]
+    return source?.url === undefined ? undefined : milestoneSource(source)
   }
   const kept = new Map(current?.milestones.map((m) => [m.id, m]) ?? [])
   return {
@@ -186,4 +190,5 @@ export {
   composeGraph,
   composeSteps,
   extendBrief,
+  milestoneSource,
 }

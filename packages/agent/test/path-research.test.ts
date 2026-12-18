@@ -272,3 +272,50 @@ describe('Check sources again', () => {
     expect(proposal.checked).toEqual([GUIDE.title, PAPER.title])
   })
 })
+
+describe('Detailing with a scoped research pass', () => {
+  it('researches only the picked milestone and puts its checked sources on it', async () => {
+    const { app, project, graph, idOf } = await acceptedDirection()
+    const joins = idOf('Join two DataFrames')
+    const seen = scriptModel({
+      submit_brief: {
+        sources: [
+          JOINS_GUIDE,
+          {
+            id: 'gone',
+            title: 'Old joins post',
+            url: 'https://gone.example/joins',
+            kind: 'blog',
+            feasible: true,
+          },
+        ],
+        versions: [],
+        concepts: [{ tag: 'joins' }],
+        edges: [],
+      },
+      detail_milestone: {
+        steps: [
+          { kind: 'practice', text: 'Join orders to customers' },
+          { kind: 'read', text: 'Read the join hints page' },
+        ],
+      },
+      web: { [JOINS_GUIDE.url]: () => htmlPage('Hints') },
+    })
+
+    await send(app, `/projects/${project.id}/direction`, { ...graph, suggestedNext: joins }, 'PUT')
+    await vi.waitFor(async () => {
+      expect((await readProject(app, project.id)).pathProposal).toBeDefined()
+    })
+
+    const research = JSON.stringify(seen.submit_brief![0])
+    expect(research).toContain('Research only this milestone: Join two DataFrames')
+    expect(research).toContain('at most 2 times')
+    expect(JSON.stringify(seen.detail_milestone![0])).toContain(JOINS_GUIDE.title)
+    const proposal = (await readProject(app, project.id)).pathProposal
+    const detailed = proposal.graph.milestones.find((m: any) => m.id === joins)
+    expect(detailed.sources).toEqual([
+      { url: JOINS_GUIDE.url, title: JOINS_GUIDE.title, kind: 'docs' },
+    ])
+    expect(detailed.steps).toHaveLength(2)
+  })
+})
