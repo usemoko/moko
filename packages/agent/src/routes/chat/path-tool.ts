@@ -13,6 +13,7 @@ const MAX_REASON = 240
 interface PathState {
   draft: PathDraft | undefined
   proposal?: ChatPathProposedPayload['proposal']
+  picked?: { milestoneId: string; previous: string }
 }
 
 type Drafting = {
@@ -273,6 +274,10 @@ function preparePathPlanning(
             })
             if (updated === undefined)
               return result('The Project direction is no longer available.', true)
+            state.picked = {
+              milestoneId: id,
+              previous: state.picked?.previous ?? current.graph.suggestedNext,
+            }
             drafting?.drafter.detailSuggestedNext(projectId, drafting.prepared, chat.id)
             return result(
               `Suggested next: ${updated.graph?.milestones.find((item) => item.id === id)?.outcome ?? id}.`,
@@ -309,6 +314,7 @@ function preparePathPlanning(
       learning.createdByFiling(projectId),
     ),
     apply: () => {
+      if (state.picked !== undefined) learning.recordPathPick(chat.id, projectId, state.picked)
       if (state.proposal !== undefined) return { projectId, proposal: state.proposal }
       if (state.draft === undefined || learning.readProject(projectId) === undefined) {
         return undefined

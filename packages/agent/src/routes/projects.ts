@@ -6,10 +6,12 @@ import type {
   ProjectDraftResult as ProjectDraftResultShape,
 } from '@moko/agent-contract'
 import {
+  ChatIdParams,
   ChatSummary,
   DirectionDraftRequest,
   MilestoneParams,
   PathHistoryResponse,
+  PathPickNote,
   PathGraph,
   PathMarkRequest,
   PathProposalDecision,
@@ -299,6 +301,20 @@ function createProjectHandlers(
           if (error instanceof InvalidPathGraph) return c.json({ error: error.message }, 409)
           throw error
         }
+      },
+    ),
+
+    undoPathPick: factory.createHandlers(
+      arktypeValidator('param', ChatIdParams.merge({ pickId: type('string.uuid') }), failOnInvalid),
+      (c) => {
+        const { chatId, pickId } = c.req.valid('param')
+        const undone = learning.undoPathPick(chatId, pickId)
+        if (undone === undefined) return c.json({ error: `unknown pick: ${pickId}` }, 404)
+        if (undone === 'stale') {
+          return c.json({ error: 'the Suggested next has changed since this pick' }, 409)
+        }
+        drafter?.detailSuggestedNext(undone.projectId)
+        return c.json(checked(PathPickNote, undone.pick))
       },
     ),
 

@@ -24,6 +24,7 @@ import type {
   MarkAction,
   MarkTargetKind,
   PathGraph,
+  PathPickNote,
   PathHistoryEntry,
   PathProgress,
   PathProposal,
@@ -79,6 +80,8 @@ import type { PathDetailing } from './path-detailing.js'
 import { assignIds, diffGraphs, removeMilestone } from './path-graph.js'
 import { createPathMarks, migratePathMarks } from './path-marks.js'
 import type { PathMarks } from './path-marks.js'
+import { createPathPicks, migratePathPicks } from './path-picks.js'
+import type { PathPicks } from './path-picks.js'
 import { projectPathProgress } from './path-progress.js'
 import { createPathRevisions, migrateGraphPaths, migratePathRevisions } from './path-revisions.js'
 import type { BriefGrounding, PathDraft, PathRevisions, StoredBrief } from './path-revisions.js'
@@ -136,7 +139,7 @@ const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
 type ProjectCreator = 'learner' | 'filing'
 
-const LEARNING_SCHEMA_VERSION = 39
+const LEARNING_SCHEMA_VERSION = 40
 const PLANNING_CHAT_TITLE = 'Setting a direction'
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
@@ -453,6 +456,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   },
   migrateDirectionPlans,
   migratePathDetailing,
+  migratePathPicks,
 ]
 
 function ensureIndexes(db: DatabaseSync): void {
@@ -817,6 +821,15 @@ interface LearningStore {
   ): Project | 'stale' | undefined
   removeMilestone(projectId: string, milestoneId: string): Project | undefined
   updateDirection(projectId: string, graph: PathGraph): Project | undefined
+  recordPathPick(
+    chatId: string,
+    projectId: string,
+    pick: { milestoneId: string; previous: string },
+  ): PathPickNote | undefined
+  undoPathPick(
+    chatId: string,
+    pickId: string,
+  ): { pick: PathPickNote; projectId: string } | 'stale' | undefined
   markPath(
     projectId: string,
     targetKind: MarkTargetKind,
@@ -874,6 +887,7 @@ class SqliteLearningStore implements LearningStore {
   readonly #paths: PathRevisions
   readonly #marks: PathMarks
   readonly #detailing: PathDetailing
+  readonly #picks: PathPicks
   readonly plans: DirectionPlans
 
   private constructor(db: DatabaseSync) {
@@ -890,6 +904,7 @@ class SqliteLearningStore implements LearningStore {
     this.#marks = createPathMarks(db)
     this.#detailing = createPathDetailing(db)
     this.#detailing.interruptAll()
+    this.#picks = createPathPicks(db)
     this.plans = createDirectionPlans(db)
     this.codeVersions = createCodeVersions(db)
     this.tests = createPracticeTestStore(db)
@@ -974,6 +989,12 @@ class SqliteLearningStore implements LearningStore {
       chat: toChatSummary(chat),
       messages: rows.map((row) => toChatMessage(row, notes, adaptations)),
     } as ChatDetail
+    const picks = options?.forProvider ? new Map() : this.#picks.forChat(chatId)
+    rows.forEach((row, index) => {
+      const message = detail.messages[index]
+      const forRow = picks.get(row.id)
+      if (message?.role === 'assistant' && forRow !== undefined) message.pathPicks = forRow
+    })
     const cue = options?.forProvider ? undefined : this.generation.cueFor(chatId)
     if (cue !== undefined) {
       const index = rows.findIndex((row) => row.id === cue.messageId)
@@ -1508,16 +1529,51 @@ class SqliteLearningStore implements LearningStore {
     })
   }
 
-  updateDirection(projectId: string, graph: PathGraph): Project | undefined {
+  recordPathPick(
+    chatId: string,
+    projectId: string,
+    pick: { milestoneId: string; previous: string },
+  ): PathPickNote | undefined {
+    const outcome = this.readProject(projectId)?.graph?.milestones.find(
+      (m) => m.id === pick.milestoneId,
+    )?.outcome
+    if (outcome === undefined || pick.milestoneId === pick.previous) return undefined
+    return this.#picks.record(chatId, projectId, { ...pick, outcome })
+  }
+
+  undoPathPick(
+    chatId: string,
+    pickId: string,
+  ): { pick: PathPickNote; projectId: string } | 'stale' | undefined {
     return this.#transaction(() => {
-      if (this.readProject(projectId)?.graph === undefined) return undefined
-      this.#db
-        .prepare('UPDATE projects SET graph = ? WHERE id = ?')
-        .run(JSON.stringify(graph), projectId)
-      this.#paths.record(projectId, { shape: 'graph', graph }, 'learner')
-      this.#paths.supersede(projectId)
-      return this.readProject(projectId)
+      const stored = this.#picks.read(chatId, pickId)
+      if (stored === undefined) return undefined
+      if (stored.note.undone) return { pick: stored.note, projectId: stored.projectId }
+      const graph = this.readProject(stored.projectId)?.graph
+      if (
+        graph?.suggestedNext !== stored.note.milestoneId ||
+        !graph.milestones.some((m) => m.id === stored.previous)
+      ) {
+        return 'stale'
+      }
+      this.#setDirection(stored.projectId, { ...graph, suggestedNext: stored.previous })
+      this.#picks.markUndone(pickId)
+      return { pick: { ...stored.note, undone: true }, projectId: stored.projectId }
     })
+  }
+
+  updateDirection(projectId: string, graph: PathGraph): Project | undefined {
+    return this.#transaction(() => this.#setDirection(projectId, graph))
+  }
+
+  #setDirection(projectId: string, graph: PathGraph): Project | undefined {
+    if (this.readProject(projectId)?.graph === undefined) return undefined
+    this.#db
+      .prepare('UPDATE projects SET graph = ? WHERE id = ?')
+      .run(JSON.stringify(graph), projectId)
+    this.#paths.record(projectId, { shape: 'graph', graph }, 'learner')
+    this.#paths.supersede(projectId)
+    return this.readProject(projectId)
   }
 
   useSimplePath(

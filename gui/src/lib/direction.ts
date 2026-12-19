@@ -1,4 +1,4 @@
-import { ChatSummary, Project } from '@moko/agent-contract'
+import { ChatSummary, PathPickNote, Project } from '@moko/agent-contract'
 
 import { agentClient, readChecked } from './agent-client'
 
@@ -57,6 +57,15 @@ function retryDetailing(projectId: string): Promise<Project> {
   )
 }
 
+function undoPathPick(chatId: string, pickId: string): Promise<PathPickNote> {
+  return readChecked(
+    agentClient.chats[':chatId']['path-picks'][':pickId'].undo.$post({
+      param: { chatId, pickId },
+    }),
+    PathPickNote,
+  )
+}
+
 export {
   acceptDirection,
   decideDirectionGoal,
@@ -64,4 +73,5 @@ export {
   justPlanIt,
   retryDetailing,
   startDirectionPlan,
+  undoPathPick,
 }

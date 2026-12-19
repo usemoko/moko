@@ -266,4 +266,53 @@ describe('The tutor on a graph Project', () => {
       { kind: 'detailed', milestoneId: joins, outcome: 'Join two DataFrames' },
     ])
   })
+
+  it('shows "Suggested next" in the chat, and its Undo restores the previous pick', async () => {
+    const { app, learning, project, idOf } = await acceptedDirection()
+    const frames = idOf('Shape data with DataFrames')
+    const joins = idOf('Join two DataFrames')
+    scriptModel({
+      detail_milestone: {
+        steps: [
+          { kind: 'practice', text: 'Join orders to customers' },
+          { kind: 'design', text: 'Sketch when a broadcast join wins' },
+        ],
+      },
+      chat: [toolReply('set_suggested_next', { id: joins }), kimiChatReply('Joins it is.')],
+    })
+    const chat = learning.createChat(project.id)
+    await collect(app, chat.id, "Let's do joins next.")
+    const readMessages = async () =>
+      ((await (await app.request(`http://127.0.0.1/chats/${chat.id}`)).json()) as any).messages
+
+    const [, reply] = await readMessages()
+    expect(reply.pathPicks).toEqual([
+      { id: expect.any(String), milestoneId: joins, outcome: 'Join two DataFrames', undone: false },
+    ])
+
+    const undone = await send(app, `/chats/${chat.id}/path-picks/${reply.pathPicks[0].id}/undo`)
+    expect(undone.status).toBe(200)
+    expect(await undone.json()).toMatchObject({ milestoneId: joins, undone: true })
+    expect((await readProject(app, project.id)).graph.suggestedNext).toBe(frames)
+    expect((await readMessages())[1].pathPicks[0].undone).toBe(true)
+  })
+
+  it('refuses an Undo once the Suggested next has moved on to something else', async () => {
+    const { app, learning, project, graph, idOf } = await acceptedDirection()
+    const joins = idOf('Join two DataFrames')
+    const parts = idOf('Choose a partitioning')
+    scriptModel({
+      chat: [toolReply('set_suggested_next', { id: joins }), kimiChatReply('Joins it is.')],
+    })
+    const chat = learning.createChat(project.id)
+    await collect(app, chat.id, "Let's do joins next.")
+    const detail = (await (await app.request(`http://127.0.0.1/chats/${chat.id}`)).json()) as any
+    const pick = detail.messages[1].pathPicks[0].id
+    await send(app, `/projects/${project.id}/direction`, { ...graph, suggestedNext: parts }, 'PUT')
+
+    const undone = await send(app, `/chats/${chat.id}/path-picks/${pick}/undo`)
+
+    expect(undone.status).toBe(409)
+    expect((await readProject(app, project.id)).graph.suggestedNext).toBe(parts)
+  })
 })
