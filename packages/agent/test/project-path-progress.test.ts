@@ -344,6 +344,35 @@ describe('Concept tags from a direction', () => {
   })
 })
 
+describe('Renaming or merging a Concept tag', () => {
+  it('rewrites the tag on milestones and steps, so the milestone can still become Shown', async () => {
+    const { app, replay, read, progressOf } = await directionProject(STEPPED_GRAPH)
+    const edit = (action: string, body: unknown) =>
+      app.request(`http://127.0.0.1/chats/${replay.chatId}/policy/tags/${action}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    await replay.attempt({ tags: ['dataframes'], outcome: 'solved' })
+    await replay.attempt({ tags: ['dataframes'], outcome: 'solved' })
+    await replay.attempt({ tags: ['schemas'], outcome: 'solved' })
+    await replay.attempt({ tags: ['schemas'], outcome: 'solved' })
+
+    expect((await edit('rename', { from: 'dataframes', to: 'frames' })).status).toBe(200)
+    expect((await edit('merge', { from: 'schemas', into: 'frames' })).status).toBe(200)
+
+    const frames = (await read()).graph.milestones[0]
+    expect(frames.conceptTags).toEqual(['frames'])
+    expect(frames.steps.map((s: { conceptTags: string[] }) => s.conceptTags)).toEqual([
+      ['frames'],
+      [],
+      ['frames'],
+      ['frames'],
+    ])
+    expect((await progressOf('DataFrames')).status).toBe('shown')
+  })
+})
+
 describe('End of path', () => {
   it('is reported once every milestone is Shown or Moved on, listing the ones not shown', async () => {
     const { app, project, ids, read, replay, progressOf } = await directionProject()
