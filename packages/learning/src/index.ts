@@ -2257,5 +2257,5 @@ export { PLAN_TURN_CAP } from './diagnostic.js'
 export type { Diagnostic, DiagnosticItem, DiagnosticResult } from './diagnostic.js'
 export { PLANNING_CHAT_TITLE }
 export type { GraphDraft } from './path-graph.js'
-export { InvalidPathGraph } from './path-graph.js'
+export { InvalidPathGraph, heavyEdit } from './path-graph.js'
 export type { CodeAttachment, CodeNoteDraft, CodeVersions } from './code-versions.js'

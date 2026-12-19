@@ -412,4 +412,82 @@ describe('Editing a Project with a direction', () => {
     )
     expect(await response.json()).toMatchObject({ title: 'Spark', graph })
   })
+
+  it('takes only light edits directly: the Suggested next, and renaming, removing or reordering steps', async () => {
+    const { app, learning, project, id } = await projectWithDirection()
+    const steps = ['Load a CSV', 'Filter rows', 'Sort rows'].map((text) => ({
+      kind: 'practice' as const,
+      text,
+      conceptTags: ['dataframes'],
+    }))
+    const detailed = learning.proposePath(project.id, {
+      graph: {
+        ...SPARK_GRAPH,
+        milestones: SPARK_GRAPH.milestones.map((m) =>
+          m.id === 'frames'
+            ? { ...m, id: id('DataFrames'), steps }
+            : {
+                ...m,
+                id: id(m.outcome),
+                requires: m.requires.map((r) =>
+                  id(SPARK_GRAPH.milestones.find((x) => x.id === r)!.outcome),
+                ),
+              },
+        ),
+        suggestedNext: id('DataFrames'),
+      },
+      reason: 'Steps.',
+    })
+    learning.decidePathProposal(project.id, detailed.id, 'accept')
+    const graph = learning.readProject(project.id)!.graph!
+    const [frames, ...rest] = graph.milestones
+    const [load, filter, sort] = frames!.steps!
+    const put = (body: unknown) => send(app, `/projects/${project.id}/direction`, body, 'PUT')
+
+    const light = await put({
+      milestones: [{ ...frames, steps: [sort, { ...load!, text: 'Read a CSV file' }] }, ...rest],
+      suggestedNext: id('Joins'),
+    })
+    expect(light.status).toBe(200)
+    const after = (await light.json()) as Record<string, any>
+    expect(after.graph.suggestedNext).toBe(id('Joins'))
+    expect(after.graph.milestones[0].steps.map((s: { text: string }) => s.text)).toEqual([
+      'Sort rows',
+      'Read a CSV file',
+    ])
+
+    const current = learning.readProject(project.id)!.graph!
+    const structural = [
+      {
+        ...current,
+        milestones: current.milestones.map((m, i) =>
+          i === 1 ? { ...m, outcome: 'Join tables' } : m,
+        ),
+      },
+      {
+        ...current,
+        milestones: current.milestones.map((m, i) =>
+          i === 3 ? { ...m, requires: [m.requires[0]!] } : m,
+        ),
+      },
+      { ...current, milestones: current.milestones.slice(0, 3) },
+      {
+        ...current,
+        milestones: current.milestones.map((m, i) =>
+          i === 0 ? { ...m, steps: [...m.steps!, { ...filter!, id: 'new-step' }] } : m,
+        ),
+      },
+      {
+        ...current,
+        milestones: current.milestones.map((m, i) =>
+          i === 0 ? { ...m, steps: m.steps!.map((s) => ({ ...s, kind: 'read' })) } : m,
+        ),
+      },
+    ]
+    for (const body of structural) {
+      const refused = await put(body)
+      expect(refused.status).toBe(409)
+    }
+    expect(learning.readProject(project.id)!.graph).toEqual(current)
+  })
 })
