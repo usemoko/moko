@@ -86,22 +86,15 @@ function MilestoneMap({
                       onClick={() => onSelect(milestone.id)}
                     />
                   }
-                  variant="outline"
+                  variant={unavailable ? 'muted' : 'outline'}
                   size="xs"
-                  className={[
-                    'bg-background',
-                    unavailable ? 'border-dashed' : '',
-                    selected ? 'border-primary' : '',
-                    milestone.id === graph.suggestedNext ? 'ring-4 ring-primary/15' : '',
-                  ].join(' ')}
                 >
                   <ItemContent>
-                    <ItemTitle
-                      className={`text-ui font-normal ${unavailable ? 'text-muted-foreground' : ''}`}
-                    >
-                      {milestone.outcome}
-                    </ItemTitle>
-                    {state === undefined ? undefined : (
+                    <ItemTitle className="text-ui font-normal">{milestone.outcome}</ItemTitle>
+                    {milestone.id === graph.suggestedNext ? (
+                      <Badge variant="secondary">Suggested next</Badge>
+                    ) : undefined}
+                    {state === undefined || state.status === 'suggested-next' ? undefined : (
                       <ItemDescription className="text-meta">
                         {statusWords(graph, state)}
                       </ItemDescription>
@@ -159,10 +152,7 @@ function ProjectDirection({
             <ItemTitle className="text-ui">{selected.outcome}</ItemTitle>
             {selectedProgress === undefined ? undefined : (
               <Badge
-                variant="outline"
-                className={
-                  selectedProgress.status === 'suggested-next' ? 'border-primary text-primary' : ''
-                }
+                variant={selectedProgress.status === 'suggested-next' ? 'secondary' : 'outline'}
               >
                 {statusWords(graph, selectedProgress)}
               </Badge>

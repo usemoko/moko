@@ -94,15 +94,9 @@ function CompactMap({ graph, current }: { graph: PathGraph; current?: PathGraph 
                   <li key={milestone.id}>
                     <Item
                       size="xs"
-                      variant="outline"
+                      variant={isDropped ? 'muted' : 'outline'}
                       title={milestone.outcome}
                       data-node={milestone.id}
-                      className={[
-                        'bg-background',
-                        milestone.id === graph.suggestedNext ? 'ring-2 ring-primary/30' : '',
-                        milestone.id === selectedId ? 'border-primary' : '',
-                        isDropped ? 'border-dashed opacity-50' : '',
-                      ].join(' ')}
                       render={
                         <button
                           type="button"
@@ -120,9 +114,10 @@ function CompactMap({ graph, current }: { graph: PathGraph; current?: PathGraph 
                           {milestone.outcome}
                         </ItemTitle>
                         {added.has(milestone.id) ? (
-                          <Badge variant="outline" className="border-primary text-primary">
-                            New
-                          </Badge>
+                          <Badge variant="secondary">New</Badge>
+                        ) : undefined}
+                        {milestone.id === graph.suggestedNext ? (
+                          <Badge variant="secondary">Suggested next</Badge>
                         ) : undefined}
                         {isDropped ? <Badge variant="outline">Dropped</Badge> : undefined}
                       </ItemContent>
