@@ -77,7 +77,7 @@ import type { LearnerProfileStore } from './learner-profile.js'
 import { assignIds, diffGraphs, removeMilestone } from './path-graph.js'
 import { createPathMarks, migratePathMarks } from './path-marks.js'
 import type { PathMarks } from './path-marks.js'
-import { deriveProgress } from './path-progress.js'
+import { projectPathProgress } from './path-progress.js'
 import { createPathRevisions, migrateGraphPaths, migratePathRevisions } from './path-revisions.js'
 import type { BriefGrounding, PathDraft, PathRevisions, StoredBrief } from './path-revisions.js'
 import { createPolicyGenerationRuns, migratePolicyGeneration } from './policy-generation.js'
@@ -1411,13 +1411,7 @@ class SqliteLearningStore implements LearningStore {
   }
 
   #progress(projectId: string, graph: PathGraph): PathProgress {
-    const state = projectScopeState(this.#db, { kind: 'project', id: projectId })
-    const byTag = new Map(state.byTag.map((entry) => [entry.tag, entry.attempts]))
-    const marked = this.#marks.marked(projectId)
-    return deriveProgress(graph, {
-      attemptsOn: (tag) => byTag.get(tag) ?? [],
-      marked: (kind, id) => marked.has(`${kind}:${id}`),
-    })
+    return projectPathProgress(this.#db, projectId, graph)
   }
 
   #continueTarget(projectId: string, graph: PathGraph, progress: PathProgress): ContinueTarget {

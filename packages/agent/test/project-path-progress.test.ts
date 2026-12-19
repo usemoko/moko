@@ -218,6 +218,74 @@ describe('Steps of the Suggested next', () => {
   })
 })
 
+describe('Step state counts only attempts made for the step', () => {
+  it('ignores attempts on its tags from before the step existed', async () => {
+    const provider = scriptedProvider()
+    const context = await teachingHarness()
+    cleanups.push(context.cleanup)
+    const { app, learning } = context
+    const project = learning.createProject({
+      title: 'PySpark',
+      goal: 'PySpark',
+      path: [],
+      nextStep: null,
+    })
+    const early = learning.createChat(project.id)
+    const before = new Replay(app, provider, early.id)
+    await before.attempt({ tags: ['dataframes'], outcome: 'solved' })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    const proposal = learning.proposePath(project.id, {
+      graph: STEPPED_GRAPH as never,
+      reason: 'Drafted after a diagnostic.',
+    })
+    learning.decidePathProposal(project.id, proposal!.id, 'accept')
+    const frames = () => learning.readProject(project.id)!.progress!.milestones[0]!
+    const practice = () => frames().steps!.find((s) => s.id === frames().steps![0]!.id)!.state
+
+    expect(practice()).toBe('not-started')
+
+    await before.attempt({ tags: ['dataframes'], outcome: 'partial' })
+    expect(practice()).toBe('attempted')
+  })
+
+  it('moves through Build stages in order, one solved attempt per stage', async () => {
+    const graph = {
+      ...SPARK_GRAPH,
+      milestones: [
+        milestone('frames', 'DataFrames', ['dataframes'], [], {
+          steps: [
+            {
+              kind: 'build',
+              text: 'Load rows',
+              conceptTags: ['dataframes'],
+              stage: 'Stage 1 of 2',
+            },
+            {
+              kind: 'build',
+              text: 'Filter rows',
+              conceptTags: ['dataframes'],
+              stage: 'Stage 2 of 2',
+            },
+          ],
+        }),
+        ...SPARK_GRAPH.milestones.slice(1),
+      ],
+    }
+    const { replay, progressOf } = await directionProject(graph)
+    const states = async () =>
+      (await progressOf('DataFrames')).steps.map((s: { state: string }) => s.state)
+
+    await replay.attempt({ tags: ['dataframes'], outcome: 'partial' })
+    expect(await states()).toEqual(['attempted', 'not-started'])
+    await replay.attempt({ tags: ['dataframes'], outcome: 'solved' })
+    expect(await states()).toEqual(['solved', 'not-started'])
+    await replay.attempt({ tags: ['dataframes'], outcome: 'not_yet' })
+    expect(await states()).toEqual(['solved', 'attempted'])
+    await replay.attempt({ tags: ['dataframes'], outcome: 'solved' })
+    expect(await states()).toEqual(['solved', 'solved'])
+  })
+})
+
 describe('Pick what is next', () => {
   it('preselects the Available milestone that opens the most, naming only milestones it fully unblocks', async () => {
     const graph = {

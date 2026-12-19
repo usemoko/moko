@@ -58,12 +58,10 @@ import {
   parseStoredProjectClaims,
 } from './focus-model.js'
 import type { ProjectAttemptEvidence } from './focus-model.js'
-import { createPathMarks } from './path-marks.js'
-import { deriveProgress } from './path-progress.js'
+import { projectPathProgress } from './path-progress.js'
 import { readReturnOffers } from './return-offers.js'
 import { createReuseStore } from './reuse.js'
 import type { ReuseAttempt, ReuseStore } from './reuse.js'
-import { projectScopeState } from './scope-state.js'
 
 interface FocusAttribution {
   provider: string
@@ -397,13 +395,7 @@ function graphFocusForProject(
 ): ProjectGraphFocus | undefined {
   const graph = parseGraphJson(project.graph)
   if (graph === undefined) return
-  const scopeState = projectScopeState(db, { kind: 'project', id: project.id })
-  const byTag = new Map(scopeState.byTag.map((entry) => [entry.tag, entry.attempts]))
-  const marked = createPathMarks(db).marked(project.id)
-  const progress = deriveProgress(graph, {
-    attemptsOn: (tag) => byTag.get(tag) ?? [],
-    marked: (kind, id) => marked.has(`${kind}:${id}`),
-  })
+  const progress = projectPathProgress(db, project.id, graph)
   return buildGraphFocus(graph, progress)
 }
 
