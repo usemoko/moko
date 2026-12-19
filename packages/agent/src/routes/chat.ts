@@ -669,8 +669,8 @@ async function resolveTurn(
     formatSection !== undefined ? `${systemPrompt}\n\n${formatSection}` : systemPrompt
 
   const repoMode =
-    planTurn === undefined && project !== null && grounding.grounding?.kind === 'grounded'
-      ? await prepareRepoMode(learning, project.id)
+    project !== null && grounding.grounding?.kind === 'grounded'
+      ? await prepareRepoMode(learning, project, planTurn !== undefined)
       : undefined
 
   const ordinary =

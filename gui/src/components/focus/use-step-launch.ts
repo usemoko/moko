@@ -1,7 +1,8 @@
 import type { ChatSummary, PathStep } from '@moko/agent-contract'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { useAppNavigation } from '../../lib/navigation'
+import { getProjectRepo } from '../../lib/project-repo'
 import { useWorkspace } from '../../lib/workspace'
 import { lastActive } from '../home/activity-label'
 
@@ -14,8 +15,25 @@ const STEP_KIND_NOUNS: Record<PathStep['kind'], string> = {
   design: 'Design',
 }
 
-function stepLaunchMessage(step: PathStep): string {
-  return `Let's work on this ${STEP_KIND_NOUNS[step.kind]} step: ${step.text}`
+function stepLaunchMessage(step: PathStep, inRepo: boolean): string {
+  const files = inRepo && step.repo !== undefined ? ` (in ${step.repo.files.join(', ')})` : ''
+  return `Let's work on this ${STEP_KIND_NOUNS[step.kind]} step: ${step.text}${files}`
+}
+
+function useHasFolder(projectId: string): boolean {
+  const [attached, setAttached] = useState(false)
+  useEffect(() => {
+    let live = true
+    getProjectRepo(projectId)
+      .then((repo) => {
+        if (live) setAttached(repo !== null)
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [projectId])
+  return attached
 }
 
 function latestOrdinaryChat(chats: readonly ChatSummary[], projectId: string) {
@@ -33,6 +51,7 @@ function useStepLaunch(projectId: string) {
   const { chats, createChat, setChatMilestone } = useWorkspace()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>(undefined)
+  const inRepo = useHasFolder(projectId)
 
   const run = async (action: () => Promise<void>): Promise<void> => {
     if (busy) return
@@ -55,7 +74,7 @@ function useStepLaunch(projectId: string) {
           : chats.find((chat) => chat.id === chatId)
       const chat = known ?? (await createChat(projectId, milestoneId))
       if (chat.milestoneId !== milestoneId) await setChatMilestone(chat.id, milestoneId)
-      void navigation.chat(chat.id, projectId, { message: stepLaunchMessage(step) })
+      void navigation.chat(chat.id, projectId, { message: stepLaunchMessage(step, inRepo) })
     })
 
   const openMilestoneChat = (milestoneId: string, chatId?: string): Promise<void> =>
@@ -64,7 +83,7 @@ function useStepLaunch(projectId: string) {
       void navigation.chat(id, projectId)
     })
 
-  return { busy, error, launchStep, openMilestoneChat }
+  return { busy, error, inRepo, launchStep, openMilestoneChat }
 }
 
 export { latestOrdinaryChat, useStepLaunch }

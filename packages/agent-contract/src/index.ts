@@ -850,6 +850,9 @@ const StepsPathProposal = lazy(() =>
 const PathGrounding = lazy(() => type("'hosted' | 'registry' | 'none'"))
 type PathGrounding = typeof PathGrounding.infer
 
+const SearchCost = lazy(() => type({ searches: 'number.integer > 0', usd: 'number >= 0' }))
+type SearchCost = typeof SearchCost.infer
+
 const GraphPathProposal = lazy(() =>
   type({
     id: 'string',
@@ -861,6 +864,7 @@ const GraphPathProposal = lazy(() =>
     'briefId?': 'string',
     'grounding?': PathGrounding,
     'checked?': NonBlankString.array(),
+    'searchCost?': SearchCost,
   }),
 )
 type GraphPathProposal = typeof GraphPathProposal.infer
@@ -1197,6 +1201,7 @@ export {
   PathHistoryResponse,
   PathProposal,
   PathGrounding,
+  SearchCost,
   DirectionDraftRequest,
   DirectionAcceptRequest,
   DirectionGoalRequest,
