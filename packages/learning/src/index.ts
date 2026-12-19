@@ -834,7 +834,7 @@ interface LearningStore {
   ): void
   readonly plans: DirectionPlans
   startDirectionPlan(projectId: string): ChatSummary | undefined
-  planDiagnostic(chatId: string): Diagnostic | undefined
+  planDiagnostic(chatId: string, turns?: number): Diagnostic | undefined
   projectMatchTerms(): Map<string, string[]>
   addProjectMatchTerms(projectId: string, terms: readonly string[]): void
   readPractice(chatId: string): PracticeProblem | null
@@ -1585,12 +1585,12 @@ class SqliteLearningStore implements LearningStore {
     )
   }
 
-  planDiagnostic(chatId: string): Diagnostic | undefined {
+  planDiagnostic(chatId: string, turns?: number): Diagnostic | undefined {
     const plan = this.plans.forChat(chatId)
     if (plan === undefined) return undefined
     return readDiagnostic(this.#db, chatId, {
       probes: isSetupComplete(this.execution.read()),
-      turns: plan.turns,
+      turns: turns ?? plan.turns,
     })
   }
 
