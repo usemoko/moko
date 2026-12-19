@@ -74,6 +74,8 @@ import {
   migrateProfileCategories,
 } from './learner-profile.js'
 import type { LearnerProfileStore } from './learner-profile.js'
+import { createPathDetailing, migratePathDetailing } from './path-detailing.js'
+import type { PathDetailing } from './path-detailing.js'
 import { assignIds, diffGraphs, removeMilestone } from './path-graph.js'
 import { createPathMarks, migratePathMarks } from './path-marks.js'
 import type { PathMarks } from './path-marks.js'
@@ -134,7 +136,7 @@ const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
 type ProjectCreator = 'learner' | 'filing'
 
-const LEARNING_SCHEMA_VERSION = 38
+const LEARNING_SCHEMA_VERSION = 39
 const PLANNING_CHAT_TITLE = 'Setting a direction'
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
@@ -450,6 +452,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
     `)
   },
   migrateDirectionPlans,
+  migratePathDetailing,
 ]
 
 function ensureIndexes(db: DatabaseSync): void {
@@ -870,8 +873,7 @@ class SqliteLearningStore implements LearningStore {
   readonly codeVersions: CodeVersions
   readonly #paths: PathRevisions
   readonly #marks: PathMarks
-  readonly #detailing = new Map<string, string>()
-  readonly #detailingErrors = new Map<string, { milestoneId: string; message: string }>()
+  readonly #detailing: PathDetailing
   readonly plans: DirectionPlans
 
   private constructor(db: DatabaseSync) {
@@ -886,6 +888,8 @@ class SqliteLearningStore implements LearningStore {
     this.repo = createProjectRepoStore(db)
     this.#paths = createPathRevisions(db)
     this.#marks = createPathMarks(db)
+    this.#detailing = createPathDetailing(db)
+    this.#detailing.interruptAll()
     this.plans = createDirectionPlans(db)
     this.codeVersions = createCodeVersions(db)
     this.tests = createPracticeTestStore(db)
@@ -1551,16 +1555,14 @@ class SqliteLearningStore implements LearningStore {
   }
 
   setDetailing(projectId: string, milestoneId: string | undefined): void {
-    if (milestoneId === undefined) this.#detailing.delete(projectId)
-    else this.#detailing.set(projectId, milestoneId)
+    this.#detailing.setDetailing(projectId, milestoneId)
   }
 
   setDetailingError(
     projectId: string,
     error: { milestoneId: string; message: string } | undefined,
   ): void {
-    if (error === undefined) this.#detailingErrors.delete(projectId)
-    else this.#detailingErrors.set(projectId, error)
+    this.#detailing.setError(projectId, error)
   }
 
   startDirectionPlan(projectId: string): ChatSummary | undefined {
@@ -1596,8 +1598,7 @@ class SqliteLearningStore implements LearningStore {
 
   #direction(projectId: string): ProjectDirection {
     const grounding = this.#paths.latestBrief(projectId)?.grounding
-    const detailing = this.#detailing.get(projectId)
-    const detailingError = this.#detailingErrors.get(projectId)
+    const { detailing, error: detailingError } = this.#detailing.read(projectId)
     const plan = this.plans.latest(projectId)
     return {
       ...(grounding === undefined ? {} : { grounding }),
