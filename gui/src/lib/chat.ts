@@ -271,13 +271,6 @@ async function updateDirection(
   return Project.assert(await response.json())
 }
 
-async function checkSources(projectId: string): Promise<Project> {
-  const route = agentClient.projects[':projectId'].direction['check-sources']
-  const response = await route.$post({ param: { projectId } })
-  if (!response.ok) throw await sidecarError(response)
-  return Project.assert(await response.json())
-}
-
 async function markPath(
   projectId: string,
   action: MarkAction,
@@ -352,7 +345,6 @@ export {
   undoAdaptation,
   updateProject,
   updateDirection,
-  checkSources,
   switchToSimplePath,
   markPath,
   type AdaptationNote as AdaptationNoteData,

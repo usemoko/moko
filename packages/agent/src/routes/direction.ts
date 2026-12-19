@@ -3,11 +3,14 @@ import {
   ChatSummary,
   DirectionAcceptRequest,
   DirectionGoalRequest,
+  MilestoneParams,
+  MilestoneWhy,
   Project,
   ProjectIdParams,
 } from '@moko/agent-contract'
 import type { LearningStore } from '@moko/learning'
 
+import { readBrief } from '../drafting/brief.js'
 import type { PathDrafter } from '../drafting/drafter.js'
 import type { DirectionPlanner } from '../drafting/planning.js'
 import { checked, factory, failOnInvalid, normalizeJsonBody } from './shared.js'
@@ -103,6 +106,47 @@ function createDirectionHandlers(
         return c.json(checked(Project, learning.readProject(projectId)))
       },
     ),
+
+    why: factory.createHandlers(arktypeValidator('param', MilestoneParams, failOnInvalid), (c) => {
+      const { projectId, milestoneId } = c.req.valid('param')
+      const milestone = learning
+        .readProject(projectId)
+        ?.graph?.milestones.find((item) => item.id === milestoneId)
+      if (milestone === undefined) {
+        return c.json({ error: `no milestone ${milestoneId} on this direction` }, 404)
+      }
+      const stored = learning.pathBrief(projectId)
+      const brief = readBrief(stored?.brief)
+      const tags = new Set(milestone.conceptTags.map((tag) => tag.trim().toLowerCase()))
+      const summaries = new Map(brief?.concepts.map((concept) => [concept.tag, concept.summary]))
+      const sources = new Map(brief?.sources.map((source) => [source.id, source]))
+      return c.json(
+        checked(MilestoneWhy, {
+          grounding: brief === undefined || stored === undefined ? 'none' : stored.grounding,
+          concepts: milestone.conceptTags.map((tag) => {
+            const summary = summaries.get(tag.trim().toLowerCase())
+            return summary === undefined || summary.trim() === '' ? { tag } : { tag, summary }
+          }),
+          prerequisites: (brief?.edges ?? [])
+            .filter((edge) => tags.has(edge.concept))
+            .map((edge) => {
+              const source = edge.source === undefined ? undefined : sources.get(edge.source)
+              return {
+                concept: edge.concept,
+                requires: edge.requires,
+                ...(source === undefined
+                  ? {}
+                  : {
+                      source: {
+                        title: source.title,
+                        ...(source.url === undefined ? {} : { url: source.url }),
+                      },
+                    }),
+              }
+            }),
+        }),
+      )
+    }),
   }
 }
 

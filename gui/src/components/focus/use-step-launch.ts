@@ -77,13 +77,23 @@ function useStepLaunch(projectId: string) {
       void navigation.chat(chat.id, projectId, { message: stepLaunchMessage(step, inRepo) })
     })
 
+  const tryProblem = (milestone: { id: string; outcome: string }, tag: string): Promise<void> =>
+    run(async () => {
+      const chat =
+        latestOrdinaryChat(chats, projectId) ?? (await createChat(projectId, milestone.id))
+      if (chat.milestoneId !== milestone.id) await setChatMilestone(chat.id, milestone.id)
+      void navigation.chat(chat.id, projectId, {
+        message: `I moved on from "${milestone.outcome}" without showing ${tag}. Can you give me one problem on it?`,
+      })
+    })
+
   const openMilestoneChat = (milestoneId: string, chatId?: string): Promise<void> =>
     run(async () => {
       const id = chatId ?? (await createChat(projectId, milestoneId)).id
       void navigation.chat(id, projectId)
     })
 
-  return { busy, error, inRepo, launchStep, openMilestoneChat }
+  return { busy, error, inRepo, launchStep, openMilestoneChat, tryProblem }
 }
 
 export { latestOrdinaryChat, useStepLaunch }
