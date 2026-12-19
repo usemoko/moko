@@ -53,9 +53,15 @@ import {
   migrateCodeVersions,
 } from './code-versions.js'
 import type { CodeVersions } from './code-versions.js'
+import { readDiagnostic } from './diagnostic.js'
+import type { Diagnostic } from './diagnostic.js'
 import { createDirectionPlans, migrateDirectionPlans } from './direction-plans.js'
 import type { DirectionPlans, StoredPlan } from './direction-plans.js'
-import { createExecutionSetupStore, migrateExecutionSetup } from './execution-setup.js'
+import {
+  createExecutionSetupStore,
+  isSetupComplete,
+  migrateExecutionSetup,
+} from './execution-setup.js'
 import type { ExecutionSetupStore } from './execution-setup.js'
 import { createFocusStore, migrateFocus, migrateProjectFocus } from './focus.js'
 import type { FocusStore } from './focus.js'
@@ -676,9 +682,16 @@ function toProject(
   }
 }
 
-function publicPlan(plan: StoredPlan): DirectionPlan {
+function publicPlan(plan: StoredPlan, diagnostic: Diagnostic | undefined): DirectionPlan {
   const { projectId: _project, turns: _turns, gist: _gist, ...rest } = plan
-  return rest
+  if (plan.stage !== 'diagnostic' || diagnostic === undefined) return rest
+  return {
+    ...rest,
+    diagnostic: {
+      items: diagnostic.items.length,
+      ...(diagnostic.next === undefined ? {} : { next: diagnostic.next }),
+    },
+  }
 }
 
 interface ProjectDirection {
@@ -821,6 +834,7 @@ interface LearningStore {
   ): void
   readonly plans: DirectionPlans
   startDirectionPlan(projectId: string): ChatSummary | undefined
+  planDiagnostic(chatId: string): Diagnostic | undefined
   projectMatchTerms(): Map<string, string[]>
   addProjectMatchTerms(projectId: string, terms: readonly string[]): void
   readPractice(chatId: string): PracticeProblem | null
@@ -1570,6 +1584,22 @@ class SqliteLearningStore implements LearningStore {
     })
   }
 
+  #publicPlan(plan: StoredPlan): DirectionPlan {
+    return publicPlan(
+      plan,
+      plan.stage === 'diagnostic' ? this.planDiagnostic(plan.chatId) : undefined,
+    )
+  }
+
+  planDiagnostic(chatId: string): Diagnostic | undefined {
+    const plan = this.plans.forChat(chatId)
+    if (plan === undefined) return undefined
+    return readDiagnostic(this.#db, chatId, {
+      probes: isSetupComplete(this.execution.read()),
+      turns: plan.turns,
+    })
+  }
+
   #direction(projectId: string): ProjectDirection {
     const grounding = this.#paths.latestBrief(projectId)?.grounding
     const detailing = this.#detailing.get(projectId)
@@ -1580,7 +1610,7 @@ class SqliteLearningStore implements LearningStore {
       ...(detailing === undefined ? {} : { detailing }),
       ...(detailingError === undefined ? {} : { detailingError }),
       banner: this.plans.bannerDismissed(projectId) ? 'dismissed' : 'shown',
-      ...(plan === undefined ? {} : { plan: publicPlan(plan) }),
+      ...(plan === undefined ? {} : { plan: this.#publicPlan(plan) }),
     }
   }
 
@@ -2172,6 +2202,8 @@ export type {
 export type { ChatSharingStore } from './chat-sharing.js'
 export type { BriefGrounding, PathDraft, StoredBrief } from './path-revisions.js'
 export type { DirectionPlans, PlanPatch, StoredPlan } from './direction-plans.js'
+export { PLAN_TURN_CAP } from './diagnostic.js'
+export type { Diagnostic, DiagnosticItem, DiagnosticResult } from './diagnostic.js'
 export { PLANNING_CHAT_TITLE }
 export type { GraphDraft } from './path-graph.js'
 export { InvalidPathGraph } from './path-graph.js'

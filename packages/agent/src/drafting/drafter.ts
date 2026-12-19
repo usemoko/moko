@@ -41,7 +41,7 @@ interface ChangeRequest {
 interface PathDrafter {
   draftDirection: (
     projectId: string,
-    input: { gist?: string; sourceChatId?: string },
+    input: { gist?: string; evidence?: string; sourceChatId?: string },
   ) => Promise<Drafted>
   requestChange: (
     projectId: string,
@@ -93,6 +93,11 @@ const CHANGE_SYSTEM_PROMPT = [DRAFT_SYSTEM_PROMPT, ...CHANGE_RULES].join('\n')
 const CHANGE_REPO_PROMPT = [
   DRAFT_SYSTEM_PROMPT.replace(STEP_KINDS, REPO_STEP_KINDS),
   ...CHANGE_RULES,
+].join('\n')
+
+const REPLAN_SYSTEM_PROMPT = [
+  DRAFT_SYSTEM_PROMPT,
+  'The Project already has a direction, and the learner is setting a new one. Reuse the id of every current milestone you keep, so its marks carry over; a new id means a new milestone. Keep milestones that are Shown or Moved on unless they no longer fit the goal.',
 ].join('\n')
 
 const MAX_MILESTONE_SOURCES = 3
@@ -379,14 +384,35 @@ function createPathDrafter(
       const ready = await prepare()
       if (typeof ready === 'string') return { ok: false, error: ready }
       return run(async () => {
-        const { brief, grounding } = await researchFor(ready, projectId, {
+        const researched = await researchFor(ready, projectId, {
           goal: project.goal,
           stated: statedEntries(),
           ...(input.gist === undefined ? {} : { gist: input.gist }),
         })
+        const current = project.graph
+        const brief =
+          current === undefined
+            ? researched.brief
+            : refreshBrief(briefFromGraph(project.goal, current), researched.brief)
+        const grounding = researched.grounding
+        const prompt = [
+          briefText(brief),
+          ...(input.evidence === undefined ? [] : [input.evidence]),
+          ...(current === undefined
+            ? []
+            : [
+                'Current direction (id: outcome [concepts]):',
+                graphText(current, statuses(projectId)),
+              ]),
+        ].join('\n')
         const output = parse(
           DraftOutput,
-          await call(ready, DRAFT_SYSTEM_PROMPT, briefText(brief), DRAFT_TOOL),
+          await call(
+            ready,
+            current === undefined ? DRAFT_SYSTEM_PROMPT : REPLAN_SYSTEM_PROMPT,
+            prompt,
+            DRAFT_TOOL,
+          ),
           'draft',
         )
         const graph = composeGraph(brief, { ...output, newConcepts: [] }, project.graph)

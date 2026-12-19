@@ -36,6 +36,7 @@ import { checked } from '../shared.js'
 import { userContents } from './attachments.js'
 import { createLearningRunState, TEACHING_NOTE_TOOL, toolsForMode } from './learning-tools.js'
 import type { LearningRunState } from './learning-tools.js'
+import { PREDICTION_CHECK_TOOL } from './prediction-check-tool.js'
 import { isRepoTool, MAX_REPO_ROUNDS } from './repo-tools.js'
 import { MAX_TOOL_RETRIES } from './tool-refusals.js'
 
@@ -74,6 +75,7 @@ interface TurnContext {
     | undefined
     | Promise<ChatPathProposedPayload | undefined>
   toolless?: boolean
+  forcePrediction?: boolean
   codeNotes?: () => ChatCodeNotesPayload | undefined
   codeEditorOpened?: () => ChatCodeEditorOpenPayload | undefined
   runner?: PracticeRunner
@@ -367,7 +369,12 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
   let lockFurtherProviderCalls = isStructuredMode(ctx.mode)
   const models = modelsForCredential(ctx.session.models, ctx.selection.provider, ctx.credential)
 
-  const modeTools = ctx.toolless === true ? [] : toolsForMode(run)
+  const modeTools =
+    ctx.toolless === true
+      ? []
+      : ctx.forcePrediction === true
+        ? toolsForMode(run).filter((tool) => tool.name === PREDICTION_CHECK_TOOL)
+        : toolsForMode(run)
   const freeTools = [...(ctx.repoTools ?? []), ...(ctx.contextTools ?? [])]
   const freeNames = new Set(freeTools.map((tool) => tool.name))
   const isFreeTool = (name: string): boolean => isRepoTool(name) || freeNames.has(name)
@@ -436,6 +443,13 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
       text = await emitDelta(ctx, text, event.assistantMessageEvent.delta)
     } else if (event.type === 'turn_end') {
       outcome = turnOutcome(event.message, siwc, run)
+      if (
+        ctx.forcePrediction === true &&
+        outcome.outcome === 'done' &&
+        !outcome.effects.some((effect) => effect.kind === 'check')
+      ) {
+        outcome = { outcome: 'error', message: 'No prediction check was asked. Try again.' }
+      }
     }
   })
 

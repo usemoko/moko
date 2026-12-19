@@ -447,6 +447,17 @@ export function useChatSession({ chatId, projectId, search, composerStart, code 
     startTurn({ chatId, action: 'feedback', problemId: practice.id }, bumpGeneration())
   }, [bumpGeneration, busy, canUseProvider, chatId, practice, startTurn, state])
 
+  const sendAction = useCallback(
+    (action: 'practice' | 'prediction-check' | 'plan') => {
+      if (busy || confirming || !canUseProvider) {
+        return
+      }
+      state.setCrudError(undefined)
+      startTurn({ chatId, action }, bumpGeneration())
+    },
+    [bumpGeneration, busy, canUseProvider, chatId, confirming, startTurn, state],
+  )
+
   const retryPracticeLoad = useCallback(() => {
     if (busy) {
       return
@@ -484,6 +495,7 @@ export function useChatSession({ chatId, projectId, search, composerStart, code 
     generalHelp,
     hintAction,
     retryFeedback,
+    sendAction,
     retryPracticeLoad,
     stop,
   }
