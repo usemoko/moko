@@ -373,6 +373,23 @@ describe('Renaming or merging a Concept tag', () => {
   })
 })
 
+describe('The tutor on a direction', () => {
+  it('is told when to bring up Moved on, how to treat a milestone the learner knows, and to announce a new Shown once', async () => {
+    const { replay } = await directionProject()
+    await replay.say('What should I do today?')
+    const prompt = teachingPrompt(replay.provider.api.messages.at(-1)!)
+    expect(prompt).toContain(
+      'Mention a milestone that is "Moved on, not shown yet" only when it bears on what the learner asks.',
+    )
+    expect(prompt).toContain(
+      'When the learner says they already know a milestone that is not Shown, offer one problem on it or remind them they can mark it "I\'ve moved on"; do not request a change for it.',
+    )
+    expect(prompt).toContain(
+      'When the Project context says the Suggested next just became Shown, say so once, in one line naming the choices.',
+    )
+  })
+})
+
 describe('End of path', () => {
   it('is reported once every milestone is Shown or Moved on, listing the ones not shown', async () => {
     const { app, project, ids, read, replay, progressOf } = await directionProject()
