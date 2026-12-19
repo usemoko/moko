@@ -88,6 +88,7 @@ function createApp(services: AgentServices, transportToken?: string) {
     .post('/projects/:projectId/path-marks/unmark', ...handlers.projects.unmarkPath)
     .post('/projects/:projectId/path/simple', ...handlers.projects.useSimplePath)
     .put('/projects/:projectId/direction', ...handlers.projects.updateDirection)
+    .post('/chats/:chatId/path-picks/:pickId/undo', ...handlers.projects.undoPathPick)
     .post('/projects/:projectId/direction/draft', ...handlers.projects.draftDirection)
     .post('/projects/:projectId/direction/check-sources', ...handlers.projects.checkSources)
     .post('/projects/:projectId/direction/plan', ...handlers.direction.startPlan)

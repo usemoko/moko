@@ -30,6 +30,7 @@ import { sentCodeBeforeEach, useCodeNoteChips } from './chat/code-note-chip'
 import type { CodeNoteRefHandlers, SentCode } from './chat/code-note-chip'
 import { GeneratedPolicyCue } from './chat/generated-policy-cue'
 import { NotedCue } from './chat/noted-cue'
+import { PathPickCue } from './chat/path-pick-cue'
 import { PathProposalCue } from './chat/path-proposal-cue'
 import { useStreamText } from './chat/stream-text-store'
 import type { StreamTextStore } from './chat/stream-text-store'
@@ -110,6 +111,7 @@ interface ConversationViewProps {
   accounts: ProviderAccount[]
   onOpenSource?: (source: CitedSource) => void
   onUndoNote?: (noteId: string) => unknown
+  onUndoPathPick?: (pickId: string) => unknown
   onNoteChosen?: () => unknown
   onOpenPolicy?: () => void
   onInspectAttempt?: (attemptId: string, ordinal: number) => void
@@ -126,6 +128,7 @@ function AssistantMeta({
   accounts,
   onOpenSource,
   onUndoNote,
+  onUndoPathPick,
   onNoteChosen,
   onOpenPolicy,
 }: {
@@ -134,6 +137,7 @@ function AssistantMeta({
   accounts: ProviderAccount[]
   onOpenSource?: (source: CitedSource) => void
   onUndoNote?: (noteId: string) => unknown
+  onUndoPathPick?: (pickId: string) => unknown
   onNoteChosen?: () => unknown
   onOpenPolicy?: () => void
 }) {
@@ -149,6 +153,13 @@ function AssistantMeta({
           note={note}
           {...(onUndoNote ? { onUndo: onUndoNote } : {})}
           {...(onNoteChosen ? { onChosen: onNoteChosen } : {})}
+        />
+      ))}
+      {message.pathPicks?.map((pick) => (
+        <PathPickCue
+          key={pick.id}
+          pick={pick}
+          {...(onUndoPathPick ? { onUndo: onUndoPathPick } : {})}
         />
       ))}
       {message.grounding ? (
@@ -385,6 +396,7 @@ type AssistantMessage = Extract<ChatMessage, { role: 'assistant' }>
 interface TranscriptHandlers {
   onOpenSource?: (source: CitedSource) => void
   onUndoNote?: (noteId: string) => unknown
+  onUndoPathPick?: (pickId: string) => unknown
   onNoteChosen?: () => unknown
   onOpenPolicy?: () => void
   onInspectAttempt?: (attemptId: string, ordinal: number) => void
@@ -401,6 +413,7 @@ function useStableHandlers(handlers: TranscriptHandlers): TranscriptHandlers {
     () => ({
       onOpenSource: (source) => latest.current.onOpenSource?.(source),
       onUndoNote: (noteId) => latest.current.onUndoNote?.(noteId),
+      onUndoPathPick: (pickId) => latest.current.onUndoPathPick?.(pickId),
       onNoteChosen: () => latest.current.onNoteChosen?.(),
       onOpenPolicy: () => latest.current.onOpenPolicy?.(),
       onInspectAttempt: (attemptId, ordinal) =>
@@ -558,6 +571,7 @@ const TranscriptItem = memo(function TranscriptItem({
                 accounts={accounts}
                 onOpenSource={handlers.onOpenSource}
                 onUndoNote={handlers.onUndoNote}
+                onUndoPathPick={handlers.onUndoPathPick}
                 onNoteChosen={handlers.onNoteChosen}
                 onOpenPolicy={handlers.onOpenPolicy}
               />
@@ -592,6 +606,7 @@ function ConversationView({
   accounts,
   onOpenSource,
   onUndoNote,
+  onUndoPathPick,
   onNoteChosen,
   onOpenPolicy,
   onInspectAttempt,
@@ -605,6 +620,7 @@ function ConversationView({
   const handlers = useStableHandlers({
     onOpenSource,
     onUndoNote,
+    onUndoPathPick,
     onNoteChosen,
     onOpenPolicy,
     onInspectAttempt,

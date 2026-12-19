@@ -1,3 +1,5 @@
+import type { DatabaseSync } from 'node:sqlite'
+
 import type {
   MarkTargetKind,
   Milestone,
@@ -9,7 +11,13 @@ import type {
   StepState,
 } from '@moko/agent-contract'
 
-import { isDemonstrated, isIndependentSolve, normalizeConceptTag } from './scope-state.js'
+import { createPathMarks } from './path-marks.js'
+import {
+  isDemonstrated,
+  isIndependentSolve,
+  normalizeConceptTag,
+  projectScopeState,
+} from './scope-state.js'
 import type { ScopeAttempt } from './scope-state.js'
 
 type TagAttempts = (tag: string) => readonly ScopeAttempt[]
@@ -44,10 +52,22 @@ function lapseLine(lapsed: readonly string[], attemptsOn: TagAttempts): string |
 
 interface ProgressFacts {
   attemptsOn: TagAttempts
+  stepAttempts: (
+    milestoneId: string,
+    stepId: string,
+    tags: readonly string[],
+  ) => readonly ScopeAttempt[]
   marked: (kind: MarkTargetKind, id: string) => boolean
 }
 
 const FINISHED: ReadonlySet<StepState> = new Set(['solved', 'ticked'])
+
+function buildStage(milestone: Milestone, step: PathStep): number {
+  const steps = milestone.steps ?? []
+  let stage = 0
+  for (let index = steps.indexOf(step) - 1; steps[index]?.kind === 'build'; index -= 1) stage += 1
+  return stage
+}
 
 function stepProgress(milestone: Milestone, step: PathStep, facts: ProgressFacts): StepProgress {
   if (step.kind === 'read' || step.kind === 'design') {
@@ -55,10 +75,13 @@ function stepProgress(milestone: Milestone, step: PathStep, facts: ProgressFacts
   }
   const own = normalized(step.conceptTags)
   const tags = own.length > 0 ? own : normalized(milestone.conceptTags)
-  const attempts = tags.flatMap((tag) => facts.attemptsOn(tag))
+  const attempts = facts.stepAttempts(milestone.id, step.id, tags)
+  const solves = attempts.flatMap((attempt, index) => (attempt.outcome === 'solved' ? [index] : []))
+  const stage = step.kind === 'build' ? buildStage(milestone, step) : 0
+  const startedAfter = stage === 0 ? -1 : solves[stage - 1]
   let state: StepState = 'not-started'
-  if (attempts.some((attempt) => attempt.outcome === 'solved')) state = 'solved'
-  else if (attempts.length > 0) state = 'attempted'
+  if (solves.length > stage) state = 'solved'
+  else if (startedAfter !== undefined && attempts.length > startedAfter + 1) state = 'attempted'
   return { id: step.id, state }
 }
 
@@ -131,7 +154,10 @@ function whatsNext(
   }
   if (!passed(graph.suggestedNext)) return {}
   const candidates = open.filter((m) => m.requires.every(passed))
-  const opens = (id: string) => open.filter((m) => m.requires.includes(id))
+  const opens = (id: string) =>
+    open.filter(
+      (m) => m.requires.includes(id) && m.requires.every((req) => req === id || passed(req)),
+    )
   let preselected = candidates[0]!
   for (const candidate of candidates) {
     if (opens(candidate.id).length > opens(preselected.id).length) preselected = candidate
@@ -146,5 +172,69 @@ function whatsNext(
   }
 }
 
-export { deriveProgress }
+function stepsSince(db: DatabaseSync, projectId: string): Map<string, number> {
+  const rows = db
+    .prepare(
+      `SELECT graph, changed_at FROM project_path_history
+       WHERE project_id = ? AND graph IS NOT NULL ORDER BY id ASC`,
+    )
+    .all(projectId) as { graph: string; changed_at: number }[]
+  const since = new Map<string, number>()
+  for (const row of rows) {
+    const graph = JSON.parse(row.graph) as PathGraph
+    for (const step of graph.milestones.flatMap((m) => m.steps ?? [])) {
+      if (!since.has(step.id)) since.set(step.id, row.changed_at)
+    }
+  }
+  return since
+}
+
+interface ProblemOrigin {
+  id: string
+  created_at: number
+  milestone_id: string | null
+  planning: number
+}
+
+function projectPathProgress(db: DatabaseSync, projectId: string, graph: PathGraph): PathProgress {
+  const state = projectScopeState(db, { kind: 'project', id: projectId })
+  const byTag = new Map(state.byTag.map((entry) => [entry.tag, entry.attempts]))
+  const marked = createPathMarks(db).marked(projectId)
+  const since = stepsSince(db, projectId)
+  const origins = new Map(
+    (
+      db
+        .prepare(
+          `SELECT p.id, p.created_at, c.milestone_id, d.chat_id IS NOT NULL AS planning
+           FROM practice_problems p JOIN chats c ON c.id = p.chat_id
+           LEFT JOIN direction_plans d ON d.chat_id = c.id
+           WHERE c.project_id = ?`,
+        )
+        .all(projectId) as unknown as ProblemOrigin[]
+    ).map((row) => [row.id, row]),
+  )
+  return deriveProgress(graph, {
+    attemptsOn: (tag) => byTag.get(tag) ?? [],
+    stepAttempts: (milestoneId, stepId, tags) => {
+      const existed = since.get(stepId)
+      const madeForStep = (attempt: ScopeAttempt) => {
+        const origin = origins.get(attempt.problemId)
+        if (origin === undefined || origin.planning === 1) return false
+        return (
+          origin.milestone_id === milestoneId ||
+          (existed !== undefined && origin.created_at >= existed)
+        )
+      }
+      const unique = new Map(
+        tags.flatMap((tag) => byTag.get(tag) ?? []).map((attempt) => [attempt.attemptId, attempt]),
+      )
+      return [...unique.values()]
+        .filter(madeForStep)
+        .sort((a, b) => origins.get(a.problemId)!.created_at - origins.get(b.problemId)!.created_at)
+    },
+    marked: (kind, id) => marked.has(`${kind}:${id}`),
+  })
+}
+
+export { deriveProgress, projectPathProgress }
 export type { ProgressFacts }

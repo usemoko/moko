@@ -122,5 +122,41 @@ function removeMilestone(graph: PathGraph, milestoneId: string): PathGraph {
   return validGraph({ ...graph, milestones })
 }
 
-export { InvalidPathGraph, assignIds, diffGraphs, removeMilestone, validGraph }
+function same(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+function heavyEdit(current: PathGraph, next: PathGraph): string | undefined {
+  if (
+    !same(
+      current.milestones.map((m) => m.id),
+      next.milestones.map((m) => m.id),
+    )
+  ) {
+    return 'adding, removing or reordering milestones goes through the tutor'
+  }
+  for (const [index, milestone] of next.milestones.entries()) {
+    const { steps: before, ...kept } = current.milestones[index]!
+    const { steps: after, ...edited } = milestone
+    if (!same(kept, edited)) return `changing ${milestone.id} goes through the tutor`
+    if (before === undefined && after === undefined) continue
+    if (before === undefined || after === undefined) {
+      return `only renaming, removing or reordering steps of ${milestone.id} is a direct edit`
+    }
+    const byId = new Map(before.map((step) => [step.id, step]))
+    const ids = new Set<string>()
+    for (const step of after) {
+      const { text: _text, ...shape } = step
+      const original = byId.get(step.id)
+      const { text: _originalText, ...originalShape } = original ?? step
+      if (original === undefined || ids.has(step.id) || !same(shape, originalShape)) {
+        return `only renaming, removing or reordering steps of ${milestone.id} is a direct edit`
+      }
+      ids.add(step.id)
+    }
+  }
+  return undefined
+}
+
+export { InvalidPathGraph, assignIds, diffGraphs, heavyEdit, removeMilestone, validGraph }
 export type { GraphDraft }

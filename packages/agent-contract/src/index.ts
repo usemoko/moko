@@ -211,6 +211,17 @@ const ChatAttachmentUpload = lazy(() =>
 )
 type ChatAttachmentUpload = typeof ChatAttachmentUpload.infer
 
+const PathPickNote = lazy(() =>
+  type({
+    '+': 'reject',
+    id: 'string.uuid',
+    milestoneId: NonBlankString,
+    outcome: NonBlankString,
+    undone: 'boolean',
+  }),
+)
+type PathPickNote = typeof PathPickNote.infer
+
 const ChatMessage = lazy(() =>
   type({
     role: "'user'",
@@ -228,6 +239,7 @@ const ChatMessage = lazy(() =>
     'trace?': MessageTrace,
     'adaptations?': AdaptationNote.array(),
     'notes?': TeachingNote.array(),
+    'pathPicks?': PathPickNote.array(),
     'generatedPolicy?': { '+': 'reject', snapshotId: 'string > 0' },
   }),
 )
@@ -1265,5 +1277,6 @@ export {
   OverrideTeachingNote,
   PendingTeachingNote,
   TeachingNote,
+  PathPickNote,
   TeachingTurnMode,
 }

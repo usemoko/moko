@@ -218,13 +218,82 @@ describe('Steps of the Suggested next', () => {
   })
 })
 
+describe('Step state counts only attempts made for the step', () => {
+  it('ignores attempts on its tags from before the step existed', async () => {
+    const provider = scriptedProvider()
+    const context = await teachingHarness()
+    cleanups.push(context.cleanup)
+    const { app, learning } = context
+    const project = learning.createProject({
+      title: 'PySpark',
+      goal: 'PySpark',
+      path: [],
+      nextStep: null,
+    })
+    const early = learning.createChat(project.id)
+    const before = new Replay(app, provider, early.id)
+    await before.attempt({ tags: ['dataframes'], outcome: 'solved' })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    const proposal = learning.proposePath(project.id, {
+      graph: STEPPED_GRAPH as never,
+      reason: 'Drafted after a diagnostic.',
+    })
+    learning.decidePathProposal(project.id, proposal!.id, 'accept')
+    const frames = () => learning.readProject(project.id)!.progress!.milestones[0]!
+    const practice = () => frames().steps!.find((s) => s.id === frames().steps![0]!.id)!.state
+
+    expect(practice()).toBe('not-started')
+
+    await before.attempt({ tags: ['dataframes'], outcome: 'partial' })
+    expect(practice()).toBe('attempted')
+  })
+
+  it('moves through Build stages in order, one solved attempt per stage', async () => {
+    const graph = {
+      ...SPARK_GRAPH,
+      milestones: [
+        milestone('frames', 'DataFrames', ['dataframes'], [], {
+          steps: [
+            {
+              kind: 'build',
+              text: 'Load rows',
+              conceptTags: ['dataframes'],
+              stage: 'Stage 1 of 2',
+            },
+            {
+              kind: 'build',
+              text: 'Filter rows',
+              conceptTags: ['dataframes'],
+              stage: 'Stage 2 of 2',
+            },
+          ],
+        }),
+        ...SPARK_GRAPH.milestones.slice(1),
+      ],
+    }
+    const { replay, progressOf } = await directionProject(graph)
+    const states = async () =>
+      (await progressOf('DataFrames')).steps.map((s: { state: string }) => s.state)
+
+    await replay.attempt({ tags: ['dataframes'], outcome: 'partial' })
+    expect(await states()).toEqual(['attempted', 'not-started'])
+    await replay.attempt({ tags: ['dataframes'], outcome: 'solved' })
+    expect(await states()).toEqual(['solved', 'not-started'])
+    await replay.attempt({ tags: ['dataframes'], outcome: 'not_yet' })
+    expect(await states()).toEqual(['solved', 'attempted'])
+    await replay.attempt({ tags: ['dataframes'], outcome: 'solved' })
+    expect(await states()).toEqual(['solved', 'solved'])
+  })
+})
+
 describe('Pick what is next', () => {
-  it('preselects the Available milestone that opens the most, with a reason naming them', async () => {
+  it('preselects the Available milestone that opens the most, naming only milestones it fully unblocks', async () => {
     const graph = {
       ...SPARK_GRAPH,
       milestones: [
         ...SPARK_GRAPH.milestones,
         milestone('streams', 'Streaming', ['streaming'], ['partitions']),
+        milestone('windows', 'Windowing', ['windows'], ['partitions']),
       ],
     }
     const { app, project, ids, read } = await directionProject(graph)
@@ -235,17 +304,17 @@ describe('Pick what is next', () => {
     expect((await read()).progress.pickNext).toEqual({
       milestoneIds: [id.get('Joins'), id.get('Partitioning')],
       preselected: id.get('Partitioning'),
-      reason: 'Opens Pipeline and Streaming',
+      reason: 'Opens Streaming and Windowing',
     })
   })
 
-  it('breaks a tie by draft order', async () => {
+  it('breaks a tie by draft order, and names nothing still blocked by another prerequisite', async () => {
     const { app, project, ids, read } = await directionProject()
     const id = await ids()
     await mark(app, project.id, 'mark', { targetKind: 'milestone', targetId: id.get('DataFrames') })
     expect((await read()).progress.pickNext).toMatchObject({
       preselected: id.get('Joins'),
-      reason: 'Opens Pipeline',
+      reason: 'Next in the drafted order',
     })
   })
 })
@@ -272,6 +341,52 @@ describe('Concept tags from a direction', () => {
     expect(tags).toContain('extra-0')
     expect(tags).toContain('extra-5a')
     expect(tags).not.toContain('extra-5b')
+  })
+})
+
+describe('Renaming or merging a Concept tag', () => {
+  it('rewrites the tag on milestones and steps, so the milestone can still become Shown', async () => {
+    const { app, replay, read, progressOf } = await directionProject(STEPPED_GRAPH)
+    const edit = (action: string, body: unknown) =>
+      app.request(`http://127.0.0.1/chats/${replay.chatId}/policy/tags/${action}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    await replay.attempt({ tags: ['dataframes'], outcome: 'solved' })
+    await replay.attempt({ tags: ['dataframes'], outcome: 'solved' })
+    await replay.attempt({ tags: ['schemas'], outcome: 'solved' })
+    await replay.attempt({ tags: ['schemas'], outcome: 'solved' })
+
+    expect((await edit('rename', { from: 'dataframes', to: 'frames' })).status).toBe(200)
+    expect((await edit('merge', { from: 'schemas', into: 'frames' })).status).toBe(200)
+
+    const frames = (await read()).graph.milestones[0]
+    expect(frames.conceptTags).toEqual(['frames'])
+    expect(frames.steps.map((s: { conceptTags: string[] }) => s.conceptTags)).toEqual([
+      ['frames'],
+      [],
+      ['frames'],
+      ['frames'],
+    ])
+    expect((await progressOf('DataFrames')).status).toBe('shown')
+  })
+})
+
+describe('The tutor on a direction', () => {
+  it('is told when to bring up Moved on, how to treat a milestone the learner knows, and to announce a new Shown once', async () => {
+    const { replay } = await directionProject()
+    await replay.say('What should I do today?')
+    const prompt = teachingPrompt(replay.provider.api.messages.at(-1)!)
+    expect(prompt).toContain(
+      'Mention a milestone that is "Moved on, not shown yet" only when it bears on what the learner asks.',
+    )
+    expect(prompt).toContain(
+      'When the learner says they already know a milestone that is not Shown, offer one problem on it or remind them they can mark it "I\'ve moved on"; do not request a change for it.',
+    )
+    expect(prompt).toContain(
+      'When the Project context says the Suggested next just became Shown, say so once, in one line naming the choices.',
+    )
   })
 })
 

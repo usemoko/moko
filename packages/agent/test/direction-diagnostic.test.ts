@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
+import { MAX_PLAN_TURNS } from '../src/drafting/planning'
 import { detectToolchains } from '../src/runner/code-runner'
 import {
   answeredPlan,
@@ -167,6 +168,33 @@ describe('The adaptive bracket', () => {
   it('says a plan drafted mid-bracket rests on less evidence', async () => {
     const { app, project, seen, chat } = await diagnosing()
     await practiceItem(app, seen, chat.id, 'solved')
+
+    const response = await send(app, `/projects/${project.id}/direction/draft`, { chatId: chat.id })
+
+    expect(response.status).toBe(200)
+    const after = (await response.json()) as Record<string, any>
+    expect(after.directionPlan).toMatchObject({ stage: 'proposed', lessEvidence: true })
+  })
+})
+
+describe('The turn cap', () => {
+  it('drafts from the evidence so far once the cap is reached, and says it rests on less evidence', async () => {
+    const { app, learning, seen, chat, plan } = await diagnosing()
+    await practiceItem(app, seen, chat.id, 'solved')
+    learning.plans.update(chat.id, { turns: MAX_PLAN_TURNS })
+    seen.replies.push(kimiChatReply('Out of turns, so drafting from what we have.'))
+
+    const events = await turn(app, { chatId: chat.id, text: 'Anything else?' })
+
+    expect(events.map((event) => event.event)).toContain('path-proposed')
+    expect(JSON.stringify(seen.draft_graph![0]!.messages)).toContain('Practice problem, solved')
+    expect(await plan()).toMatchObject({ stage: 'proposed', lessEvidence: true })
+  })
+
+  it('says a "Just plan it" after an ended plan rests on less evidence', async () => {
+    const { app, learning, project, seen, chat } = await diagnosing()
+    await practiceItem(app, seen, chat.id, 'solved')
+    learning.plans.update(chat.id, { stage: 'ended' })
 
     const response = await send(app, `/projects/${project.id}/direction/draft`, { chatId: chat.id })
 

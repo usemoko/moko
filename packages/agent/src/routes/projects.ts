@@ -6,10 +6,12 @@ import type {
   ProjectDraftResult as ProjectDraftResultShape,
 } from '@moko/agent-contract'
 import {
+  ChatIdParams,
   ChatSummary,
   DirectionDraftRequest,
   MilestoneParams,
   PathHistoryResponse,
+  PathPickNote,
   PathGraph,
   PathMarkRequest,
   PathProposalDecision,
@@ -23,7 +25,7 @@ import {
   ProjectPlan,
   SimplePathRequest,
 } from '@moko/agent-contract'
-import { InvalidPathGraph } from '@moko/learning'
+import { InvalidPathGraph, heavyEdit } from '@moko/learning'
 import type { LearningStore } from '@moko/learning'
 import { type } from 'arktype'
 
@@ -302,12 +304,32 @@ function createProjectHandlers(
       },
     ),
 
+    undoPathPick: factory.createHandlers(
+      arktypeValidator('param', ChatIdParams.merge({ pickId: type('string.uuid') }), failOnInvalid),
+      (c) => {
+        const { chatId, pickId } = c.req.valid('param')
+        const undone = learning.undoPathPick(chatId, pickId)
+        if (undone === undefined) return c.json({ error: `unknown pick: ${pickId}` }, 404)
+        if (undone === 'stale') {
+          return c.json({ error: 'the Suggested next has changed since this pick' }, 409)
+        }
+        drafter?.detailSuggestedNext(undone.projectId)
+        return c.json(checked(PathPickNote, undone.pick))
+      },
+    ),
+
     updateDirection: factory.createHandlers(
       arktypeValidator('param', ProjectIdParams, failOnInvalid),
       normalizeJsonBody,
       arktypeValidator('json', PathGraph, failOnInvalid),
       (c) => {
         const { projectId } = c.req.valid('param')
+        const current = learning.readProject(projectId)?.graph
+        if (current === undefined) {
+          return c.json({ error: `no direction on project: ${projectId}` }, 404)
+        }
+        const refused = heavyEdit(current, c.req.valid('json'))
+        if (refused !== undefined) return c.json({ error: refused }, 409)
         try {
           const project = learning.updateDirection(projectId, c.req.valid('json'))
           if (project === undefined)

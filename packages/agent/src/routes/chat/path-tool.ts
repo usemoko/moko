@@ -13,6 +13,7 @@ const MAX_REASON = 240
 interface PathState {
   draft: PathDraft | undefined
   proposal?: ChatPathProposedPayload['proposal']
+  picked?: { milestoneId: string; previous: string }
 }
 
 type Drafting = {
@@ -210,6 +211,9 @@ function pathGuidance(project: Project, planned: boolean, filed: boolean): strin
   if (project.graph !== undefined) {
     parts.push(
       `To change the direction, call ${PROPOSE_PATH_UPDATE} with a change request: what should change, why, and the affected milestone ids. Moko drafts the full revision and shows it as a card. Request a change without being asked only when the shape is wrong: a missing prerequisite, a changed goal, or a milestone that does not fit. When the learner asks to check sources again, call ${CHECK_SOURCES}. Still answer the learner's message in text.`,
+      'Mention a milestone that is "Moved on, not shown yet" only when it bears on what the learner asks.',
+      'When the learner says they already know a milestone that is not Shown, offer one problem on it or remind them they can mark it "I\'ve moved on"; do not request a change for it.',
+      'When the Project context says the Suggested next just became Shown, say so once, in one line naming the choices.',
     )
     return parts.join('\n\n')
   }
@@ -270,6 +274,10 @@ function preparePathPlanning(
             })
             if (updated === undefined)
               return result('The Project direction is no longer available.', true)
+            state.picked = {
+              milestoneId: id,
+              previous: state.picked?.previous ?? current.graph.suggestedNext,
+            }
             drafting?.drafter.detailSuggestedNext(projectId, drafting.prepared, chat.id)
             return result(
               `Suggested next: ${updated.graph?.milestones.find((item) => item.id === id)?.outcome ?? id}.`,
@@ -306,6 +314,7 @@ function preparePathPlanning(
       learning.createdByFiling(projectId),
     ),
     apply: () => {
+      if (state.picked !== undefined) learning.recordPathPick(chat.id, projectId, state.picked)
       if (state.proposal !== undefined) return { projectId, proposal: state.proposal }
       if (state.draft === undefined || learning.readProject(projectId) === undefined) {
         return undefined

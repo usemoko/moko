@@ -162,6 +162,12 @@ const DRAFT_GUIDANCE = [
   'Do not pose problems, checks or quizzes.',
 ].join('\n')
 
+const CAP_GUIDANCE = [
+  'This chat is setting a direction for the Project. It has used its turns, so Moko drafts a suggested direction from what the learner has said and tried so far as soon as you reply.',
+  'In two or three sentences, answer briefly and say the suggestion rests on what you have seen so far. Do not list milestones or steps: the learner sees the suggestion as a card below your reply.',
+  'Do not pose problems, checks or quizzes.',
+].join('\n')
+
 interface PlanTurn {
   stage: 'questions' | 'answers' | 'item' | 'between' | 'draft'
   guidance: string
@@ -407,6 +413,9 @@ function createDirectionPlanner(
     return drafted
   }
 
+  const lessEvidence = (chatId: string): boolean =>
+    learning.planDiagnostic(chatId, 0)?.next !== 'draft'
+
   const counted = (chatId: string, turns: number, stage?: DirectionPlanStage) => async () => {
     learning.plans.update(chatId, { turns: turns + 1, ...(stage === undefined ? {} : { stage }) })
     return undefined
@@ -418,8 +427,20 @@ function createDirectionPlanner(
       if (plan === undefined || plan.stage === 'proposed' || plan.stage === 'ended')
         return undefined
       if (plan.turns >= MAX_PLAN_TURNS) {
-        learning.plans.update(chatId, { stage: 'ended' })
-        return undefined
+        if (kind !== 'text' && kind !== 'plan') return undefined
+        return {
+          stage: 'draft',
+          toolless: true,
+          guidance: CAP_GUIDANCE,
+          finish: async () => {
+            const ended = learning.plans.update(chatId, { stage: 'ended', turns: plan.turns + 1 })
+            if (ended === undefined) return undefined
+            const drafted = await draft(ended, lessEvidence(chatId), prepared)
+            return drafted.ok
+              ? { projectId: plan.projectId, proposal: drafted.proposal }
+              : undefined
+          },
+        }
       }
       const diagnostic = plan.stage === 'diagnostic' ? learning.planDiagnostic(chatId) : undefined
       const stage = stageFor(plan, kind, diagnostic)
@@ -473,7 +494,7 @@ function createDirectionPlanner(
         finish: async () => {
           const updated = learning.plans.update(chatId, { stage: 'draft', turns: plan.turns + 1 })
           if (updated === undefined) return undefined
-          const drafted = await draft(updated, false, prepared)
+          const drafted = await draft(updated, lessEvidence(chatId), prepared)
           return drafted.ok ? { projectId: plan.projectId, proposal: drafted.proposal } : undefined
         },
       }
@@ -487,11 +508,7 @@ function createDirectionPlanner(
       if (plan.stage === 'proposed') {
         return { ok: false, error: 'this chat already suggested a direction' }
       }
-      const lessEvidence =
-        plan.stage === 'diagnostic'
-          ? learning.planDiagnostic(chatId)?.next !== 'draft'
-          : plan.stage !== 'draft' && plan.stage !== 'ended'
-      return draft(plan, lessEvidence)
+      return draft(plan, lessEvidence(chatId))
     },
   }
 }

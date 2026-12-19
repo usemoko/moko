@@ -112,6 +112,109 @@ describe('graph Project context', () => {
   })
 })
 
+describe('graph Project statuses and step state', () => {
+  const milestone = (id: string, requires: string[] = [], extra = {}) => ({
+    id,
+    outcome: `Outcome ${id}`,
+    conceptTags: [`tag-${id}`],
+    sources: [],
+    requires,
+    ...extra,
+  })
+  const progressOf = (id: string, status: string, extra = {}) => ({
+    id,
+    status,
+    shown: status === 'shown',
+    movedOn: status === 'moved-on-not-shown',
+    available: true,
+    demonstratedTags: [],
+    missingTags: [],
+    after: [],
+    ...extra,
+  })
+  const projectWith = (graph: unknown, progress: unknown) => ({
+    id: '550e8400-e29b-41d4-a716-446655440000',
+    title: 'Data engineering',
+    goal: 'Learn PySpark',
+    path: [],
+    nextStep: null,
+    createdAt: 0,
+    goalHistory: [],
+    graph,
+    progress,
+  })
+  const sectionFor = (project: unknown) =>
+    buildTeachingPrompt({ mode: 'normal', project: project as never }).sections.find(
+      ({ id }) => id === 'project',
+    )!.text
+
+  it('says "Moved on, not shown yet" and gives the Suggested next its step state', () => {
+    const steps = [
+      { id: 's1', kind: 'practice', text: 'Filter a frame', conceptTags: ['tag-b'] },
+      { id: 's2', kind: 'read', text: 'Read the guide', conceptTags: [] },
+    ]
+    const section = sectionFor(
+      projectWith(
+        { milestones: [milestone('a'), milestone('b', ['a'], { steps })], suggestedNext: 'b' },
+        {
+          milestones: [
+            progressOf('a', 'moved-on-not-shown'),
+            progressOf('b', 'suggested-next', {
+              steps: [
+                { id: 's1', state: 'attempted' },
+                { id: 's2', state: 'not-started' },
+              ],
+            }),
+          ],
+          nextStepId: 's1',
+        },
+      ),
+    )
+    expect(section).toContain('a: Outcome a | tags tag-a | requires none | Moved on, not shown yet')
+    expect(section).toContain('practice: Filter a frame (attempted)')
+    expect(section).toContain('read: Read the guide (not started)')
+  })
+
+  it('flags a Suggested next that just became Shown, naming the choices', () => {
+    const section = sectionFor(
+      projectWith(
+        {
+          milestones: [milestone('a'), milestone('b', ['a']), milestone('c', ['a'])],
+          suggestedNext: 'a',
+        },
+        {
+          milestones: [
+            progressOf('a', 'shown'),
+            progressOf('b', 'available'),
+            progressOf('c', 'available'),
+          ],
+          pickNext: {
+            milestoneIds: ['b', 'c'],
+            preselected: 'c',
+            reason: 'Next in the drafted order',
+          },
+        },
+      ),
+    )
+    expect(section).toContain(
+      'The Suggested next, Outcome a, just became Shown. Choices for what is next: Outcome b; Outcome c (preselected).',
+    )
+  })
+
+  it('does not flag a Suggested next the learner only moved on from', () => {
+    const section = sectionFor(
+      projectWith(
+        { milestones: [milestone('a'), milestone('b', ['a'])], suggestedNext: 'a' },
+        {
+          milestones: [progressOf('a', 'moved-on-not-shown'), progressOf('b', 'available')],
+          pickNext: { milestoneIds: ['b'], preselected: 'b', reason: 'Next in the drafted order' },
+        },
+      ),
+    )
+    expect(section).not.toContain('just became Shown')
+  })
+})
+
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu
 
 function stableIds(text: string): string {
