@@ -1,4 +1,4 @@
-import { ChatSummary, PathPickNote, Project } from '@moko/agent-contract'
+import { ChatSummary, MilestoneWhy, PathPickNote, Project } from '@moko/agent-contract'
 
 import { agentClient, readChecked } from './agent-client'
 
@@ -66,11 +66,21 @@ function undoPathPick(chatId: string, pickId: string): Promise<PathPickNote> {
   )
 }
 
+function readMilestoneWhy(projectId: string, milestoneId: string): Promise<MilestoneWhy> {
+  return readChecked(
+    agentClient.projects[':projectId'].milestones[':milestoneId'].why.$get({
+      param: { projectId, milestoneId },
+    }),
+    MilestoneWhy,
+  )
+}
+
 export {
   acceptDirection,
   decideDirectionGoal,
   dismissDirectionBanner,
   justPlanIt,
+  readMilestoneWhy,
   retryDetailing,
   startDirectionPlan,
   undoPathPick,

@@ -909,6 +909,19 @@ const SimplePathRequest = lazy(() =>
 )
 type SimplePathRequest = typeof SimplePathRequest.infer
 
+const MilestoneWhy = lazy(() =>
+  type({
+    grounding: PathGrounding,
+    concepts: type({ tag: NonBlankString, 'summary?': NonBlankString }).array(),
+    prerequisites: type({
+      concept: NonBlankString,
+      requires: NonBlankString,
+      'source?': { title: NonBlankString, 'url?': 'string' },
+    }).array(),
+  }),
+)
+type MilestoneWhy = typeof MilestoneWhy.infer
+
 const MilestoneParams = lazy(() => type({ projectId: ProjectId, milestoneId: NonBlankString }))
 type MilestoneParams = typeof MilestoneParams.infer
 
@@ -1211,6 +1224,7 @@ export {
   StepProgress,
   StepState,
   PathHistoryResponse,
+  MilestoneWhy,
   PathProposal,
   PathGrounding,
   SearchCost,

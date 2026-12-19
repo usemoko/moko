@@ -89,8 +89,9 @@ function Frontier({
   const graph = project.graph
   if (graph === undefined) return undefined
   const progressFor = (id: string) => project.progress?.milestones.find((item) => item.id === id)
-  const upNext = graph.milestones.find((item) => item.id === graph.suggestedNext)
-  const upNextProgress = upNext === undefined ? undefined : progressFor(upNext.id)
+  const suggestedNext = graph.milestones.find((item) => item.id === graph.suggestedNext)
+  const suggestedNextProgress =
+    suggestedNext === undefined ? undefined : progressFor(suggestedNext.id)
   const available = graph.milestones.filter((item) => progressFor(item.id)?.status === 'available')
   const later = graph.milestones.filter((item) => progressFor(item.id)?.status === 'after')
   const behind = graph.milestones
@@ -118,14 +119,17 @@ function Frontier({
       {project.goal.trim() ? (
         <p className="text-ui text-muted-foreground">Toward: {project.goal}</p>
       ) : undefined}
-      {upNext === undefined ? undefined : (
-        <Band title="Up next">
+      {suggestedNext === undefined ? undefined : (
+        <Band title="Suggested next">
           <Card size="sm" className="gap-3">
             <CardHeader>
-              <CardTitle className={dense ? 'text-ui' : 'text-heading'}>{upNext.outcome}</CardTitle>
-              {upNextProgress === undefined ? undefined : (
+              <CardTitle className={dense ? 'text-ui' : 'text-heading'}>
+                {suggestedNext.outcome}
+              </CardTitle>
+              {suggestedNextProgress === undefined ||
+              suggestedNextProgress.status === 'suggested-next' ? undefined : (
                 <CardDescription className="text-meta">
-                  {statusWords(graph, upNextProgress)}
+                  {statusWords(graph, suggestedNextProgress)}
                 </CardDescription>
               )}
             </CardHeader>
@@ -133,8 +137,9 @@ function Frontier({
               <MilestoneDetail
                 projectId={project.id}
                 graph={graph}
-                milestone={upNext}
-                progress={upNextProgress}
+                milestone={suggestedNext}
+                progress={suggestedNextProgress}
+                pickNext={project.progress?.pickNext}
                 detailing={project.detailing}
                 detailingError={project.detailingError}
               />
@@ -143,7 +148,7 @@ function Frontier({
         </Band>
       )}
       {available.length === 0 ? undefined : (
-        <Band title="Also open">
+        <Band title="Available">
           {available.map((milestone) => (
             <FoldRow
               key={milestone.id}
@@ -182,7 +187,7 @@ function Frontier({
         </Band>
       )}
       {project.progress?.endOfPath === undefined ? undefined : (
-        <EndOfPath graph={graph} progress={project.progress} />
+        <EndOfPath projectId={project.id} graph={graph} progress={project.progress} />
       )}
       {proposal !== undefined && 'graph' in proposal ? (
         <GraphRevisionCard projectId={project.id} proposal={proposal} />
