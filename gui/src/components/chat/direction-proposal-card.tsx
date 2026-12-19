@@ -3,6 +3,7 @@ import { Button } from '@moko/ui/components/button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@moko/ui/components/card'
 import { Checkbox } from '@moko/ui/components/checkbox'
 import { Label } from '@moko/ui/components/label'
+import { SectionHeader } from '@moko/ui/components/section-header'
 import { Check, Compass } from 'lucide-react'
 import { useState } from 'react'
 
@@ -30,7 +31,7 @@ function GoalSwap({ project, plan }: { project: Project; plan: DirectionPlan }) 
   const used = plan.goalDecision === 'use'
   return (
     <div className="flex flex-col gap-1">
-      <p className="text-overline text-muted-foreground">Goal</p>
+      <SectionHeader as="p" title="Goal" />
       {used ? undefined : (
         <p className="text-meta text-muted-foreground line-through">{project.goal}</p>
       )}
@@ -116,7 +117,7 @@ export function DirectionProposalCard({
         ) : undefined}
         <GoalSwap project={project} plan={plan} />
         <div className="flex flex-col gap-2">
-          <p className="text-overline text-muted-foreground">Milestones</p>
+          <SectionHeader as="p" title="Milestones" />
           <CompactMap graph={proposal.graph} />
           {proposal.grounding === 'none' ? (
             <p className="text-meta text-muted-foreground">Not checked against current sources</p>
@@ -124,9 +125,7 @@ export function DirectionProposalCard({
         </div>
         {plan.remember.length === 0 ? undefined : (
           <div className="flex flex-col gap-2">
-            <p className="text-overline text-muted-foreground">
-              Remember about you, in every Project?
-            </p>
+            <SectionHeader as="p" title="Remember about you, in every Project?" />
             {plan.remember.map((offer) => (
               <Label key={offer} className="flex items-center gap-2 text-ui font-normal">
                 <Checkbox

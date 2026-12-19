@@ -1,4 +1,5 @@
 import type { PathGraph } from '@moko/agent-contract'
+import { Badge } from '@moko/ui/components/badge'
 import { Button } from '@moko/ui/components/button'
 import { Item, ItemContent, ItemDescription, ItemTitle } from '@moko/ui/components/item'
 import { SectionHeader } from '@moko/ui/components/section-header'
@@ -131,13 +132,15 @@ function ProjectDirection({
                       onClick={() => setSelectedId(milestone.id)}
                     />
                   }
-                  variant="outline"
+                  variant={unavailable ? 'muted' : 'outline'}
                   size="xs"
-                  className={`cursor-pointer ${unavailable ? 'border-dashed' : ''} ${milestone.id === graph.suggestedNext ? 'ring-2 ring-primary/30' : ''}`}
                 >
                   <ItemContent>
                     <ItemTitle className="text-ui">{milestone.outcome}</ItemTitle>
-                    {state ? (
+                    {milestone.id === graph.suggestedNext ? (
+                      <Badge variant="secondary">Suggested next</Badge>
+                    ) : undefined}
+                    {state && state.status !== 'suggested-next' ? (
                       <ItemDescription className="text-meta">
                         {statusWords(graph, state)}
                       </ItemDescription>

@@ -95,7 +95,7 @@ const CHANGE_REPO_PROMPT = [
   ...CHANGE_RULES,
 ].join('\n')
 
-const REPLAN_SYSTEM_PROMPT = [
+const REVISE_SYSTEM_PROMPT = [
   DRAFT_SYSTEM_PROMPT,
   'The Project already has a direction, and the learner is setting a new one. Reuse the id of every current milestone you keep, so its marks carry over; a new id means a new milestone. Keep milestones that are Shown or Moved on unless they no longer fit the goal.',
 ].join('\n')
@@ -409,7 +409,7 @@ function createPathDrafter(
           DraftOutput,
           await call(
             ready,
-            current === undefined ? DRAFT_SYSTEM_PROMPT : REPLAN_SYSTEM_PROMPT,
+            current === undefined ? DRAFT_SYSTEM_PROMPT : REVISE_SYSTEM_PROMPT,
             prompt,
             DRAFT_TOOL,
           ),
