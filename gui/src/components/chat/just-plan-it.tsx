@@ -24,8 +24,9 @@ export function JustPlanIt({
   const [drafting, setDrafting] = useState(false)
   const [error, setError] = useState<string | undefined>(undefined)
   const plan = project.directionPlan
-  if (plan === undefined || plan.chatId !== chatId || plan.stage === 'proposed') return
-  if (project.graph !== undefined) return
+  if (plan === undefined || plan.chatId !== chatId) return
+  if (plan.stage === 'proposed') return
+  if (plan.diagnostic?.next === 'draft') return
 
   const draft = (): void => {
     setDrafting(true)

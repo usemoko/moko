@@ -10,6 +10,7 @@ import type { ComposerCommand } from '../composer/composer-suggestions'
 import { DockComposer } from '../dock-composer'
 import type { Suggestion } from '../home/suggestions'
 import { InlineError } from '../inline-error'
+import { DiagnosticNext } from './diagnostic-next'
 import { FiledCue } from './filed-cue'
 import { needsFeedback } from './grounding'
 import { GroundingDecision } from './grounding-decision'
@@ -230,7 +231,15 @@ export function ChatFooter({
         <SuggestionPills suggestions={suggestions} onPick={state.setDraft} />
       ) : undefined}
       {prompt === undefined && project !== undefined && chat !== undefined ? (
-        <JustPlanIt project={project} chatId={chat.id} streaming={state.streaming} />
+        <div className="flex flex-wrap items-center gap-2 empty:hidden">
+          <DiagnosticNext
+            project={project}
+            chatId={chat.id}
+            busy={session.busy}
+            onAction={session.sendAction}
+          />
+          <JustPlanIt project={project} chatId={chat.id} streaming={state.streaming} />
+        </div>
       ) : undefined}
       {prompt === undefined ? (
         <ComposerArea session={session} {...(codeEditor === undefined ? {} : { codeEditor })} />
