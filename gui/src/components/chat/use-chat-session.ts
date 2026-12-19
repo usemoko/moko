@@ -252,12 +252,7 @@ export function useChatSession({ chatId, projectId, search, composerStart, code 
 
   const startedChat = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (
-      startedChat.current === chatId ||
-      selected?.chat.id !== chatId ||
-      loading ||
-      !canUseProvider
-    ) {
+    if (selected?.chat.id !== chatId || loading || !canUseProvider) {
       return
     }
     const body =
@@ -271,6 +266,10 @@ export function useChatSession({ chatId, projectId, search, composerStart, code 
           }
         : bodyFromSearch(chatId, search, practice)
     if (body === undefined) {
+      startedChat.current = undefined
+      return
+    }
+    if (startedChat.current === chatId || streaming) {
       return
     }
     startedChat.current = chatId
@@ -287,6 +286,7 @@ export function useChatSession({ chatId, projectId, search, composerStart, code 
     search,
     selected,
     startTurn,
+    streaming,
   ])
 
   const composerInput = useRef<HTMLTextAreaElement>(null)
