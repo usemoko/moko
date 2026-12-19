@@ -96,6 +96,7 @@ function createApp(services: AgentServices, transportToken?: string) {
     .post('/projects/:projectId/direction/goal', ...handlers.direction.decideGoal)
     .post('/projects/:projectId/direction/detail', ...handlers.direction.detail)
     .delete('/projects/:projectId/milestones/:milestoneId', ...handlers.projects.removeMilestone)
+    .get('/projects/:projectId/milestones/:milestoneId/why', ...handlers.direction.why)
     .post('/projects/:projectId/chats', ...handlers.projects.createChat)
     .get('/projects/:projectId/focus', ...handlers.focus.readProject)
     .get('/projects/:projectId/focus/attempts/:attemptId', ...handlers.focus.inspectProject)
