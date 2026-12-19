@@ -10,7 +10,6 @@ import type { ComposerCommand } from '../composer/composer-suggestions'
 import { DockComposer } from '../dock-composer'
 import type { Suggestion } from '../home/suggestions'
 import { InlineError } from '../inline-error'
-import { DiagnosticNext } from './diagnostic-next'
 import { FiledCue } from './filed-cue'
 import { needsFeedback } from './grounding'
 import { GroundingDecision } from './grounding-decision'
@@ -19,6 +18,7 @@ import { JustPlanIt } from './just-plan-it'
 import { PredictionCheck } from './prediction-check'
 import { SuggestionPills } from './suggestion-pills'
 import type { ChatSession } from './use-chat-session'
+import { useDiagnosticAutostart } from './use-diagnostic-autostart'
 import { usePredictionCheck } from './use-prediction-check'
 
 function discussionAttachment(
@@ -218,6 +218,7 @@ export function ChatFooter({
   const prompt = state.groundingPrompt
   const chat = state.selected?.chat
   const project = projects.find((item) => item.id === chat?.projectId)
+  useDiagnosticAutostart(session, project)
   return (
     <div className="flex flex-col gap-3">
       <ChatErrors session={session} />
@@ -232,12 +233,6 @@ export function ChatFooter({
       ) : undefined}
       {prompt === undefined && project !== undefined && chat !== undefined ? (
         <div className="flex flex-wrap items-center gap-2 empty:hidden">
-          <DiagnosticNext
-            project={project}
-            chatId={chat.id}
-            busy={session.busy}
-            onAction={session.sendAction}
-          />
           <JustPlanIt project={project} chatId={chat.id} streaming={state.streaming} />
         </div>
       ) : undefined}
