@@ -1,4 +1,4 @@
-import { ChatSummary, Project } from '@moko/agent-contract'
+import { ChatSummary, MilestoneWhy, Project } from '@moko/agent-contract'
 
 import { agentClient, readChecked } from './agent-client'
 
@@ -57,11 +57,21 @@ function retryDetailing(projectId: string): Promise<Project> {
   )
 }
 
+function readMilestoneWhy(projectId: string, milestoneId: string): Promise<MilestoneWhy> {
+  return readChecked(
+    agentClient.projects[':projectId'].milestones[':milestoneId'].why.$get({
+      param: { projectId, milestoneId },
+    }),
+    MilestoneWhy,
+  )
+}
+
 export {
   acceptDirection,
   decideDirectionGoal,
   dismissDirectionBanner,
   justPlanIt,
+  readMilestoneWhy,
   retryDetailing,
   startDirectionPlan,
 }

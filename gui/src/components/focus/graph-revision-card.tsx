@@ -5,6 +5,7 @@ import { useState } from 'react'
 
 import { useWorkspace } from '../../lib/workspace'
 import { TeachingCue } from '../chat/teaching-cue'
+import { CompactMap } from './compact-map'
 
 const CHANGE_LABEL: Record<PathChange['kind'], string> = {
   added: 'New',
@@ -23,7 +24,8 @@ export function GraphRevisionCard({
   proposal: GraphPathProposal
   onSuggestChange?: () => void
 }) {
-  const { decidePath } = useWorkspace()
+  const { decidePath, projects } = useWorkspace()
+  const current = projects.find((project) => project.id === projectId)?.graph
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>(undefined)
   const first = proposal.changes.every((change) => change.kind === 'added')
@@ -80,13 +82,8 @@ export function GraphRevisionCard({
       }
       footer={
         <>
-          {first ? (
-            <ol className="list-decimal ps-5 text-foreground">
-              {proposal.graph.milestones.map((milestone) => (
-                <li key={milestone.id}>{milestone.outcome}</li>
-              ))}
-            </ol>
-          ) : (
+          <CompactMap graph={proposal.graph} current={first ? undefined : current} />
+          {first ? undefined : (
             <ul className="flex flex-col gap-0.5 text-foreground">
               {proposal.changes.map((change) => (
                 <li key={`${change.kind}-${change.milestoneId}`}>

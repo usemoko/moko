@@ -13,6 +13,7 @@ import {
   offersDirection,
   useSetDirection,
 } from '../components/focus/direction-banner'
+import type { SetDirection } from '../components/focus/direction-banner'
 import { PracticeBanner } from '../components/focus/practice-banner'
 import { ProjectChats } from '../components/focus/project-chats'
 import { ProjectHeaderActions } from '../components/focus/project-header-actions'
@@ -88,6 +89,7 @@ function ProjectScreen() {
   const { projects } = useWorkspace()
   const project = projects.find((candidate) => candidate.id === projectId)
   const remove = useDeleteProject(projectId)
+  const direction = useSetDirection(projectId ?? '')
   const [policyOpen, setPolicyOpen] = useState(false)
 
   if (projectId === undefined) {
@@ -99,10 +101,11 @@ function ProjectScreen() {
       <ProjectHeader
         project={project}
         projectId={projectId}
+        direction={direction}
         onDelete={remove.setTarget}
         onPolicy={() => setPolicyOpen(true)}
       />
-      <ProjectBody projectId={projectId} project={project} />
+      <ProjectBody projectId={projectId} project={project} direction={direction} />
       <DeleteConfirm
         target={remove.target}
         onCancel={remove.handleCancel}
@@ -123,17 +126,18 @@ function ProjectScreen() {
 function ProjectHeader({
   project,
   projectId,
+  direction,
   onDelete,
   onPolicy,
 }: {
   project: Project | undefined
   projectId: string
+  direction: SetDirection
   onDelete: (target: DeleteTarget) => void
   onPolicy: () => void
 }) {
   const navigation = useAppNavigation()
   const { openProjectDialog } = useWorkspace()
-  const direction = useSetDirection(projectId)
   const title = project?.title ?? 'Project'
   const handleSources = (): void => void navigation.sources(projectId)
   const handleEditGoal = (): void => {
@@ -149,16 +153,28 @@ function ProjectHeader({
           onPolicy={onPolicy}
           onEditGoal={handleEditGoal}
           onDelete={handleDelete}
-          {...(project !== undefined && offersDirection(project)
-            ? { onSetDirection: direction.start }
-            : {})}
+          {...(project === undefined
+            ? {}
+            : offersDirection(project)
+              ? { onSetDirection: direction.start }
+              : project.graph === undefined
+                ? {}
+                : { onSetDirection: direction.start, setDirectionLabel: 'Set a new direction' })}
         />
       }
     />
   )
 }
 
-function ProjectBody({ projectId, project }: { projectId: string; project: Project | undefined }) {
+function ProjectBody({
+  projectId,
+  project,
+  direction,
+}: {
+  projectId: string
+  project: Project | undefined
+  direction: SetDirection
+}) {
   const navigation = useAppNavigation()
   const { chats, setDiscussion, createChat, openProjectDialog } = useWorkspace()
   const projectChats = chats.filter((chat) => chat.projectId === projectId)
@@ -246,7 +262,8 @@ function ProjectBody({ projectId, project }: { projectId: string; project: Proje
           </Button>
         </div>
       </section>
-      {project ? <DirectionBanner project={project} /> : undefined}
+      {project ? <DirectionBanner project={project} direction={direction} /> : undefined}
+      {direction.error ? <InlineError message={direction.error} /> : undefined}
       {project ? <ProjectPath project={project} onEdit={handleEditGoal} /> : undefined}
       {blocked ? <PracticeBanner onReturn={handleReturn} /> : undefined}
       {launch.error ? <InlineError message={launch.error} /> : undefined}

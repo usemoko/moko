@@ -1,4 +1,4 @@
-import type { PathGraph } from '@moko/agent-contract'
+import type { MilestoneProgress, PathGraph } from '@moko/agent-contract'
 import { Badge } from '@moko/ui/components/badge'
 import { Button } from '@moko/ui/components/button'
 import { Item, ItemContent, ItemDescription, ItemTitle } from '@moko/ui/components/item'
@@ -8,6 +8,7 @@ import { useState } from 'react'
 import type { Project } from '../../lib/chat'
 import { GraphRevisionCard } from './graph-revision-card'
 import { EndOfPath, MilestoneDetail, statusWords } from './milestone-detail'
+import { depthColumns, EdgeLayer, linksOf, useEdgePaths } from './milestone-map'
 
 export function ProjectPath({ project, onEdit }: { project: Project; onEdit: () => void }) {
   if (project.graph !== undefined) {
@@ -45,6 +46,77 @@ export function ProjectPath({ project, onEdit }: { project: Project; onEdit: () 
   )
 }
 
+function MilestoneMap({
+  graph,
+  progressFor,
+  selectedId,
+  onSelect,
+}: {
+  graph: PathGraph
+  progressFor: (id: string) => MilestoneProgress | undefined
+  selectedId: string
+  onSelect: (id: string) => void
+}) {
+  const { box, edges } = useEdgePaths(linksOf(graph.milestones))
+  const tone = ({ from, to }: { from: string; to: string }) => {
+    const prerequisite = progressFor(from)
+    return {
+      dashed: !(prerequisite?.shown === true || prerequisite?.movedOn === true),
+      tinted: from === selectedId || to === selectedId,
+    }
+  }
+  return (
+    <div aria-label="Milestone map" className="overflow-x-auto rounded-lg border p-4">
+      <div ref={box} className="relative flex w-max min-w-full gap-10">
+        <EdgeLayer edges={edges} tone={tone} />
+        {depthColumns(graph.milestones).map((column, index) => (
+          <div key={index} className="relative flex w-52 shrink-0 flex-col justify-center gap-3">
+            {column.map((milestone) => {
+              const state = progressFor(milestone.id)
+              const unavailable = state?.available === false && !state.shown && !state.movedOn
+              const selected = selectedId === milestone.id
+              return (
+                <Item
+                  key={milestone.id}
+                  data-node={milestone.id}
+                  render={
+                    <button
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => onSelect(milestone.id)}
+                    />
+                  }
+                  variant="outline"
+                  size="xs"
+                  className={[
+                    'bg-background',
+                    unavailable ? 'border-dashed' : '',
+                    selected ? 'border-primary' : '',
+                    milestone.id === graph.suggestedNext ? 'ring-4 ring-primary/15' : '',
+                  ].join(' ')}
+                >
+                  <ItemContent>
+                    <ItemTitle
+                      className={`text-ui font-normal ${unavailable ? 'text-muted-foreground' : ''}`}
+                    >
+                      {milestone.outcome}
+                    </ItemTitle>
+                    {state === undefined ? undefined : (
+                      <ItemDescription className="text-meta">
+                        {statusWords(graph, state)}
+                      </ItemDescription>
+                    )}
+                  </ItemContent>
+                </Item>
+              )
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function ProjectDirection({
   project,
   graph,
@@ -58,22 +130,8 @@ function ProjectDirection({
   const [selectedId, setSelectedId] = useState(graph.suggestedNext)
   const selected =
     graph.milestones.find((milestone) => milestone.id === selectedId) ?? graph.milestones[0]
-  const selectedProgress = project.progress?.milestones.find((item) => item.id === selected.id)
-  const depth = new Map<string, number>()
-  const byId = new Map(graph.milestones.map((item) => [item.id, item]))
-  const getDepth = (id: string): number => {
-    const cached = depth.get(id)
-    if (cached !== undefined) return cached
-    const value =
-      Math.max(-1, ...(byId.get(id)?.requires ?? []).map((required) => getDepth(required))) + 1
-    depth.set(id, value)
-    return value
-  }
-  const columns = Array.from(
-    { length: Math.max(...graph.milestones.map((item) => getDepth(item.id))) + 1 },
-    (_, index) => graph.milestones.filter((item) => getDepth(item.id) === index),
-  )
   const progressFor = (id: string) => project.progress?.milestones.find((item) => item.id === id)
+  const selectedProgress = progressFor(selected.id)
   return (
     <section aria-label="Direction" className="flex flex-col gap-3">
       <SectionHeader
@@ -89,50 +147,27 @@ function ProjectDirection({
       {project.grounding === 'none' ? (
         <p className="text-meta text-muted-foreground">Not checked against current sources</p>
       ) : undefined}
-      <div aria-label="Milestone map" className="flex gap-3 overflow-x-auto rounded-lg border p-3">
-        {columns.map((column, index) => (
-          <div key={index} className="flex min-w-48 flex-col gap-2">
-            {column.map((milestone) => {
-              const state = progressFor(milestone.id)
-              const unavailable = state?.available === false && !state.shown && !state.movedOn
-              return (
-                <Item
-                  key={milestone.id}
-                  render={
-                    <button
-                      type="button"
-                      aria-pressed={selected.id === milestone.id}
-                      onClick={() => setSelectedId(milestone.id)}
-                    />
-                  }
-                  variant={unavailable ? 'muted' : 'outline'}
-                  size="xs"
-                >
-                  <ItemContent>
-                    <ItemTitle className="text-ui">{milestone.outcome}</ItemTitle>
-                    {milestone.id === graph.suggestedNext ? (
-                      <Badge variant="secondary">Suggested next</Badge>
-                    ) : undefined}
-                    {state && state.status !== 'suggested-next' ? (
-                      <ItemDescription className="text-meta">
-                        {statusWords(graph, state)}
-                      </ItemDescription>
-                    ) : undefined}
-                  </ItemContent>
-                </Item>
-              )
-            })}
-          </div>
-        ))}
-      </div>
+      <MilestoneMap
+        graph={graph}
+        progressFor={progressFor}
+        selectedId={selected.id}
+        onSelect={setSelectedId}
+      />
       <Item variant="outline" size="xs" className="max-w-2xl flex-wrap">
         <ItemContent>
-          <ItemTitle className="text-ui">{selected.outcome}</ItemTitle>
-          {selectedProgress === undefined ? undefined : (
-            <ItemDescription className="text-meta">
-              {statusWords(graph, selectedProgress)}
-            </ItemDescription>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <ItemTitle className="text-ui">{selected.outcome}</ItemTitle>
+            {selectedProgress === undefined ? undefined : (
+              <Badge
+                variant="outline"
+                className={
+                  selectedProgress.status === 'suggested-next' ? 'border-primary text-primary' : ''
+                }
+              >
+                {statusWords(graph, selectedProgress)}
+              </Badge>
+            )}
+          </div>
         </ItemContent>
         <div className="basis-full">
           <MilestoneDetail
@@ -140,6 +175,7 @@ function ProjectDirection({
             graph={graph}
             milestone={selected}
             progress={selectedProgress}
+            pickNext={project.progress?.pickNext}
             detailing={project.detailing}
             detailingError={project.detailingError}
           />
@@ -157,7 +193,7 @@ function ProjectDirection({
         </Button>
       ) : undefined}
       {project.progress?.endOfPath === undefined ? undefined : (
-        <EndOfPath graph={graph} progress={project.progress} />
+        <EndOfPath projectId={project.id} graph={graph} progress={project.progress} />
       )}
       {proposal !== undefined && 'graph' in proposal ? (
         <GraphRevisionCard projectId={project.id} proposal={proposal} />

@@ -46,9 +46,10 @@ function offersDirection(project: Project): boolean {
   return project.graph === undefined && (waiting === undefined || !('graph' in waiting))
 }
 
-function DirectionBanner({ project }: { project: Project }) {
+type SetDirection = ReturnType<typeof useSetDirection>
+
+function DirectionBanner({ project, direction }: { project: Project; direction: SetDirection }) {
   const { reload } = useWorkspace()
-  const direction = useSetDirection(project.id)
   const [error, setError] = useState<string | undefined>(undefined)
   if (!offersDirection(project)) return
   if (project.directionBanner === 'dismissed') {
@@ -64,7 +65,6 @@ function DirectionBanner({ project }: { project: Project }) {
       .then(reload)
       .catch((reason: unknown) => setError(messageOf(reason)))
   }
-  const failure = error ?? direction.error
   return (
     <div className="flex max-w-2xl flex-col gap-2">
       <Item variant="outline" size="sm">
@@ -94,9 +94,10 @@ function DirectionBanner({ project }: { project: Project }) {
           </Button>
         </ItemActions>
       </Item>
-      {failure === undefined ? undefined : <InlineError message={failure} />}
+      {error === undefined ? undefined : <InlineError message={error} />}
     </div>
   )
 }
 
 export { DirectionBanner, offersDirection, useSetDirection }
+export type { SetDirection }

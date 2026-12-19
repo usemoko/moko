@@ -139,6 +139,7 @@ function Frontier({
                 graph={graph}
                 milestone={suggestedNext}
                 progress={suggestedNextProgress}
+                pickNext={project.progress?.pickNext}
                 detailing={project.detailing}
                 detailingError={project.detailingError}
               />
@@ -186,7 +187,7 @@ function Frontier({
         </Band>
       )}
       {project.progress?.endOfPath === undefined ? undefined : (
-        <EndOfPath graph={graph} progress={project.progress} />
+        <EndOfPath projectId={project.id} graph={graph} progress={project.progress} />
       )}
       {proposal !== undefined && 'graph' in proposal ? (
         <GraphRevisionCard projectId={project.id} proposal={proposal} />
