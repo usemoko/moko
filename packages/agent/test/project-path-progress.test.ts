@@ -219,12 +219,13 @@ describe('Steps of the Suggested next', () => {
 })
 
 describe('Pick what is next', () => {
-  it('preselects the Available milestone that opens the most, with a reason naming them', async () => {
+  it('preselects the Available milestone that opens the most, naming only milestones it fully unblocks', async () => {
     const graph = {
       ...SPARK_GRAPH,
       milestones: [
         ...SPARK_GRAPH.milestones,
         milestone('streams', 'Streaming', ['streaming'], ['partitions']),
+        milestone('windows', 'Windowing', ['windows'], ['partitions']),
       ],
     }
     const { app, project, ids, read } = await directionProject(graph)
@@ -235,17 +236,17 @@ describe('Pick what is next', () => {
     expect((await read()).progress.pickNext).toEqual({
       milestoneIds: [id.get('Joins'), id.get('Partitioning')],
       preselected: id.get('Partitioning'),
-      reason: 'Opens Pipeline and Streaming',
+      reason: 'Opens Streaming and Windowing',
     })
   })
 
-  it('breaks a tie by draft order', async () => {
+  it('breaks a tie by draft order, and names nothing still blocked by another prerequisite', async () => {
     const { app, project, ids, read } = await directionProject()
     const id = await ids()
     await mark(app, project.id, 'mark', { targetKind: 'milestone', targetId: id.get('DataFrames') })
     expect((await read()).progress.pickNext).toMatchObject({
       preselected: id.get('Joins'),
-      reason: 'Opens Pipeline',
+      reason: 'Next in the drafted order',
     })
   })
 })

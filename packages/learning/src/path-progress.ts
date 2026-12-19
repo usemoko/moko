@@ -131,7 +131,10 @@ function whatsNext(
   }
   if (!passed(graph.suggestedNext)) return {}
   const candidates = open.filter((m) => m.requires.every(passed))
-  const opens = (id: string) => open.filter((m) => m.requires.includes(id))
+  const opens = (id: string) =>
+    open.filter(
+      (m) => m.requires.includes(id) && m.requires.every((req) => req === id || passed(req)),
+    )
   let preselected = candidates[0]!
   for (const candidate of candidates) {
     if (opens(candidate.id).length > opens(preselected.id).length) preselected = candidate
