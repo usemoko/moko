@@ -5,6 +5,7 @@ import type { DatabaseSync } from 'node:sqlite'
 
 import { preparePrivateStorePath } from '@moko/agent-auth/private-store'
 import type {
+  DirectionPlan,
   AdaptationNote,
   AttemptOutcome,
   ChatDetail,
@@ -15,10 +16,17 @@ import type {
   ChatMessage,
   TeachingNote,
   ChatSummary,
+  ContinueTarget,
   PracticeAction,
   PracticeHelpEvent,
   PracticeProblem,
   PathDecision,
+  MarkAction,
+  MarkTargetKind,
+  PathGraph,
+  PathPickNote,
+  PathHistoryEntry,
+  PathProgress,
   PathProposal,
   Project,
   ProjectPlan,
@@ -34,6 +42,16 @@ import {
   loadCorrections,
   migrateFeedbackCorrections,
 } from './attempt-projection.js'
+import { createChatCardStore, migrateChatCards } from './chat-cards.js'
+import type { ChatCardStore } from './chat-cards.js'
+import {
+  migrateChatSearch,
+  searchSiblingChats,
+  projectRecapVisible,
+  visibleSiblingChat,
+  visibleSiblingChats,
+} from './chat-reads.js'
+import type { SiblingChat, SiblingChats, SiblingHit, SiblingScope } from './chat-reads.js'
 import {
   createChatSharingStore,
   migrateChatSharing,
@@ -46,7 +64,15 @@ import {
   migrateCodeVersions,
 } from './code-versions.js'
 import type { CodeVersions } from './code-versions.js'
-import { createExecutionSetupStore, migrateExecutionSetup } from './execution-setup.js'
+import { readDiagnostic } from './diagnostic.js'
+import type { Diagnostic } from './diagnostic.js'
+import { createDirectionPlans, migrateDirectionPlans } from './direction-plans.js'
+import type { DirectionPlans, StoredPlan } from './direction-plans.js'
+import {
+  createExecutionSetupStore,
+  isSetupComplete,
+  migrateExecutionSetup,
+} from './execution-setup.js'
 import type { ExecutionSetupStore } from './execution-setup.js'
 import { createFocusStore, migrateFocus, migrateProjectFocus } from './focus.js'
 import type { FocusStore } from './focus.js'
@@ -59,8 +85,16 @@ import {
   migrateProfileCategories,
 } from './learner-profile.js'
 import type { LearnerProfileStore } from './learner-profile.js'
-import { createPathRevisions, migratePathRevisions } from './path-revisions.js'
-import type { PathDraft, PathRevisions } from './path-revisions.js'
+import { createPathDetailing, migratePathDetailing } from './path-detailing.js'
+import type { PathDetailing } from './path-detailing.js'
+import { assignIds, diffGraphs, removeMilestone } from './path-graph.js'
+import { createPathMarks, migratePathMarks } from './path-marks.js'
+import type { PathMarks } from './path-marks.js'
+import { createPathPicks, migratePathPicks } from './path-picks.js'
+import type { PathPicks } from './path-picks.js'
+import { projectPathProgress } from './path-progress.js'
+import { createPathRevisions, migrateGraphPaths, migratePathRevisions } from './path-revisions.js'
+import type { BriefGrounding, PathDraft, PathRevisions, StoredBrief } from './path-revisions.js'
 import { createPolicyGenerationRuns, migratePolicyGeneration } from './policy-generation.js'
 import type { PolicyGenerationRuns } from './policy-generation.js'
 import {
@@ -98,7 +132,9 @@ import {
   problemTags,
   projectScopeState,
   scopeOfChat,
+  migratePathTags,
   scopeTags,
+  seedPathTags,
   writeProblemTags,
 } from './scope-state.js'
 import type { ScopeState } from './scope-state.js'
@@ -111,8 +147,10 @@ import type { TeachingPolicyStore } from './teaching-policy.js'
 
 const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
+type ProjectCreator = 'learner' | 'filing'
 
-const LEARNING_SCHEMA_VERSION = 31
+const LEARNING_SCHEMA_VERSION = 42
+const PLANNING_CHAT_TITLE = 'Setting a direction'
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
 
@@ -404,6 +442,33 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   migratePathRevisions,
   migrateCodeVersions,
   migrateCodeNoteDismissals,
+  migrateGraphPaths,
+  (db) => {
+    db.exec(
+      "ALTER TABLE projects ADD COLUMN created_by TEXT NOT NULL DEFAULT 'learner' CHECK (created_by IN ('learner', 'filing'))",
+    )
+  },
+  migratePathMarks,
+  migratePathTags,
+  (db) => {
+    db.exec(`
+      ALTER TABLE project_focus_recaps ADD COLUMN graph_snapshot_json TEXT;
+      ALTER TABLE project_focus_recaps ADD COLUMN since_last_time TEXT;
+    `)
+  },
+  (db) => {
+    db.exec(`
+      ALTER TABLE chats ADD COLUMN milestone_id TEXT;
+      ALTER TABLE chats ADD COLUMN milestone_set_at INTEGER;
+      CREATE INDEX idx_chats_milestone ON chats(project_id, milestone_id);
+      ALTER TABLE project_path_proposals ADD COLUMN source_chat_id TEXT;
+    `)
+  },
+  migrateDirectionPlans,
+  migratePathDetailing,
+  migratePathPicks,
+  migrateChatSearch,
+  migrateChatCards,
 ]
 
 function ensureIndexes(db: DatabaseSync): void {
@@ -477,6 +542,8 @@ interface ChatRow {
   title: string
   created_at: number
   project_id: string | null
+  milestone_id: string | null
+  milestone_set_at?: number | null
   last_activity_at?: number | null
 }
 
@@ -499,6 +566,7 @@ interface ProjectRow {
   goal: string
   path: string
   next_step: string | null
+  graph: string | null
   created_at: number
   last_activity_at?: number | null
 }
@@ -538,6 +606,7 @@ function toChatSummary(row: ChatRow): ChatSummary {
     createdAt: row.created_at,
     lastActivityAt: row.last_activity_at ?? row.created_at,
     ...(row.project_id !== null ? { projectId: row.project_id } : {}),
+    ...(row.milestone_id !== null ? { milestoneId: row.milestone_id } : {}),
   } as ChatSummary
 }
 
@@ -595,7 +664,16 @@ function toProject(
   row: ProjectRow,
   history: { goal: string; changed_at: number }[],
   pathProposal: PathProposal | undefined,
+  progress?: (graph: PathGraph) => PathProgress,
+  continueTarget?: (graph: PathGraph, progress: PathProgress) => ContinueTarget | undefined,
+  direction: ProjectDirection = {},
 ): Project {
+  const graph = row.graph === null ? undefined : (JSON.parse(row.graph) as PathGraph)
+  const pathProgress = graph !== undefined && progress !== undefined ? progress(graph) : undefined
+  const target =
+    graph !== undefined && pathProgress !== undefined
+      ? continueTarget?.(graph, pathProgress)
+      : undefined
   return {
     id: row.id,
     title: row.title,
@@ -605,8 +683,42 @@ function toProject(
     createdAt: row.created_at,
     lastActivityAt: row.last_activity_at ?? row.created_at,
     goalHistory: history.map((h) => ({ goal: h.goal, changedAt: h.changed_at })),
+    ...(graph === undefined ? {} : { graph }),
+    ...(pathProgress === undefined ? {} : { progress: pathProgress }),
     ...(pathProposal !== undefined ? { pathProposal } : {}),
+    ...(target === undefined ? {} : { continueTarget: target }),
+    ...(graph === undefined || direction.grounding === undefined
+      ? {}
+      : { grounding: direction.grounding }),
+    ...(graph === undefined || direction.detailing === undefined
+      ? {}
+      : { detailing: direction.detailing }),
+    ...(graph === undefined || direction.detailingError === undefined
+      ? {}
+      : { detailingError: direction.detailingError }),
+    ...(direction.banner === undefined ? {} : { directionBanner: direction.banner }),
+    ...(direction.plan === undefined ? {} : { directionPlan: direction.plan }),
   }
+}
+
+function publicPlan(plan: StoredPlan, diagnostic: Diagnostic | undefined): DirectionPlan {
+  const { projectId: _project, turns: _turns, gist: _gist, ...rest } = plan
+  if (plan.stage !== 'diagnostic' || diagnostic === undefined) return rest
+  return {
+    ...rest,
+    diagnostic: {
+      items: diagnostic.items.length,
+      ...(diagnostic.next === undefined ? {} : { next: diagnostic.next }),
+    },
+  }
+}
+
+interface ProjectDirection {
+  grounding?: BriefGrounding
+  detailing?: string
+  detailingError?: { milestoneId: string; message: string }
+  banner?: 'shown' | 'dismissed'
+  plan?: DirectionPlan
 }
 
 function solutionVisible(row: PracticeJoinRow): boolean {
@@ -677,6 +789,7 @@ interface LearningStore {
   readonly focus: FocusStore
   readonly grounding: GroundingStore
   readonly chatSharing: ChatSharingStore
+  readonly chatCards: ChatCardStore
   readonly reuse: ReuseStore
   readonly profile: LearnerProfileStore
   readonly execution: ExecutionSetupStore
@@ -690,11 +803,24 @@ interface LearningStore {
   readonly codeVersions: CodeVersions
   close(): void
   listChats(): ChatSummary[]
-  createChat(projectId?: string): ChatSummary
+  createChat(projectId?: string, milestoneId?: string | null): ChatSummary
   hasChat(chatId: string): boolean
   readChat(chatId: string, options?: { forProvider: true }): ChatDetail | undefined
   deleteChat(chatId: string): boolean
+  siblingChats(projectId: string, scope: SiblingScope): SiblingChats
+  projectRecapVisible(projectId: string, scope: SiblingScope): boolean
+  siblingChat(chatId: string, scope: SiblingScope): SiblingChat | undefined
+  searchSiblingChats(
+    projectId: string,
+    scope: SiblingScope,
+    query: string,
+    limit: number,
+  ): SiblingHit[]
   moveChat(chatId: string, projectId: string | null): ChatSummary | undefined
+  setChatMilestone(
+    chatId: string,
+    milestoneId: string | null,
+  ): ChatSummary | 'unknown-chat' | 'unknown-milestone'
   commitTurn(
     chatId: string,
     text: string,
@@ -704,16 +830,49 @@ interface LearningStore {
   ): boolean
   listProjects(): Project[]
   readProject(id: string): Project | undefined
-  createProject(plan: ProjectPlan, includeChatId?: string): Project
+  createProject(plan: ProjectPlan, includeChatId?: string, createdBy?: ProjectCreator): Project
+  createdByFiling(projectId: string): boolean
   updateProject(id: string, plan: ProjectPlan): Project | undefined
   deleteProject(id: string): boolean
-  proposePath(projectId: string, draft: PathDraft): PathProposal
+  proposePath(projectId: string, draft: PathDraft, sourceChatId?: string): PathProposal
   hasPathProposals(projectId: string): boolean
   decidePathProposal(
     projectId: string,
     proposalId: string,
     decision: PathDecision,
   ): Project | 'stale' | undefined
+  removeMilestone(projectId: string, milestoneId: string): Project | undefined
+  updateDirection(projectId: string, graph: PathGraph): Project | undefined
+  recordPathPick(
+    chatId: string,
+    projectId: string,
+    pick: { milestoneId: string; previous: string },
+  ): PathPickNote | undefined
+  undoPathPick(
+    chatId: string,
+    pickId: string,
+  ): { pick: PathPickNote; projectId: string } | 'stale' | undefined
+  markPath(
+    projectId: string,
+    targetKind: MarkTargetKind,
+    targetId: string,
+    action: MarkAction,
+  ): Project | 'unknown-target' | 'not-markable' | undefined
+  useSimplePath(
+    projectId: string,
+    steps?: { path?: readonly string[]; nextStep?: string | null },
+  ): Project | undefined
+  pathHistory(projectId: string): PathHistoryEntry[] | undefined
+  recordPathBrief(projectId: string, grounding: BriefGrounding, brief: unknown): string
+  pathBrief(projectId: string, briefId?: string): StoredBrief | undefined
+  setDetailing(projectId: string, milestoneId: string | undefined): void
+  setDetailingError(
+    projectId: string,
+    error: { milestoneId: string; message: string } | undefined,
+  ): void
+  readonly plans: DirectionPlans
+  startDirectionPlan(projectId: string): ChatSummary | undefined
+  planDiagnostic(chatId: string, turns?: number): Diagnostic | undefined
   projectMatchTerms(): Map<string, string[]>
   addProjectMatchTerms(projectId: string, terms: readonly string[]): void
   readPractice(chatId: string): PracticeProblem | null
@@ -736,6 +895,7 @@ class SqliteLearningStore implements LearningStore {
   readonly focus: FocusStore
   readonly grounding: GroundingStore
   readonly chatSharing: ChatSharingStore
+  readonly chatCards: ChatCardStore
   readonly reuse: ReuseStore
   readonly profile: LearnerProfileStore
   readonly execution: ExecutionSetupStore
@@ -748,6 +908,10 @@ class SqliteLearningStore implements LearningStore {
   readonly generation: PolicyGenerationRuns
   readonly codeVersions: CodeVersions
   readonly #paths: PathRevisions
+  readonly #marks: PathMarks
+  readonly #detailing: PathDetailing
+  readonly #picks: PathPicks
+  readonly plans: DirectionPlans
 
   private constructor(db: DatabaseSync) {
     this.#db = db
@@ -755,11 +919,17 @@ class SqliteLearningStore implements LearningStore {
     this.focus = createFocusStore(db)
     this.grounding = createGroundingStore(db)
     this.chatSharing = createChatSharingStore(db)
+    this.chatCards = createChatCardStore(db, this)
     this.reuse = createReuseStore(db)
     this.profile = createLearnerProfileStore(db)
     this.execution = createExecutionSetupStore(db)
     this.repo = createProjectRepoStore(db)
     this.#paths = createPathRevisions(db)
+    this.#marks = createPathMarks(db)
+    this.#detailing = createPathDetailing(db)
+    this.#detailing.interruptAll()
+    this.#picks = createPathPicks(db)
+    this.plans = createDirectionPlans(db)
     this.codeVersions = createCodeVersions(db)
     this.tests = createPracticeTestStore(db)
     this.predictions = createPredictionCheckStore(db)
@@ -788,7 +958,7 @@ class SqliteLearningStore implements LearningStore {
   listChats(): ChatSummary[] {
     const rows = this.#db
       .prepare(
-        `SELECT id, title, created_at, project_id,
+        `SELECT id, title, created_at, project_id, milestone_id, milestone_set_at,
            COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.chat_id = chats.id), created_at) AS last_activity_at
          FROM chats ORDER BY last_activity_at DESC, created_at DESC, id DESC`,
       )
@@ -796,20 +966,22 @@ class SqliteLearningStore implements LearningStore {
     return rows.map(toChatSummary)
   }
 
-  createChat(projectId?: string): ChatSummary {
+  createChat(projectId?: string, milestoneId?: string | null): ChatSummary {
     const id = randomUUID()
     const createdAt = Date.now()
+    const milestone = milestoneId ?? null
     this.#db
       .prepare(
-        'INSERT INTO chats (id, title, created_at, project_id, practice_skipped) VALUES (?, ?, ?, ?, 0)',
+        'INSERT INTO chats (id, title, created_at, project_id, practice_skipped, milestone_id, milestone_set_at) VALUES (?, ?, ?, ?, 0, ?, ?)',
       )
-      .run(id, '', createdAt, projectId ?? null)
+      .run(id, '', createdAt, projectId ?? null, milestone, milestone === null ? null : createdAt)
     if (projectId === undefined) this.policy.current({ kind: 'chat', id })
     return toChatSummary({
       id,
       title: '',
       created_at: createdAt,
       project_id: projectId ?? null,
+      milestone_id: milestone,
     })
   }
 
@@ -819,7 +991,9 @@ class SqliteLearningStore implements LearningStore {
 
   readChat(chatId: string, options?: { forProvider: true }): ChatDetail | undefined {
     const chat = this.#db
-      .prepare('SELECT id, title, created_at, project_id FROM chats WHERE id = ?')
+      .prepare(
+        'SELECT id, title, created_at, project_id, milestone_id, milestone_set_at FROM chats WHERE id = ?',
+      )
       .get(chatId) as ChatRow | undefined
     if (chat === undefined) return undefined
     const rows = this.#db
@@ -839,6 +1013,12 @@ class SqliteLearningStore implements LearningStore {
       chat: toChatSummary(chat),
       messages: rows.map((row) => toChatMessage(row, notes, adaptations)),
     } as ChatDetail
+    const picks = options?.forProvider ? new Map() : this.#picks.forChat(chatId)
+    rows.forEach((row, index) => {
+      const message = detail.messages[index]
+      const forRow = picks.get(row.id)
+      if (message?.role === 'assistant' && forRow !== undefined) message.pathPicks = forRow
+    })
     const cue = options?.forProvider ? undefined : this.generation.cueFor(chatId)
     if (cue !== undefined) {
       const index = rows.findIndex((row) => row.id === cue.messageId)
@@ -853,6 +1033,27 @@ class SqliteLearningStore implements LearningStore {
 
   deleteChat(chatId: string): boolean {
     return this.#db.prepare('DELETE FROM chats WHERE id = ?').run(chatId).changes > 0
+  }
+
+  siblingChats(projectId: string, scope: SiblingScope): SiblingChats {
+    return visibleSiblingChats(this, projectId, scope)
+  }
+
+  projectRecapVisible(projectId: string, scope: SiblingScope): boolean {
+    return projectRecapVisible(this, projectId, scope)
+  }
+
+  siblingChat(chatId: string, scope: SiblingScope): SiblingChat | undefined {
+    return visibleSiblingChat(this, chatId, scope)
+  }
+
+  searchSiblingChats(
+    projectId: string,
+    scope: SiblingScope,
+    query: string,
+    limit: number,
+  ): SiblingHit[] {
+    return searchSiblingChats(this.#db, this, projectId, scope, query, limit)
   }
 
   moveChat(chatId: string, projectId: string | null): ChatSummary | undefined {
@@ -873,8 +1074,40 @@ class SqliteLearningStore implements LearningStore {
     return this.listChats().find((chat) => chat.id === chatId)
   }
 
+  setChatMilestone(
+    chatId: string,
+    milestoneId: string | null,
+  ): ChatSummary | 'unknown-chat' | 'unknown-milestone' {
+    const chat = this.#db.prepare('SELECT project_id FROM chats WHERE id = ?').get(chatId) as
+      | { project_id: string | null }
+      | undefined
+    if (chat === undefined) return 'unknown-chat'
+    if (milestoneId !== null) {
+      if (chat.project_id === null) return 'unknown-milestone'
+      const project = this.readProject(chat.project_id)
+      if (!project?.graph?.milestones.some((item) => item.id === milestoneId)) {
+        return 'unknown-milestone'
+      }
+    }
+    this.#db
+      .prepare('UPDATE chats SET milestone_id = ?, milestone_set_at = ? WHERE id = ?')
+      .run(milestoneId, milestoneId === null ? null : Date.now(), chatId)
+    return this.listChats().find((item) => item.id === chatId)!
+  }
+
   #rescopeChat(chatId: string, projectId: string | null): void {
-    this.#db.prepare('UPDATE chats SET project_id = ? WHERE id = ?').run(projectId, chatId)
+    const current = this.#db.prepare('SELECT project_id FROM chats WHERE id = ?').get(chatId) as
+      | { project_id: string | null }
+      | undefined
+    if (current?.project_id !== projectId) {
+      this.#db
+        .prepare(
+          'UPDATE chats SET project_id = ?, milestone_id = NULL, milestone_set_at = NULL WHERE id = ?',
+        )
+        .run(projectId, chatId)
+    } else {
+      this.#db.prepare('UPDATE chats SET project_id = ? WHERE id = ?').run(projectId, chatId)
+    }
     this.#db
       .prepare('UPDATE teaching_checks SET scope_key = ? WHERE chat_id = ?')
       .run(projectId ?? chatId, chatId)
@@ -1018,7 +1251,7 @@ class SqliteLearningStore implements LearningStore {
   listProjects(): Project[] {
     const rows = this.#db
       .prepare(
-        `SELECT id, title, goal, path, next_step, created_at,
+        `SELECT id, title, goal, path, next_step, graph, created_at,
            COALESCE(
            (SELECT MAX(m.created_at) FROM messages m JOIN chats c ON c.id = m.chat_id
             WHERE c.project_id = projects.id),
@@ -1033,7 +1266,16 @@ class SqliteLearningStore implements LearningStore {
       (entry) => entry.project_id,
     )
     const proposals = this.#paths.pendingByProject()
-    return rows.map((row) => toProject(row, histories.get(row.id) ?? [], proposals.get(row.id)))
+    return rows.map((row) =>
+      toProject(
+        row,
+        histories.get(row.id) ?? [],
+        proposals.get(row.id),
+        (graph) => this.#progress(row.id, graph),
+        (graph, progress) => this.#continueTarget(row.id, graph, progress),
+        this.#direction(row.id),
+      ),
+    )
   }
 
   projectMatchTerms(): Map<string, string[]> {
@@ -1060,7 +1302,7 @@ class SqliteLearningStore implements LearningStore {
   readProject(id: string): Project | undefined {
     const row = this.#db
       .prepare(
-        `SELECT id, title, goal, path, next_step, created_at,
+        `SELECT id, title, goal, path, next_step, graph, created_at,
            COALESCE(
            (SELECT MAX(m.created_at) FROM messages m JOIN chats c ON c.id = m.chat_id
             WHERE c.project_id = projects.id),
@@ -1070,22 +1312,47 @@ class SqliteLearningStore implements LearningStore {
       .get(id) as ProjectRow | undefined
     return row === undefined
       ? undefined
-      : toProject(row, this.#goalHistory(id), this.#paths.pending(id))
+      : toProject(
+          row,
+          this.#goalHistory(id),
+          this.#paths.pending(id),
+          (graph) => this.#progress(id, graph),
+          (graph, progress) => this.#continueTarget(id, graph, progress),
+          this.#direction(id),
+        )
   }
 
-  createProject(plan: ProjectPlan, includeChatId?: string): Project {
+  createProject(
+    plan: ProjectPlan,
+    includeChatId?: string,
+    createdBy: ProjectCreator = 'learner',
+  ): Project {
     const id = randomUUID()
     const createdAt = Date.now()
     this.#transaction(() => {
       this.#db
         .prepare(
-          'INSERT INTO projects (id, title, goal, path, next_step, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+          'INSERT INTO projects (id, title, goal, path, next_step, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
         )
-        .run(id, plan.title, plan.goal, JSON.stringify(plan.path), plan.nextStep, createdAt)
+        .run(
+          id,
+          plan.title,
+          plan.goal,
+          JSON.stringify(plan.path),
+          plan.nextStep,
+          createdAt,
+          createdBy,
+        )
       this.#db
         .prepare('INSERT INTO project_goal_history (project_id, goal, changed_at) VALUES (?, ?, ?)')
         .run(id, plan.goal, createdAt)
-      if (plan.path.length > 0) this.#paths.record(id, plan.path, plan.nextStep, 'learner')
+      if (plan.path.length > 0) {
+        this.#paths.record(
+          id,
+          { shape: 'steps', path: plan.path, nextStep: plan.nextStep },
+          'learner',
+        )
+      }
       this.policy.current({ kind: 'project', id })
       if (includeChatId !== undefined) {
         const chat = this.#db
@@ -1106,16 +1373,26 @@ class SqliteLearningStore implements LearningStore {
   updateProject(id: string, plan: ProjectPlan): Project | undefined {
     return this.#transaction(() => {
       const existing = this.#db
-        .prepare('SELECT goal, path, next_step FROM projects WHERE id = ?')
-        .get(id) as { goal: string; path: string; next_step: string | null } | undefined
+        .prepare('SELECT goal, path, next_step, graph FROM projects WHERE id = ?')
+        .get(id) as
+        | { goal: string; path: string; next_step: string | null; graph: string | null }
+        | undefined
       if (existing === undefined) return undefined
-      if (existing.path !== JSON.stringify(plan.path) || existing.next_step !== plan.nextStep) {
-        this.#paths.record(id, plan.path, plan.nextStep, 'learner')
+      const steps =
+        existing.graph === null
+          ? { path: JSON.stringify(plan.path), nextStep: plan.nextStep }
+          : { path: existing.path, nextStep: existing.next_step }
+      if (existing.path !== steps.path || existing.next_step !== steps.nextStep) {
+        this.#paths.record(
+          id,
+          { shape: 'steps', path: plan.path, nextStep: plan.nextStep },
+          'learner',
+        )
         this.#paths.supersede(id)
       }
       this.#db
         .prepare('UPDATE projects SET title = ?, goal = ?, path = ?, next_step = ? WHERE id = ?')
-        .run(plan.title, plan.goal, JSON.stringify(plan.path), plan.nextStep, id)
+        .run(plan.title, plan.goal, steps.path, steps.nextStep, id)
       if (plan.goal !== existing.goal) {
         this.#db
           .prepare(
@@ -1132,10 +1409,31 @@ class SqliteLearningStore implements LearningStore {
     return this.#db.prepare('DELETE FROM projects WHERE id = ?').run(id).changes > 0
   }
 
-  proposePath(projectId: string, draft: PathDraft): PathProposal {
-    const proposal = this.#transaction(() => this.#paths.propose(projectId, draft))
+  proposePath(projectId: string, draft: PathDraft, sourceChatId?: string): PathProposal {
+    const proposal = this.#transaction(() => {
+      if (!('graph' in draft)) return this.#paths.propose(projectId, draft, sourceChatId)
+      const current = this.readProject(projectId)?.graph
+      const graph = assignIds(draft.graph, current)
+      return this.#paths.propose(
+        projectId,
+        {
+          graph,
+          changes: diffGraphs(current, graph),
+          reason: draft.reason,
+          ...(draft.briefId === undefined ? {} : { briefId: draft.briefId }),
+        },
+        sourceChatId,
+      )
+    })
     if (proposal === undefined) throw new Error(`unknown project: ${projectId}`)
     return proposal
+  }
+
+  createdByFiling(projectId: string): boolean {
+    const row = this.#db.prepare('SELECT created_by FROM projects WHERE id = ?').get(projectId) as
+      | { created_by: string }
+      | undefined
+    return row?.created_by === 'filing'
   }
 
   hasPathProposals(projectId: string): boolean {
@@ -1152,14 +1450,264 @@ class SqliteLearningStore implements LearningStore {
       const proposal = this.#paths.pending(projectId)
       if (proposal === undefined || proposal.id !== proposalId) return 'stale'
       this.#paths.settle(projectId, proposalId, decision === 'accept' ? 'accepted' : 'dismissed')
-      if (decision === 'accept') {
+      if (decision === 'accept' && 'graph' in proposal) {
+        this.#keepFlatPathInHistory(projectId)
         this.#db
-          .prepare('UPDATE projects SET path = ?, next_step = ? WHERE id = ?')
+          .prepare("UPDATE projects SET path = '[]', next_step = NULL, graph = ? WHERE id = ?")
+          .run(JSON.stringify(proposal.graph), projectId)
+        seedPathTags(
+          this.#db,
+          projectId,
+          proposal.graph.milestones.flatMap((m) => m.conceptTags),
+        )
+        this.#paths.record(
+          projectId,
+          { shape: 'graph', graph: proposal.graph },
+          'tutor',
+          proposal.briefId,
+        )
+      } else if (decision === 'accept' && 'path' in proposal) {
+        this.#db
+          .prepare('UPDATE projects SET path = ?, next_step = ?, graph = NULL WHERE id = ?')
           .run(JSON.stringify(proposal.path), proposal.nextStep, projectId)
-        this.#paths.record(projectId, proposal.path, proposal.nextStep, 'tutor')
+        this.#paths.record(
+          projectId,
+          { shape: 'steps', path: proposal.path, nextStep: proposal.nextStep },
+          'tutor',
+        )
       }
       return this.readProject(projectId)
     })
+  }
+
+  #progress(projectId: string, graph: PathGraph): PathProgress {
+    return projectPathProgress(this.#db, projectId, graph)
+  }
+
+  #continueTarget(projectId: string, graph: PathGraph, progress: PathProgress): ContinueTarget {
+    if (progress.nextStepId !== undefined) {
+      const chat = this.#db
+        .prepare(
+          `SELECT c.id FROM chats c
+           WHERE c.project_id = ? AND trim(c.title) != '${PLANNING_CHAT_TITLE}'
+           ORDER BY COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.chat_id = c.id), c.created_at) DESC,
+                    c.created_at DESC, c.id DESC
+           LIMIT 1`,
+        )
+        .get(projectId) as { id: string } | undefined
+      return {
+        kind: 'step',
+        milestoneId: graph.suggestedNext,
+        stepId: progress.nextStepId,
+        ...(chat === undefined ? {} : { chatId: chat.id }),
+      }
+    }
+    const chat = this.#db
+      .prepare(
+        `SELECT c.id FROM chats c
+         WHERE c.project_id = ? AND c.milestone_id = ?
+         ORDER BY COALESCE(c.milestone_set_at, c.created_at) DESC,
+                  COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.chat_id = c.id), c.created_at) DESC,
+                  c.created_at DESC, c.id DESC
+         LIMIT 1`,
+      )
+      .get(projectId, graph.suggestedNext) as { id: string } | undefined
+    return {
+      kind: 'chat',
+      milestoneId: graph.suggestedNext,
+      ...(chat === undefined ? {} : { chatId: chat.id }),
+    }
+  }
+
+  markPath(
+    projectId: string,
+    targetKind: MarkTargetKind,
+    targetId: string,
+    action: MarkAction,
+  ): Project | 'unknown-target' | 'not-markable' | undefined {
+    return this.#transaction(() => {
+      const project = this.readProject(projectId)
+      if (project === undefined) return undefined
+      const milestones = project.graph?.milestones ?? []
+      if (targetKind === 'milestone') {
+        if (!milestones.some((m) => m.id === targetId)) return 'unknown-target'
+      } else {
+        const step = milestones.flatMap((m) => m.steps ?? []).find((s) => s.id === targetId)
+        if (step === undefined) return 'unknown-target'
+        if (step.kind !== 'read' && step.kind !== 'design') return 'not-markable'
+      }
+      this.#marks.record(projectId, targetKind, targetId, action)
+      return this.readProject(projectId)
+    })
+  }
+
+  #keepFlatPathInHistory(projectId: string): void {
+    const project = this.readProject(projectId)
+    if (project === undefined || project.graph !== undefined) return
+    if (project.path.length === 0 && project.nextStep === null) return
+    const last = this.#paths.lastSteps(projectId)
+    if (
+      last !== undefined &&
+      JSON.stringify(last.path) === JSON.stringify(project.path) &&
+      last.nextStep === project.nextStep
+    ) {
+      return
+    }
+    this.#paths.record(
+      projectId,
+      { shape: 'steps', path: project.path, nextStep: project.nextStep },
+      'learner',
+    )
+  }
+
+  removeMilestone(projectId: string, milestoneId: string): Project | undefined {
+    return this.#transaction(() => {
+      const graph = this.readProject(projectId)?.graph
+      if (graph === undefined) return undefined
+      const next = removeMilestone(graph, milestoneId)
+      this.#db
+        .prepare('UPDATE projects SET graph = ? WHERE id = ?')
+        .run(JSON.stringify(next), projectId)
+      this.#paths.record(projectId, { shape: 'graph', graph: next }, 'learner')
+      this.#paths.supersede(projectId)
+      return this.readProject(projectId)
+    })
+  }
+
+  recordPathPick(
+    chatId: string,
+    projectId: string,
+    pick: { milestoneId: string; previous: string },
+  ): PathPickNote | undefined {
+    const outcome = this.readProject(projectId)?.graph?.milestones.find(
+      (m) => m.id === pick.milestoneId,
+    )?.outcome
+    if (outcome === undefined || pick.milestoneId === pick.previous) return undefined
+    return this.#picks.record(chatId, projectId, { ...pick, outcome })
+  }
+
+  undoPathPick(
+    chatId: string,
+    pickId: string,
+  ): { pick: PathPickNote; projectId: string } | 'stale' | undefined {
+    return this.#transaction(() => {
+      const stored = this.#picks.read(chatId, pickId)
+      if (stored === undefined) return undefined
+      if (stored.note.undone) return { pick: stored.note, projectId: stored.projectId }
+      const graph = this.readProject(stored.projectId)?.graph
+      if (
+        graph?.suggestedNext !== stored.note.milestoneId ||
+        !graph.milestones.some((m) => m.id === stored.previous)
+      ) {
+        return 'stale'
+      }
+      this.#setDirection(stored.projectId, { ...graph, suggestedNext: stored.previous })
+      this.#picks.markUndone(pickId)
+      return { pick: { ...stored.note, undone: true }, projectId: stored.projectId }
+    })
+  }
+
+  updateDirection(projectId: string, graph: PathGraph): Project | undefined {
+    return this.#transaction(() => this.#setDirection(projectId, graph))
+  }
+
+  #setDirection(projectId: string, graph: PathGraph): Project | undefined {
+    if (this.readProject(projectId)?.graph === undefined) return undefined
+    this.#db
+      .prepare('UPDATE projects SET graph = ? WHERE id = ?')
+      .run(JSON.stringify(graph), projectId)
+    this.#paths.record(projectId, { shape: 'graph', graph }, 'learner')
+    this.#paths.supersede(projectId)
+    return this.readProject(projectId)
+  }
+
+  useSimplePath(
+    projectId: string,
+    steps: { path?: readonly string[]; nextStep?: string | null } = {},
+  ): Project | undefined {
+    return this.#transaction(() => {
+      const project = this.readProject(projectId)
+      if (project === undefined) return undefined
+      const last = this.#paths.lastSteps(projectId)
+      const path = steps.path ?? last?.path ?? []
+      const nextStep = steps.nextStep !== undefined ? steps.nextStep : (last?.nextStep ?? null)
+      this.#db
+        .prepare('UPDATE projects SET path = ?, next_step = ?, graph = NULL WHERE id = ?')
+        .run(JSON.stringify(path), nextStep, projectId)
+      this.#paths.record(projectId, { shape: 'steps', path, nextStep }, 'learner')
+      this.#paths.supersede(projectId)
+      return this.readProject(projectId)
+    })
+  }
+
+  pathHistory(projectId: string): PathHistoryEntry[] | undefined {
+    if (this.readProject(projectId) === undefined) return undefined
+    return this.#paths.history(projectId)
+  }
+
+  recordPathBrief(projectId: string, grounding: BriefGrounding, brief: unknown): string {
+    return this.#paths.recordBrief(projectId, grounding, brief)
+  }
+
+  pathBrief(projectId: string, briefId?: string): StoredBrief | undefined {
+    return briefId === undefined
+      ? this.#paths.latestBrief(projectId)
+      : this.#paths.briefById(projectId, briefId)
+  }
+
+  setDetailing(projectId: string, milestoneId: string | undefined): void {
+    this.#detailing.setDetailing(projectId, milestoneId)
+  }
+
+  setDetailingError(
+    projectId: string,
+    error: { milestoneId: string; message: string } | undefined,
+  ): void {
+    this.#detailing.setError(projectId, error)
+  }
+
+  startDirectionPlan(projectId: string): ChatSummary | undefined {
+    return this.#transaction(() => {
+      if (this.readProject(projectId) === undefined) return undefined
+      const open = this.plans.latest(projectId)
+      if (open !== undefined && open.stage !== 'proposed' && open.stage !== 'ended') {
+        const chat = this.listChats().find((item) => item.id === open.chatId)
+        if (chat !== undefined) return chat
+      }
+      const chat = this.createChat(projectId)
+      this.#db.prepare('UPDATE chats SET title = ? WHERE id = ?').run(PLANNING_CHAT_TITLE, chat.id)
+      this.plans.insert(chat.id, projectId)
+      return { ...chat, title: PLANNING_CHAT_TITLE }
+    })
+  }
+
+  #publicPlan(plan: StoredPlan): DirectionPlan {
+    return publicPlan(
+      plan,
+      plan.stage === 'diagnostic' ? this.planDiagnostic(plan.chatId) : undefined,
+    )
+  }
+
+  planDiagnostic(chatId: string, turns?: number): Diagnostic | undefined {
+    const plan = this.plans.forChat(chatId)
+    if (plan === undefined) return undefined
+    return readDiagnostic(this.#db, chatId, {
+      probes: isSetupComplete(this.execution.read()),
+      turns: turns ?? plan.turns,
+    })
+  }
+
+  #direction(projectId: string): ProjectDirection {
+    const grounding = this.#paths.latestBrief(projectId)?.grounding
+    const { detailing, error: detailingError } = this.#detailing.read(projectId)
+    const plan = this.plans.latest(projectId)
+    return {
+      ...(grounding === undefined ? {} : { grounding }),
+      ...(detailing === undefined ? {} : { detailing }),
+      ...(detailingError === undefined ? {} : { detailingError }),
+      banner: this.plans.bannerDismissed(projectId) ? 'dismissed' : 'shown',
+      ...(plan === undefined ? {} : { plan: this.#publicPlan(plan) }),
+    }
   }
 
   practiceSolution(chatId: string, problemId: string): string | undefined {
@@ -1719,7 +2267,7 @@ export type {
   ProfileNoteProposal,
   PromptProfileEntry,
 } from './learner-profile.js'
-export type { ChatLearningState, LearningEffect, LearningStore }
+export type { ChatLearningState, LearningEffect, LearningStore, ProjectCreator }
 export type { ExecutionSetupStore } from './execution-setup.js'
 export type { ProjectRepoStore } from './project-repo.js'
 export type { PredictionCheckStore, PredictionSnippet } from './prediction-checks.js'
@@ -1748,5 +2296,13 @@ export type {
   TurnPolicy,
 } from './teaching-policy.js'
 export type { ChatSharingStore } from './chat-sharing.js'
-export type { PathDraft } from './path-revisions.js'
+export type { CardSource, CardToSave, ChatCardStore, StoredChatCard } from './chat-cards.js'
+export type { SiblingChat, SiblingChats, SiblingHit, SiblingScope } from './chat-reads.js'
+export type { BriefGrounding, PathDraft, StoredBrief } from './path-revisions.js'
+export type { DirectionPlans, PlanPatch, StoredPlan } from './direction-plans.js'
+export { PLAN_TURN_CAP } from './diagnostic.js'
+export type { Diagnostic, DiagnosticItem, DiagnosticResult } from './diagnostic.js'
+export { PLANNING_CHAT_TITLE }
+export type { GraphDraft } from './path-graph.js'
+export { InvalidPathGraph, heavyEdit } from './path-graph.js'
 export type { CodeAttachment, CodeNoteDraft, CodeVersions } from './code-versions.js'

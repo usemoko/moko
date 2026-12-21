@@ -1,7 +1,7 @@
 import { afterEach, vi } from 'vite-plus/test'
 
 import type { AgentApp } from '../src/index'
-import { sseResponse, startChatStream } from './chat/helpers'
+import { lastUserText, sseResponse, startChatStream } from './chat/helpers'
 import type { MessagesRequest } from './chat/helpers'
 import { kimiChatReply } from './kimi/helpers'
 import { expectDelta, expectDoneText, expectEvent, expectSseOk, readSse } from './sse'
@@ -41,6 +41,7 @@ function systemBlob(request: MessagesRequest): string {
       }
       return ''
     })
+    .concat(lastUserText(request.body))
     .join('\n')
 }
 

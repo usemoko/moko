@@ -1,4 +1,9 @@
-import type { ChatFiledPayload, PathDecision } from '@moko/agent-contract'
+import type {
+  ChatFiledPayload,
+  MarkAction,
+  PathDecision,
+  PathMarkRequest,
+} from '@moko/agent-contract'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 
@@ -13,7 +18,11 @@ import {
   listChats,
   listProjects,
   moveChat as moveChatRequest,
+  setChatMilestone as setChatMilestoneRequest,
   updateProject as updateProjectRequest,
+  updateDirection as updateDirectionRequest,
+  switchToSimplePath as switchToSimplePathRequest,
+  markPath as markPathRequest,
 } from './chat'
 import type { ChatDiscussionReference, ChatSummary, Project, ProjectPlan } from './chat'
 import { isRecordList, readSnapshot, writeSnapshot } from './startup-snapshot'
@@ -35,13 +44,20 @@ export interface WorkspaceValue {
   setDiscussion: (discussion?: ChatDiscussionReference) => void
   streamingChatId?: string
   setStreamingChatId: (chatId?: string) => void
-  createChat: (projectId?: string) => Promise<ChatSummary>
+  createChat: (projectId?: string, milestoneId?: string) => Promise<ChatSummary>
   deleteChat: (chatId: string) => Promise<void>
   moveChat: (chatId: string, projectId: string | null) => Promise<ChatSummary>
+  setChatMilestone: (chatId: string, milestoneId: string | null) => Promise<ChatSummary>
   createProject: (plan: ProjectPlan, options?: { includeChatId?: string }) => Promise<Project>
   updateProject: (projectId: string, plan: ProjectPlan) => Promise<Project>
   deleteProject: (projectId: string) => Promise<void>
   decidePath: (projectId: string, proposalId: string, decision: PathDecision) => Promise<void>
+  switchToSimplePath: (
+    projectId: string,
+    steps: { path?: string[]; nextStep?: string | null },
+  ) => Promise<void>
+  updateDirection: (projectId: string, graph: NonNullable<Project['graph']>) => Promise<void>
+  markPath: (projectId: string, action: MarkAction, target: PathMarkRequest) => Promise<void>
   filing?: FilingNotice
   setFiling: (filing?: FilingNotice) => void
   projectDialog?: ProjectDialogState
@@ -125,8 +141,8 @@ function useCatalog() {
 
 function useCatalogActions(reload: () => Promise<void>) {
   const createChat = useCallback(
-    async (projectId?: string) => {
-      const created = await createChatRequest(projectId)
+    async (projectId?: string, milestoneId?: string) => {
+      const created = await createChatRequest(projectId, milestoneId)
       await reload()
       return created
     },
@@ -170,9 +186,38 @@ function useCatalogActions(reload: () => Promise<void>) {
     },
     [reload],
   )
+  const setChatMilestone = useCallback(
+    async (chatId: string, milestoneId: string | null) => {
+      const updated = await setChatMilestoneRequest(chatId, milestoneId)
+      await reload()
+      return updated
+    },
+    [reload],
+  )
   const decidePath = useCallback(
     async (projectId: string, proposalId: string, decision: PathDecision) => {
       await decidePathProposal(projectId, proposalId, decision)
+      await reload()
+    },
+    [reload],
+  )
+  const switchToSimplePath = useCallback(
+    async (projectId: string, steps: { path?: string[]; nextStep?: string | null }) => {
+      await switchToSimplePathRequest(projectId, steps)
+      await reload()
+    },
+    [reload],
+  )
+  const updateDirection = useCallback(
+    async (projectId: string, graph: NonNullable<Project['graph']>) => {
+      await updateDirectionRequest(projectId, graph)
+      await reload()
+    },
+    [reload],
+  )
+  const markPath = useCallback(
+    async (projectId: string, action: MarkAction, target: PathMarkRequest) => {
+      await markPathRequest(projectId, action, target)
       await reload()
     },
     [reload],
@@ -181,10 +226,14 @@ function useCatalogActions(reload: () => Promise<void>) {
     createChat,
     deleteChat,
     moveChat,
+    setChatMilestone,
     createProject,
     updateProject,
     deleteProject,
     decidePath,
+    switchToSimplePath,
+    updateDirection,
+    markPath,
   }
 }
 

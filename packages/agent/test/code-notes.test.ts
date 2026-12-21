@@ -4,7 +4,7 @@ import type { CodeNote, CodeVersion } from '@moko/agent-contract'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import type { AgentApp } from '../src/index'
-import { sseResponse } from './chat/helpers'
+import { lastUserText, sseResponse } from './chat/helpers'
 import { harness } from './grounded-turns-harness'
 import { collect, mockSequence, toolReply } from './kimi-turn-helpers'
 import { kimiChatReply } from './kimi/helpers'
@@ -58,7 +58,7 @@ function reservedId(request: Record<string, unknown> | undefined): string {
 function systemPrompt(request: Record<string, unknown> | undefined): string {
   const messages = (request?.messages ?? []) as { role: string; content: unknown }[]
   const system = messages.find((message) => message.role === 'system')
-  return system === undefined ? '' : String(system.content)
+  return [system === undefined ? '' : String(system.content), lastUserText(request)].join('\n\n')
 }
 
 function toolNames(request: Record<string, unknown> | undefined): string[] {

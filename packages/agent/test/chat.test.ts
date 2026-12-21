@@ -169,7 +169,13 @@ describe('POST /chat streaming', () => {
     expect(sent.slice(0, 3)).toMatchObject([
       { role: 'user', content: 'Hi' },
       { role: 'assistant', content: [{ type: 'text', text: 'Hello!' }] },
-      { role: 'user', content: [{ type: 'text', text: 'How are you?' }] },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'How are you?' },
+          { type: 'text', text: expect.stringContaining('Moko turn context') },
+        ],
+      },
     ])
   })
 })

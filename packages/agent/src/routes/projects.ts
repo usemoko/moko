@@ -1,23 +1,36 @@
 import type { Api, Credential, Model } from '@earendil-works/pi-ai'
 import { arktypeValidator } from '@hono/arktype-validator'
 import type {
+  MarkAction,
   PathDecision,
   ProjectDraftResult as ProjectDraftResultShape,
 } from '@moko/agent-contract'
 import {
+  ChatIdParams,
   ChatSummary,
+  DirectionDraftRequest,
+  MilestoneParams,
+  PathHistoryResponse,
+  PathPickNote,
+  PathGraph,
+  PathMarkRequest,
   PathProposalDecision,
   Project,
   ProjectDraftRequest,
   ProjectDraftResult,
   ProjectIdParams,
   ProjectListResponse,
+  ProjectChatCreateRequest,
   ProjectCreateRequest,
   ProjectPlan,
+  SimplePathRequest,
 } from '@moko/agent-contract'
+import { InvalidPathGraph, heavyEdit } from '@moko/learning'
 import type { LearningStore } from '@moko/learning'
 import { type } from 'arktype'
 
+import type { PathDrafter } from '../drafting/drafter.js'
+import type { DirectionPlanner } from '../drafting/planning.js'
 import type { PolicyGenerator } from '../policy-generation.js'
 import type { AgentSession } from '../session.js'
 import { modelsForCredential } from '../session/turn.js'
@@ -135,10 +148,33 @@ function pathDecision(learning: LearningStore, decision: PathDecision) {
   )
 }
 
+function pathMark(learning: LearningStore, action: MarkAction) {
+  return factory.createHandlers(
+    arktypeValidator('param', ProjectIdParams, failOnInvalid),
+    normalizeJsonBody,
+    arktypeValidator('json', PathMarkRequest, failOnInvalid),
+    (c) => {
+      const { projectId } = c.req.valid('param')
+      const { targetKind, targetId } = c.req.valid('json')
+      const result = learning.markPath(projectId, targetKind, targetId, action)
+      if (result === undefined) return c.json({ error: `unknown project: ${projectId}` }, 404)
+      if (result === 'unknown-target') {
+        return c.json({ error: `no ${targetKind} ${targetId} on this direction` }, 404)
+      }
+      if (result === 'not-markable') {
+        return c.json({ error: 'only Read and Design steps are ticked by hand' }, 409)
+      }
+      return c.json(checked(Project, result))
+    },
+  )
+}
+
 function createProjectHandlers(
   session: AgentSession,
   learning: LearningStore,
   generator?: PolicyGenerator,
+  drafter?: PathDrafter,
+  planner?: DirectionPlanner,
 ) {
   return {
     list: factory.createHandlers((c) => {
@@ -226,6 +262,122 @@ function createProjectHandlers(
 
     acceptPath: pathDecision(learning, 'accept'),
     dismissPath: pathDecision(learning, 'dismiss'),
+    markPath: pathMark(learning, 'mark'),
+    unmarkPath: pathMark(learning, 'unmark'),
+
+    pathHistory: factory.createHandlers(
+      arktypeValidator('param', ProjectIdParams, failOnInvalid),
+      (c) => {
+        const { projectId } = c.req.valid('param')
+        const history = learning.pathHistory(projectId)
+        if (history === undefined) return c.json({ error: `unknown project: ${projectId}` }, 404)
+        return c.json(checked(PathHistoryResponse, { history }))
+      },
+    ),
+
+    useSimplePath: factory.createHandlers(
+      arktypeValidator('param', ProjectIdParams, failOnInvalid),
+      normalizeJsonBody,
+      arktypeValidator('json', SimplePathRequest, failOnInvalid),
+      (c) => {
+        const { projectId } = c.req.valid('param')
+        const project = learning.useSimplePath(projectId, c.req.valid('json'))
+        if (project === undefined) return c.json({ error: `unknown project: ${projectId}` }, 404)
+        return c.json(checked(Project, project))
+      },
+    ),
+
+    removeMilestone: factory.createHandlers(
+      arktypeValidator('param', MilestoneParams, failOnInvalid),
+      (c) => {
+        const { projectId, milestoneId } = c.req.valid('param')
+        try {
+          const project = learning.removeMilestone(projectId, milestoneId)
+          if (project === undefined) {
+            return c.json({ error: `no direction on project: ${projectId}` }, 404)
+          }
+          return c.json(checked(Project, project))
+        } catch (error) {
+          if (error instanceof InvalidPathGraph) return c.json({ error: error.message }, 409)
+          throw error
+        }
+      },
+    ),
+
+    undoPathPick: factory.createHandlers(
+      arktypeValidator('param', ChatIdParams.merge({ pickId: type('string.uuid') }), failOnInvalid),
+      (c) => {
+        const { chatId, pickId } = c.req.valid('param')
+        const undone = learning.undoPathPick(chatId, pickId)
+        if (undone === undefined) return c.json({ error: `unknown pick: ${pickId}` }, 404)
+        if (undone === 'stale') {
+          return c.json({ error: 'the Suggested next has changed since this pick' }, 409)
+        }
+        drafter?.detailSuggestedNext(undone.projectId)
+        return c.json(checked(PathPickNote, undone.pick))
+      },
+    ),
+
+    updateDirection: factory.createHandlers(
+      arktypeValidator('param', ProjectIdParams, failOnInvalid),
+      normalizeJsonBody,
+      arktypeValidator('json', PathGraph, failOnInvalid),
+      (c) => {
+        const { projectId } = c.req.valid('param')
+        const current = learning.readProject(projectId)?.graph
+        if (current === undefined) {
+          return c.json({ error: `no direction on project: ${projectId}` }, 404)
+        }
+        const refused = heavyEdit(current, c.req.valid('json'))
+        if (refused !== undefined) return c.json({ error: refused }, 409)
+        try {
+          const project = learning.updateDirection(projectId, c.req.valid('json'))
+          if (project === undefined)
+            return c.json({ error: `no direction on project: ${projectId}` }, 404)
+          drafter?.detailSuggestedNext(projectId)
+          return c.json(checked(Project, learning.readProject(projectId) ?? project))
+        } catch (error) {
+          if (error instanceof InvalidPathGraph) return c.json({ error: error.message }, 409)
+          throw error
+        }
+      },
+    ),
+
+    draftDirection: factory.createHandlers(
+      arktypeValidator('param', ProjectIdParams, failOnInvalid),
+      normalizeJsonBody,
+      arktypeValidator('json', DirectionDraftRequest, failOnInvalid),
+      async (c) => {
+        const { projectId } = c.req.valid('param')
+        if (learning.readProject(projectId) === undefined) {
+          return c.json({ error: `unknown project: ${projectId}` }, 404)
+        }
+        if (drafter === undefined) return c.json({ error: 'drafting is unavailable' }, 503)
+        const { chatId, ...input } = c.req.valid('json')
+        const result =
+          chatId === undefined
+            ? await drafter.draftDirection(projectId, input)
+            : planner === undefined
+              ? ({ ok: false, error: 'planning is unavailable' } as const)
+              : await planner.justPlan(projectId, chatId)
+        if (!result.ok) return c.json({ error: result.error }, 502)
+        return c.json(checked(Project, learning.readProject(projectId)))
+      },
+    ),
+
+    checkSources: factory.createHandlers(
+      arktypeValidator('param', ProjectIdParams, failOnInvalid),
+      async (c) => {
+        const { projectId } = c.req.valid('param')
+        if (learning.readProject(projectId)?.graph === undefined) {
+          return c.json({ error: `no direction on project: ${projectId}` }, 404)
+        }
+        if (drafter === undefined) return c.json({ error: 'drafting is unavailable' }, 503)
+        const result = await drafter.checkSources(projectId)
+        if (!result.ok) return c.json({ error: result.error }, 502)
+        return c.json(checked(Project, learning.readProject(projectId)))
+      },
+    ),
 
     delete: factory.createHandlers(
       arktypeValidator('param', ProjectIdParams, failOnInvalid),
@@ -240,12 +392,19 @@ function createProjectHandlers(
 
     createChat: factory.createHandlers(
       arktypeValidator('param', ProjectIdParams, failOnInvalid),
+      normalizeJsonBody,
+      arktypeValidator('json', ProjectChatCreateRequest, failOnInvalid),
       (c) => {
         const { projectId } = c.req.valid('param')
-        if (learning.readProject(projectId) === undefined) {
+        const project = learning.readProject(projectId)
+        if (project === undefined) {
           return c.json({ error: `unknown project: ${projectId}` }, 404)
         }
-        const chat = learning.createChat(projectId)
+        const milestoneId = c.req.valid('json')?.milestoneId ?? null
+        if (milestoneId !== null && !project.graph?.milestones.some((m) => m.id === milestoneId)) {
+          return c.json({ error: `unknown milestone: ${milestoneId}` }, 400)
+        }
+        const chat = learning.createChat(projectId, milestoneId)
         return c.json(checked(ChatSummary, chat), 201)
       },
     ),

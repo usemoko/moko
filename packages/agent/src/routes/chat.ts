@@ -12,6 +12,7 @@ import type {
 import {
   ChatDetail,
   ChatIdParams,
+  ChatMilestoneRequest,
   ChatMoveRequest,
   ChatListResponse,
   ChatRequest,
@@ -40,6 +41,16 @@ import type { TeachingTurnMode } from '@moko/learning/teaching'
 import type { Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
 
+import type { PathDrafter } from '../drafting/drafter.js'
+import {
+  DRAFT_ACTION_TEXT,
+  FEEDBACK_ACTION_TEXT,
+  JUST_PLAN_TEXT,
+  PLAN_ACTION_TEXT,
+  PRACTICE_ACTION_TEXT,
+  PREDICTION_ACTION_TEXT,
+} from '../drafting/planning.js'
+import type { DirectionPlanner, PlanTurn, PlanTurnKind } from '../drafting/planning.js'
 import { groundingRecipient, groundingTrainingNote } from '../grounding/policy.js'
 import { reusedAttemptConfirmation } from '../grounding/reuse.js'
 import type { PolicyGenerator } from '../policy-generation.js'
@@ -55,7 +66,7 @@ import { prepareCodeEditorOpening } from './chat/code-editor-tool.js'
 import { prepareCodeNotes } from './chat/code-notes-tool.js'
 import { prepareChatFiling } from './chat/filing-tool.js'
 import { preparePathPlanning } from './chat/path-tool.js'
-import { prepareProjectChatContext } from './chat/project-chat-tools.js'
+import { chatReaderTool, prepareProjectChatContext } from './chat/project-chat-tools.js'
 import { createProjectPicker } from './chat/project-picker.js'
 import { hasAttachedRepo, prepareRepoMode } from './chat/repo-mode.js'
 import type { RepoMode } from './chat/repo-mode.js'
@@ -63,8 +74,12 @@ import { streamChat, writeError } from './chat/turn.js'
 import type { TurnContext } from './chat/turn.js'
 import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from './shared.js'
 
-const PRACTICE_ACTION_USER_TEXT = 'Please give me a fresh practice problem.'
-const FEEDBACK_ACTION_USER_TEXT = 'Please give feedback on my submitted attempt.'
+const PRACTICE_ACTION_USER_TEXT = PRACTICE_ACTION_TEXT
+const DIAGNOSTIC_FORMAT_PLAN: FormatPlan = { byTag: {}, fallback: 'choice' }
+const FEEDBACK_ACTION_USER_TEXT = FEEDBACK_ACTION_TEXT
+
+const FORCED_PREDICTION_GUIDANCE =
+  'The learner asked for code to predict. Call ask_prediction_check exactly once with a short snippet on what this chat is about; do not answer in text instead.'
 
 type GroundingGate =
   | { kind: 'confirmation-required'; payload: ChatConfirmationRequiredPayload }
@@ -79,6 +94,7 @@ interface PreparedChat {
   persistCompletedTurn: TurnContext['persistCompletedTurn']
   mode: TeachingTurnMode
   systemPrompt: string
+  turnContext: string
   expectedAttemptId?: string
   problemId?: string
   allowFocusRevise?: boolean
@@ -94,6 +110,13 @@ interface PreparedChat {
   codeNotes?: TurnContext['codeNotes']
   codeEditorOpened?: TurnContext['codeEditorOpened']
   formatPlan?: FormatPlan
+  toolless?: boolean
+  forcePrediction?: boolean
+}
+
+function planActionText(stage: string | undefined): string {
+  if (stage === 'diagnostic') return DRAFT_ACTION_TEXT
+  return stage === 'answers' ? JUST_PLAN_TEXT : PLAN_ACTION_TEXT
 }
 
 function resolveMode(
@@ -117,6 +140,7 @@ function resolveMode(
       }
       skipThisTurn: boolean
       effectsPrelude: LearningEffect[]
+      forcePrediction?: boolean
     }
   | Response {
   const teaching = learning.teachingState(chat.id)
@@ -161,6 +185,32 @@ function resolveMode(
         solution,
         ...(tests !== undefined ? { tests } : {}),
       },
+      skipThisTurn: false,
+      effectsPrelude: [],
+    }
+  }
+
+  if ('action' in body && body.action === 'plan') {
+    const stage = learning.plans.forChat(chat.id)?.stage
+    return {
+      mode: 'normal',
+      userText: planActionText(stage),
+      skipThisTurn: false,
+      effectsPrelude: [],
+    }
+  }
+
+  if ('action' in body && body.action === 'prediction-check') {
+    if (latest !== null && latest.status === 'active') {
+      return c.json({ error: 'finish or leave the current practice problem first' }, 409)
+    }
+    if (teaching.pendingCheck) {
+      return c.json({ error: 'answer or skip the open check first' }, 409)
+    }
+    return {
+      mode: 'normal',
+      userText: PREDICTION_ACTION_TEXT,
+      forcePrediction: true,
       skipThisTurn: false,
       effectsPrelude: [],
     }
@@ -361,6 +411,8 @@ async function resolveTurn(
   session: AgentSession,
   learning: LearningStore,
   body: ChatRequestBody,
+  drafter?: PathDrafter,
+  planner?: DirectionPlanner,
 ): Promise<PreparedChat | Response> {
   const chatId = body.chatId
   if (!learning.hasChat(chatId)) {
@@ -537,6 +589,27 @@ async function resolveTurn(
         }
       : undefined)
 
+  const planKind: PlanTurnKind | undefined =
+    'action' in body ? body.action : modeResult.mode === 'normal' ? 'text' : undefined
+  const planTurn: PlanTurn | undefined =
+    planKind !== undefined && planner !== undefined
+      ? await planner.turn(chatId, preparation, planKind, reusedAttempts)
+      : undefined
+  if (
+    'action' in body &&
+    body.action === 'plan' &&
+    planTurn?.stage !== 'questions' &&
+    planTurn?.stage !== 'draft'
+  ) {
+    return c.json({ error: 'this chat has nothing to plan yet' }, 409)
+  }
+  if (modeResult.forcePrediction === true && planTurn === undefined) {
+    const open = learning.plans.forChat(chatId)
+    if (open !== undefined && open.stage !== 'proposed' && open.stage !== 'ended') {
+      return c.json({ error: 'the diagnostic is not ready for a prediction check' }, 409)
+    }
+  }
+
   const discussionContext = !includeDiscussion
     ? undefined
     : {
@@ -573,7 +646,11 @@ async function resolveTurn(
       ? { kind: 'project' as const, id: project.id }
       : { kind: 'chat' as const, id: chatId }
   const turnPolicy = learning.policy.forTurn(policyScope, activeTags)
-  const { prompt: systemPrompt, trace } = buildTeachingPrompt({
+  const {
+    stable: systemPrompt,
+    tail: teachingTail,
+    trace,
+  } = buildTeachingPrompt({
     mode: modeResult.mode,
     policy: turnPolicy,
     profile: learning.profile.promptEntries(),
@@ -598,63 +675,83 @@ async function resolveTurn(
     ...(discussionContext !== undefined ? { discussion: discussionContext } : {}),
   })
 
-  const formatPlan = modeResult.mode === 'problem' ? learning.formatPlan(chatId) : undefined
+  const formatPlan =
+    modeResult.mode !== 'problem'
+      ? undefined
+      : planTurn?.stage === 'item'
+        ? DIAGNOSTIC_FORMAT_PLAN
+        : learning.formatPlan(chatId)
   const formatSection = formatPlan !== undefined ? formatGuidance(formatPlan) : undefined
-  const formattedPrompt =
-    formatSection !== undefined ? `${systemPrompt}\n\n${formatSection}` : systemPrompt
 
   const repoMode =
     project !== null && grounding.grounding?.kind === 'grounded'
-      ? await prepareRepoMode(learning, project.id)
+      ? await prepareRepoMode(learning, project, planTurn !== undefined)
       : undefined
 
-  const filing =
-    modeResult.mode === 'normal'
-      ? prepareChatFiling(
-          learning,
-          detail.chat,
-          createProjectPicker(session, preparation.model, preparation.credential),
-        )
-      : undefined
-  const planning =
-    modeResult.mode === 'normal' ? preparePathPlanning(learning, detail.chat) : undefined
-  const codeNotes =
-    modeResult.mode === 'normal'
-      ? prepareCodeNotes(learning, {
-          chatId,
-          attachments,
-          practice: learnerPractice,
-          hintStart: turnPolicy.levels.hint_start,
-        })
-      : undefined
-  const editor = modeResult.mode === 'normal' ? prepareCodeEditorOpening() : undefined
-  const projectContext =
-    modeResult.mode === 'normal'
-      ? prepareProjectChatContext(learning, detail.chat, {
-          omitGrounded,
-          newChat: detail.messages.length === 0,
-          provider: preparation.selection.provider,
-          account: preparation.selection.account,
-        })
-      : undefined
-  const guidedPrompt = [
-    formattedPrompt,
+  const ordinary =
+    modeResult.mode === 'normal' && planTurn === undefined && modeResult.forcePrediction !== true
+  const filing = ordinary
+    ? prepareChatFiling(
+        learning,
+        detail.chat,
+        createProjectPicker(session, preparation.model, preparation.credential),
+      )
+    : undefined
+  const planning = ordinary
+    ? preparePathPlanning(
+        learning,
+        detail.chat,
+        drafter === undefined ? undefined : { drafter, prepared: preparation },
+      )
+    : undefined
+  const codeNotes = ordinary
+    ? prepareCodeNotes(learning, {
+        chatId,
+        attachments,
+        practice: learnerPractice,
+        hintStart: turnPolicy.levels.hint_start,
+      })
+    : undefined
+  const editor = ordinary ? prepareCodeEditorOpening() : undefined
+  const projectContext = ordinary
+    ? prepareProjectChatContext(learning, detail.chat, {
+        omitGrounded,
+        newChat: detail.messages.length === 0,
+        provider: preparation.selection.provider,
+        account: preparation.selection.account,
+      })
+    : undefined
+  const turnContext = [
+    teachingTail,
+    ...(formatSection !== undefined ? [formatSection] : []),
     ...(projectContext !== undefined ? [projectContext.guidance] : []),
     ...(planning !== undefined ? [planning.guidance] : []),
     ...(filing !== undefined ? [filing.guidance] : []),
     ...(codeNotes !== undefined ? [codeNotes.guidance] : []),
     ...(editor !== undefined ? [editor.guidance] : []),
-    ...(sourceFiles.length > 0 && detail.chat.projectId !== undefined
+    ...(planTurn !== undefined ? [planTurn.guidance] : []),
+    ...(modeResult.forcePrediction === true ? [FORCED_PREDICTION_GUIDANCE] : []),
+    ...(sourceFiles.length > 0 && detail.chat.projectId !== undefined && ordinary
       ? [attachmentGuidance(sourceFiles)]
       : []),
   ].join('\n\n')
+  const chatReader =
+    detail.chat.projectId !== undefined && (ordinary || planTurn !== undefined)
+      ? chatReaderTool(learning, {
+          chatId,
+          projectId: detail.chat.projectId,
+          provider: preparation.selection.provider,
+          account: preparation.selection.account,
+          omitGrounded,
+        })
+      : undefined
   const contextTools = [
-    ...(projectContext?.tools ?? []),
-    ...(planning !== undefined ? [planning.tool] : []),
+    ...(chatReader !== undefined ? [chatReader] : []),
+    ...(planning?.tools ?? []),
     ...(filing !== undefined ? [filing.tool] : []),
     ...(codeNotes?.tool !== undefined ? [codeNotes.tool] : []),
     ...(editor !== undefined ? [editor.tool] : []),
-    ...(sourceFiles.length > 0 && detail.chat.projectId !== undefined
+    ...(sourceFiles.length > 0 && detail.chat.projectId !== undefined && ordinary
       ? [saveAttachmentTool(learning, detail.chat.projectId, sourceFiles)]
       : []),
   ]
@@ -677,10 +774,15 @@ async function resolveTurn(
     accountRowId: preparation.accountRowId,
     credential: preparation.credential,
     mode: modeResult.mode,
-    systemPrompt: repoMode !== undefined ? `${guidedPrompt}\n\n${repoMode.guidance}` : guidedPrompt,
+    systemPrompt,
+    turnContext: repoMode !== undefined ? `${turnContext}\n\n${repoMode.guidance}` : turnContext,
     ...(contextTools.length > 0 ? { contextTools } : {}),
     ...(filing !== undefined ? { filed: filing.apply } : {}),
     ...(planning !== undefined ? { pathProposed: planning.apply } : {}),
+    ...(planTurn !== undefined
+      ? { pathProposed: planTurn.finish, ...(planTurn.toolless ? { toolless: true } : {}) }
+      : {}),
+    ...(modeResult.forcePrediction === true ? { forcePrediction: true } : {}),
     ...(codeNotes !== undefined ? { codeNotes: codeNotes.apply } : {}),
     ...(editor !== undefined ? { codeEditorOpened: editor.apply } : {}),
     ...(formatPlan !== undefined ? { formatPlan } : {}),
@@ -719,6 +821,8 @@ function createChatHandlers(
   learning: LearningStore,
   generator?: PolicyGenerator,
   runner?: PracticeRunner,
+  drafter?: PathDrafter,
+  planner?: DirectionPlanner,
 ) {
   const inflight = new Set<string>()
 
@@ -776,6 +880,24 @@ function createChatHandlers(
       },
     ),
 
+    milestone: factory.createHandlers(
+      arktypeValidator('param', ChatIdParams, failOnInvalid),
+      normalizeJsonBody,
+      arktypeValidator('json', ChatMilestoneRequest, failOnInvalid),
+      (c) => {
+        const { chatId } = c.req.valid('param')
+        const { milestoneId } = c.req.valid('json')
+        const result = learning.setChatMilestone(chatId, milestoneId)
+        if (result === 'unknown-chat') {
+          return c.json({ error: `unknown chat: ${chatId}` }, 404)
+        }
+        if (result === 'unknown-milestone') {
+          return c.json({ error: `unknown milestone: ${milestoneId}` }, 400)
+        }
+        return c.json(checked(ChatSummary, result), 200)
+      },
+    ),
+
     practice: factory.createHandlers(
       arktypeValidator('param', ChatIdParams, failOnInvalid),
       (c) => {
@@ -829,7 +951,7 @@ function createChatHandlers(
         inflight.add(chatId)
 
         try {
-          const prepared = await resolveTurn(c, session, learning, body)
+          const prepared = await resolveTurn(c, session, learning, body, drafter, planner)
           if (prepared instanceof Response) {
             inflight.delete(chatId)
             return prepared
@@ -859,7 +981,9 @@ function createChatHandlers(
                 committed: 0,
                 persistCompletedTurn: prepared.persistCompletedTurn,
                 mode: prepared.mode,
+                chatId,
                 systemPrompt: prepared.systemPrompt,
+                turnContext: prepared.turnContext,
                 ...(prepared.repoTools !== undefined ? { repoTools: prepared.repoTools } : {}),
                 ...(prepared.contextTools !== undefined
                   ? { contextTools: prepared.contextTools }
@@ -873,6 +997,8 @@ function createChatHandlers(
                   ? { codeEditorOpened: prepared.codeEditorOpened }
                   : {}),
                 ...(prepared.reasoning !== undefined ? { reasoning: prepared.reasoning } : {}),
+                ...(prepared.toolless === true ? { toolless: true } : {}),
+                ...(prepared.forcePrediction === true ? { forcePrediction: true } : {}),
                 expectedAttemptId: prepared.expectedAttemptId,
                 problemId: prepared.problemId,
                 allowFocusRevise: prepared.allowFocusRevise,

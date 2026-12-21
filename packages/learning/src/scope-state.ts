@@ -5,6 +5,8 @@ import type { AttemptOutcome } from '@moko/agent-contract'
 const CONCEPT_TAG_SOFT_CAP = 20
 const CONCEPT_TAGS_PER_PROBLEM = 2
 const CONCEPT_TAG_MAX_LENGTH = 40
+const DEMONSTRATED_WINDOW = 2
+const PATH_TAG_HEADROOM = 10
 const MISCONCEPTION_MAX_LENGTH = 160
 const ATTEMPT_OUTCOMES: readonly AttemptOutcome[] = ['solved', 'partial', 'not_yet']
 
@@ -92,6 +94,39 @@ function migrateScopeState(db: DatabaseSync): void {
   `)
 }
 
+function migratePathTags(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE project_path_tags (
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      tag TEXT NOT NULL,
+      PRIMARY KEY (project_id, tag)
+    );
+  `)
+}
+
+function seedPathTags(db: DatabaseSync, projectId: string, raw: readonly string[]): void {
+  const insert = db.prepare(
+    'INSERT OR IGNORE INTO project_path_tags (project_id, tag) VALUES (?, ?)',
+  )
+  for (const value of raw) {
+    const tag = normalizeConceptTag(value)
+    if (tag !== undefined) insert.run(projectId, tag)
+  }
+}
+
+function pathTags(db: DatabaseSync, scope: Scope): string[] {
+  if (scope.kind !== 'project') return []
+  const rows = db
+    .prepare('SELECT tag FROM project_path_tags WHERE project_id = ? ORDER BY rowid ASC')
+    .all(scope.id) as { tag: string }[]
+  return rows.map((row) => row.tag)
+}
+
+function tagSoftCap(db: DatabaseSync, scope: Scope): number {
+  const seeded = pathTags(db, scope).length
+  return seeded === 0 ? CONCEPT_TAG_SOFT_CAP : seeded + PATH_TAG_HEADROOM
+}
+
 function normalizeConceptTag(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined
   const tag = raw
@@ -127,6 +162,15 @@ function isAttemptOutcome(value: unknown): value is AttemptOutcome {
   return ATTEMPT_OUTCOMES.includes(value as AttemptOutcome)
 }
 
+function isIndependentSolve(attempt: ScopeAttempt): boolean {
+  return attempt.help === 'independent' && attempt.outcome === 'solved'
+}
+
+function isDemonstrated(attempts: readonly ScopeAttempt[]): boolean {
+  const last = attempts.slice(-DEMONSTRATED_WINDOW)
+  return last.length === DEMONSTRATED_WINDOW && last.every(isIndependentSolve)
+}
+
 function scopeOfChat(db: DatabaseSync, chatId: string): Scope | undefined {
   const row = db.prepare('SELECT project_id FROM chats WHERE id = ?').get(chatId) as
     | { project_id: string | null }
@@ -153,7 +197,7 @@ function scopeTags(db: DatabaseSync, scope: Scope): string[] {
        ORDER BY MIN(t.rowid) ASC`,
     )
     .all(scope.id) as { tag: string }[]
-  return rows.map((row) => row.tag)
+  return [...new Set([...pathTags(db, scope), ...rows.map((row) => row.tag)])]
 }
 
 function writeProblemTags(
@@ -163,10 +207,11 @@ function writeProblemTags(
   raw: readonly string[],
 ): void {
   const known = scopeTags(db, scope)
+  const cap = tagSoftCap(db, scope)
   const insert = db.prepare('INSERT OR IGNORE INTO concept_tags (problem_id, tag) VALUES (?, ?)')
   for (const tag of normalizeConceptTags(raw)) {
     if (!known.includes(tag)) {
-      if (known.length >= CONCEPT_TAG_SOFT_CAP) continue
+      if (known.length >= cap) continue
       known.push(tag)
     }
     insert.run(problemId, tag)
@@ -266,8 +311,13 @@ function projectScopeState(
 
 export {
   CONCEPT_TAG_SOFT_CAP,
+  DEMONSTRATED_WINDOW,
   conceptTagsFor,
   isAttemptOutcome,
+  isDemonstrated,
+  isIndependentSolve,
+  migratePathTags,
+  seedPathTags,
   migrateScopeState,
   normalizeConceptTag,
   normalizeConceptTags,

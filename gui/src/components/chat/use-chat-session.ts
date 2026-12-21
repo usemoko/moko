@@ -252,12 +252,7 @@ export function useChatSession({ chatId, projectId, search, composerStart, code 
 
   const startedChat = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (
-      startedChat.current === chatId ||
-      selected?.chat.id !== chatId ||
-      loading ||
-      !canUseProvider
-    ) {
+    if (selected?.chat.id !== chatId || loading || !canUseProvider) {
       return
     }
     const body =
@@ -271,6 +266,10 @@ export function useChatSession({ chatId, projectId, search, composerStart, code 
           }
         : bodyFromSearch(chatId, search, practice)
     if (body === undefined) {
+      startedChat.current = undefined
+      return
+    }
+    if (startedChat.current === chatId || streaming) {
       return
     }
     startedChat.current = chatId
@@ -287,6 +286,7 @@ export function useChatSession({ chatId, projectId, search, composerStart, code 
     search,
     selected,
     startTurn,
+    streaming,
   ])
 
   const composerInput = useRef<HTMLTextAreaElement>(null)
@@ -447,6 +447,17 @@ export function useChatSession({ chatId, projectId, search, composerStart, code 
     startTurn({ chatId, action: 'feedback', problemId: practice.id }, bumpGeneration())
   }, [bumpGeneration, busy, canUseProvider, chatId, practice, startTurn, state])
 
+  const sendAction = useCallback(
+    (action: 'practice' | 'prediction-check' | 'plan') => {
+      if (busy || confirming || !canUseProvider) {
+        return
+      }
+      state.setCrudError(undefined)
+      startTurn({ chatId, action }, bumpGeneration())
+    },
+    [bumpGeneration, busy, canUseProvider, chatId, confirming, startTurn, state],
+  )
+
   const retryPracticeLoad = useCallback(() => {
     if (busy) {
       return
@@ -484,6 +495,7 @@ export function useChatSession({ chatId, projectId, search, composerStart, code 
     generalHelp,
     hintAction,
     retryFeedback,
+    sendAction,
     retryPracticeLoad,
     stop,
   }
@@ -499,6 +511,9 @@ function bodyFromSearch(
   }
   if (search.start === 'practice') {
     return { chatId, action: 'practice' }
+  }
+  if (search.start === 'plan') {
+    return { chatId, action: 'plan' }
   }
   if (search.start === 'feedback') {
     const problemId = search.problemId ?? practice?.id

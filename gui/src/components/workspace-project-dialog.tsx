@@ -16,7 +16,7 @@ export function WorkspaceProjectDialog() {
 
   const handleSave = async (
     plan: ProjectPlan,
-    options?: { includeChatId?: string },
+    options?: { includeChatId?: string; simplePath?: boolean },
   ): Promise<void> => {
     if (dialog.project === null) {
       const created = await workspace.createProject(plan, options)
@@ -26,6 +26,12 @@ export function WorkspaceProjectDialog() {
       }
     } else {
       await workspace.updateProject(dialog.project.id, plan)
+      if (options?.simplePath === true) {
+        await workspace.switchToSimplePath(
+          dialog.project.id,
+          plan.path.length === 0 ? {} : { path: plan.path, nextStep: plan.nextStep },
+        )
+      }
     }
     workspace.closeProjectDialog()
   }

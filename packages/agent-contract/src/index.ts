@@ -211,6 +211,17 @@ const ChatAttachmentUpload = lazy(() =>
 )
 type ChatAttachmentUpload = typeof ChatAttachmentUpload.infer
 
+const PathPickNote = lazy(() =>
+  type({
+    '+': 'reject',
+    id: 'string.uuid',
+    milestoneId: NonBlankString,
+    outcome: NonBlankString,
+    undone: 'boolean',
+  }),
+)
+type PathPickNote = typeof PathPickNote.infer
+
 const ChatMessage = lazy(() =>
   type({
     role: "'user'",
@@ -228,6 +239,7 @@ const ChatMessage = lazy(() =>
     'trace?': MessageTrace,
     'adaptations?': AdaptationNote.array(),
     'notes?': TeachingNote.array(),
+    'pathPicks?': PathPickNote.array(),
     'generatedPolicy?': { '+': 'reject', snapshotId: 'string > 0' },
   }),
 )
@@ -286,6 +298,12 @@ const ChatRequest = lazy(() =>
       action: "'feedback'",
       problemId: ChatId,
       'grounding?': "'general-help'",
+    })
+    .or({
+      '+': 'reject',
+      chatId: ChatId,
+      action: "'plan' | 'prediction-check'",
+      'grounding?': "'general-help'",
     }),
 )
 type ChatRequest = typeof ChatRequest.infer
@@ -306,12 +324,19 @@ const ChatSummary = lazy(() =>
     createdAt: EpochMs,
     'lastActivityAt?': EpochMs,
     'projectId?': ProjectId,
+    'milestoneId?': NonBlankString,
   }),
 )
 type ChatSummary = typeof ChatSummary.infer
 
 const ChatMoveRequest = lazy(() => type({ projectId: ProjectId.or(type.null) }))
 type ChatMoveRequest = typeof ChatMoveRequest.infer
+
+const ChatMilestoneRequest = lazy(() => type({ milestoneId: NonBlankString.or(type.null) }))
+type ChatMilestoneRequest = typeof ChatMilestoneRequest.infer
+
+const ProjectChatCreateRequest = lazy(() => type({ 'milestoneId?': NonBlankString }).or(type.null))
+type ProjectChatCreateRequest = typeof ProjectChatCreateRequest.infer
 
 const ChatListResponse = lazy(() => type({ chats: ChatSummary.array() }))
 type ChatListResponse = typeof ChatListResponse.infer
@@ -684,16 +709,221 @@ const ProposedPath = lazy(() =>
   ),
 )
 
-const PathProposal = lazy(() =>
+const StepKind = lazy(() => type("'practice' | 'read' | 'build' | 'design'"))
+type StepKind = typeof StepKind.infer
+
+const MilestoneSource = lazy(() =>
+  type({
+    url: 'string.url',
+    title: NonBlankString,
+    'author?': 'string',
+    'date?': 'string',
+    'kind?': 'string',
+  }),
+)
+type MilestoneSource = typeof MilestoneSource.infer
+
+const PathStep = lazy(() =>
+  type({
+    id: NonBlankString,
+    kind: StepKind,
+    text: NonBlankString,
+    conceptTags: NonBlankString.array(),
+    'stage?': NonBlankString,
+    'repo?': { files: NonBlankString.array() },
+  }),
+)
+type PathStep = typeof PathStep.infer
+
+const Milestone = lazy(() =>
+  type({
+    id: NonBlankString,
+    outcome: NonBlankString,
+    conceptTags: NonBlankString.array().atLeastLength(1).atMostLength(3),
+    sources: MilestoneSource.array(),
+    requires: NonBlankString.array().atMostLength(4),
+    'steps?': PathStep.array().atLeastLength(2).atMostLength(6),
+  }),
+)
+type Milestone = typeof Milestone.infer
+
+function graphProblem(graph: {
+  milestones: readonly { id: string; requires: readonly string[] }[]
+  suggestedNext: string
+}): string | undefined {
+  const ids = new Set<string>()
+  for (const milestone of graph.milestones) {
+    if (ids.has(milestone.id)) return `duplicate milestone id ${milestone.id}`
+    ids.add(milestone.id)
+  }
+  for (const milestone of graph.milestones) {
+    const unknown = milestone.requires.find((id) => !ids.has(id))
+    if (unknown !== undefined) return `${milestone.id} requires unknown milestone ${unknown}`
+  }
+  if (!ids.has(graph.suggestedNext))
+    return `suggestedNext ${graph.suggestedNext} is not a milestone`
+  const requires = new Map(graph.milestones.map((m) => [m.id, m.requires]))
+  const state = new Map<string, 'visiting' | 'done'>()
+  const cyclic = (id: string): boolean => {
+    if (state.get(id) === 'done') return false
+    if (state.get(id) === 'visiting') return true
+    state.set(id, 'visiting')
+    if ((requires.get(id) ?? []).some(cyclic)) return true
+    state.set(id, 'done')
+    return false
+  }
+  const loop = graph.milestones.find((m) => cyclic(m.id))
+  return loop === undefined ? undefined : `prerequisites form a cycle through ${loop.id}`
+}
+
+const PathGraph = lazy(() =>
+  type({
+    milestones: Milestone.array().atLeastLength(3).atMostLength(12),
+    suggestedNext: NonBlankString,
+  }).narrow((graph, ctx) => {
+    const problem = graphProblem(graph)
+    return (
+      problem === undefined || ctx.reject({ expected: 'a valid milestone graph', actual: problem })
+    )
+  }),
+)
+type PathGraph = typeof PathGraph.infer
+
+const PathChangeKind = lazy(() => type("'added' | 'dropped' | 'renamed' | 'rewired' | 'detailed'"))
+type PathChangeKind = typeof PathChangeKind.infer
+
+const PathChange = lazy(() =>
+  type({ kind: PathChangeKind, milestoneId: NonBlankString, outcome: NonBlankString }),
+)
+type PathChange = typeof PathChange.infer
+
+const MilestoneStatus = lazy(() =>
+  type("'shown' | 'moved-on-not-shown' | 'suggested-next' | 'available' | 'after'"),
+)
+type MilestoneStatus = typeof MilestoneStatus.infer
+
+const StepState = lazy(() => type("'not-started' | 'attempted' | 'solved' | 'ticked'"))
+type StepState = typeof StepState.infer
+
+const StepProgress = lazy(() => type({ id: NonBlankString, state: StepState }))
+type StepProgress = typeof StepProgress.infer
+
+const MilestoneProgress = lazy(() =>
+  type({
+    id: NonBlankString,
+    status: MilestoneStatus,
+    shown: 'boolean',
+    movedOn: 'boolean',
+    available: 'boolean',
+    demonstratedTags: 'string[]',
+    missingTags: 'string[]',
+    'lapse?': NonBlankString,
+    after: 'string[]',
+    'steps?': StepProgress.array(),
+  }),
+)
+type MilestoneProgress = typeof MilestoneProgress.infer
+
+const PickNext = lazy(() =>
+  type({ milestoneIds: 'string[]', preselected: NonBlankString, reason: NonBlankString }),
+)
+type PickNext = typeof PickNext.infer
+
+const PathProgress = lazy(() =>
+  type({
+    milestones: MilestoneProgress.array(),
+    'nextStepId?': NonBlankString,
+    'pickNext?': PickNext,
+    'endOfPath?': { notShown: 'string[]' },
+  }),
+)
+type PathProgress = typeof PathProgress.infer
+
+const MarkTargetKind = lazy(() => type("'milestone' | 'step'"))
+type MarkTargetKind = typeof MarkTargetKind.infer
+
+const MarkAction = lazy(() => type("'mark' | 'unmark'"))
+type MarkAction = typeof MarkAction.infer
+
+const PathMarkRequest = lazy(() => type({ targetKind: MarkTargetKind, targetId: NonBlankString }))
+type PathMarkRequest = typeof PathMarkRequest.infer
+
+const StepsPathProposal = lazy(() =>
   type({
     id: 'string',
     path: ProposedPath,
     nextStep: NonBlankString.or(type.null),
     reason: NonBlankString,
     proposedAt: EpochMs,
+    'sourceChatId?': NonBlankString,
   }),
 )
+
+const PathGrounding = lazy(() => type("'hosted' | 'registry' | 'none'"))
+type PathGrounding = typeof PathGrounding.infer
+
+const SearchCost = lazy(() => type({ searches: 'number.integer > 0', usd: 'number >= 0' }))
+type SearchCost = typeof SearchCost.infer
+
+const GraphPathProposal = lazy(() =>
+  type({
+    id: 'string',
+    graph: PathGraph,
+    changes: PathChange.array(),
+    reason: NonBlankString,
+    proposedAt: EpochMs,
+    'sourceChatId?': NonBlankString,
+    'briefId?': 'string',
+    'grounding?': PathGrounding,
+    'checked?': NonBlankString.array(),
+    'searchCost?': SearchCost,
+  }),
+)
+type GraphPathProposal = typeof GraphPathProposal.infer
+
+const PathProposal = lazy(() => StepsPathProposal.or(GraphPathProposal))
 type PathProposal = typeof PathProposal.infer
+
+const PathSource = lazy(() => type("'learner' | 'tutor'"))
+type PathSource = typeof PathSource.infer
+
+const PathHistoryEntry = lazy(() =>
+  type({
+    source: PathSource,
+    changedAt: EpochMs,
+    'briefId?': 'string',
+  }).and(
+    type({ shape: "'steps'", path: 'string[]', nextStep: 'string | null' }).or({
+      shape: "'graph'",
+      graph: PathGraph,
+    }),
+  ),
+)
+type PathHistoryEntry = typeof PathHistoryEntry.infer
+
+const PathHistoryResponse = lazy(() => type({ history: PathHistoryEntry.array() }))
+type PathHistoryResponse = typeof PathHistoryResponse.infer
+
+const SimplePathRequest = lazy(() =>
+  type({ 'path?': ProjectPath, 'nextStep?': NonBlankString.or(type.null) }),
+)
+type SimplePathRequest = typeof SimplePathRequest.infer
+
+const MilestoneWhy = lazy(() =>
+  type({
+    grounding: PathGrounding,
+    concepts: type({ tag: NonBlankString, 'summary?': NonBlankString }).array(),
+    prerequisites: type({
+      concept: NonBlankString,
+      requires: NonBlankString,
+      'source?': { title: NonBlankString, 'url?': 'string' },
+    }).array(),
+  }),
+)
+type MilestoneWhy = typeof MilestoneWhy.infer
+
+const MilestoneParams = lazy(() => type({ projectId: ProjectId, milestoneId: NonBlankString }))
+type MilestoneParams = typeof MilestoneParams.infer
 
 const ChatPathProposedPayload = lazy(() => type({ projectId: ProjectId, proposal: PathProposal }))
 type ChatPathProposedPayload = typeof ChatPathProposedPayload.infer
@@ -781,16 +1011,75 @@ type ProjectDraftResult = typeof ProjectDraftResult.infer
 const ProjectGoalChange = lazy(() => type({ goal: NonBlankString, changedAt: EpochMs }))
 type ProjectGoalChange = typeof ProjectGoalChange.infer
 
+const ContinueTarget = lazy(() =>
+  type({
+    kind: "'step'",
+    milestoneId: NonBlankString,
+    stepId: NonBlankString,
+    'chatId?': NonBlankString,
+  }).or({
+    kind: "'chat'",
+    milestoneId: NonBlankString,
+    'chatId?': NonBlankString,
+  }),
+)
+type ContinueTarget = typeof ContinueTarget.infer
+
+const DirectionPlanStage = lazy(() =>
+  type("'questions' | 'answers' | 'diagnostic' | 'draft' | 'proposed' | 'ended'"),
+)
+type DirectionPlanStage = typeof DirectionPlanStage.infer
+
+const DiagnosticNext = lazy(() => type("'practice' | 'prediction-check' | 'draft'"))
+type DiagnosticNext = typeof DiagnosticNext.infer
+
+const DirectionPlan = lazy(() =>
+  type({
+    chatId: NonBlankString,
+    stage: DirectionPlanStage,
+    lessEvidence: 'boolean',
+    remember: 'string[]',
+    'refinedGoal?': NonBlankString,
+    'goalDecision?': "'use' | 'keep'",
+    'proposalId?': 'string',
+    'error?': 'string',
+    'diagnostic?': { items: 'number.integer >= 0', 'next?': DiagnosticNext },
+  }),
+)
+type DirectionPlan = typeof DirectionPlan.infer
+
+const DetailingError = lazy(() => type({ milestoneId: NonBlankString, message: 'string' }))
+type DetailingError = typeof DetailingError.infer
+
 const Project = lazy(() =>
   ProjectPlan.and({
     id: ProjectId,
     createdAt: EpochMs,
     'lastActivityAt?': EpochMs,
     goalHistory: ProjectGoalChange.array(),
+    'graph?': PathGraph,
+    'progress?': PathProgress,
     'pathProposal?': PathProposal,
+    'continueTarget?': ContinueTarget,
+    'grounding?': PathGrounding,
+    'detailing?': NonBlankString,
+    'detailingError?': DetailingError,
+    'directionBanner?': "'shown' | 'dismissed'",
+    'directionPlan?': DirectionPlan,
   }),
 )
 type Project = typeof Project.infer
+
+const DirectionDraftRequest = lazy(() => type({ 'gist?': 'string', 'chatId?': ChatId }))
+type DirectionDraftRequest = typeof DirectionDraftRequest.infer
+
+const DirectionAcceptRequest = lazy(() =>
+  type({ '+': 'reject', proposalId: NonBlankString, remember: 'string[]' }),
+)
+type DirectionAcceptRequest = typeof DirectionAcceptRequest.infer
+
+const DirectionGoalRequest = lazy(() => type({ '+': 'reject', decision: "'use' | 'keep'" }))
+type DirectionGoalRequest = typeof DirectionGoalRequest.infer
 
 const ProjectListResponse = lazy(() => type({ projects: Project.array() }))
 type ProjectListResponse = typeof ProjectListResponse.infer
@@ -875,7 +1164,9 @@ export {
   ChatIdParams,
   ChatLearningState,
   ChatListResponse,
+  ChatMilestoneRequest,
   ChatMoveRequest,
+  ContinueTarget,
   ChatSharingSettings,
   ChatSharingUpdate,
   ChatCodeNotesPayload,
@@ -914,9 +1205,43 @@ export {
   ModelOption,
   NonBlankString,
   PasteBody,
+  GraphPathProposal,
+  Milestone,
+  MilestoneParams,
+  MilestoneSource,
+  PathChange,
+  PathChangeKind,
   PathDecision,
+  PathGraph,
+  PathHistoryEntry,
+  PathMarkRequest,
+  PathProgress,
+  MarkAction,
+  MarkTargetKind,
+  MilestoneProgress,
+  MilestoneStatus,
+  PickNext,
+  StepProgress,
+  StepState,
+  PathHistoryResponse,
+  MilestoneWhy,
   PathProposal,
+  PathGrounding,
+  SearchCost,
+  DirectionDraftRequest,
+  DirectionAcceptRequest,
+  DirectionGoalRequest,
+  DirectionPlan,
+  DirectionPlanStage,
+  DiagnosticNext,
+  DetailingError,
   PathProposalDecision,
+  PathSource,
+  PathStep,
+  ProjectChatCreateRequest,
+  SimplePathRequest,
+  StepKind,
+  graphProblem,
   PolicyScopeKind,
   FeedbackCorrection,
   PracticeAction,
@@ -952,5 +1277,6 @@ export {
   OverrideTeachingNote,
   PendingTeachingNote,
   TeachingNote,
+  PathPickNote,
   TeachingTurnMode,
 }

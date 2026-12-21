@@ -1,4 +1,15 @@
-import type { MessageTrace, PracticeProblem, Project, TeachingTurnMode } from '@moko/agent-contract'
+import type {
+  MessageTrace,
+  Milestone,
+  MilestoneProgress,
+  PathGraph,
+  PathProgress,
+  PathStep,
+  PracticeProblem,
+  Project,
+  StepState,
+  TeachingTurnMode,
+} from '@moko/agent-contract'
 
 import type { PromptProfileEntry } from './learner-profile.js'
 import {
@@ -47,9 +58,20 @@ interface PromptSection {
 
 interface TeachingPrompt {
   prompt: string
+  stable: string
+  tail: string
   trace: MessageTrace
   sections: PromptSection[]
 }
+
+const STABLE_SECTIONS: ReadonlySet<PromptSectionId> = new Set([
+  'constitution',
+  'tool-protocol',
+  'policy',
+  'profile',
+  'topic',
+  'project',
+])
 
 function withinCap<T>(items: readonly T[], cap: number, size: (item: T) => number): T[] {
   const kept: T[] = []
@@ -271,7 +293,84 @@ function profileSection(
   }
 }
 
+const STEP_STATE_WORDS: Record<StepState, string> = {
+  'not-started': 'not started',
+  attempted: 'attempted',
+  solved: 'solved',
+  ticked: 'ticked',
+}
+
+function milestoneStatus(
+  milestone: Milestone,
+  state: MilestoneProgress | undefined,
+  suggestedNext: string,
+): string {
+  switch (state?.status) {
+    case 'shown':
+      return 'Shown'
+    case 'moved-on-not-shown':
+      return 'Moved on, not shown yet'
+    case 'suggested-next':
+      return 'Suggested next'
+    case 'available':
+      return 'Available'
+    case 'after':
+      return `After ${state.after.join(', ')}`
+    default:
+      return milestone.id === suggestedNext
+        ? 'Suggested next'
+        : `After ${milestone.requires.join(', ') || 'nothing'}`
+  }
+}
+
+function justShownLine(graph: PathGraph, progress: PathProgress | undefined): string[] {
+  const pick = progress?.pickNext
+  const suggested = progress?.milestones.find((item) => item.id === graph.suggestedNext)
+  if (pick === undefined || suggested?.status !== 'shown') return []
+  const outcome = (id: string) => graph.milestones.find((item) => item.id === id)?.outcome ?? id
+  const choices = pick.milestoneIds.map(
+    (id) => `${outcome(id)}${id === pick.preselected ? ' (preselected)' : ''}`,
+  )
+  return [
+    `The Suggested next, ${outcome(graph.suggestedNext)}, just became Shown. Choices for what is next: ${choices.join('; ')}.`,
+  ]
+}
+
 function projectSection(project: Project): string {
+  if (project.graph !== undefined) {
+    const graph = project.graph
+    const progress = new Map(project.progress?.milestones.map((item) => [item.id, item]) ?? [])
+    const lines = graph.milestones.map((milestone) => {
+      const status = milestoneStatus(milestone, progress.get(milestone.id), graph.suggestedNext)
+      return `${milestone.id}: ${milestone.outcome} | tags ${milestone.conceptTags.join(', ')} | requires ${milestone.requires.join(', ') || 'none'} | ${status}`
+    })
+    const next = graph.milestones.find((item) => item.id === graph.suggestedNext)
+    const stepStates = new Map(
+      progress.get(graph.suggestedNext)?.steps?.map((step) => [step.id, step.state]) ?? [],
+    )
+    const stepLine = (step: PathStep) => {
+      const state = stepStates.get(step.id)
+      return `${step.kind}${step.stage ? ` (${step.stage})` : ''}: ${step.text}${state === undefined ? '' : ` (${STEP_STATE_WORDS[state]})`}`
+    }
+    const expanded =
+      next === undefined
+        ? []
+        : [
+            `Suggested next steps: ${(next.steps ?? []).map(stepLine).join('; ') || '(none)'}`,
+            `Sources: ${next.sources.map((source) => `${source.title} by ${source.author ?? 'unknown'} — ${source.url}`).join('; ') || '(none)'}`,
+          ]
+    return capText(
+      [
+        'Project context (this chat belongs to a Project):',
+        `Title: ${project.title}`,
+        `Goal: ${project.goal}`,
+        ...justShownLine(graph, project.progress),
+        `Milestone graph (statuses are derived; do not claim mastery):\n${lines.join('\n')}`,
+        ...expanded,
+      ].join('\n'),
+      SECTION_CAPS.project,
+    )
+  }
   const path =
     project.path.length > 0
       ? project.path.map((step, i) => `${i + 1}. ${step}`).join('\n')
@@ -572,6 +671,14 @@ function buildTeachingPrompt(input: TeachingPromptInput): TeachingPrompt {
 
   return {
     prompt: sections.map(({ text }) => text).join('\n\n'),
+    stable: sections
+      .filter(({ id }) => STABLE_SECTIONS.has(id))
+      .map(({ text }) => text)
+      .join('\n\n'),
+    tail: sections
+      .filter(({ id }) => !STABLE_SECTIONS.has(id))
+      .map(({ text }) => text)
+      .join('\n\n'),
     sections,
     trace: {
       constitutionVersion: TUTOR_CONSTITUTION_VERSION,

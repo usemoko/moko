@@ -8,12 +8,19 @@ import { usePracticeProblem } from '../components/chat/use-practice-problem'
 import { DeleteConfirm } from '../components/delete-confirm'
 import type { DeleteTarget } from '../components/delete-confirm'
 import { runProjectFocusRefresh } from '../components/focus-recap-lib'
+import {
+  DirectionBanner,
+  offersDirection,
+  useSetDirection,
+} from '../components/focus/direction-banner'
+import type { SetDirection } from '../components/focus/direction-banner'
 import { PracticeBanner } from '../components/focus/practice-banner'
 import { ProjectChats } from '../components/focus/project-chats'
 import { ProjectHeaderActions } from '../components/focus/project-header-actions'
 import { ProjectIndependence } from '../components/focus/project-independence'
 import { ProjectPath } from '../components/focus/project-path'
 import { returnRequest } from '../components/focus/return-offers'
+import { useStepLaunch } from '../components/focus/use-step-launch'
 import { lastActive } from '../components/home/activity-label'
 import { InlineError } from '../components/inline-error'
 import { TeachingPolicyPanel } from '../components/policy/teaching-policy-panel'
@@ -82,6 +89,7 @@ function ProjectScreen() {
   const { projects } = useWorkspace()
   const project = projects.find((candidate) => candidate.id === projectId)
   const remove = useDeleteProject(projectId)
+  const direction = useSetDirection(projectId ?? '')
   const [policyOpen, setPolicyOpen] = useState(false)
 
   if (projectId === undefined) {
@@ -93,10 +101,11 @@ function ProjectScreen() {
       <ProjectHeader
         project={project}
         projectId={projectId}
+        direction={direction}
         onDelete={remove.setTarget}
         onPolicy={() => setPolicyOpen(true)}
       />
-      <ProjectBody projectId={projectId} project={project} />
+      <ProjectBody projectId={projectId} project={project} direction={direction} />
       <DeleteConfirm
         target={remove.target}
         onCancel={remove.handleCancel}
@@ -117,11 +126,13 @@ function ProjectScreen() {
 function ProjectHeader({
   project,
   projectId,
+  direction,
   onDelete,
   onPolicy,
 }: {
   project: Project | undefined
   projectId: string
+  direction: SetDirection
   onDelete: (target: DeleteTarget) => void
   onPolicy: () => void
 }) {
@@ -142,19 +153,35 @@ function ProjectHeader({
           onPolicy={onPolicy}
           onEditGoal={handleEditGoal}
           onDelete={handleDelete}
+          {...(project === undefined
+            ? {}
+            : offersDirection(project)
+              ? { onSetDirection: direction.start }
+              : project.graph === undefined
+                ? {}
+                : { onSetDirection: direction.start, setDirectionLabel: 'Set a new direction' })}
         />
       }
     />
   )
 }
 
-function ProjectBody({ projectId, project }: { projectId: string; project: Project | undefined }) {
+function ProjectBody({
+  projectId,
+  project,
+  direction,
+}: {
+  projectId: string
+  project: Project | undefined
+  direction: SetDirection
+}) {
   const navigation = useAppNavigation()
   const { chats, setDiscussion, createChat, openProjectDialog } = useWorkspace()
   const projectChats = chats.filter((chat) => chat.projectId === projectId)
   const projectChat = projectChats[0]
   const { problem } = usePracticeProblem(projectChat?.id)
   const reuse = useReuseFlow(projectId)
+  const launch = useStepLaunch(projectId)
   const blocked = problem?.status === 'active'
 
   const handleDiscuss = async (payload: ChatDiscussionReference): Promise<void> => {
@@ -181,6 +208,25 @@ function ProjectBody({ projectId, project }: { projectId: string; project: Proje
   }
 
   const latest = [...projectChats].sort((a, b) => lastActive(b) - lastActive(a))[0]
+  const handleContinue = (): void => {
+    if (project?.graph === undefined) {
+      if (latest) handleOpenChat(latest.id)
+      return
+    }
+    const target = project.continueTarget
+    if (target === undefined) return
+    if (target.kind === 'chat') {
+      void launch.openMilestoneChat(target.milestoneId, target.chatId)
+      return
+    }
+    const step = project.graph.milestones
+      .find((item) => item.id === target.milestoneId)
+      ?.steps?.find((item) => item.id === target.stepId)
+    if (step !== undefined) void launch.launchStep(target.milestoneId, step, target.chatId)
+  }
+  const hasContinue =
+    project?.graph === undefined ? latest !== undefined : project.continueTarget !== undefined
+
   return (
     <>
       <section aria-label="Project" className="flex flex-col items-start gap-3">
@@ -193,12 +239,14 @@ function ProjectBody({ projectId, project }: { projectId: string; project: Proje
           </Button>
         ) : undefined}
         <div className="flex flex-wrap gap-2 pt-1">
-          {latest ? (
+          {hasContinue ? (
             <Button
               type="button"
               size="sm"
               variant="secondary"
-              onClick={() => handleOpenChat(latest.id)}
+              disabled={launch.busy}
+              aria-busy={launch.busy}
+              onClick={handleContinue}
             >
               Continue
             </Button>
@@ -206,7 +254,7 @@ function ProjectBody({ projectId, project }: { projectId: string; project: Proje
           <Button
             type="button"
             size="sm"
-            variant={latest ? 'ghost' : 'secondary'}
+            variant={hasContinue ? 'ghost' : 'secondary'}
             onClick={handleNewChat}
           >
             <Plus aria-hidden="true" />
@@ -214,8 +262,11 @@ function ProjectBody({ projectId, project }: { projectId: string; project: Proje
           </Button>
         </div>
       </section>
+      {project ? <DirectionBanner project={project} direction={direction} /> : undefined}
+      {direction.error ? <InlineError message={direction.error} /> : undefined}
       {project ? <ProjectPath project={project} onEdit={handleEditGoal} /> : undefined}
       {blocked ? <PracticeBanner onReturn={handleReturn} /> : undefined}
+      {launch.error ? <InlineError message={launch.error} /> : undefined}
       {reuse.error ? <InlineError message={reuse.error} /> : undefined}
       {reuse.prompt ? (
         <ProjectReuseDecision

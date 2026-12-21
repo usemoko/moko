@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
+import { lastUserText } from './chat/helpers'
 import { harness } from './grounded-turns-harness'
 import { collect, mockSequence, toolReply } from './kimi-turn-helpers'
 import { kimiChatReply } from './kimi/helpers'
@@ -142,6 +143,7 @@ describe('Path revisions during a turn', () => {
       proposal: {
         path: ['Read and write files', 'Parse flags with clap'],
         reason: 'You already use cargo daily; file I/O is the gap you named.',
+        sourceChatId: chat.id,
       },
     })
     expect(JSON.parse(events.at(-1)!.data)).toMatchObject({
@@ -150,6 +152,7 @@ describe('Path revisions during a turn', () => {
     const stored = learning.readProject(project.id)
     expect(stored?.path).toEqual(['Install Rust', 'Write hello world'])
     expect(stored?.pathProposal?.nextStep).toBe('Read a file and print its line count')
+    expect(stored?.pathProposal?.sourceChatId).toBe(chat.id)
   })
 
   it('does not offer the tool in a Standalone chat', async () => {
@@ -168,7 +171,9 @@ function systemPrompt(request: Record<string, unknown> | undefined): string {
     (message): message is { role: string; content: unknown } =>
       typeof message === 'object' && message !== null && 'role' in message,
   )
-  return system?.role === 'system' ? String(system.content) : ''
+  return [system?.role === 'system' ? String(system.content) : '', lastUserText(request)].join(
+    '\n\n',
+  )
 }
 
 describe('Planning guidance', () => {

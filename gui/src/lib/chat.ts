@@ -1,9 +1,9 @@
 import {
   AdaptationNote,
   ChatEvent,
+  ChatSummary,
   PracticeProblem,
   Project,
-  ProjectCreateRequest,
   ProjectPlan,
   type ChatCodeEditorOpenPayload,
   type ChatCodeNotesPayload,
@@ -17,9 +17,11 @@ import type {
   ChatMessage,
   ChatDiscussionReference,
   ChatRequest,
-  ChatSummary,
+  MarkAction,
   PathDecision,
+  PathMarkRequest,
   PracticeAction,
+  ProjectCreateRequest,
   ProjectDraftRequest,
   TeachingNote,
 } from '@moko/agent-contract'
@@ -163,13 +165,25 @@ async function listChats(): Promise<ChatSummary[]> {
   return body.chats
 }
 
-async function createChat(projectId?: string): Promise<ChatSummary> {
+async function createChat(projectId?: string, milestoneId?: string): Promise<ChatSummary> {
   if (projectId === undefined) {
     return readJson(agentClient.chats.$post())
   }
-  const response = await agentClient.projects[':projectId'].chats.$post({ param: { projectId } })
+  const response = await agentClient.projects[':projectId'].chats.$post({
+    param: { projectId },
+    json: milestoneId === undefined ? {} : { milestoneId },
+  })
   if (response.status !== 201) throw await sidecarError(response)
-  return response.json()
+  return ChatSummary.assert(await response.json())
+}
+
+async function setChatMilestone(chatId: string, milestoneId: string | null): Promise<ChatSummary> {
+  const response = await agentClient.chats[':chatId'].milestone.$patch({
+    param: { chatId },
+    json: { milestoneId },
+  })
+  if (response.status !== 200) throw await sidecarError(response)
+  return ChatSummary.assert(await response.json())
 }
 
 async function getChat(chatId: string): Promise<ChatDetail> {
@@ -235,6 +249,39 @@ async function decidePathProposal(
   return Project.assert(await response.json())
 }
 
+async function switchToSimplePath(
+  projectId: string,
+  steps: { path?: string[]; nextStep?: string | null },
+): Promise<Project> {
+  const route = agentClient.projects[':projectId'].path.simple
+  const response = await route.$post({ param: { projectId }, json: steps })
+  if (!response.ok) throw await sidecarError(response)
+  return Project.assert(await response.json())
+}
+
+async function updateDirection(
+  projectId: string,
+  graph: NonNullable<Project['graph']>,
+): Promise<Project> {
+  const response = await agentClient.projects[':projectId'].direction.$put({
+    param: { projectId },
+    json: graph,
+  })
+  if (!response.ok) throw await sidecarError(response)
+  return Project.assert(await response.json())
+}
+
+async function markPath(
+  projectId: string,
+  action: MarkAction,
+  target: PathMarkRequest,
+): Promise<Project> {
+  const route = agentClient.projects[':projectId']['path-marks'][action]
+  const response = await route.$post({ param: { projectId }, json: target })
+  if (!response.ok) throw await sidecarError(response)
+  return Project.assert(await response.json())
+}
+
 async function deleteProject(projectId: string): Promise<void> {
   await ensureOk(agentClient.projects[':projectId'].$delete({ param: { projectId } }))
 }
@@ -293,9 +340,13 @@ export {
   getPractice,
   listChats,
   listProjects,
+  setChatMilestone,
   streamChat,
   undoAdaptation,
   updateProject,
+  updateDirection,
+  switchToSimplePath,
+  markPath,
   type AdaptationNote as AdaptationNoteData,
   type ChatCodeEditorOpenPayload,
   type ChatCodeNotesPayload,
