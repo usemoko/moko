@@ -32,8 +32,7 @@ function useSetDirection(projectId: string) {
     startDirectionPlan(projectId)
       .then(async (chat) => {
         await reload()
-        const opening = chat.lastActivityAt === undefined ? { start: 'plan' as const } : {}
-        await navigation.chat(chat.id, projectId, opening)
+        await navigation.chat(chat.id, projectId)
       })
       .catch((reason: unknown) => setError(messageOf(reason)))
       .finally(() => setBusy(false))
@@ -66,7 +65,7 @@ function DirectionBanner({ project, direction }: { project: Project; direction: 
       .catch((reason: unknown) => setError(messageOf(reason)))
   }
   return (
-    <div className="flex max-w-2xl flex-col gap-2">
+    <div className="flex flex-col gap-2">
       <Item variant="outline" size="sm">
         <ItemMedia>
           <Compass size={16} strokeWidth={1.5} aria-hidden="true" />

@@ -45,6 +45,7 @@ import type { PathDrafter } from '../drafting/drafter.js'
 import {
   DRAFT_ACTION_TEXT,
   FEEDBACK_ACTION_TEXT,
+  JUST_PLAN_TEXT,
   PLAN_ACTION_TEXT,
   PRACTICE_ACTION_TEXT,
   PREDICTION_ACTION_TEXT,
@@ -65,7 +66,7 @@ import { prepareCodeEditorOpening } from './chat/code-editor-tool.js'
 import { prepareCodeNotes } from './chat/code-notes-tool.js'
 import { prepareChatFiling } from './chat/filing-tool.js'
 import { preparePathPlanning } from './chat/path-tool.js'
-import { prepareProjectChatContext } from './chat/project-chat-tools.js'
+import { chatReaderTool, prepareProjectChatContext } from './chat/project-chat-tools.js'
 import { createProjectPicker } from './chat/project-picker.js'
 import { hasAttachedRepo, prepareRepoMode } from './chat/repo-mode.js'
 import type { RepoMode } from './chat/repo-mode.js'
@@ -74,6 +75,7 @@ import type { TurnContext } from './chat/turn.js'
 import { checked, factory, failOnInvalid, noContent, normalizeJsonBody } from './shared.js'
 
 const PRACTICE_ACTION_USER_TEXT = PRACTICE_ACTION_TEXT
+const DIAGNOSTIC_FORMAT_PLAN: FormatPlan = { byTag: {}, fallback: 'choice' }
 const FEEDBACK_ACTION_USER_TEXT = FEEDBACK_ACTION_TEXT
 
 const FORCED_PREDICTION_GUIDANCE =
@@ -109,6 +111,11 @@ interface PreparedChat {
   formatPlan?: FormatPlan
   toolless?: boolean
   forcePrediction?: boolean
+}
+
+function planActionText(stage: string | undefined): string {
+  if (stage === 'diagnostic') return DRAFT_ACTION_TEXT
+  return stage === 'answers' ? JUST_PLAN_TEXT : PLAN_ACTION_TEXT
 }
 
 function resolveMode(
@@ -183,10 +190,10 @@ function resolveMode(
   }
 
   if ('action' in body && body.action === 'plan') {
-    const drafting = learning.plans.forChat(chat.id)?.stage === 'diagnostic'
+    const stage = learning.plans.forChat(chat.id)?.stage
     return {
       mode: 'normal',
-      userText: drafting ? DRAFT_ACTION_TEXT : PLAN_ACTION_TEXT,
+      userText: planActionText(stage),
       skipThisTurn: false,
       effectsPrelude: [],
     }
@@ -663,7 +670,12 @@ async function resolveTurn(
     ...(discussionContext !== undefined ? { discussion: discussionContext } : {}),
   })
 
-  const formatPlan = modeResult.mode === 'problem' ? learning.formatPlan(chatId) : undefined
+  const formatPlan =
+    modeResult.mode !== 'problem'
+      ? undefined
+      : planTurn?.stage === 'item'
+        ? DIAGNOSTIC_FORMAT_PLAN
+        : learning.formatPlan(chatId)
   const formatSection = formatPlan !== undefined ? formatGuidance(formatPlan) : undefined
   const formattedPrompt =
     formatSection !== undefined ? `${systemPrompt}\n\n${formatSection}` : systemPrompt
@@ -719,8 +731,18 @@ async function resolveTurn(
       ? [attachmentGuidance(sourceFiles)]
       : []),
   ].join('\n\n')
+  const chatReader =
+    planTurn !== undefined && detail.chat.projectId !== undefined
+      ? chatReaderTool(learning, {
+          chatId,
+          projectId: detail.chat.projectId,
+          provider: preparation.selection.provider,
+          account: preparation.selection.account,
+        })
+      : undefined
   const contextTools = [
     ...(projectContext?.tools ?? []),
+    ...(chatReader !== undefined ? [chatReader] : []),
     ...(planning?.tools ?? []),
     ...(filing !== undefined ? [filing.tool] : []),
     ...(codeNotes?.tool !== undefined ? [codeNotes.tool] : []),

@@ -233,7 +233,7 @@ export function ChatFooter({
       ) : undefined}
       {prompt === undefined && project !== undefined && chat !== undefined ? (
         <div className="flex flex-wrap items-center gap-2 empty:hidden">
-          <JustPlanIt project={project} chatId={chat.id} streaming={state.streaming} />
+          <JustPlanIt project={project} chatId={chat.id} session={session} />
         </div>
       ) : undefined}
       {prompt === undefined ? (

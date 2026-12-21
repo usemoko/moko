@@ -77,6 +77,7 @@ const DRAFT_SYSTEM_PROMPT = [
   'Call draft_graph exactly once. Do not use any other tool.',
   'Give 3-12 milestones. Each has an id, an outcome naming something the learner will be able to do or show, 1-3 of the brief concept tags (a concept goes in at most one milestone), and optionally the brief source id it rests on.',
   "Do not give prerequisites: Moko derives them from the brief's concept edges.",
+  "When the learner's notes name more than one thread (separate lines of learning with their own end goal), give each thread its own end milestone: an outcome that shows that thread's end goal and that no other milestone builds on. Keep each milestone in one thread; threads meet only where the brief's edges link their concepts. Pick suggestedNext from the thread the learner is furthest along or most wants to start, and say in reason that the threads run side by side.",
   'Pick suggestedNext from the milestones whose concepts require nothing outside themselves, and write 2-6 steps for it only.',
   STEP_KINDS,
   'reason: one sentence addressed to the learner.',
@@ -396,6 +397,9 @@ function createPathDrafter(
             : refreshBrief(briefFromGraph(project.goal, current), researched.brief)
         const grounding = researched.grounding
         const prompt = [
+          ...(input.gist === undefined
+            ? []
+            : ['What the learner confirmed while planning:', input.gist]),
           briefText(brief),
           ...(input.evidence === undefined ? [] : [input.evidence]),
           ...(current === undefined
@@ -448,8 +452,11 @@ function createPathDrafter(
             : learning.pathBrief(projectId)
         const { checked: _checked, ...brief } =
           readBrief(stored?.brief) ?? briefFromGraph(project.goal, graph)
+        const notes =
+          sourceChatId === undefined ? undefined : learning.plans.forChat(sourceChatId)?.gist
         const prompt = [
           briefText(brief),
+          ...(notes === undefined ? [] : ['What the learner confirmed while planning:', notes]),
           'Current direction (id: outcome [concepts]):',
           graphText(graph, statuses(projectId)),
           `Change: ${request.change}`,

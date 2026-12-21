@@ -31,6 +31,7 @@ const FORMAT_LABELS: Record<ProblemFormatKind, string> = {
   parsons: 'Parsons problem',
   completion: 'completion problem',
   blank: 'blank problem',
+  choice: 'multiple-choice problem',
 }
 
 const FORMAT_INSTRUCTIONS: Record<ProblemFormatKind, string> = {
@@ -41,6 +42,8 @@ const FORMAT_INSTRUCTIONS: Record<ProblemFormatKind, string> = {
   completion:
     'completion: pass format {kind: "completion", skeleton} with the prepared solution where 1 to 6 key parts are replaced by ___ (each blank within one line). The learner fills the blanks.',
   blank: 'blank: pass no format, or format {kind: "blank"}.',
+  choice:
+    'choice: pass format {kind: "choice", options} with 2 to 5 short, distinct options, exactly one correct. Make each wrong option a mistake a learner at this level would plausibly make, so the pick and their reasoning show how they think. Put the correct option, word for word, in the prepared solution, then why it is right and what each wrong option reveals. Give no tests. The statement asks one focused question; do not ask them to write code or explain a whole approach.',
 }
 
 function migratePracticeFormat(db: DatabaseSync): void {
@@ -53,7 +56,7 @@ function migratePracticeFormat(db: DatabaseSync): void {
 
 function writeProblemFormat(db: DatabaseSync, problemId: string, format: PracticeFormat): void {
   db.prepare('UPDATE practice_problems SET format = ?, format_payload = ? WHERE id = ?').run(
-    format.kind,
+    format.kind === 'choice' ? null : format.kind,
     JSON.stringify(format),
     problemId,
   )
@@ -69,6 +72,9 @@ function readProblemFormat(db: DatabaseSync, problemId: string): PracticeFormat 
 }
 
 function problemFormatKind(db: DatabaseSync, problemId: string): ProblemFormatKind {
+  if (readProblemFormat(db, problemId)?.kind === 'choice') {
+    return 'choice'
+  }
   const row = db.prepare('SELECT format FROM practice_problems WHERE id = ?').get(problemId) as
     | FormatRow
     | undefined
@@ -129,6 +135,7 @@ function planFormats(
         help: attempt.help,
         outcome: attempt.outcome,
       }))
+      .filter((attempt) => attempt.format !== 'choice')
     byTag[state.tag] = deriveFormat(guidanceFor(state.tag), trail)
   }
   return { byTag, fallback: deriveFormat(guidanceFor(), []) }

@@ -16,16 +16,6 @@ function dismissDirectionBanner(projectId: string): Promise<Project> {
   )
 }
 
-function justPlanIt(projectId: string, chatId: string): Promise<Project> {
-  return readChecked(
-    agentClient.projects[':projectId'].direction.draft.$post({
-      param: { projectId },
-      json: { chatId },
-    }),
-    Project,
-  )
-}
-
 function acceptDirection(
   projectId: string,
   proposalId: string,
@@ -79,7 +69,6 @@ export {
   acceptDirection,
   decideDirectionGoal,
   dismissDirectionBanner,
-  justPlanIt,
   readMilestoneWhy,
   retryDetailing,
   startDirectionPlan,

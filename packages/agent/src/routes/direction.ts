@@ -54,7 +54,14 @@ function createDirectionHandlers(
           return c.json({ error: `unknown project: ${projectId}` }, 404)
         }
         const plan = learning.plans.latest(projectId)
-        const offered = plan?.proposalId === proposalId ? plan.remember : []
+        const waiting = learning.readProject(projectId)?.pathProposal
+        const fromPlan =
+          plan !== undefined &&
+          (plan.proposalId === proposalId ||
+            (waiting?.id === proposalId &&
+              'graph' in waiting &&
+              waiting.sourceChatId === plan.chatId))
+        const offered = fromPlan ? plan.remember : []
         if (remember.some((text) => !offered.includes(text))) {
           return c.json({ error: 'only offered entries can be remembered' }, 400)
         }

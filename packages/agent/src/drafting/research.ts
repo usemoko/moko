@@ -177,7 +177,7 @@ function systemPrompt(caps: ResearchCaps, searchable: boolean): string {
     'Then call submit_brief exactly once.',
     `sources: at most ${MAX_SOURCES} things a learner would read (docs, papers, engineering posts), each with an id, title, url, author and date when known, kind, and feasible = whether it passes all four questions: it names one mechanism; a test can drive that mechanism in one process with no I/O; its prerequisites are covered; each stage fits one sitting. Moko fetches every url and drops the ones it cannot reach, so give exact urls.`,
     'versions: current versions of the tools the goal involves.',
-    'concepts: 4-30 short lowercase Concept tags the goal needs.',
+    'concepts: 4-30 short lowercase Concept tags the goal needs. When the learner pursues more than one thread, cover the concepts each thread needs, not only the first.',
     'edges: concept requires concept. Each edge cites a source id, or sets judgment true when it is your own judgment.',
   ].join('\n')
 }

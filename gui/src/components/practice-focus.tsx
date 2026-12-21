@@ -1,4 +1,9 @@
 import type { PracticeAction, PracticeProblem } from '@moko/agent-contract'
+import {
+  GUESSED_TEXT,
+  readChoiceResponse,
+  writeChoiceResponse,
+} from '@moko/agent-contract/practice-format'
 import { Button } from '@moko/ui/components/button'
 import { useEffect, useRef, useState } from 'react'
 
@@ -37,6 +42,21 @@ interface PracticeTestControls {
 }
 
 const EMPTY_SUBMIT_MESSAGE = 'Write your reasoning before submitting.'
+const NO_PICK_MESSAGE = 'Pick an option first.'
+const NO_REASON_MESSAGE = 'Say why you picked it, or press I guessed.'
+
+function choiceProblem(problem: PracticeProblem | null): string[] | undefined {
+  return problem?.format?.kind === 'choice' ? problem.format.options : undefined
+}
+
+function submitError(options: string[] | undefined, response: string): string | undefined {
+  if (options === undefined) {
+    return response.trim() === '' ? EMPTY_SUBMIT_MESSAGE : undefined
+  }
+  const { picked, reasoning } = readChoiceResponse(options, response)
+  if (picked === '') return NO_PICK_MESSAGE
+  return reasoning.trim() === '' ? NO_REASON_MESSAGE : undefined
+}
 
 function useDraftState(problem: PracticeProblem | null) {
   const startDraft = initialDraft(problem?.format, problem?.draft ?? '')
@@ -72,17 +92,34 @@ function usePracticeFocus({ problem, busy, onAction, onBack }: PracticeFocusProp
     }
   }
 
-  const handleSubmit = (): void => {
+  const options = choiceProblem(problem)
+
+  const submit = (response: string): void => {
     if (!active || busy) {
       return
     }
-    if (!draft.trim()) {
-      setError(EMPTY_SUBMIT_MESSAGE)
+    const failure = submitError(options, response)
+    if (failure !== undefined) {
+      setError(failure)
       responseRef.current?.focus()
       return
     }
     setError('')
-    void runAction({ action: 'submit', response: draft.trim() })
+    void runAction({ action: 'submit', response: response.trim() })
+  }
+
+  const handleSubmit = (): void => submit(draft)
+
+  const handleGuess = (): void => {
+    if (options === undefined) return
+    const { picked } = readChoiceResponse(options, draft)
+    if (picked === '') {
+      setError(NO_PICK_MESSAGE)
+      return
+    }
+    const response = writeChoiceResponse({ picked, reasoning: GUESSED_TEXT })
+    setDraft(response)
+    submit(response)
   }
 
   const handleExit = (): void => {
@@ -115,6 +152,8 @@ function usePracticeFocus({ problem, busy, onAction, onBack }: PracticeFocusProp
     setRevealOpen,
     runAction,
     handleSubmit,
+    handleGuess,
+    guessable: options !== undefined,
     handleExit,
     handleChange,
     handleRevealStep,
@@ -142,7 +181,7 @@ function ProblemLayout({ problem, busy, state, onStart, onBack, testRuns }: Prob
     onChange: state.handleChange,
   })
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="flex flex-col gap-6">
       <div>
         <ProblemSection problem={problem} />
         {format?.kind === 'worked_example' ? <WorkedExample format={format} /> : undefined}
@@ -177,9 +216,11 @@ function ProblemLayout({ problem, busy, state, onStart, onBack, testRuns }: Prob
           busy={busy}
           saved={state.saved}
           {...(tests !== undefined ? { language: tests.language } : {})}
-          {...(editor !== undefined && (format?.kind === 'parsons' || format?.kind === 'completion')
+          {...(editor !== undefined &&
+          (format?.kind === 'parsons' || format?.kind === 'completion' || format?.kind === 'choice')
             ? { editor: { label: FORMAT_PROMPTS[format.kind], node: editor } }
             : {})}
+          {...(state.guessable ? { onGuess: state.handleGuess } : {})}
           responseRef={state.responseRef}
           onChange={state.handleChange}
           onSubmit={state.handleSubmit}
@@ -215,7 +256,7 @@ function PracticeFocus(props: PracticeFocusProps) {
     (problem.status === 'active' || problem.status === 'revealed' || problem.status === 'submitted')
 
   return (
-    <div data-testid="practice-focus" className="mx-auto w-full max-w-5xl p-6">
+    <div data-testid="practice-focus" className="mx-auto w-full max-w-3xl p-6">
       <PracticeHeader problem={problem} crumbs={crumbs} onExit={state.handleExit} />
       {state.actionError ? (
         <p role="alert" className="mb-2">

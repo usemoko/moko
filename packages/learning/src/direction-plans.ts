@@ -29,7 +29,6 @@ interface DirectionPlans {
   forChat: (chatId: string) => StoredPlan | undefined
   latest: (projectId: string) => StoredPlan | undefined
   update: (chatId: string, patch: PlanPatch) => StoredPlan | undefined
-  earlierLearnerMessages: (projectId: string, maxChars: number) => string[]
 }
 
 interface PlanRow {
@@ -132,29 +131,6 @@ function createDirectionPlans(db: DatabaseSync): DirectionPlans {
         )
         .get(projectId) as PlanRow | undefined
       return row === undefined ? undefined : toPlan(row)
-    },
-    earlierLearnerMessages: (projectId, maxChars) => {
-      const rows = db
-        .prepare(
-          `SELECT m.text FROM messages m JOIN chats c ON c.id = m.chat_id
-           WHERE c.project_id = ? AND m.role = 'user'
-             AND c.id NOT IN (SELECT chat_id FROM direction_plans)
-           ORDER BY m.created_at DESC, m.id DESC`,
-        )
-        .iterate(projectId) as Iterable<{ text: string }>
-      const picked: string[] = []
-      let used = 0
-      for (const { text } of rows) {
-        const trimmed = text.trim()
-        if (trimmed === '') continue
-        if (used + trimmed.length > maxChars) {
-          if (picked.length === 0) picked.push(trimmed.slice(0, maxChars))
-          break
-        }
-        picked.push(trimmed)
-        used += trimmed.length
-      }
-      return picked
     },
     update: (chatId, patch) => {
       const entries = Object.entries(patch).filter(([, value]) => value !== undefined) as [
