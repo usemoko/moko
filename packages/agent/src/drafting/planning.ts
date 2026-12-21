@@ -5,7 +5,6 @@ import type { Diagnostic, LearningStore, ReuseAttempt, StoredPlan } from '@moko/
 import { isDemonstrated } from '@moko/learning/scope-state'
 import { type } from 'arktype'
 
-import { heldWith } from '../routes/chat/project-chat-tools.js'
 import type { AgentSession } from '../session.js'
 import { modelsForCredential } from '../session/turn.js'
 import type { Drafted, PathDrafter } from './drafter.js'
@@ -284,23 +283,15 @@ function createDirectionPlanner(
     )
 
   const earlierChats = (projectId: string, prepared: Prepared): string | undefined => {
-    const shareAll = learning.chatSharing.isEnabled()
     const { selection } = prepared
-    if (!shareAll && selection === undefined) return undefined
     const chats = learning
-      .listChats()
-      .filter(
-        (chat) => chat.projectId === projectId && learning.plans.forChat(chat.id) === undefined,
+      .siblingChats(
+        projectId,
+        selection === undefined ? {} : { provider: selection.provider, account: selection.account },
       )
+      .chats.filter((chat) => learning.plans.forChat(chat.id) === undefined)
       .flatMap((chat) => {
-        const messages = learning.readChat(chat.id, { forProvider: true })?.messages ?? []
-        if (
-          !shareAll &&
-          (selection === undefined || !heldWith(messages, selection.provider, selection.account))
-        ) {
-          return []
-        }
-        const said = messages
+        const said = chat.messages
           .filter((message) => message.role === 'user' && !SYNTHETIC_TEXTS.has(message.text.trim()))
           .map((message) => message.text.trim())
           .filter((text) => text !== '')

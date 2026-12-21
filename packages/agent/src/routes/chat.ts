@@ -732,16 +732,16 @@ async function resolveTurn(
       : []),
   ].join('\n\n')
   const chatReader =
-    planTurn !== undefined && detail.chat.projectId !== undefined
+    detail.chat.projectId !== undefined && (ordinary || planTurn !== undefined)
       ? chatReaderTool(learning, {
           chatId,
           projectId: detail.chat.projectId,
           provider: preparation.selection.provider,
           account: preparation.selection.account,
+          omitGrounded,
         })
       : undefined
   const contextTools = [
-    ...(projectContext?.tools ?? []),
     ...(chatReader !== undefined ? [chatReader] : []),
     ...(planning?.tools ?? []),
     ...(filing !== undefined ? [filing.tool] : []),

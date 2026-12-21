@@ -64,7 +64,7 @@ describe('The planning chat', () => {
     expect(events.at(-1)?.event).toBe('done')
     expect(seen.gist).toHaveLength(0)
     expect(seen.chat).toHaveLength(1)
-    expect(toolNames(seen.chat![0]!)).toEqual([])
+    expect(toolNames(seen.chat![0]!)).toEqual(['read_chats'])
     expect(systemPrompt(seen.chat![0]!)).toContain('skip')
     expect((await readProject(app, project.id)).directionPlan.stage).toBe('answers')
   })
@@ -72,7 +72,7 @@ describe('The planning chat', () => {
   it("confirms a gist built only from the learner's own messages in earlier chats", async () => {
     const { app, learning, project } = await pythonProject()
     const earlier = learning.createChat(project.id)
-    const reply = { provider: 'kimi-coding', account: 'default', model: 'k3' }
+    const reply = { provider: 'kimi-coding', account: 'key:0f3fa54a82d0560e', model: 'k3' }
     learning.commitTurn(earlier.id, 'I use pandas at work every day.', {
       ...reply,
       text: 'TUTOR-ONLY: pandas groupby is lazy-ish.',
@@ -93,9 +93,29 @@ describe('The planning chat', () => {
     const input = JSON.stringify(seen.gist![0]!.messages)
     expect(input).toContain('I only get five hours a week.')
     expect(input).toContain('I use pandas at work every day.')
-    expect(input.indexOf('five hours')).toBeLessThan(input.indexOf('pandas at work'))
+    expect(input.indexOf('- I only get')).toBeLessThan(input.indexOf('- I use pandas'))
     expect(input).not.toContain('TUTOR-ONLY')
     expect(systemPrompt(seen.chat![0]!)).toContain('Uses pandas daily; about five hours a week.')
+  })
+
+  it('keeps a chat held with another account out of the gist until sharing is on', async () => {
+    const { app, learning, project } = await pythonProject()
+    const earlier = learning.createChat(project.id)
+    learning.commitTurn(earlier.id, 'I use pandas at work every day.', {
+      provider: 'openai',
+      account: 'someone-else',
+      model: 'm',
+      text: 'Noted.',
+    })
+    const seen = scriptModel({
+      gist: 'Uses pandas daily.',
+      chat: [kimiChatReply('What is this for?')],
+    })
+    const chat = await startPlan(app, project.id)
+
+    await turn(app, { chatId: chat.id, action: 'plan' })
+
+    expect(seen.gist).toHaveLength(0)
   })
 })
 
@@ -106,8 +126,8 @@ describe('Drafting from the planning chat', () => {
     const events = await turn(app, { chatId: chat.id, action: 'plan' })
 
     expect(events.map((event) => event.event)).toContain('path-proposed')
-    expect(toolNames(seen.chat![1]!)).toEqual([])
-    expect(toolNames(seen.chat!.at(-1)!)).toEqual([])
+    expect(toolNames(seen.chat![1]!)).toEqual(['read_chats'])
+    expect(toolNames(seen.chat!.at(-1)!)).toEqual(['read_chats'])
     const intake = JSON.stringify(seen.record_intake![0]!.messages)
     expect(intake).toContain('pandas at work')
     expect(intake).not.toContain('practice problem')

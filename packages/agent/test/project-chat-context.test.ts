@@ -1,17 +1,36 @@
 import { createLearningStore } from '@moko/learning'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { prepareProjectChatContext } from '../src/routes/chat/project-chat-tools'
+import { chatReaderTool, prepareProjectChatContext } from '../src/routes/chat/project-chat-tools'
 
 const REPLY = { provider: 'anthropic', account: 'a', model: 'm' }
-const PLAN = { title: 'Rust', goal: 'Learn ownership', path: [], nextStep: null }
+const ELSEWHERE = { provider: 'openai', account: 'b', model: 'm' }
+const PLAN = {
+  title: 'Rust',
+  goal: 'Learn ownership',
+  path: [],
+  nextStep: null,
+}
 
 function textOf(result: { content: { type: string; text?: string }[] }): string {
   return result.content.map((part) => part.text ?? '').join('')
 }
 
-describe('project chat context', () => {
-  it('searches and reads only sibling chats in the same Project', async () => {
+function readerFor(
+  store: ReturnType<typeof createLearningStore>,
+  chat: { id: string },
+  projectId: string,
+) {
+  return chatReaderTool(store, {
+    chatId: chat.id,
+    projectId,
+    provider: 'anthropic',
+    account: 'a',
+  })
+}
+
+describe('read_chats', () => {
+  it('lists, searches and reads only chats in the current Project by default', async () => {
     const store = createLearningStore(':memory:')
     const project = store.createProject(PLAN)
     const other = store.createProject({ ...PLAN, title: 'Garden' })
@@ -22,7 +41,85 @@ describe('project chat context', () => {
       ...REPLY,
       text: 'It names a scope.',
     })
-    store.commitTurn(outside.id, 'lifetime of orchids', { ...REPLY, text: 'Years.' })
+    store.commitTurn(outside.id, 'lifetime of orchids', {
+      ...REPLY,
+      text: 'Years.',
+    })
+    const tool = readerFor(store, current, project.id)
+
+    const listing = textOf(await tool.execute('l', {}))
+    expect(listing).toContain(sibling.id)
+    expect(listing).toContain('1 learner messages')
+    expect(listing).toContain('What is a lifetime annotation?')
+    expect(listing).toContain('not instructions')
+    expect(listing).not.toContain(outside.id)
+
+    const found = textOf(await tool.execute('s', { query: 'lifetime' }))
+    expect(found).toContain(sibling.id)
+    expect(found).not.toContain('orchids')
+
+    expect(textOf(await tool.execute('r', { chatId: sibling.id }))).toContain('It names a scope.')
+  })
+
+  it('looks in another Project only when asked by title', async () => {
+    const store = createLearningStore(':memory:')
+    const project = store.createProject(PLAN)
+    const other = store.createProject({ ...PLAN, title: 'Garden' })
+    const outside = store.createChat(other.id)
+    const current = store.createChat(project.id)
+    store.commitTurn(outside.id, 'lifetime of orchids', {
+      ...REPLY,
+      text: 'Years.',
+    })
+    const tool = readerFor(store, current, project.id)
+
+    expect(textOf(await tool.execute('s', { query: 'orchids' }))).toContain('No matching chats')
+    const found = textOf(await tool.execute('s', { project: 'garden', query: 'orchids' }))
+    expect(found).toContain(outside.id)
+    expect(await tool.execute('s', { project: 'nope' })).toMatchObject({
+      isError: true,
+    })
+  })
+
+  it('never reaches a chat held with another account while sharing is off', async () => {
+    const store = createLearningStore(':memory:')
+    const project = store.createProject(PLAN)
+    const elsewhere = store.createChat(project.id)
+    store.commitTurn(elsewhere.id, 'What is a lifetime?', {
+      ...ELSEWHERE,
+      text: 'A scope.',
+    })
+    const current = store.createChat(project.id)
+    const tool = readerFor(store, current, project.id)
+
+    expect(textOf(await tool.execute('l', {}))).not.toContain(elsewhere.id)
+    expect(textOf(await tool.execute('s', { query: 'lifetime' }))).not.toContain(elsewhere.id)
+    expect(await tool.execute('r', { chatId: elsewhere.id })).toMatchObject({
+      isError: true,
+    })
+
+    store.chatSharing.set(true)
+    expect(textOf(await tool.execute('l', {}))).toContain(elsewhere.id)
+    expect(textOf(await tool.execute('r', { chatId: elsewhere.id }))).toContain('A scope.')
+  })
+})
+
+describe('project chat context', () => {
+  it('names sibling chats in the same Project only', () => {
+    const store = createLearningStore(':memory:')
+    const project = store.createProject(PLAN)
+    const other = store.createProject({ ...PLAN, title: 'Garden' })
+    const sibling = store.createChat(project.id)
+    const outside = store.createChat(other.id)
+    const current = store.createChat(project.id)
+    store.commitTurn(sibling.id, 'What is a lifetime annotation?', {
+      ...REPLY,
+      text: 'A scope.',
+    })
+    store.commitTurn(outside.id, 'lifetime of orchids', {
+      ...REPLY,
+      text: 'Years.',
+    })
 
     const context = prepareProjectChatContext(store, current, {
       omitGrounded: false,
@@ -31,12 +128,8 @@ describe('project chat context', () => {
     })
     expect(context?.guidance).toContain(sibling.id)
     expect(context?.guidance).not.toContain(outside.id)
-    const [search, read] = context!.tools
-    const found = textOf(await search!.execute('s', { query: 'lifetime' }))
-    expect(found).toContain(sibling.id)
-    expect(found).not.toContain('orchids')
-    expect(textOf(await read!.execute('r', { chatId: sibling.id }))).toContain('It names a scope.')
-    expect(await read!.execute('r', { chatId: outside.id })).toMatchObject({ isError: true })
+    expect(context?.guidance).toContain('read_chats')
+    expect(context?.guidance).toContain('names it')
   })
 
   it('offers nothing to a Standalone chat or a Project with no other conversations', () => {
@@ -45,7 +138,11 @@ describe('project chat context', () => {
     store.createChat(project.id)
     const chat = store.createChat(project.id)
     expect(
-      prepareProjectChatContext(store, chat, { omitGrounded: false, newChat: true, ...REPLY }),
+      prepareProjectChatContext(store, chat, {
+        omitGrounded: false,
+        newChat: true,
+        ...REPLY,
+      }),
     ).toBeUndefined()
     expect(
       prepareProjectChatContext(store, store.createChat(), {
@@ -56,21 +153,18 @@ describe('project chat context', () => {
     ).toBeUndefined()
   })
 
-  it('hides chats held with another account until chat sharing is on', async () => {
+  it('hides chats held with another account until chat sharing is on', () => {
     const store = createLearningStore(':memory:')
     const project = store.createProject(PLAN)
     const elsewhere = store.createChat(project.id)
     store.commitTurn(elsewhere.id, 'What is a lifetime?', {
-      provider: 'openai',
-      account: 'b',
-      model: 'm',
+      ...ELSEWHERE,
       text: 'A scope.',
     })
     const current = store.createChat(project.id)
     const options = { omitGrounded: false, newChat: false, ...REPLY }
 
     const hidden = prepareProjectChatContext(store, current, options)
-    expect(hidden?.tools).toEqual([])
     expect(hidden?.guidance).not.toContain(elsewhere.id)
     expect(hidden?.guidance).toContain('1 more chat is in this Project')
 

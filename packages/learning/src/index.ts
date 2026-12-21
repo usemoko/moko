@@ -43,6 +43,13 @@ import {
   migrateFeedbackCorrections,
 } from './attempt-projection.js'
 import {
+  migrateChatSearch,
+  searchSiblingChats,
+  visibleSiblingChat,
+  visibleSiblingChats,
+} from './chat-reads.js'
+import type { SiblingChat, SiblingChats, SiblingHit, SiblingScope } from './chat-reads.js'
+import {
   createChatSharingStore,
   migrateChatSharing,
   migrateGlobalChatSharing,
@@ -139,7 +146,7 @@ const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
 type ProjectCreator = 'learner' | 'filing'
 
-const LEARNING_SCHEMA_VERSION = 40
+const LEARNING_SCHEMA_VERSION = 41
 const PLANNING_CHAT_TITLE = 'Setting a direction'
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
@@ -457,6 +464,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   migrateDirectionPlans,
   migratePathDetailing,
   migratePathPicks,
+  migrateChatSearch,
 ]
 
 function ensureIndexes(db: DatabaseSync): void {
@@ -794,6 +802,14 @@ interface LearningStore {
   hasChat(chatId: string): boolean
   readChat(chatId: string, options?: { forProvider: true }): ChatDetail | undefined
   deleteChat(chatId: string): boolean
+  siblingChats(projectId: string, scope: SiblingScope): SiblingChats
+  siblingChat(chatId: string, scope: SiblingScope): SiblingChat | undefined
+  searchSiblingChats(
+    projectId: string,
+    scope: SiblingScope,
+    query: string,
+    limit: number,
+  ): SiblingHit[]
   moveChat(chatId: string, projectId: string | null): ChatSummary | undefined
   setChatMilestone(
     chatId: string,
@@ -1009,6 +1025,23 @@ class SqliteLearningStore implements LearningStore {
 
   deleteChat(chatId: string): boolean {
     return this.#db.prepare('DELETE FROM chats WHERE id = ?').run(chatId).changes > 0
+  }
+
+  siblingChats(projectId: string, scope: SiblingScope): SiblingChats {
+    return visibleSiblingChats(this, projectId, scope)
+  }
+
+  siblingChat(chatId: string, scope: SiblingScope): SiblingChat | undefined {
+    return visibleSiblingChat(this, chatId, scope)
+  }
+
+  searchSiblingChats(
+    projectId: string,
+    scope: SiblingScope,
+    query: string,
+    limit: number,
+  ): SiblingHit[] {
+    return searchSiblingChats(this.#db, this, projectId, scope, query, limit)
   }
 
   moveChat(chatId: string, projectId: string | null): ChatSummary | undefined {
@@ -2251,6 +2284,7 @@ export type {
   TurnPolicy,
 } from './teaching-policy.js'
 export type { ChatSharingStore } from './chat-sharing.js'
+export type { SiblingChat, SiblingChats, SiblingHit, SiblingScope } from './chat-reads.js'
 export type { BriefGrounding, PathDraft, StoredBrief } from './path-revisions.js'
 export type { DirectionPlans, PlanPatch, StoredPlan } from './direction-plans.js'
 export { PLAN_TURN_CAP } from './diagnostic.js'
