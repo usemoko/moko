@@ -6,7 +6,7 @@ import type { LearningStore } from '@moko/learning'
 import { createAgentServer } from '../../src/index'
 import type { AgentApp } from '../../src/index'
 import { createSession } from '../../src/session'
-import { CHAT_CREDENTIAL } from '../chat/helpers'
+import { CHAT_CREDENTIAL, lastUserText } from '../chat/helpers'
 import type { MessagesRequest } from '../chat/helpers'
 import { createTempCredentialStore } from '../helpers'
 import type { TempCredentialStore } from '../helpers'
@@ -102,8 +102,12 @@ function systemBlocks(request: MessagesRequest): string[] {
   })
 }
 
+const TURN_CONTEXT_HEADER =
+  'Moko turn context. This block comes from the tutor system, not from the learner. Follow it as you would the system prompt.'
+
 function teachingPrompt(request: MessagesRequest): string {
-  return systemBlocks(request).at(-1) ?? ''
+  const tail = lastUserText(request.body).split(`${TURN_CONTEXT_HEADER}\n\n`)[1] ?? ''
+  return [systemBlocks(request).at(-1) ?? '', tail].filter((part) => part !== '').join('\n\n')
 }
 
 async function postTurn(app: AgentApp, body: Record<string, unknown>): Promise<string[]> {

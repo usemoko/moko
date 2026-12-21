@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
+import { lastUserText } from './chat/helpers'
 import { harness } from './grounded-turns-harness'
 import { collect, mockSequence, toolReply } from './kimi-turn-helpers'
 import { kimiChatReply } from './kimi/helpers'
@@ -170,7 +171,9 @@ function systemPrompt(request: Record<string, unknown> | undefined): string {
     (message): message is { role: string; content: unknown } =>
       typeof message === 'object' && message !== null && 'role' in message,
   )
-  return system?.role === 'system' ? String(system.content) : ''
+  return [system?.role === 'system' ? String(system.content) : '', lastUserText(request)].join(
+    '\n\n',
+  )
 }
 
 describe('Planning guidance', () => {

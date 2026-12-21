@@ -58,9 +58,20 @@ interface PromptSection {
 
 interface TeachingPrompt {
   prompt: string
+  stable: string
+  tail: string
   trace: MessageTrace
   sections: PromptSection[]
 }
+
+const STABLE_SECTIONS: ReadonlySet<PromptSectionId> = new Set([
+  'constitution',
+  'tool-protocol',
+  'policy',
+  'profile',
+  'topic',
+  'project',
+])
 
 function withinCap<T>(items: readonly T[], cap: number, size: (item: T) => number): T[] {
   const kept: T[] = []
@@ -660,6 +671,14 @@ function buildTeachingPrompt(input: TeachingPromptInput): TeachingPrompt {
 
   return {
     prompt: sections.map(({ text }) => text).join('\n\n'),
+    stable: sections
+      .filter(({ id }) => STABLE_SECTIONS.has(id))
+      .map(({ text }) => text)
+      .join('\n\n'),
+    tail: sections
+      .filter(({ id }) => !STABLE_SECTIONS.has(id))
+      .map(({ text }) => text)
+      .join('\n\n'),
     sections,
     trace: {
       constitutionVersion: TUTOR_CONSTITUTION_VERSION,

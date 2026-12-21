@@ -2,6 +2,7 @@ import type { ChatDetail, CodeVersion } from '@moko/agent-contract'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import type { AgentApp } from '../src/index'
+import { lastUserText } from './chat/helpers'
 import { harness } from './grounded-turns-harness'
 import { collect, mockSequence } from './kimi-turn-helpers'
 import { kimiChatReply } from './kimi/helpers'
@@ -42,9 +43,7 @@ async function sendCode(
 }
 
 function lastUserContent(request: Record<string, unknown>): string {
-  const messages = request.messages as { role: string; content: unknown }[]
-  const user = messages.filter((message) => message.role === 'user').at(-1)
-  return typeof user?.content === 'string' ? user.content : JSON.stringify(user?.content)
+  return lastUserText(request)
 }
 
 function codeAttachments(detail: ChatDetail) {

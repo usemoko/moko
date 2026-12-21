@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import type { AgentApp } from '../src/index'
-import { sseResponse } from './chat/helpers'
+import { lastUserText, sseResponse } from './chat/helpers'
 import { findAccount, harness, listSessionAccounts } from './grounded-turns-harness'
 import { toolReply } from './kimi-turn-helpers'
 import { CHAT_COMPLETIONS_URL, kimiChatReply } from './kimi/helpers'
@@ -85,6 +85,7 @@ function systemPrompt(body: Record<string, unknown>): string {
   return messages
     .filter((message) => message.role === 'system')
     .map((message) => JSON.stringify(message.content))
+    .concat(JSON.stringify(lastUserText(body)))
     .join('\n')
 }
 

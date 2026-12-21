@@ -94,6 +94,7 @@ interface PreparedChat {
   persistCompletedTurn: TurnContext['persistCompletedTurn']
   mode: TeachingTurnMode
   systemPrompt: string
+  turnContext: string
   expectedAttemptId?: string
   problemId?: string
   allowFocusRevise?: boolean
@@ -645,7 +646,11 @@ async function resolveTurn(
       ? { kind: 'project' as const, id: project.id }
       : { kind: 'chat' as const, id: chatId }
   const turnPolicy = learning.policy.forTurn(policyScope, activeTags)
-  const { prompt: systemPrompt, trace } = buildTeachingPrompt({
+  const {
+    stable: systemPrompt,
+    tail: teachingTail,
+    trace,
+  } = buildTeachingPrompt({
     mode: modeResult.mode,
     policy: turnPolicy,
     profile: learning.profile.promptEntries(),
@@ -677,8 +682,6 @@ async function resolveTurn(
         ? DIAGNOSTIC_FORMAT_PLAN
         : learning.formatPlan(chatId)
   const formatSection = formatPlan !== undefined ? formatGuidance(formatPlan) : undefined
-  const formattedPrompt =
-    formatSection !== undefined ? `${systemPrompt}\n\n${formatSection}` : systemPrompt
 
   const repoMode =
     project !== null && grounding.grounding?.kind === 'grounded'
@@ -718,8 +721,9 @@ async function resolveTurn(
         account: preparation.selection.account,
       })
     : undefined
-  const guidedPrompt = [
-    formattedPrompt,
+  const turnContext = [
+    teachingTail,
+    ...(formatSection !== undefined ? [formatSection] : []),
     ...(projectContext !== undefined ? [projectContext.guidance] : []),
     ...(planning !== undefined ? [planning.guidance] : []),
     ...(filing !== undefined ? [filing.guidance] : []),
@@ -770,7 +774,8 @@ async function resolveTurn(
     accountRowId: preparation.accountRowId,
     credential: preparation.credential,
     mode: modeResult.mode,
-    systemPrompt: repoMode !== undefined ? `${guidedPrompt}\n\n${repoMode.guidance}` : guidedPrompt,
+    systemPrompt,
+    turnContext: repoMode !== undefined ? `${turnContext}\n\n${repoMode.guidance}` : turnContext,
     ...(contextTools.length > 0 ? { contextTools } : {}),
     ...(filing !== undefined ? { filed: filing.apply } : {}),
     ...(planning !== undefined ? { pathProposed: planning.apply } : {}),
@@ -976,7 +981,9 @@ function createChatHandlers(
                 committed: 0,
                 persistCompletedTurn: prepared.persistCompletedTurn,
                 mode: prepared.mode,
+                chatId,
                 systemPrompt: prepared.systemPrompt,
+                turnContext: prepared.turnContext,
                 ...(prepared.repoTools !== undefined ? { repoTools: prepared.repoTools } : {}),
                 ...(prepared.contextTools !== undefined
                   ? { contextTools: prepared.contextTools }

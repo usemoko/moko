@@ -141,6 +141,20 @@ function sseResponse(body: string): Response {
   })
 }
 
+function lastUserText(body: Record<string, unknown> | undefined): string {
+  const messages = (Array.isArray(body?.messages) ? body.messages : []) as {
+    role?: string
+    content?: unknown
+  }[]
+  const last = messages.findLast((message) => message.role === 'user')
+  if (last === undefined) return ''
+  if (typeof last.content === 'string') return last.content
+  if (!Array.isArray(last.content)) return ''
+  return last.content
+    .map((block: { text?: unknown }) => (typeof block.text === 'string' ? block.text : ''))
+    .join('\n\n')
+}
+
 function jsonError(status: number, type: string, message: string): Response {
   return Response.json({ type: 'error', error: { type, message } }, { status })
 }
@@ -203,6 +217,7 @@ export {
   CHAT_CREDENTIAL,
   createChat,
   jsonError,
+  lastUserText,
   mockAnthropicApi,
   postChat,
   sseResponse,

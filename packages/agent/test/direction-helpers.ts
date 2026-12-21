@@ -1,6 +1,6 @@
 import { expect, vi } from 'vite-plus/test'
 
-import { sseResponse } from './chat/helpers'
+import { lastUserText, sseResponse } from './chat/helpers'
 import { harness } from './grounded-turns-harness'
 import { toolReply } from './kimi-turn-helpers'
 import { CHAT_COMPLETIONS_URL, kimiChatReply } from './kimi/helpers'
@@ -92,7 +92,7 @@ async function turn(app: App, body: Record<string, unknown>): Promise<SseEvent[]
 
 function systemPrompt(body: Record<string, any>): string {
   const first = body.messages?.[0]
-  return first?.role === 'system' ? String(first.content) : ''
+  return [first?.role === 'system' ? String(first.content) : '', lastUserText(body)].join('\n\n')
 }
 
 function toolNames(body: Record<string, any>): string[] {
