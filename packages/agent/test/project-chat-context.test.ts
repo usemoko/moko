@@ -30,6 +30,25 @@ function readerFor(
 }
 
 describe('read_chats', () => {
+  it('shows a chat card and thread in the listing', async () => {
+    const store = createLearningStore(':memory:')
+    const project = store.createProject(PLAN)
+    const sibling = store.createChat(project.id)
+    const current = store.createChat(project.id)
+    store.commitTurn(sibling.id, 'What is a lifetime annotation?', { ...REPLY, text: 'A scope.' })
+    store.chatCards.setThread(sibling.id, 'Rust basics')
+    store.chatCards.save(sibling.id, {
+      text: 'Learner studies lifetimes.',
+      provider: REPLY.provider,
+      account: REPLY.account,
+      coversMessageId: store.chatCards.source(sibling.id)!.lastMessageId,
+      builtAt: 1,
+    })
+    const listing = textOf(await readerFor(store, current, project.id).execute('l', {}))
+    expect(listing).toContain('card: Learner studies lifetimes.')
+    expect(listing).toContain('thread Rust basics')
+  })
+
   it('lists, searches and reads only chats in the current Project by default', async () => {
     const store = createLearningStore(':memory:')
     const project = store.createProject(PLAN)

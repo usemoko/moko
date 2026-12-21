@@ -1,10 +1,10 @@
 import { createModels } from '@earendil-works/pi-ai'
 import type { Credential, Models } from '@earendil-works/pi-ai'
 
-import { stillActive } from './accounts.js'
+import { findAccountRow, stillActive } from './accounts.js'
 import { resolveChatModel } from './catalog.js'
 import { resolveSelection } from './selection.js'
-import type { SessionContext, TurnPreparation } from './types.js'
+import type { AccountTurnPreparation, SessionContext, TurnPreparation } from './types.js'
 
 function modelsForCredential(models: Models, provider: string, credential: Credential): Models {
   const scoped = createModels({
@@ -78,9 +78,23 @@ async function prepareTurn(ctx: SessionContext): Promise<TurnPreparation> {
   }
 }
 
+async function prepareAccountTurn(
+  ctx: SessionContext,
+  provider: string,
+  account: string,
+  modelId: string,
+): Promise<AccountTurnPreparation> {
+  const row = findAccountRow(ctx, provider, account)
+  if (row === undefined) return { status: 'unavailable' }
+  const refreshed = await ctx.refresher.refreshIfNeeded(row)
+  const model = resolveChatModel(ctx, row, modelId) ?? ctx.models.getModels(provider)[0]
+  if (model === undefined) return { status: 'unavailable' }
+  return { status: 'ready', credential: refreshed.credential as Credential, model }
+}
+
 async function forceRefresh(ctx: SessionContext, accountRowId: number): Promise<Credential> {
   const refreshed = await ctx.refresher.refreshById(accountRowId)
   return refreshed.credential as Credential
 }
 
-export { forceRefresh, modelsForCredential, prepareTurn, swapIntoSlot }
+export { forceRefresh, modelsForCredential, prepareAccountTurn, prepareTurn, swapIntoSlot }

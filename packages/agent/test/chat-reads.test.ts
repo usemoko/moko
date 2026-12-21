@@ -127,7 +127,7 @@ describe('message search index', () => {
     first.close()
     const raw = new DatabaseSync(path)
     raw.exec(
-      'DROP TRIGGER message_search_insert; DROP TRIGGER message_search_delete; DROP TRIGGER message_search_update; DROP TABLE message_search; PRAGMA user_version = 40;',
+      'DROP TRIGGER message_search_insert; DROP TRIGGER message_search_delete; DROP TRIGGER message_search_update; DROP TABLE message_search; DROP TABLE chat_cards; ALTER TABLE chats DROP COLUMN thread; PRAGMA user_version = 40;',
     )
     raw.close()
     const reopened = createLearningStore(path)

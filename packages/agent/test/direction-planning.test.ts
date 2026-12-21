@@ -98,6 +98,31 @@ describe('The planning chat', () => {
     expect(systemPrompt(seen.chat![0]!)).toContain('Uses pandas daily; about five hours a week.')
   })
 
+  it('opens from a fresh chat card and falls back to raw messages for chats without one', async () => {
+    const { app, learning, project } = await pythonProject()
+    const reply = { provider: 'kimi-coding', account: 'key:0f3fa54a82d0560e', model: 'k3' }
+    const carded = learning.createChat(project.id)
+    learning.commitTurn(carded.id, 'RAW-CARDED-MESSAGE', { ...reply, text: 'Noted.' })
+    learning.chatCards.save(carded.id, {
+      text: 'CARD-TEXT: wants pandas for work.',
+      provider: reply.provider,
+      account: reply.account,
+      coversMessageId: learning.chatCards.source(carded.id)!.lastMessageId,
+      builtAt: 1,
+    })
+    const bare = learning.createChat(project.id)
+    learning.commitTurn(bare.id, 'RAW-BARE-MESSAGE', { ...reply, text: 'Noted.' })
+    const seen = scriptModel({ gist: 'Pandas.', chat: [kimiChatReply('What is this for?')] })
+    const chat = await startPlan(app, project.id)
+
+    await turn(app, { chatId: chat.id, action: 'plan' })
+
+    const input = JSON.stringify(seen.gist![0]!.messages)
+    expect(input).toContain('CARD-TEXT: wants pandas for work.')
+    expect(input).not.toContain('- RAW-CARDED-MESSAGE')
+    expect(input).toContain('- RAW-BARE-MESSAGE')
+  })
+
   it('keeps a chat held with another account out of the gist until sharing is on', async () => {
     const { app, learning, project } = await pythonProject()
     const earlier = learning.createChat(project.id)

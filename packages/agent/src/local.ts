@@ -3,8 +3,10 @@ import { randomBytes } from 'node:crypto'
 
 import { serve } from '@hono/node-server'
 
+import { createCardScheduler } from './chat-cards.js'
 import { ENV } from './env.js'
-import { createAgentServer } from './server.js'
+import { createApp } from './server.js'
+import { createAgentServices } from './services.js'
 
 const managed = process.argv.includes('--managed')
 const token = managed ? randomBytes(32).toString('base64url') : process.env.MOKO_AGENT_TOKEN
@@ -14,7 +16,10 @@ if (token === undefined || token === '') {
   process.exit(1)
 }
 
-const app = createAgentServer({}, token)
+const services = createAgentServices()
+const app = createApp(services, token)
+const cards = createCardScheduler(services)
+cards.start()
 
 const server = serve(
   {
@@ -33,6 +38,7 @@ const server = serve(
 
 if (managed) {
   process.stdin.on('end', () => {
+    cards.stop()
     setTimeout(() => process.exit(0), 1000).unref()
     server.close(() => process.exit(0))
   })

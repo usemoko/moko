@@ -39,6 +39,10 @@ type TurnPreparation =
   | { status: 'no-selection' }
   | { status: 'catalog-unavailable' }
 
+type AccountTurnPreparation =
+  | { status: 'ready'; credential: Credential; model: Model<Api> }
+  | { status: 'unavailable' }
+
 interface AgentSession {
   readonly models: Models
   readonly credentialStore: AuthCredentialStore
@@ -47,6 +51,11 @@ interface AgentSession {
   setActiveSelection: (selection: ActiveModelSelection) => Promise<void>
   listAvailableModels: () => Promise<ProviderModels[]>
   prepareTurn: () => Promise<TurnPreparation>
+  prepareAccountTurn: (
+    provider: string,
+    account: string,
+    modelId: string,
+  ) => Promise<AccountTurnPreparation>
   forceRefresh: (accountRowId: number) => Promise<Credential>
   login: (options: LoginOptions) => Promise<ProviderAccount>
   deleteAccount: (provider: string, account: string) => Promise<boolean>
@@ -69,6 +78,7 @@ interface ResolvedSelection {
 }
 
 export type {
+  AccountTurnPreparation,
   ActiveModelSelection,
   AgentSession,
   LoginInteraction,

@@ -81,7 +81,13 @@ function chatListing(chats: readonly SiblingChat[]): string {
     .map((chat) => {
       const said = chat.messages.filter((message) => message.role === 'user')
       const first = said[0]?.text ?? ''
-      return `- chatId ${chat.id} · ${chatLabel(chat)} · ${said.length} learner messages · last ${dated(chat.lastActivityAt)}${first === '' ? '' : ` · opened with: ${opening(first)}`}`
+      const summary =
+        chat.card === undefined
+          ? first === ''
+            ? ''
+            : ` · opened with: ${opening(first)}`
+          : ` · card${chat.card.fresh ? '' : ' (older than the chat)'}: ${chat.card.text.replace(/\s+/gu, ' ')}`
+      return `- chatId ${chat.id} · ${chatLabel(chat)} · ${said.length} learner messages · last ${dated(chat.lastActivityAt)}${chat.thread === null ? '' : ` · thread ${chat.thread}`}${summary}`
     })
     .join('\n')
 }

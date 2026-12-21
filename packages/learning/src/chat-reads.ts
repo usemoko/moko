@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 
 import type { ChatMessage, ChatSummary } from '@moko/agent-contract'
 
+import type { ChatCardStore, StoredChatCard } from './chat-cards.js'
 import type { ChatSharingStore } from './chat-sharing.js'
 
 interface SiblingScope {
@@ -16,6 +17,8 @@ interface SiblingChat {
   title: string
   createdAt: number
   lastActivityAt: number
+  thread: string | null
+  card?: StoredChatCard
   messages: readonly ChatMessage[]
 }
 
@@ -34,6 +37,7 @@ interface SiblingHit {
 
 interface ChatSource {
   chatSharing: ChatSharingStore
+  chatCards: ChatCardStore
   listChats: () => ChatSummary[]
   readChat: (
     chatId: string,
@@ -99,12 +103,15 @@ function visibleSiblingChats(
             )
           : detail.messages
       if (messages.length === 0) return []
+      const card = scope.omitGrounded === true ? undefined : source.chatCards.forChat(chat.id)
       return [
         {
           id: chat.id,
           title: chat.title,
           createdAt: chat.createdAt,
           lastActivityAt: chat.lastActivityAt ?? chat.createdAt,
+          thread: source.chatCards.threadOf(chat.id),
+          ...(card === undefined ? {} : { card }),
           messages,
         },
       ]

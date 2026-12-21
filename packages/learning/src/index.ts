@@ -42,6 +42,8 @@ import {
   loadCorrections,
   migrateFeedbackCorrections,
 } from './attempt-projection.js'
+import { createChatCardStore, migrateChatCards } from './chat-cards.js'
+import type { ChatCardStore } from './chat-cards.js'
 import {
   migrateChatSearch,
   searchSiblingChats,
@@ -146,7 +148,7 @@ const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
 type ProjectCreator = 'learner' | 'filing'
 
-const LEARNING_SCHEMA_VERSION = 41
+const LEARNING_SCHEMA_VERSION = 42
 const PLANNING_CHAT_TITLE = 'Setting a direction'
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
@@ -465,6 +467,7 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   migratePathDetailing,
   migratePathPicks,
   migrateChatSearch,
+  migrateChatCards,
 ]
 
 function ensureIndexes(db: DatabaseSync): void {
@@ -785,6 +788,7 @@ interface LearningStore {
   readonly focus: FocusStore
   readonly grounding: GroundingStore
   readonly chatSharing: ChatSharingStore
+  readonly chatCards: ChatCardStore
   readonly reuse: ReuseStore
   readonly profile: LearnerProfileStore
   readonly execution: ExecutionSetupStore
@@ -889,6 +893,7 @@ class SqliteLearningStore implements LearningStore {
   readonly focus: FocusStore
   readonly grounding: GroundingStore
   readonly chatSharing: ChatSharingStore
+  readonly chatCards: ChatCardStore
   readonly reuse: ReuseStore
   readonly profile: LearnerProfileStore
   readonly execution: ExecutionSetupStore
@@ -912,6 +917,7 @@ class SqliteLearningStore implements LearningStore {
     this.focus = createFocusStore(db)
     this.grounding = createGroundingStore(db)
     this.chatSharing = createChatSharingStore(db)
+    this.chatCards = createChatCardStore(db, this)
     this.reuse = createReuseStore(db)
     this.profile = createLearnerProfileStore(db)
     this.execution = createExecutionSetupStore(db)
@@ -2284,6 +2290,7 @@ export type {
   TurnPolicy,
 } from './teaching-policy.js'
 export type { ChatSharingStore } from './chat-sharing.js'
+export type { CardSource, CardToSave, ChatCardStore, StoredChatCard } from './chat-cards.js'
 export type { SiblingChat, SiblingChats, SiblingHit, SiblingScope } from './chat-reads.js'
 export type { BriefGrounding, PathDraft, StoredBrief } from './path-revisions.js'
 export type { DirectionPlans, PlanPatch, StoredPlan } from './direction-plans.js'
