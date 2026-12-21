@@ -14,7 +14,6 @@ interface DiagnosticItem {
   result: DiagnosticResult
   text: string
   tags: string[]
-  tests: boolean
 }
 
 interface Diagnostic {
@@ -29,7 +28,6 @@ interface ItemRow {
   status: string
   outcome: string | null
   tags: string | null
-  tests: number
 }
 
 function resultOf(row: ItemRow): DiagnosticResult {
@@ -47,13 +45,12 @@ function diagnosticItems(db: DatabaseSync, chatId: string): DiagnosticItem[] {
     .prepare(
       `SELECT 'practice' AS kind, p.statement AS text, p.status AS status, a.outcome AS outcome,
               (SELECT json_group_array(tag) FROM concept_tags WHERE problem_id = p.id) AS tags,
-              EXISTS (SELECT 1 FROM practice_tests WHERE problem_id = p.id) AS tests,
               p.created_at AS at
        FROM practice_problems p LEFT JOIN practice_attempts a ON a.problem_id = p.id
        WHERE p.chat_id = ?
        UNION ALL
        SELECT 'prediction-check', t.question, t.outcome, NULL,
-              CASE WHEN t.tag IS NULL THEN '[]' ELSE json_array(t.tag) END, 0, t.created_at
+              CASE WHEN t.tag IS NULL THEN '[]' ELSE json_array(t.tag) END, t.created_at
        FROM teaching_checks t JOIN prediction_checks pc ON pc.check_id = t.id
        WHERE t.chat_id = ?
        ORDER BY at ASC`,
@@ -64,7 +61,6 @@ function diagnosticItems(db: DatabaseSync, chatId: string): DiagnosticItem[] {
     result: resultOf(row),
     text: row.text,
     tags: JSON.parse(row.tags ?? '[]') as string[],
-    tests: row.tests === 1,
   }))
 }
 
@@ -88,7 +84,7 @@ function bracket(
   ) {
     return { ...direction, next: 'draft' }
   }
-  const probe = options.probes && last?.kind === 'practice' && items.some((item) => item.tests)
+  const probe = options.probes && last?.kind === 'practice'
   return { ...direction, next: probe ? 'prediction-check' : 'practice' }
 }
 

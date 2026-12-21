@@ -155,6 +155,11 @@ async function answeredPlan(script: Script = {}) {
 
 type Outcome = 'solved' | 'partial' | 'not_yet'
 
+const CHOICE = {
+  kind: 'choice',
+  options: ['sum(x for x in xs if x % 2 == 0)', 'sum(xs)', 'len([x for x in xs if x % 2 == 0])'],
+}
+
 async function practiceItem(
   app: App,
   seen: Seen,
@@ -167,6 +172,7 @@ async function practiceItem(
       statement: `Problem ${seen.replies.length}: sum the even numbers in a list.`,
       solution: 'sum(x for x in xs if x % 2 == 0)',
       tags: ['comprehensions'],
+      format: CHOICE,
       ...problem,
     }),
   )
@@ -199,6 +205,7 @@ async function diagnosedPlan(script: Script = {}) {
 }
 
 export {
+  CHOICE,
   diagnosedPlan,
   practiceItem,
   BRIEF,

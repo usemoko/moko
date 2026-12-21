@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { MAX_PLAN_TURNS } from '../src/drafting/planning'
 import { detectToolchains } from '../src/runner/code-runner'
 import {
+  CHOICE,
   answeredPlan,
   BRIEF,
   DRAFT,
@@ -42,6 +43,7 @@ describe('The diagnostic', () => {
         statement: 'Sum the even numbers in a list.',
         solution: 'sum(x for x in xs if x % 2 == 0)',
         tags: ['comprehensions'],
+        format: CHOICE,
       }),
     )
 
@@ -59,7 +61,7 @@ describe('The diagnostic', () => {
 
     expect(posed.map((event) => event.event)).toContain('practice')
     const call = seen.chat!.at(-1)!
-    expect(toolNames(call)).toEqual(['propose_practice_problem'])
+    expect(toolNames(call)).toEqual(['propose_practice_problem', 'read_chats'])
     expect(systemPrompt(call)).toContain('diagnostic')
     const open = await readProject(app, project.id)
     expect(open.directionPlan.diagnostic).toEqual({ items: 1 })
@@ -125,13 +127,9 @@ describe('The adaptive bracket', () => {
     expect((await plan()).diagnostic).toEqual({ items: 4, next: 'draft' })
   })
 
-  it('probes with a Prediction check after a code problem, and drafts from both results', async () => {
+  it('probes with a Prediction check after a practice item when code runs, and drafts from both results', async () => {
     const { app, learning, seen, chat, plan } = await diagnosing(true)
-    await practiceItem(app, seen, chat.id, 'solved', {
-      solution: 'console.log(1 + 2)',
-      language: 'javascript',
-      tests: [{ stdin: '', expectedStdout: '3\n' }],
-    })
+    await practiceItem(app, seen, chat.id, 'solved')
     expect((await plan()).diagnostic).toEqual({ items: 1, next: 'prediction-check' })
     seen.replies.push(
       toolReply('ask_prediction_check', {
@@ -145,7 +143,7 @@ describe('The adaptive bracket', () => {
     const probed = await turn(app, { chatId: chat.id, action: 'prediction-check' })
 
     expect(probed.at(-1)?.event).toBe('done')
-    expect(toolNames(seen.chat!.at(-1)!)).toEqual(['ask_prediction_check'])
+    expect(toolNames(seen.chat!.at(-1)!)).toEqual(['ask_prediction_check', 'read_chats'])
     expect(lastPrompt(seen)).toContain('harder')
     expect((await plan()).diagnostic).toEqual({ items: 2 })
     const checkId = learning.predictions.latest(chat.id)!.id
@@ -245,7 +243,7 @@ describe('Existing evidence', () => {
     const { app, learning, project, seen, chat } = context
     const earlier = learning.createChat(project.id)
     for (let round = 0; round < 2; round += 1) {
-      await practiceItem(app, seen, earlier.id, 'solved', { tags: ['loops'] })
+      await practiceItem(app, seen, earlier.id, 'solved', { tags: ['loops'], format: undefined })
     }
     seen.replies.push(kimiChatReply('You have loops down, so I will skip them.'))
 
