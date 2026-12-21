@@ -6,6 +6,7 @@ import { modelsForCredential } from './session/turn.js'
 const IDLE_MS = 10 * 60_000
 const SWEEP_MS = 60_000
 const RETRY_MS = 10 * 60_000
+const BUILDS_PER_SWEEP = 3
 const CARD_CHARS = 400
 const CARD_MAX_TOKENS = 400
 const MESSAGE_CHARS = 600
@@ -31,6 +32,7 @@ interface CardSchedulerOptions {
   idleMs?: number
   sweepMs?: number
   retryMs?: number
+  maxBuildsPerSweep?: number
 }
 
 function transcriptOf(source: CardSource): string {
@@ -92,16 +94,17 @@ function createCardScheduler(options: CardSchedulerOptions): CardScheduler {
   const now = options.now ?? Date.now
   const idleMs = options.idleMs ?? IDLE_MS
   const retryMs = options.retryMs ?? RETRY_MS
+  const maxBuilds = options.maxBuildsPerSweep ?? BUILDS_PER_SWEEP
   const failedAt = new Map<string, number>()
   let sweeping: Promise<void> | undefined
   let timer: ReturnType<typeof setInterval> | undefined
 
-  const build = async (chatId: string): Promise<void> => {
+  const build = async (chatId: string): Promise<boolean> => {
     const source = learning.chatCards.source(chatId)
-    if (source?.heldWith === undefined) return
-    const { provider, account, model: modelId } = source.heldWith
+    if (source?.builder === undefined) return false
+    const { provider, account, model: modelId } = source.builder
     const prepared = await session.prepareAccountTurn(provider, account, modelId)
-    if (prepared.status !== 'ready') return
+    if (prepared.status !== 'ready') return false
     const reply = await modelsForCredential(
       session.models,
       provider,
@@ -116,14 +119,14 @@ function createCardScheduler(options: CardSchedulerOptions): CardScheduler {
     )
     if (reply.stopReason === 'error' || reply.stopReason === 'aborted') {
       failedAt.set(chatId, now())
-      return
+      return true
     }
     const parsed = parseCard(
       reply.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join(''),
     )
     if (parsed === undefined) {
       failedAt.set(chatId, now())
-      return
+      return true
     }
     failedAt.delete(chatId)
     learning.chatCards.save(chatId, {
@@ -134,15 +137,19 @@ function createCardScheduler(options: CardSchedulerOptions): CardScheduler {
       builtAt: now(),
       thread: parsed.thread,
     })
+    return true
   }
 
   const run = async (): Promise<void> => {
+    let started = 0
     for (const chatId of learning.chatCards.pending(now() - idleMs)) {
+      if (started >= maxBuilds) break
       const failed = failedAt.get(chatId)
       if (failed !== undefined && now() - failed < retryMs) continue
       try {
-        await build(chatId)
+        if (await build(chatId)) started += 1
       } catch {
+        started += 1
         failedAt.set(chatId, now())
       }
     }

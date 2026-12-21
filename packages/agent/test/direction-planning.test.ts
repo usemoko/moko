@@ -65,6 +65,7 @@ describe('The planning chat', () => {
     expect(seen.gist).toHaveLength(0)
     expect(seen.chat).toHaveLength(1)
     expect(toolNames(seen.chat![0]!)).toEqual(['read_chats'])
+    expect(systemPrompt(seen.chat![0]!)).toContain('only when the learner names it')
     expect(systemPrompt(seen.chat![0]!)).toContain('skip')
     expect((await readProject(app, project.id)).directionPlan.stage).toBe('answers')
   })

@@ -47,6 +47,7 @@ import type { ChatCardStore } from './chat-cards.js'
 import {
   migrateChatSearch,
   searchSiblingChats,
+  projectRecapVisible,
   visibleSiblingChat,
   visibleSiblingChats,
 } from './chat-reads.js'
@@ -807,6 +808,7 @@ interface LearningStore {
   readChat(chatId: string, options?: { forProvider: true }): ChatDetail | undefined
   deleteChat(chatId: string): boolean
   siblingChats(projectId: string, scope: SiblingScope): SiblingChats
+  projectRecapVisible(projectId: string, scope: SiblingScope): boolean
   siblingChat(chatId: string, scope: SiblingScope): SiblingChat | undefined
   searchSiblingChats(
     projectId: string,
@@ -1035,6 +1037,10 @@ class SqliteLearningStore implements LearningStore {
 
   siblingChats(projectId: string, scope: SiblingScope): SiblingChats {
     return visibleSiblingChats(this, projectId, scope)
+  }
+
+  projectRecapVisible(projectId: string, scope: SiblingScope): boolean {
+    return projectRecapVisible(this, projectId, scope)
   }
 
   siblingChat(chatId: string, scope: SiblingScope): SiblingChat | undefined {

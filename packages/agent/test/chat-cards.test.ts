@@ -42,11 +42,19 @@ describe('chat card store', () => {
 
   it('records provenance and names the account the chat was held with', () => {
     const { store, chat } = seeded()
-    expect(store.chatCards.source(chat.id)?.heldWith).toEqual(A)
+    expect(store.chatCards.source(chat.id)?.builder).toEqual(A)
     card(store, chat.id)
     const stored = store.chatCards.forChat(chat.id)
     expect(stored).toMatchObject({ provider: 'anthropic', account: 'a', fresh: true })
     expect(stored?.coversMessageId).toBe(store.chatCards.source(chat.id)?.lastMessageId)
+  })
+
+  it('builds nothing for a chat held with several accounts unless sharing is on', () => {
+    const { store, chat } = seeded()
+    store.commitTurn(chat.id, 'and lifetimes?', { ...B, text: 'Scopes.' })
+    expect(store.chatCards.source(chat.id)?.builder).toBeUndefined()
+    store.chatSharing.set(true)
+    expect(store.chatCards.source(chat.id)?.builder).toEqual(B)
   })
 
   it('deletes the card with its chat', () => {

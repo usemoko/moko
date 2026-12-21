@@ -151,18 +151,8 @@ describe('project chat context', () => {
     expect(context?.guidance).toContain('names it')
   })
 
-  it('offers nothing to a Standalone chat or a Project with no other conversations', () => {
+  it('offers nothing to a Standalone chat', () => {
     const store = createLearningStore(':memory:')
-    const project = store.createProject(PLAN)
-    store.createChat(project.id)
-    const chat = store.createChat(project.id)
-    expect(
-      prepareProjectChatContext(store, chat, {
-        omitGrounded: false,
-        newChat: true,
-        ...REPLY,
-      }),
-    ).toBeUndefined()
     expect(
       prepareProjectChatContext(store, store.createChat(), {
         omitGrounded: false,
@@ -191,5 +181,55 @@ describe('project chat context', () => {
     const shared = prepareProjectChatContext(store, current, options)
     expect(shared?.guidance).toContain(elsewhere.id)
     expect(shared?.guidance).not.toContain('more chat')
+  })
+
+  it('still offers read_chats with the cross-Project rule when the Project has no other chats', () => {
+    const store = createLearningStore(':memory:')
+    const project = store.createProject(PLAN)
+    const chat = store.createChat(project.id)
+    const context = prepareProjectChatContext(store, chat, {
+      omitGrounded: false,
+      newChat: true,
+      ...REPLY,
+    })
+    expect(context?.guidance).toContain('read_chats')
+    expect(context?.guidance).toContain('names it')
+  })
+
+  it('keeps the Project Focus recap out of a new chat when a chat is hidden from its account', () => {
+    const store = createLearningStore(':memory:')
+    const project = store.createProject(PLAN)
+    const heldWithA = store.createChat(project.id)
+    store.commitTurn(heldWithA.id, 'What is a lifetime?', { ...REPLY, text: 'A scope.' })
+    const snapshot = store.focus.modelInputProject(project.id)!
+    store.focus.saveProjectModelOutput(
+      project.id,
+      JSON.stringify({
+        claims: [],
+        nextStep: { kind: snapshot.required, text: 'RECAP-MARKER' },
+      }),
+      REPLY,
+      snapshot,
+    )
+    expect(store.focus.readProject(project.id)?.focus.nextStep?.text).toBe('RECAP-MARKER')
+    const options = { omitGrounded: false, newChat: true }
+
+    const forB = prepareProjectChatContext(store, store.createChat(project.id), {
+      ...options,
+      ...ELSEWHERE,
+    })
+    expect(forB?.guidance ?? '').not.toContain('RECAP-MARKER')
+    const forA = prepareProjectChatContext(store, store.createChat(project.id), {
+      ...options,
+      ...REPLY,
+    })
+    expect(forA?.guidance).toContain('RECAP-MARKER')
+
+    store.chatSharing.set(true)
+    const shared = prepareProjectChatContext(store, store.createChat(project.id), {
+      ...options,
+      ...ELSEWHERE,
+    })
+    expect(shared?.guidance).toContain('RECAP-MARKER')
   })
 })

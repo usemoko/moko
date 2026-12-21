@@ -124,4 +124,18 @@ describe('chat card scheduler', () => {
     expect(t.learning.chatCards.forChat(fresh.id)).toBeDefined()
     expect(t.learning.chatCards.threadOf(fresh.id)).toBeNull()
   })
+
+  it('builds at most three cards per sweep so a backfill trickles', async () => {
+    const t = await setup()
+    for (const text of ['one', 'two', 'three']) {
+      const chat = t.learning.createChat(t.project.id)
+      t.learning.commitTurn(chat.id, text, { ...t.held, text: 'Sure.' })
+    }
+    const seen = script(['{"card": "A card."}'])
+    t.advance(IDLE + 1000)
+    await t.scheduler.sweep()
+    expect(seen.prompts).toHaveLength(3)
+    await t.scheduler.sweep()
+    expect(seen.prompts).toHaveLength(4)
+  })
 })

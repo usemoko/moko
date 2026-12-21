@@ -2,6 +2,9 @@ import type { DatabaseSync } from 'node:sqlite'
 
 import type { ChatMessage } from '@moko/agent-contract'
 
+import { heldWith } from './chat-reads.js'
+import type { ChatSharingStore } from './chat-sharing.js'
+
 interface StoredChatCard {
   text: string
   provider: string
@@ -17,7 +20,7 @@ interface CardSource {
   title: string
   messages: readonly ChatMessage[]
   lastMessageId: number
-  heldWith: { provider: string; account: string; model: string } | undefined
+  builder: { provider: string; account: string; model: string } | undefined
   firstCard: boolean
   threads: string[]
 }
@@ -41,6 +44,7 @@ interface ChatCardStore {
 }
 
 interface ChatReader {
+  chatSharing: ChatSharingStore
   readChat: (
     chatId: string,
     options: { forProvider: true },
@@ -137,9 +141,13 @@ function createChatCardStore(db: DatabaseSync, reader: ChatReader): ChatCardStor
       const reply = detail.messages.findLast(
         (message) => message.role === 'assistant' && message.provider && message.account,
       )
-      const heldWith =
+      const last =
         reply?.role === 'assistant' && reply.provider && reply.account
           ? { provider: reply.provider, account: reply.account, model: reply.model ?? '' }
+          : undefined
+      const builder =
+        last !== undefined && (reader.chatSharing.isEnabled() || heldWith(detail.messages, last))
+          ? last
           : undefined
       return {
         chatId,
@@ -147,7 +155,7 @@ function createChatCardStore(db: DatabaseSync, reader: ChatReader): ChatCardStor
         title: chat.title,
         messages: detail.messages,
         lastMessageId: lastMessageId(chatId),
-        heldWith,
+        builder,
         firstCard: forChat(chatId) === undefined,
         threads: chat.project_id === null ? [] : threadsIn(chat.project_id, chatId),
       }

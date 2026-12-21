@@ -119,6 +119,12 @@ function visibleSiblingChats(
   return { chats, hidden }
 }
 
+function projectRecapVisible(source: ChatSource, projectId: string, scope: SiblingScope): boolean {
+  return (
+    source.chatSharing.isEnabled() || visibleSiblingChats(source, projectId, scope).hidden === 0
+  )
+}
+
 function visibleSiblingChat(
   source: ChatSource,
   chatId: string,
@@ -179,5 +185,12 @@ function searchSiblingChats(
   }))
 }
 
-export { migrateChatSearch, searchSiblingChats, visibleSiblingChat, visibleSiblingChats }
+export {
+  heldWith,
+  migrateChatSearch,
+  projectRecapVisible,
+  searchSiblingChats,
+  visibleSiblingChat,
+  visibleSiblingChats,
+}
 export type { ChatSource, SiblingChat, SiblingChats, SiblingHit, SiblingScope }

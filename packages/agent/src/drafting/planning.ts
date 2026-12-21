@@ -94,7 +94,7 @@ function questionsGuidance(gist: string | undefined, current: string[], known: s
           'Say back what you gathered in a sentence or two and ask whether it is still right. Then ask only what it does not cover among: what this is for, what they have already done, and anything fixed (a deadline, time per week, a stack they must use). Do not re-ask what it already answers.',
           'If it names more than one thread, name each one and ask whether they are separate end goals or parts of one larger aim, and what done looks like for each. The direction gets one end milestone per thread.',
         ]),
-    "You can call read_chats to list, search and read the learner's chats in this Project, or in another Project by its title. Read the chats behind each thread before you ask, so your questions build on what they already said; do not quote the chats back at length.",
+    "You can call read_chats to list, search and read the learner's chats in this Project. Look in another Project (by its title) only when the learner names it, or after you offer and they say yes. Read the chats behind each thread before you ask, so your questions build on what they already said; do not quote the chats back at length.",
     'Tell them they can answer "skip" to any of them. Do not pose problems, checks or quizzes, and do not suggest milestones yet.',
   ].join('\n')
 }
