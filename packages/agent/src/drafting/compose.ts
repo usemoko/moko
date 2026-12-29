@@ -19,6 +19,8 @@ const DraftMilestone = type({
   concepts: 'string[]',
   'source?': 'string',
   'steps?': DraftStep.array(),
+  'thread?': 'string',
+  'end?': 'boolean',
 })
 
 const DraftOutput = type({
@@ -38,6 +40,7 @@ const MIN_STEPS = 2
 const MAX_STEPS = 6
 const MIN_STAGES = 2
 const MAX_STAGES = 5
+const MAX_REQUIRES = 4
 
 class DraftProblem extends Error {}
 
@@ -115,11 +118,41 @@ function milestoneSource(source: BriefSource): MilestoneSource[] {
   ]
 }
 
+function threadEnds(
+  output: DraftOutput,
+  requires: Map<string, Set<string>>,
+  threads: readonly string[],
+): Map<string, string> {
+  const byName = new Map(threads.map((name) => [name.toLowerCase(), name]))
+  const threadOf = new Map<string, string>()
+  for (const m of output.milestones) {
+    const name = m.thread === undefined ? undefined : byName.get(m.thread.trim().toLowerCase())
+    if (name === undefined) {
+      throw new DraftProblem(`milestone ${m.id} needs one of the threads: ${threads.join(', ')}`)
+    }
+    threadOf.set(m.id, name)
+  }
+  for (const name of threads) {
+    const own = output.milestones.filter((m) => threadOf.get(m.id) === name)
+    if (own.length === 0) throw new DraftProblem(`thread ${name} has no milestones`)
+    const ends = own.filter((m) => m.end === true)
+    if (ends.length !== 1)
+      throw new DraftProblem(`mark exactly one end milestone for thread ${name}`)
+    const end = ends[0]!.id
+    const needed = new Set([...requires.values()].flatMap((set) => [...set]))
+    for (const m of own) {
+      if (m.id !== end && !needed.has(m.id)) requires.get(end)!.add(m.id)
+    }
+  }
+  return threadOf
+}
+
 function composeGraph(
   brief: Brief,
   output: DraftOutput,
   current?: PathGraph,
   inRepo = false,
+  threads: readonly string[] = [],
 ): GraphDraft {
   const known = new Set(brief.concepts.map((c) => c.tag))
   const owner = new Map<string, string>()
@@ -137,12 +170,17 @@ function composeGraph(
     const to = owner.get(edge.requires)
     if (from !== undefined && to !== undefined && from !== to) requires.get(from)!.add(to)
   }
+  const threadOf = threads.length >= 2 ? threadEnds(output, requires, threads) : undefined
   const cycle = graphProblem({
     suggestedNext: output.suggestedNext,
     milestones: [...requires].map(([id, set]) => ({ id, requires: [...set] })),
   })
   if (cycle !== undefined) throw new DraftProblem(cycle)
   const reduced = withoutImplied(requires)
+  const crowded = [...reduced].find(([, direct]) => direct.length > MAX_REQUIRES)
+  if (crowded !== undefined) {
+    throw new DraftProblem(`milestone ${crowded[0]} builds on more than ${MAX_REQUIRES} others`)
+  }
   const feasible = new Map(brief.sources.map((s) => [s.id, s.feasible]))
   const byId = new Map(brief.sources.map((s) => [s.id, s]))
   const sourcesFor = (id: string | undefined): MilestoneSource[] | undefined => {
@@ -170,6 +208,7 @@ function composeGraph(
         sources: sourcesFor(m.source) ?? kept.get(m.id)?.sources ?? [],
         requires: reduced.get(m.id) ?? [],
         ...(steps === undefined ? {} : { steps }),
+        ...(threadOf === undefined ? {} : { thread: threadOf.get(m.id)! }),
       }
     }),
   }

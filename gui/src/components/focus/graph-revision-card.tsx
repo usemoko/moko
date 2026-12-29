@@ -7,12 +7,13 @@ import { useWorkspace } from '../../lib/workspace'
 import { TeachingCue } from '../chat/teaching-cue'
 import { CompactMap } from './compact-map'
 
-const CHANGE_LABEL: Record<PathChange['kind'], string> = {
+export const CHANGE_LABEL: Record<PathChange['kind'], string> = {
   added: 'New',
   dropped: 'Dropped',
   renamed: 'Renamed',
   rewired: 'Prerequisites changed',
   detailed: 'Steps written out',
+  moved: 'Moved to another thread',
 }
 
 export function GraphRevisionCard({

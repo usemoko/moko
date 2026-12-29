@@ -743,6 +743,7 @@ const Milestone = lazy(() =>
     sources: MilestoneSource.array(),
     requires: NonBlankString.array().atMostLength(4),
     'steps?': PathStep.array().atLeastLength(2).atMostLength(6),
+    'thread?': NonBlankString,
   }),
 )
 type Milestone = typeof Milestone.infer
@@ -789,7 +790,9 @@ const PathGraph = lazy(() =>
 )
 type PathGraph = typeof PathGraph.infer
 
-const PathChangeKind = lazy(() => type("'added' | 'dropped' | 'renamed' | 'rewired' | 'detailed'"))
+const PathChangeKind = lazy(() =>
+  type("'added' | 'dropped' | 'renamed' | 'rewired' | 'detailed' | 'moved'"),
+)
 type PathChangeKind = typeof PathChangeKind.infer
 
 const PathChange = lazy(() =>
@@ -1033,6 +1036,11 @@ type DirectionPlanStage = typeof DirectionPlanStage.infer
 const DiagnosticNext = lazy(() => type("'practice' | 'prediction-check' | 'draft'"))
 type DiagnosticNext = typeof DiagnosticNext.infer
 
+const DirectionThread = lazy(() =>
+  type({ name: NonBlankString, new: 'boolean', chatIds: 'string[]' }),
+)
+type DirectionThread = typeof DirectionThread.infer
+
 const DirectionPlan = lazy(() =>
   type({
     chatId: NonBlankString,
@@ -1044,6 +1052,7 @@ const DirectionPlan = lazy(() =>
     'proposalId?': 'string',
     'error?': 'string',
     'diagnostic?': { items: 'number.integer >= 0', 'next?': DiagnosticNext },
+    'threads?': DirectionThread.array(),
   }),
 )
 type DirectionPlan = typeof DirectionPlan.infer
@@ -1232,6 +1241,7 @@ export {
   DirectionAcceptRequest,
   DirectionGoalRequest,
   DirectionPlan,
+  DirectionThread,
   DirectionPlanStage,
   DiagnosticNext,
   DetailingError,

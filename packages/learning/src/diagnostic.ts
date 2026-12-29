@@ -20,6 +20,8 @@ interface Diagnostic {
   items: DiagnosticItem[]
   next?: DiagnosticNext
   direction?: 'harder' | 'easier'
+  thread?: string
+  basis?: DiagnosticItem
 }
 
 interface ItemRow {
@@ -64,35 +66,60 @@ function diagnosticItems(db: DatabaseSync, chatId: string): DiagnosticItem[] {
   }))
 }
 
+interface BracketOptions {
+  probes: boolean
+  turns: number
+  threads?: readonly string[]
+}
+
+const threadOfItem = (threads: readonly string[], index: number): string | undefined =>
+  threads.length < 2 ? undefined : threads[index % threads.length]
+
 function bracket(
   items: readonly DiagnosticItem[],
-  options: { probes: boolean; turns: number },
+  options: BracketOptions,
 ): Omit<Diagnostic, 'items'> {
-  const last = items.at(-1)
+  const threads = options.threads ?? []
+  const thread = threadOfItem(threads, items.length)
+  if (thread !== undefined) {
+    const own = items.filter((_, index) => threadOfItem(threads, index) === thread)
+    return {
+      ...bracketed(items, options, own.at(-1), Math.min(MAX_ITEMS, threads.length * 2)),
+      thread,
+    }
+  }
+  return bracketed(items, options, items.at(-1), 0)
+}
+
+function bracketed(
+  items: readonly DiagnosticItem[],
+  options: BracketOptions,
+  last: DiagnosticItem | undefined,
+  threadedMin: number,
+): Omit<Diagnostic, 'items'> {
   const direction =
     last === undefined || last.result === 'open'
       ? {}
-      : { direction: last.result === 'solved' ? ('harder' as const) : ('easier' as const) }
+      : {
+          direction: last.result === 'solved' ? ('harder' as const) : ('easier' as const),
+          basis: last,
+        }
   if (items.some((item) => item.result === 'open')) return direction
   if (items.length === 0) return { next: 'practice' }
-  const bracketed =
+  const spans =
     items.some((item) => item.result === 'solved') && items.some((item) => item.result === 'missed')
   if (
     items.length >= MAX_ITEMS ||
-    (items.length >= MIN_ITEMS && bracketed) ||
+    (items.length >= Math.max(MIN_ITEMS, threadedMin) && spans) ||
     options.turns >= PLAN_TURN_CAP - ITEM_TURNS
   ) {
     return { ...direction, next: 'draft' }
   }
-  const probe = options.probes && last?.kind === 'practice'
+  const probe = options.probes && threadedMin === 0 && items.at(-1)?.kind === 'practice'
   return { ...direction, next: probe ? 'prediction-check' : 'practice' }
 }
 
-function readDiagnostic(
-  db: DatabaseSync,
-  chatId: string,
-  options: { probes: boolean; turns: number },
-): Diagnostic {
+function readDiagnostic(db: DatabaseSync, chatId: string, options: BracketOptions): Diagnostic {
   const items = diagnosticItems(db, chatId)
   return { items, ...bracket(items, options) }
 }

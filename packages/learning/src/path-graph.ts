@@ -68,6 +68,7 @@ function diffGraphs(current: PathGraph | undefined, next: PathGraph): PathChange
     }
     if (old.outcome !== milestone.outcome) change('renamed')
     if (!sameSet(old.requires, milestone.requires)) change('rewired')
+    if (old.thread !== milestone.thread) change('moved')
     if (
       milestone.steps !== undefined &&
       JSON.stringify(old.steps) !== JSON.stringify(milestone.steps)

@@ -149,7 +149,7 @@ const LEARNING_STORE_PATH_ENV = 'MOKO_LEARNING_STORE_PATH'
 type FormatGuidance = TeachingDialLevelOf<'guidance'>
 type ProjectCreator = 'learner' | 'filing'
 
-const LEARNING_SCHEMA_VERSION = 42
+const LEARNING_SCHEMA_VERSION = 43
 const PLANNING_CHAT_TITLE = 'Setting a direction'
 const TITLE_MAX_LENGTH = 72
 const MEMORY_PATH = ':memory:'
@@ -469,6 +469,9 @@ const MIGRATIONS: readonly ((db: DatabaseSync) => void)[] = [
   migratePathPicks,
   migrateChatSearch,
   migrateChatCards,
+  (db) => {
+    db.exec("ALTER TABLE direction_plans ADD COLUMN threads TEXT NOT NULL DEFAULT '[]'")
+  },
 ]
 
 function ensureIndexes(db: DatabaseSync): void {
@@ -1412,13 +1415,21 @@ class SqliteLearningStore implements LearningStore {
   proposePath(projectId: string, draft: PathDraft, sourceChatId?: string): PathProposal {
     const proposal = this.#transaction(() => {
       if (!('graph' in draft)) return this.#paths.propose(projectId, draft, sourceChatId)
-      const current = this.readProject(projectId)?.graph
+      const project = this.readProject(projectId)
+      const waiting = project?.pathProposal
+      const current =
+        project?.graph ?? (waiting !== undefined && 'graph' in waiting ? waiting.graph : undefined)
       const graph = assignIds(draft.graph, current)
+      const base =
+        project?.graph !== undefined ||
+        graph.milestones.some((m) => current?.milestones.some((old) => old.id === m.id))
+          ? current
+          : undefined
       return this.#paths.propose(
         projectId,
         {
           graph,
-          changes: diffGraphs(current, graph),
+          changes: diffGraphs(base, graph),
           reason: draft.reason,
           ...(draft.briefId === undefined ? {} : { briefId: draft.briefId }),
         },
@@ -1691,9 +1702,11 @@ class SqliteLearningStore implements LearningStore {
   planDiagnostic(chatId: string, turns?: number): Diagnostic | undefined {
     const plan = this.plans.forChat(chatId)
     if (plan === undefined) return undefined
+    const threads = (plan.threads ?? []).filter((thread) => !thread.new)
     return readDiagnostic(this.#db, chatId, {
       probes: isSetupComplete(this.execution.read()),
       turns: turns ?? plan.turns,
+      threads: (threads.length > 0 ? threads : (plan.threads ?? [])).map((thread) => thread.name),
     })
   }
 

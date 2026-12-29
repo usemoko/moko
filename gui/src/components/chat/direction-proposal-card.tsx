@@ -10,6 +10,7 @@ import { useState } from 'react'
 import { acceptDirection, decideDirectionGoal } from '../../lib/direction'
 import { useWorkspace } from '../../lib/workspace'
 import { CompactMap } from '../focus/compact-map'
+import { CHANGE_LABEL } from '../focus/graph-revision-card'
 
 function messageOf(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason)
@@ -119,6 +120,19 @@ export function DirectionProposalCard({
         <div className="flex flex-col gap-2">
           <SectionHeader as="p" title="Milestones" />
           <CompactMap graph={proposal.graph} />
+          {proposal.changes.every((change) => change.kind === 'added') ? undefined : (
+            <ul
+              aria-label="Changed from the last draft"
+              className="flex flex-col gap-0.5 text-meta"
+            >
+              {proposal.changes.map((change) => (
+                <li key={`${change.kind}-${change.milestoneId}`}>
+                  <span className="text-muted-foreground">{CHANGE_LABEL[change.kind]}:</span>{' '}
+                  {change.outcome}
+                </li>
+              ))}
+            </ul>
+          )}
           {proposal.grounding === 'none' ? (
             <p className="text-meta text-muted-foreground">Not checked against current sources</p>
           ) : undefined}

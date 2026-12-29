@@ -71,6 +71,15 @@ function createDirectionHandlers(
           return c.json({ error: 'that suggestion was replaced or already decided' }, 409)
         }
         for (const text of remember) learning.profile.create({ text })
+        if (fromPlan) {
+          for (const thread of plan.threads ?? []) {
+            for (const chatId of thread.chatIds) {
+              if (learning.readChat(chatId)?.chat.projectId === projectId) {
+                learning.chatCards.setThread(chatId, thread.name)
+              }
+            }
+          }
+        }
         drafter.detailSuggestedNext(projectId)
         return c.json(checked(Project, learning.readProject(projectId)))
       },

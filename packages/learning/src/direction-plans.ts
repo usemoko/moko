@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 
-import type { DirectionPlan, DirectionPlanStage } from '@moko/agent-contract'
+import type { DirectionPlan, DirectionPlanStage, DirectionThread } from '@moko/agent-contract'
 
 interface StoredPlan extends DirectionPlan {
   projectId: string
@@ -19,6 +19,7 @@ type PlanPatch = Partial<
     | 'goalDecision'
     | 'remember'
     | 'proposalId'
+    | 'threads'
   >
 > & { error?: string | null }
 
@@ -43,6 +44,7 @@ interface PlanRow {
   remember: string
   proposal_id: string | null
   error: string | null
+  threads: string
 }
 
 function migrateDirectionPlans(db: DatabaseSync): void {
@@ -70,7 +72,7 @@ function migrateDirectionPlans(db: DatabaseSync): void {
 }
 
 const COLUMNS =
-  'chat_id, project_id, stage, turns, gist, less_evidence, refined_goal, goal_decision, remember, proposal_id, error'
+  'chat_id, project_id, stage, turns, gist, less_evidence, refined_goal, goal_decision, remember, proposal_id, error, threads'
 
 function toPlan(row: PlanRow): StoredPlan {
   return {
@@ -85,6 +87,7 @@ function toPlan(row: PlanRow): StoredPlan {
     ...(row.goal_decision === null ? {} : { goalDecision: row.goal_decision }),
     ...(row.proposal_id === null ? {} : { proposalId: row.proposal_id }),
     ...(row.error === null ? {} : { error: row.error }),
+    ...(row.threads === '[]' ? {} : { threads: JSON.parse(row.threads) as DirectionThread[] }),
   }
 }
 
@@ -98,6 +101,7 @@ const PATCH_COLUMNS: Record<keyof PlanPatch, string> = {
   remember: 'remember',
   proposalId: 'proposal_id',
   error: 'error',
+  threads: 'threads',
 }
 
 function createDirectionPlans(db: DatabaseSync): DirectionPlans {
@@ -139,7 +143,7 @@ function createDirectionPlans(db: DatabaseSync): DirectionPlans {
       ][]
       if (entries.length > 0) {
         const values = entries.map(([key, value]) =>
-          key === 'remember'
+          key === 'remember' || key === 'threads'
             ? JSON.stringify(value)
             : key === 'lessEvidence'
               ? value

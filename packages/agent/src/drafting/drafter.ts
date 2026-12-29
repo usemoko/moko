@@ -41,7 +41,7 @@ interface ChangeRequest {
 interface PathDrafter {
   draftDirection: (
     projectId: string,
-    input: { gist?: string; evidence?: string; sourceChatId?: string },
+    input: { gist?: string; evidence?: string; sourceChatId?: string; threads?: string[] },
   ) => Promise<Drafted>
   requestChange: (
     projectId: string,
@@ -77,7 +77,7 @@ const DRAFT_SYSTEM_PROMPT = [
   'Call draft_graph exactly once. Do not use any other tool.',
   'Give 3-12 milestones. Each has an id, an outcome naming something the learner will be able to do or show, 1-3 of the brief concept tags (a concept goes in at most one milestone), and optionally the brief source id it rests on.',
   "Do not give prerequisites: Moko derives them from the brief's concept edges.",
-  "When the learner's notes name more than one thread (separate lines of learning with their own end goal), give each thread its own end milestone: an outcome that shows that thread's end goal and that no other milestone builds on. Keep each milestone in one thread; threads meet only where the brief's edges link their concepts. Pick suggestedNext from the thread the learner is furthest along or most wants to start, and say in reason that the threads run side by side.",
+  "When a list of threads is given (separate lines of learning, each with its own end goal), give every milestone a thread: one of those names exactly. Mark exactly one milestone per thread with end: true, an outcome that shows that thread's end goal. Keep each milestone in one thread; threads meet only where the brief's edges link their concepts. Pick suggestedNext from the thread the learner is furthest along or most wants to start, and say in reason that the threads run side by side.",
   'Pick suggestedNext from the milestones whose concepts require nothing outside themselves, and write 2-6 steps for it only.',
   STEP_KINDS,
   'reason: one sentence addressed to the learner.',
@@ -86,6 +86,7 @@ const DRAFT_SYSTEM_PROMPT = [
 const CHANGE_RULES = [
   'You are revising the current direction to carry out a change request. Write the full graph after the change.',
   'Reuse the id of every milestone you keep; a new id means a new milestone. Kept milestones keep their steps unless you rewrite them.',
+  'When the direction has threads, keep each kept milestone in its thread and its end mark unless the change is about that, and change only what the request asks: milestones on threads it does not touch stay as they are.',
   'When the change needs concepts the brief lacks, add them in newConcepts with the concepts each requires.',
 ]
 
@@ -151,6 +152,8 @@ const DRAFT_TOOL = {
             concepts: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 3 },
             source: { type: 'string' },
             steps: { type: 'array', items: stepSchema, minItems: 2, maxItems: 6 },
+            thread: { type: 'string' },
+            end: { type: 'boolean' },
           },
           required: ['id', 'outcome', 'concepts'],
         },
@@ -187,12 +190,50 @@ const DETAIL_TOOL = {
 type Tool = typeof DRAFT_TOOL | typeof DETAIL_TOOL
 
 function graphText(graph: PathGraph, statuses: Map<string, string>): string {
+  const required = new Set(graph.milestones.flatMap((m) => m.requires))
   return graph.milestones
     .map(
       (m) =>
-        `- ${m.id}: ${m.outcome} [${m.conceptTags.join(', ')}] requires ${m.requires.join(', ') || 'nothing'}; ${statuses.get(m.id) ?? 'status unknown'}${m.steps === undefined ? '' : `; ${m.steps.length} steps`}${m.id === graph.suggestedNext ? ' (Suggested next)' : ''}`,
+        `- ${m.id}: ${m.outcome} [${m.conceptTags.join(', ')}] requires ${m.requires.join(', ') || 'nothing'}; ${statuses.get(m.id) ?? 'status unknown'}${m.steps === undefined ? '' : `; ${m.steps.length} steps`}${m.thread === undefined ? '' : `; thread ${m.thread}${required.has(m.id) ? '' : ' (end)'}`}${m.id === graph.suggestedNext ? ' (Suggested next)' : ''}`,
     )
     .join('\n')
+}
+
+function threadsIn(graph: PathGraph | undefined): string[] {
+  return [
+    ...new Set(
+      (graph?.milestones ?? []).flatMap((m) => (m.thread === undefined ? [] : [m.thread])),
+    ),
+  ]
+}
+
+const threadsText = (threads: readonly string[]): string[] =>
+  threads.length < 2 ? [] : [`Threads: ${threads.map((name) => `"${name}"`).join(', ')}`]
+
+function keepUntouched(
+  base: PathGraph,
+  drafted: GraphDraft,
+  milestoneIds: readonly string[],
+): GraphDraft {
+  const threadOf = new Map(base.milestones.map((m) => [m.id, m.thread]))
+  const touched = new Set(milestoneIds.map((id) => threadOf.get(id)))
+  if (threadsIn(base).length < 2 || touched.size === 0 || touched.has(undefined)) return drafted
+  const locked = base.milestones.filter((m) => m.thread !== undefined && !touched.has(m.thread))
+  const lockedIds = new Set(locked.map((m) => m.id))
+  const rest = drafted.milestones.filter(
+    (m) => !lockedIds.has(m.id) && (m.thread === undefined || touched.has(m.thread)),
+  )
+  const ids = new Set([...locked, ...rest].map((m) => m.id))
+  const milestones = [
+    ...locked.map((m) => ({ ...m, requires: m.requires.filter((id) => ids.has(id)) })),
+    ...rest,
+  ]
+  const order = new Map(base.milestones.map((m, index) => [m.id, index]))
+  milestones.sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity))
+  return {
+    milestones,
+    suggestedNext: ids.has(drafted.suggestedNext) ? drafted.suggestedNext : base.suggestedNext,
+  }
 }
 
 type SearchRoutes = (prepared: Prepared) => SearchRoute | undefined
@@ -396,10 +437,12 @@ function createPathDrafter(
             ? researched.brief
             : refreshBrief(briefFromGraph(project.goal, current), researched.brief)
         const grounding = researched.grounding
+        const threads = input.threads ?? threadsIn(project.graph)
         const prompt = [
           ...(input.gist === undefined
             ? []
             : ['What the learner confirmed while planning:', input.gist]),
+          ...threadsText(threads),
           briefText(brief),
           ...(input.evidence === undefined ? [] : [input.evidence]),
           ...(current === undefined
@@ -419,7 +462,13 @@ function createPathDrafter(
           ),
           'draft',
         )
-        const graph = composeGraph(brief, { ...output, newConcepts: [] }, project.graph)
+        const graph = composeGraph(
+          brief,
+          { ...output, newConcepts: [] },
+          project.graph,
+          false,
+          threads,
+        )
         const next = graph.milestones.find((m) => m.id === graph.suggestedNext)
         if (next !== undefined && next.steps === undefined) {
           throw new DraftProblem('write 2-6 steps for the Suggested next')
@@ -457,6 +506,7 @@ function createPathDrafter(
         const prompt = [
           briefText(brief),
           ...(notes === undefined ? [] : ['What the learner confirmed while planning:', notes]),
+          ...threadsText(threadsIn(graph)),
           'Current direction (id: outcome [concepts]):',
           graphText(graph, statuses(projectId)),
           `Change: ${request.change}`,
@@ -470,7 +520,11 @@ function createPathDrafter(
           'draft',
         )
         const extended = extendBrief(brief, output)
-        const drafted = composeGraph(extended, output, graph, inRepo)
+        const drafted = keepUntouched(
+          graph,
+          composeGraph(extended, output, graph, inRepo, threadsIn(graph)),
+          request.milestoneIds,
+        )
         return propose(
           projectId,
           anchorBrief(extended, output),
@@ -501,6 +555,7 @@ function createPathDrafter(
         const brief = refreshBrief(current, fresh.brief)
         const prompt = [
           briefText(brief),
+          ...threadsText(threadsIn(graph)),
           'Current direction (id: outcome [concepts]):',
           graphText(graph, statuses(projectId)),
           `Change: ${RECHECK_CHANGE}`,
@@ -516,7 +571,7 @@ function createPathDrafter(
           projectId,
           anchorBrief(extended, output),
           fresh.grounding,
-          composeGraph(extended, output, graph),
+          composeGraph(extended, output, graph, false, threadsIn(graph)),
           output.reason,
           sourceChatId,
         )

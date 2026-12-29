@@ -1,5 +1,9 @@
 import type { Api, Credential, Model } from '@earendil-works/pi-ai'
-import type { ChatPathProposedPayload, DirectionPlanStage } from '@moko/agent-contract'
+import type {
+  ChatPathProposedPayload,
+  DirectionPlanStage,
+  DirectionThread,
+} from '@moko/agent-contract'
 import { PLAN_TURN_CAP } from '@moko/learning'
 import type { Diagnostic, LearningStore, ReuseAttempt, StoredPlan } from '@moko/learning'
 import { isDemonstrated } from '@moko/learning/scope-state'
@@ -26,6 +30,8 @@ const MAX_REMEMBER_CHARS = 120
 const MAX_GOAL_CHARS = 200
 const MAX_KNOWN_SOURCES = 8
 const MAX_KNOWN_CLAIMS = 6
+const MAX_THREADS = 4
+const MAX_THREAD_CHARS = 60
 
 const PLAN_ACTION_TEXT = "Let's set a direction for this Project."
 const DRAFT_ACTION_TEXT = 'Draft the direction from what I tried.'
@@ -57,6 +63,7 @@ const INTAKE_SYSTEM_PROMPT = [
   "summary: what the learner told you about their aim, prior work and constraints, in their terms. When they pursue more than one thread, name each thread with its own end goal and prior work, and say the larger aim they serve if they stated one. When earlier-chat notes are given, include a fact from them only when the learner's answers confirm it; leave out anything they corrected or did not address. Moko treats the summary as confirmed by the learner.",
   "goal: only when the learner's answers make their goal clearer than the Project goal, a one-line refined goal in their words. Otherwise leave it out.",
   'remember: up to four short facts about the learner worth keeping across Projects (background, time, aims), each a plain sentence they would agree with. Skip anything they said "skip" to.',
+  'threads: only when the learner confirmed two or more separate lines of learning, each with its own end goal: one entry per thread, using the name they agreed to (after any rename or merge, and including threads they added). new is true when they said they are new to that thread. chatIds lists the ids of the earlier chats that belong mainly to that thread, from the chat list given; a chat goes in at most one thread. With one line of learning, leave threads out.',
 ].join('\n')
 
 const INTAKE_TOOL = {
@@ -69,12 +76,55 @@ const INTAKE_TOOL = {
       summary: { type: 'string' },
       goal: { type: 'string' },
       remember: { type: 'array', items: { type: 'string' }, maxItems: MAX_REMEMBER },
+      threads: {
+        type: 'array',
+        maxItems: MAX_THREADS,
+        items: {
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+            new: { type: 'boolean' },
+            chatIds: { type: 'array', items: { type: 'string' } },
+          },
+          required: ['name', 'new', 'chatIds'],
+        },
+      },
     },
     required: ['summary', 'remember'],
   },
 }
 
-const IntakeOutput = type({ summary: 'string', 'goal?': 'string', remember: 'string[]' })
+const IntakeOutput = type({
+  summary: 'string',
+  'goal?': 'string',
+  remember: 'string[]',
+  'threads?': type({ name: 'string', new: 'boolean', chatIds: 'string[]' }).array(),
+})
+
+interface Intake {
+  summary: string
+  goal?: string
+  remember: string[]
+  threads: DirectionThread[]
+}
+
+function cleanThreads(
+  threads: readonly { name: string; new: boolean; chatIds: string[] }[],
+  chatIds: ReadonlySet<string>,
+): DirectionThread[] {
+  const names = new Set<string>()
+  const claimed = new Set<string>()
+  const kept: DirectionThread[] = []
+  for (const thread of threads) {
+    const name = clip(thread.name, MAX_THREAD_CHARS)
+    if (name === '' || names.has(name.toLowerCase())) continue
+    names.add(name.toLowerCase())
+    const own = [...new Set(thread.chatIds)].filter((id) => chatIds.has(id) && !claimed.has(id))
+    for (const id of own) claimed.add(id)
+    kept.push({ name, new: thread.new, chatIds: own })
+  }
+  return kept.length >= 2 ? kept.slice(0, MAX_THREADS) : []
+}
 
 function questionsGuidance(gist: string | undefined, current: string[], known: string[]): string {
   return [
@@ -123,26 +173,28 @@ function itemGuidance(
   evidence: Evidence,
   notes: string | undefined,
 ): string {
-  const last = diagnostic.items.at(-1)
+  const last = diagnostic.basis
   const position = diagnostic.items.length + 1
   return [
     `This turn poses item ${position} of a short diagnostic (2-4 items) in a chat setting a direction for the Project. It finds the edge of what the learner can do toward their goal; it does not teach.`,
+    ...(diagnostic.thread === undefined
+      ? []
+      : [
+          `The learner pursues more than one thread, and the items alternate between them. This item is on the thread "${diagnostic.thread}": pose it on that thread only.`,
+        ]),
     ...(last === undefined
       ? [
-          'This is the first item: pitch it at what the learner said they have already done toward the goal.',
+          diagnostic.thread === undefined
+            ? 'This is the first item: pitch it at what the learner said they have already done toward the goal.'
+            : 'This is the first item on this thread: pitch it at what the learner said they have already done on it.',
         ]
       : [
           diagnostic.direction === 'harder'
-            ? `They solved the last item ("${clip(last.text)}"). Make this one a step harder.`
-            : `They missed the last item ("${clip(last.text)}"). Make this one a step easier.`,
+            ? `They solved the last item${diagnostic.thread === undefined ? '' : ' on this thread'} ("${clip(last.text)}"). Make this one a step harder.`
+            : `They missed the last item${diagnostic.thread === undefined ? '' : ' on this thread'} ("${clip(last.text)}"). Make this one a step easier.`,
         ]),
     'Keep it to a few minutes, and make it stand alone.',
-    ...(notes === undefined
-      ? []
-      : [
-          `What the learner said about their aims: ${notes}`,
-          'When this names more than one thread, spread the items across the threads (alternate them, and skip a thread they said they are new to). Pitch each item from the last result on the same thread, not on another thread.',
-        ]),
+    ...(notes === undefined ? [] : [`What the learner said about their aims: ${notes}`]),
     ...(evidence.demonstrated.length === 0
       ? []
       : [`Do not pose on concepts already Demonstrated: ${evidence.demonstrated.join(', ')}.`]),
@@ -283,24 +335,27 @@ function createDirectionPlanner(
       { transport: 'sse', ...(tool === undefined ? { maxTokens: GIST_MAX_TOKENS } : {}) },
     )
 
-  const earlierChats = (projectId: string, prepared: Prepared): string | undefined => {
+  const siblings = (projectId: string, prepared: Prepared) => {
     const { selection } = prepared
-    type Earlier = { title: string; card: string } | { title: string; said: string[] }
-    const chats = learning
+    return learning
       .siblingChats(
         projectId,
         selection === undefined ? {} : { provider: selection.provider, account: selection.account },
       )
       .chats.filter((chat) => learning.plans.forChat(chat.id) === undefined)
-      .flatMap((chat): Earlier[] => {
-        if (chat.card?.fresh === true) return [{ title: chat.title, card: chat.card.text }]
-        const said = chat.messages
-          .filter((message) => message.role === 'user' && !SYNTHETIC_TEXTS.has(message.text.trim()))
-          .map((message) => message.text.trim())
-          .filter((text) => text !== '')
-          .toReversed()
-        return said.length === 0 ? [] : [{ title: chat.title, said }]
-      })
+  }
+
+  const earlierChats = (projectId: string, prepared: Prepared): string | undefined => {
+    type Earlier = { title: string; card: string } | { title: string; said: string[] }
+    const chats = siblings(projectId, prepared).flatMap((chat): Earlier[] => {
+      if (chat.card?.fresh === true) return [{ title: chat.title, card: chat.card.text }]
+      const said = chat.messages
+        .filter((message) => message.role === 'user' && !SYNTHETIC_TEXTS.has(message.text.trim()))
+        .map((message) => message.text.trim())
+        .filter((text) => text !== '')
+        .toReversed()
+      return said.length === 0 ? [] : [{ title: chat.title, said }]
+    })
     if (chats.length === 0) return undefined
     const raw = chats.filter((chat) => 'said' in chat).length
     const budget = Math.max(GIST_MIN_CHAT_CHARS, Math.floor(GIST_INPUT_CHARS / Math.max(raw, 1)))
@@ -423,9 +478,10 @@ function createDirectionPlanner(
     plan: StoredPlan,
     answers: string[],
     prepared: Prepared,
-  ): Promise<{ summary: string; goal?: string; remember: string[] }> => {
+  ): Promise<Intake> => {
     const joined = answers.join('\n').slice(0, ANSWERS_INPUT_CHARS)
-    const fallback = { summary: joined, remember: [] }
+    const fallback = { summary: joined, remember: [], threads: plan.threads ?? [] }
+    const chats = siblings(plan.projectId, prepared)
     try {
       const reply = await complete(
         prepared,
@@ -435,6 +491,12 @@ function createDirectionPlanner(
           ...(plan.gist === undefined
             ? []
             : [`Earlier-chat notes shown to the learner: ${plan.gist}`]),
+          ...(chats.length === 0
+            ? []
+            : [
+                'Earlier chats in this Project (id: title):',
+                ...chats.map((chat) => `- ${chat.id}: ${clip(chat.title || 'Untitled', 80)}`),
+              ]),
           "The learner's answers:",
           joined,
         ].join('\n'),
@@ -455,10 +517,28 @@ function createDirectionPlanner(
         ]
           .filter((text) => text.length <= MAX_REMEMBER_CHARS)
           .slice(0, MAX_REMEMBER),
+        threads: cleanThreads(output.threads ?? [], new Set(chats.map((chat) => chat.id))),
       }
     } catch {
       return fallback
     }
+  }
+
+  const recordIntake = async (
+    plan: StoredPlan,
+    prepared: Prepared,
+  ): Promise<Intake | undefined> => {
+    const project = learning.readProject(plan.projectId)
+    const answers = answersIn(plan.chatId)
+    if (project === undefined || answers.length === 0) return undefined
+    const notes = await intake(project.goal, plan, answers, prepared)
+    learning.plans.update(plan.chatId, {
+      gist: notes.summary,
+      remember: notes.remember,
+      threads: notes.threads,
+      ...(notes.goal === undefined ? {} : { refinedGoal: notes.goal }),
+    })
+    return notes
   }
 
   const draft = async (
@@ -468,23 +548,20 @@ function createDirectionPlanner(
   ): Promise<Drafted> => {
     const project = learning.readProject(plan.projectId)
     if (project === undefined) return { ok: false, error: `unknown project: ${plan.projectId}` }
-    const answers = answersIn(plan.chatId)
     let gist: string | undefined
-    if (answers.length > 0) {
+    let threads = plan.threads ?? []
+    if (answersIn(plan.chatId).length > 0) {
       const ready = prepared ?? (await prepare())
       if (ready !== undefined) {
-        const notes = await intake(project.goal, plan, answers, ready)
-        gist = notes.summary
-        learning.plans.update(plan.chatId, {
-          gist: notes.summary,
-          remember: notes.remember,
-          ...(notes.goal === undefined ? {} : { refinedGoal: notes.goal }),
-        })
+        const notes = await recordIntake(plan, ready)
+        gist = notes?.summary
+        threads = notes?.threads ?? threads
       }
     }
     const evidence = diagnosticText(learning.planDiagnostic(plan.chatId), evidenceFor(plan))
     const drafted = await drafter.draftDirection(plan.projectId, {
       ...(gist === undefined ? {} : { gist }),
+      ...(threads.length === 0 ? {} : { threads: threads.map((thread) => thread.name) }),
       ...(evidence === undefined ? {} : { evidence }),
       sourceChatId: plan.chatId,
     })
@@ -548,7 +625,13 @@ function createDirectionPlanner(
           stage,
           toolless: true,
           guidance: answersGuidance(evidenceFor(plan, reused)),
-          finish: counted(chatId, plan.turns, 'diagnostic'),
+          finish: async () => {
+            await counted(chatId, plan.turns, 'diagnostic')()
+            if (siblings(plan.projectId, prepared).length > 0) {
+              await recordIntake(plan, prepared).catch(() => undefined)
+            }
+            return undefined
+          },
         }
       }
       if (stage === 'item') {
