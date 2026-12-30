@@ -143,6 +143,11 @@ function ProgressSection({
         ) : undefined
       ) : (
         <div className={refreshing ? 'opacity-60' : undefined}>
+          {recap.sinceLastTime === undefined ? undefined : (
+            <p className="mb-3 text-ui text-muted-foreground">
+              Since last time: {recap.sinceLastTime}.
+            </p>
+          )}
           {recap.claims.length === 0 ? (
             <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed px-4 py-4">
               <p className="text-ui text-muted-foreground">

@@ -5,6 +5,8 @@ import type { FormatPlan } from '@moko/learning/practice-format'
 
 const MAX_PARSONS_LINES = 40
 const MAX_BLANKS = 6
+const MAX_OPTIONS = 5
+const MAX_OPTION_CHARS = 240
 
 const FORMAT_PROPERTY = {
   format: {
@@ -12,7 +14,10 @@ const FORMAT_PROPERTY = {
     description:
       'Problem format payload. Use the format the system prompt requires for the chosen tags.',
     properties: {
-      kind: { type: 'string', enum: ['worked_example', 'parsons', 'completion', 'blank'] },
+      kind: {
+        type: 'string',
+        enum: ['worked_example', 'parsons', 'completion', 'blank', 'choice'],
+      },
       example: {
         type: 'object',
         properties: { statement: { type: 'string' }, solution: { type: 'string' } },
@@ -20,6 +25,7 @@ const FORMAT_PROPERTY = {
       },
       lines: { type: 'array', items: { type: 'string' } },
       skeleton: { type: 'string' },
+      options: { type: 'array', items: { type: 'string' } },
     },
     required: ['kind'],
   },
@@ -90,6 +96,32 @@ function readCompletion(raw: object, solution: string): PracticeFormat | undefin
   return { kind: 'completion', skeleton: trimmed }
 }
 
+function readChoice(
+  raw: object,
+  solution: string,
+  random: () => number,
+): PracticeFormat | undefined {
+  const options = field(raw, 'options')
+  if (!Array.isArray(options) || options.length < 2 || options.length > MAX_OPTIONS) {
+    return undefined
+  }
+  if (!options.every((option): option is string => typeof option === 'string')) {
+    return undefined
+  }
+  const cleaned = options.map((option) => option.replace(/\s+/gu, ' ').trim())
+  if (cleaned.some((option) => option === '' || option.length > MAX_OPTION_CHARS)) {
+    return undefined
+  }
+  if (new Set(cleaned.map((option) => option.toLowerCase())).size !== cleaned.length) {
+    return undefined
+  }
+  const flat = solution.replace(/\s+/gu, ' ')
+  if (!cleaned.some((option) => flat.includes(option))) {
+    return undefined
+  }
+  return { kind: 'choice', options: shuffled(cleaned, random) }
+}
+
 function readPayload(
   kind: ProblemFormatKind,
   raw: object,
@@ -105,6 +137,8 @@ function readPayload(
       return readCompletion(raw, solution)
     case 'blank':
       return { kind: 'blank' }
+    case 'choice':
+      return readChoice(raw, solution, random)
   }
 }
 

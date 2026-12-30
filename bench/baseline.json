@@ -29,41 +29,41 @@
   },
   "metrics": {
     "gui.entry.js": {
-      "value": 478045,
+      "value": 483253,
       "unit": "B",
       "kind": "size"
     },
     "gui.entry.js.gz": {
-      "value": 151632,
+      "value": 152946,
       "unit": "B",
       "kind": "size"
     },
     "gui.boot.js": {
-      "value": 1059439,
+      "value": 1068224,
       "unit": "B",
       "kind": "size"
     },
     "gui.boot.js.gz": {
-      "value": 344261,
+      "value": 346416,
       "unit": "B",
       "kind": "size"
     },
     "gui.boot.chunks": {
-      "value": 8,
+      "value": 7,
       "kind": "info"
     },
     "gui.boot.css": {
-      "value": 248833,
+      "value": 249442,
       "unit": "B",
       "kind": "size"
     },
     "gui.boot.css.gz": {
-      "value": 37829,
+      "value": 37957,
       "unit": "B",
       "kind": "size"
     },
     "gui.all.js": {
-      "value": 10197272,
+      "value": 10254463,
       "unit": "B",
       "kind": "size"
     },

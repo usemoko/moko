@@ -29,3 +29,7 @@ Several alternatives were rejected:
 - The first generation sets only scope-wide dials and never creates Concept tags. Generation reruns on a goal edit or when Reused attempts newly become available, and a rerun may set deltas on tags that already exist. Profile edits don't rerun it. A rerun replaces only the generated layer.
 - Invalid values are dropped one by one. If the call fails or nothing valid is left, the current version stays, the failure is logged on the scope, and nothing retries until the next trigger. The learner never sees an error.
 - A generated version applies without the learner's approval. It shows in the policy view with its reasons, and a single cue appears the first time.
+
+## Amendment: tags seeded from a direction
+
+Generation still never creates Concept tags, but accepting a direction's graph revision does. Moko seeds each Milestone's Concept tags into the Project's tag list (see ADR 0005), so they are among the scope's current Concept tags that generation sees and may set deltas on. Steps on a flat path still create no tags.

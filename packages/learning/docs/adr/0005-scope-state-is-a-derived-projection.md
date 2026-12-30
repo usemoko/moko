@@ -15,3 +15,11 @@ The alternatives were a new stored table on the Focus recap pattern, or extra fi
 - Objective analysis is stored with each teaching policy version, and in-scope learner requests are policy overrides, so the projection holds nothing that can't be derived.
 - Legacy attempts aren't backfilled. They sit in an untagged group with an unknown outcome and count as weak evidence.
 - The projection costs a query per use and has no history of its own. Past states are reconstructed from attempt order, not snapshots.
+
+## Amendment: tags seeded from a direction
+
+Spec #210 lets a learner set a direction: a graph of Milestones, each naming 1–3 Concept tags. Accepting a graph revision seeds those tags into the Project's tag list, so problems reuse them instead of minting synonyms. A seeded tag is in the list before any attempt carries it, and renaming or merging a tag moves the seeded copy too.
+
+- The soft cap for a Project with seeded tags becomes the number of seeded tags plus 10. Other scopes keep the cap of about 20.
+- The projection itself still never says "demonstrated". Moko derives a Milestone's **Shown** status outside it by applying the Demonstrated rule to each of the milestone's tags. It's recomputed on every read, so it lapses when later attempts go partial.
+- A learner's **Moved on** marks and their Read and Design step ticks live in an append-only marks table. They are never Learning evidence and never reach the projection.

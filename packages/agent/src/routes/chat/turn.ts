@@ -34,10 +34,13 @@ import { markAccountGroundingIneligible } from '../../session/accounts.js'
 import { modelsForCredential } from '../../session/turn.js'
 import { checked } from '../shared.js'
 import { userContents } from './attachments.js'
+import { moveTailBreakpoint, TURN_CONTEXT_HEADER } from './cache-breakpoint.js'
 import { createLearningRunState, TEACHING_NOTE_TOOL, toolsForMode } from './learning-tools.js'
 import type { LearningRunState } from './learning-tools.js'
+import { PREDICTION_CHECK_TOOL } from './prediction-check-tool.js'
 import { isRepoTool, MAX_REPO_ROUNDS } from './repo-tools.js'
 import { MAX_TOOL_RETRIES } from './tool-refusals.js'
+import { logUsage } from './usage-log.js'
 
 type PersistCompletedTurn = (
   reply: ChatDonePayload,
@@ -56,6 +59,8 @@ interface TurnContext {
   persistCompletedTurn: PersistCompletedTurn
   mode: TeachingTurnMode
   systemPrompt: string
+  turnContext?: string
+  chatId?: string
   expectedAttemptId?: string
   problemId?: string
   allowFocusRevise?: boolean
@@ -69,7 +74,12 @@ interface TurnContext {
   repoTools?: AgentTool[]
   contextTools?: AgentTool[]
   filed?: () => Promise<ChatFiledPayload | undefined>
-  pathProposed?: () => ChatPathProposedPayload | undefined
+  pathProposed?: () =>
+    | ChatPathProposedPayload
+    | undefined
+    | Promise<ChatPathProposedPayload | undefined>
+  toolless?: boolean
+  forcePrediction?: boolean
   codeNotes?: () => ChatCodeNotesPayload | undefined
   codeEditorOpened?: () => ChatCodeEditorOpenPayload | undefined
   runner?: PracticeRunner
@@ -98,9 +108,25 @@ function isStructuredMode(mode: TeachingTurnMode): boolean {
   return mode === 'problem' || mode === 'feedback' || mode === 'help'
 }
 
-function toPiMessage(message: ChatMessage, ctx: TurnContext, content?: string): Message {
+function toPiMessage(
+  message: ChatMessage,
+  ctx: TurnContext,
+  content?: string,
+  tail?: string,
+): Message {
   if (message.role === 'user') {
-    return { role: 'user', content: content ?? message.text, timestamp: message.createdAt }
+    const text = content ?? message.text
+    return {
+      role: 'user',
+      content:
+        tail === undefined
+          ? text
+          : [
+              { type: 'text', text },
+              { type: 'text', text: tail },
+            ],
+      timestamp: message.createdAt,
+    }
   }
   const recorded = ctx.session.models.getModel(message.provider, message.model) ?? ctx.model
   return {
@@ -213,7 +239,7 @@ async function writeDone(
       data: JSON.stringify(checked(ChatFiledPayload, filed)),
     })
   }
-  const proposed = ctx.pathProposed?.()
+  const proposed = await ctx.pathProposed?.()
   if (proposed !== undefined) {
     await ctx.stream.writeSSE({
       event: 'path-proposed',
@@ -363,7 +389,12 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
   let lockFurtherProviderCalls = isStructuredMode(ctx.mode)
   const models = modelsForCredential(ctx.session.models, ctx.selection.provider, ctx.credential)
 
-  const modeTools = toolsForMode(run)
+  const modeTools =
+    ctx.toolless === true
+      ? []
+      : ctx.forcePrediction === true
+        ? toolsForMode(run).filter((tool) => tool.name === PREDICTION_CHECK_TOOL)
+        : toolsForMode(run)
   const freeTools = [...(ctx.repoTools ?? []), ...(ctx.contextTools ?? [])]
   const freeNames = new Set(freeTools.map((tool) => tool.name))
   const isFreeTool = (name: string): boolean => isRepoTool(name) || freeNames.has(name)
@@ -382,7 +413,16 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
         throw new Error('provider request blocked after structured tool turn')
       }
       providerCalls += 1
-      return models.streamSimple(model, context, { ...options, transport: 'sse' })
+      return models.streamSimple(model, context, {
+        ...options,
+        transport: 'sse',
+        ...(model.api === 'anthropic-messages'
+          ? {
+              onPayload: async (payload, target) =>
+                moveTailBreakpoint((await options?.onPayload?.(payload, target)) ?? payload),
+            }
+          : {}),
+      })
     },
     finishTurn: async (turn) => {
       const repoOnly =
@@ -431,15 +471,30 @@ async function runTurn(ctx: TurnContext, signal: AbortSignal): Promise<TurnResul
       }
       text = await emitDelta(ctx, text, event.assistantMessageEvent.delta)
     } else if (event.type === 'turn_end') {
+      logUsage(ctx, providerCalls, event.message)
       outcome = turnOutcome(event.message, siwc, run)
+      if (
+        ctx.forcePrediction === true &&
+        outcome.outcome === 'done' &&
+        !outcome.effects.some((effect) => effect.kind === 'check')
+      ) {
+        outcome = { outcome: 'error', message: 'No prediction check was asked. Try again.' }
+      }
     }
   })
 
   try {
     signal.throwIfAborted()
     const contents = userContents(ctx.history)
+    const last = ctx.history.length - 1
+    const tail =
+      ctx.turnContext !== undefined && ctx.turnContext !== ''
+        ? `${TURN_CONTEXT_HEADER}\n\n${ctx.turnContext}`
+        : undefined
     await agent.prompt(
-      ctx.history.map((message, index) => toPiMessage(message, ctx, contents[index])),
+      ctx.history.map((message, index) =>
+        toPiMessage(message, ctx, contents[index], index === last ? tail : undefined),
+      ),
     )
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)

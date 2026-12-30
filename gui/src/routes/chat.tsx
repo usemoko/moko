@@ -24,6 +24,7 @@ import { TeachingPolicyPanel } from '../components/policy/teaching-policy-panel'
 import { ShellSlot } from '../components/shell-slots'
 import { getChat } from '../lib/chat'
 import { mergeInto } from '../lib/chat-detail'
+import { undoPathPick } from '../lib/direction'
 import { readComposerStart, useAppNavigation } from '../lib/navigation'
 import type { ChatStart } from '../lib/navigation'
 import { undoTeachingNote } from '../lib/teaching-policy'
@@ -131,7 +132,12 @@ function ChatScreen() {
     state.setSelected(mergeInto(await getChat(chatId)))
     setPolicyKey((key) => key + 1)
   }
-  const { projects } = useWorkspace()
+  const { projects, reload } = useWorkspace()
+  const handleUndoPathPick = async (pickId: string): Promise<void> => {
+    await undoPathPick(chatId, pickId)
+    state.setSelected(mergeInto(await getChat(chatId)))
+    await reload()
+  }
   const selected = state.selected
   const loaded =
     selected === undefined
@@ -150,12 +156,20 @@ function ChatScreen() {
     composerStart?.chatId !== chatId &&
     search.start === undefined
   useDiscardWhenEmpty(chatId, loaded)
-  const handleSuggestPathChange = (): void => session.prefillComposer('About the suggested path: ')
   const chatProject = projects.find((project) => project.id === selected?.chat.projectId)
+  const pending = chatProject?.pathProposal
+  const handleSuggestPathChange = (): void =>
+    session.prefillComposer(
+      pending !== undefined && 'graph' in pending
+        ? 'About the suggested direction: '
+        : 'About the suggested path: ',
+    )
   const proposal =
-    chatProject?.pathProposal === undefined
+    chatProject === undefined ||
+    pending === undefined ||
+    (pending.sourceChatId !== undefined && pending.sourceChatId !== chatId)
       ? undefined
-      : { projectId: chatProject.id, proposal: chatProject.pathProposal }
+      : { projectId: chatProject.id, proposal: pending }
   const handleNoteChosen = async (): Promise<void> => {
     state.setSelected(mergeInto(await getChat(chatId)))
     setPolicyKey((key) => key + 1)
@@ -176,6 +190,7 @@ function ChatScreen() {
           accounts={session.auth.accounts}
           onOpenSource={handleOpenSource}
           onUndoNote={handleUndoNote}
+          onUndoPathPick={handleUndoPathPick}
           onNoteChosen={handleNoteChosen}
           onOpenPolicy={handleOpenPolicy}
           onInspectAttempt={handleInspectAttempt}

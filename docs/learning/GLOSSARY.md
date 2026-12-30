@@ -202,3 +202,15 @@ _Avoid_: review, reminder, due item, spaced repetition schedule
 **Demonstrated**:
 Said of a **Concept tag** whose latest two attempts in this **Project** or **Standalone chat** were both Independent and solved. It is enough to reduce support by one step, and it is never a claim of mastery.
 _Avoid_: mastered, learned, known
+
+**Sibling chat**:
+Another chat in the same **Project** as the one being read. Whether the tutor can read it depends on whether it was held with the same model account or the learner allowed sharing chats across accounts.
+_Avoid_: related chat, other conversation
+
+**Chat card**:
+A short summary of one chat, rebuilt from its raw messages once the chat has gone idle, never from the previous card. It records which account built it, and is only built when that account may read the whole chat.
+_Avoid_: chat summary, chat memory
+
+**Thread**:
+A label on a chat that groups it with other chats in its **Project** about the same aim. A chat with no label is unsorted. There is no Thread record, only the label.
+_Avoid_: topic, folder, conversation

@@ -1,7 +1,16 @@
 /* oxlint-disable no-redeclare -- arktype schema const + inferred type share export names */
 import { type } from 'arktype'
 
-import { AttemptOutcome, ChatId, EpochMs, NonBlankString, ProjectId } from './index.js'
+import {
+  AttemptOutcome,
+  ChatId,
+  EpochMs,
+  MilestoneStatus,
+  NonBlankString,
+  ProjectId,
+  StepKind,
+  StepState,
+} from './index.js'
 import { lazy } from './lazy.js'
 
 const FocusActivityKind = lazy(() =>
@@ -149,6 +158,50 @@ const ProjectFocusClaim = lazy(() =>
 )
 type ProjectFocusClaim = typeof ProjectFocusClaim.infer
 
+const FocusGraphStep = lazy(() =>
+  type({
+    '+': 'reject',
+    id: NonBlankString,
+    kind: StepKind,
+    text: NonBlankString,
+    state: StepState,
+    'stage?': NonBlankString,
+  }),
+)
+type FocusGraphStep = typeof FocusGraphStep.infer
+
+const FocusGraphSuggestedNext = lazy(() =>
+  type({
+    '+': 'reject',
+    id: NonBlankString,
+    outcome: NonBlankString,
+    conceptTags: NonBlankString.array(),
+    steps: FocusGraphStep.array(),
+  }),
+)
+type FocusGraphSuggestedNext = typeof FocusGraphSuggestedNext.infer
+
+const FocusGraphMilestone = lazy(() =>
+  type({
+    '+': 'reject',
+    id: NonBlankString,
+    outcome: NonBlankString,
+    conceptTags: NonBlankString.array(),
+    status: MilestoneStatus,
+  }),
+)
+type FocusGraphMilestone = typeof FocusGraphMilestone.infer
+
+const FocusGraph = lazy(() =>
+  type({
+    '+': 'reject',
+    suggestedNext: FocusGraphSuggestedNext,
+    available: FocusGraphMilestone.array(),
+    milestones: FocusGraphMilestone.array(),
+  }),
+)
+type FocusGraph = typeof FocusGraph.infer
+
 const ProjectFocusRecap = lazy(() =>
   type({
     '+': 'reject',
@@ -157,6 +210,8 @@ const ProjectFocusRecap = lazy(() =>
     activity: FocusActivity,
     claims: ProjectFocusClaim.array(),
     nextStep: ProjectFocusNextStep.or(type.null),
+    'graph?': FocusGraph,
+    'sinceLastTime?': NonBlankString,
     'returnOffers?': FocusReturnOffer.array(),
     generatedAt: EpochMs.or(type.null),
   }),
@@ -256,6 +311,10 @@ export {
   FocusAttemptParams,
   FocusClaim,
   FocusFeedbackCorrection,
+  FocusGraph,
+  FocusGraphMilestone,
+  FocusGraphStep,
+  FocusGraphSuggestedNext,
   FocusModelClaim,
   FocusModelNextStep,
   FocusModelOutput,

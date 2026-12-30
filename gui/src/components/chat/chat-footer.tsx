@@ -14,9 +14,11 @@ import { FiledCue } from './filed-cue'
 import { needsFeedback } from './grounding'
 import { GroundingDecision } from './grounding-decision'
 import { HintOffer } from './hint-offer'
+import { JustPlanIt } from './just-plan-it'
 import { PredictionCheck } from './prediction-check'
 import { SuggestionPills } from './suggestion-pills'
 import type { ChatSession } from './use-chat-session'
+import { useDiagnosticAutostart } from './use-diagnostic-autostart'
 import { usePredictionCheck } from './use-prediction-check'
 
 function discussionAttachment(
@@ -212,8 +214,11 @@ export function ChatFooter({
   codeEditor?: CodeEditorToggle
 }) {
   const { state } = session
-  const { filing } = useWorkspace()
+  const { filing, projects } = useWorkspace()
   const prompt = state.groundingPrompt
+  const chat = state.selected?.chat
+  const project = projects.find((item) => item.id === chat?.projectId)
+  useDiagnosticAutostart(session, project)
   return (
     <div className="flex flex-col gap-3">
       <ChatErrors session={session} />
@@ -225,6 +230,11 @@ export function ChatFooter({
       {session.auth.reLogin.length > 0 ? <ReconnectAlert /> : undefined}
       {prompt === undefined && suggestions.length > 0 && state.draft === '' ? (
         <SuggestionPills suggestions={suggestions} onPick={state.setDraft} />
+      ) : undefined}
+      {prompt === undefined && project !== undefined && chat !== undefined ? (
+        <div className="flex flex-wrap items-center gap-2 empty:hidden">
+          <JustPlanIt project={project} chatId={chat.id} session={session} />
+        </div>
       ) : undefined}
       {prompt === undefined ? (
         <ComposerArea session={session} {...(codeEditor === undefined ? {} : { codeEditor })} />

@@ -18,6 +18,7 @@ import {
 import type { PolicyScopeRef } from '../../lib/teaching-policy'
 import { useWorkspace } from '../../lib/workspace'
 import { ContextPanel } from '../context-panel'
+import { Frontier } from '../focus/path-frontier'
 import { ProjectIndependence } from '../focus/project-independence'
 import { ProjectPath } from '../focus/project-path'
 import { TeachingPolicyView } from './teaching-policy-view'
@@ -36,9 +37,14 @@ function messageOf(error: unknown): string {
 
 function ProjectProgress({ project }: { project: Project }) {
   const { openProjectDialog } = useWorkspace()
+  const onEdit = () => openProjectDialog(project)
   return (
     <div className="mb-6 flex flex-col gap-6">
-      <ProjectPath project={project} onEdit={() => openProjectDialog(project)} />
+      {project.graph === undefined ? (
+        <ProjectPath project={project} onEdit={onEdit} />
+      ) : (
+        <Frontier project={project} onEdit={onEdit} />
+      )}
       <ProjectIndependence projectId={project.id} />
     </div>
   )

@@ -18,6 +18,7 @@ interface ResponseFormProps {
   onHelp: () => void
   onReveal: () => void
   onSkip: () => void
+  onGuess?: () => void
   language?: keyof typeof LANGUAGE_LABELS
   editor?: { label: string; node: ReactNode }
 }
@@ -87,6 +88,11 @@ export function ResponseForm(props: ResponseFormProps) {
         <HelpMenu disabled={busy} onHelp={props.onHelp} />
         <MoreMenu disabled={busy} onReveal={props.onReveal} onSkip={props.onSkip} />
         <div className="flex-1" />
+        {props.onGuess === undefined ? undefined : (
+          <Button type="button" variant="ghost" disabled={busy} onClick={props.onGuess}>
+            I guessed
+          </Button>
+        )}
         <Button type="submit" disabled={busy}>
           {language === undefined ? 'Submit response' : 'Submit and run tests'}
           <Kbd aria-hidden="true">⌘↵</Kbd>

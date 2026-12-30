@@ -5,6 +5,7 @@ import type {
 import { useCallback, useEffect, useState } from 'react'
 
 import { getPredictionCheck, rerunPrediction, submitPrediction } from '../../lib/prediction-checks'
+import { useWorkspace } from '../../lib/workspace'
 
 export interface PredictionCheckControls {
   check: PredictionCheck
@@ -27,6 +28,7 @@ export function usePredictionCheck(
   const [running, setRunning] = useState(false)
   const [error, setError] = useState<string>()
   const [shownId, setShownId] = useState<number>()
+  const { reload } = useWorkspace()
 
   useEffect(() => {
     if (streaming) setShownId(undefined)
@@ -44,19 +46,23 @@ export function usePredictionCheck(
     }
   }, [chatId, streaming])
 
-  const act = useCallback(async (action: () => Promise<PredictionCheckResponse>) => {
-    setRunning(true)
-    setError(undefined)
-    try {
-      const next = await action()
-      setState(next)
-      setShownId(next.check?.id)
-    } catch (caught) {
-      setError(errorMessage(caught))
-    } finally {
-      setRunning(false)
-    }
-  }, [])
+  const act = useCallback(
+    async (action: () => Promise<PredictionCheckResponse>) => {
+      setRunning(true)
+      setError(undefined)
+      try {
+        const next = await action()
+        setState(next)
+        setShownId(next.check?.id)
+        if (next.check?.outcome !== 'pending') void reload()
+      } catch (caught) {
+        setError(errorMessage(caught))
+      } finally {
+        setRunning(false)
+      }
+    },
+    [reload],
+  )
 
   const check = state?.check ?? undefined
   if (chatId === undefined || state === undefined || check === undefined || check === null) {

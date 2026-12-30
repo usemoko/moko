@@ -7,7 +7,7 @@ import { listAvailableModels } from './session/catalog.js'
 import { buildRefresher, login, logout } from './session/login.js'
 import { listProviderOptions, registerProviders } from './session/providers.js'
 import { getActiveSelection, setActiveSelection } from './session/selection.js'
-import { forceRefresh, prepareTurn } from './session/turn.js'
+import { forceRefresh, prepareAccountTurn, prepareTurn } from './session/turn.js'
 import type { AgentSession, SessionContext } from './session/types.js'
 
 function createSession(options?: { credentialStore?: AuthCredentialStore }): AgentSession {
@@ -27,6 +27,8 @@ function createSession(options?: { credentialStore?: AuthCredentialStore }): Age
     setActiveSelection: (selection) => setActiveSelection(ctx, selection),
     listAvailableModels: () => listAvailableModels(ctx),
     prepareTurn: () => prepareTurn(ctx),
+    prepareAccountTurn: (provider, account, modelId) =>
+      prepareAccountTurn(ctx, provider, account, modelId),
     forceRefresh: (accountRowId) => forceRefresh(ctx, accountRowId),
     login: (loginOptions) => login(ctx, loginOptions),
     deleteAccount: (provider, account) => deleteAccount(ctx, provider, account),
@@ -38,6 +40,7 @@ function createSession(options?: { credentialStore?: AuthCredentialStore }): Age
 
 export { createSession }
 export type {
+  AccountTurnPreparation,
   ActiveModelSelection,
   AgentSession,
   LoginOptions,

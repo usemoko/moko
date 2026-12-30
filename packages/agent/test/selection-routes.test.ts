@@ -165,7 +165,13 @@ describe('chat on the active selection', () => {
     expect(sent.slice(0, 3)).toMatchObject([
       { role: 'user', content: 'Hi' },
       { role: 'assistant', content: [{ type: 'text', text: 'Hello' }] },
-      { role: 'user', content: [{ type: 'text', text: 'Follow up' }] },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Follow up' },
+          { type: 'text', text: expect.stringContaining('Moko turn context') },
+        ],
+      },
     ])
   })
 

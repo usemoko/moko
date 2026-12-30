@@ -4,7 +4,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { useMemo } from 'react'
 
 export interface ChatStart {
-  start?: 'practice' | 'feedback'
+  start?: 'practice' | 'feedback' | 'plan'
   problemId?: string
   message?: string
 }
@@ -80,7 +80,9 @@ export function useAppNavigation() {
             return navigate({
               ...target,
               search: {
-                ...(search.start === 'practice' || search.start === 'feedback'
+                ...(search.start === 'practice' ||
+                search.start === 'feedback' ||
+                search.start === 'plan'
                   ? { start: search.start }
                   : {}),
                 ...(typeof search.problemId === 'string' ? { problemId: search.problemId } : {}),

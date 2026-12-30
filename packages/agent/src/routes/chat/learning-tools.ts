@@ -221,6 +221,9 @@ function proposePracticeProblemTool(state: LearningRunState): AgentTool {
       if (proposed === undefined) {
         return textResult(ERR_MALFORMED, { isError: true })
       }
+      if (proposed !== null && format.format?.kind === 'choice') {
+        return textResult('A multiple-choice problem takes no tests.', { isError: true })
+      }
       const tests =
         proposed === null ? undefined : await prepareProposedTests(state.runner, proposed, solution)
       const id = randomUUID()

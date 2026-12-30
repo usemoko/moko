@@ -1,14 +1,19 @@
 import {
   fillSkeleton,
+  readChoiceResponse,
   readSkeletonFills,
   skeletonParts,
+  writeChoiceResponse,
 } from '@moko/agent-contract/practice-format'
 import type { PracticeFormat } from '@moko/agent-contract/practice-format'
 import { Button } from '@moko/ui/components/button'
 import { CodeBlock, CodeBlockContent } from '@moko/ui/components/code-block'
+import { Field, FieldContent, FieldLabel } from '@moko/ui/components/field'
 import { Input } from '@moko/ui/components/input'
 import { Item, ItemActions, ItemContent } from '@moko/ui/components/item'
+import { RadioGroup, RadioGroupItem } from '@moko/ui/components/radio-group'
 import { SectionHeader } from '@moko/ui/components/section-header'
+import { Textarea } from '@moko/ui/components/textarea'
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
@@ -16,6 +21,7 @@ import type { KeyboardEvent } from 'react'
 type ParsonsFormat = Extract<PracticeFormat, { kind: 'parsons' }>
 type CompletionFormat = Extract<PracticeFormat, { kind: 'completion' }>
 type WorkedFormat = Extract<PracticeFormat, { kind: 'worked_example' }>
+type ChoiceFormat = Extract<PracticeFormat, { kind: 'choice' }>
 
 function initialDraft(format: PracticeFormat | undefined, draft: string): string {
   if (draft !== '' || format === undefined) return draft
@@ -184,7 +190,54 @@ function CompletionEditor({
   )
 }
 
+function ChoiceEditor({
+  format,
+  value,
+  disabled,
+  onChange,
+}: EditorProps & { format: ChoiceFormat }) {
+  const { picked, reasoning } = readChoiceResponse(format.options, value)
+  const baseId = useId()
+  const reasonId = `${baseId}-reason`
+  const update = (next: { picked: string; reasoning: string }): void => {
+    onChange(next.picked === '' ? next.reasoning : writeChoiceResponse(next))
+  }
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <RadioGroup
+        aria-label="Options"
+        value={picked}
+        disabled={disabled}
+        onValueChange={(next) => update({ picked: String(next), reasoning })}
+      >
+        {format.options.map((option, index) => (
+          <FieldLabel key={option} htmlFor={`${baseId}-${index}`}>
+            <Field orientation="horizontal">
+              <RadioGroupItem value={option} id={`${baseId}-${index}`} />
+              <FieldContent>
+                <span className="whitespace-pre-wrap">{option}</span>
+              </FieldContent>
+            </Field>
+          </FieldLabel>
+        ))}
+      </RadioGroup>
+      <div className="flex min-w-0 flex-col gap-2">
+        <label htmlFor={reasonId}>Why this one?</label>
+        <Textarea
+          id={reasonId}
+          className="min-h-28"
+          value={reasoning}
+          readOnly={disabled}
+          placeholder="What made you pick it, or rule the others out. Rough is fine."
+          onChange={(event) => update({ picked, reasoning: event.target.value })}
+        />
+      </div>
+    </div>
+  )
+}
+
 function formatEditor(format: PracticeFormat | undefined, props: EditorProps) {
+  if (format?.kind === 'choice') return <ChoiceEditor format={format} {...props} />
   if (format?.kind === 'parsons') return <ParsonsEditor format={format} {...props} />
   if (format?.kind === 'completion')
     return <CompletionEditor key={format.skeleton} format={format} {...props} />
@@ -194,6 +247,7 @@ function formatEditor(format: PracticeFormat | undefined, props: EditorProps) {
 const FORMAT_PROMPTS = {
   parsons: 'Arrange the lines',
   completion: 'Fill the blanks',
+  choice: 'Pick one, then say why',
 } as const
 
 export { FORMAT_PROMPTS, formatEditor, initialDraft, WorkedExample }
