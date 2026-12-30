@@ -87,6 +87,7 @@ const CHANGE_RULES = [
   'You are revising the current direction to carry out a change request. Write the full graph after the change.',
   'Reuse the id of every milestone you keep; a new id means a new milestone. Kept milestones keep their steps unless you rewrite them.',
   'When the direction has threads, keep each kept milestone in its thread and its end mark unless the change is about that, and change only what the request asks: milestones on threads it does not touch stay as they are.',
+  'When the change adds a thread, give its milestones the new thread name and mark its end; if the direction had no threads yet, give the existing milestones one thread name too.',
   'When the change needs concepts the brief lacks, add them in newConcepts with the concepts each requires.',
 ]
 
@@ -522,7 +523,12 @@ function createPathDrafter(
         const extended = extendBrief(brief, output)
         const drafted = keepUntouched(
           graph,
-          composeGraph(extended, output, graph, inRepo, threadsIn(graph)),
+          composeGraph(extended, output, graph, inRepo, [
+            ...new Set([
+              ...threadsIn(graph),
+              ...output.milestones.flatMap((m) => (m.thread?.trim() ? [m.thread.trim()] : [])),
+            ]),
+          ]),
           request.milestoneIds,
         )
         return propose(

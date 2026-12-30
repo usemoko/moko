@@ -18,6 +18,17 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const patchThread = (
+  app: Awaited<ReturnType<typeof pythonProject>>['app'],
+  chatId: string,
+  thread: string | null,
+) =>
+  app.request(`http://127.0.0.1/chats/${chatId}/thread`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ thread }),
+  })
+
 const REPLY = { provider: 'kimi-coding', account: 'key:0f3fa54a82d0560e', model: 'k3' }
 
 const BRIEF = {
@@ -280,5 +291,73 @@ describe('Threads in setting a direction', () => {
     expect(response.status).toBe(200)
     expect(learning.chatCards.threadOf(dsa.id)).toBe('DSA')
     expect(learning.chatCards.threadOf(go.id)).toBe('Go')
+  })
+
+  it('moves a Project chat to a thread or back to unsorted, and clears it on leaving the Project', async () => {
+    const { app, learning, project } = await pythonProject()
+    const chat = learning.createChat(project.id)
+
+    const labelled = await patchThread(app, chat.id, 'Go')
+    expect(labelled.status).toBe(200)
+    expect(await labelled.json()).toMatchObject({ id: chat.id, thread: 'Go' })
+
+    const cleared = await patchThread(app, chat.id, null)
+    expect((await cleared.json()) as object).not.toHaveProperty('thread')
+
+    await patchThread(app, chat.id, 'Go')
+    await app.request(`http://127.0.0.1/chats/${chat.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ projectId: null }),
+    })
+    expect(learning.chatCards.threadOf(chat.id)).toBeNull()
+    const standalone = await patchThread(app, chat.id, 'Go')
+    expect(standalone.status).toBe(404)
+  })
+
+  it('adds a new thread through a change request', async () => {
+    const { app, project, chat, proposal } = await proposedThreads()
+    await send(app, `/projects/${project.id}/direction/accept`, {
+      proposalId: proposal.id,
+      remember: [],
+    })
+    const graph = (await readProject(app, project.id)).graph
+    const id = (outcome: string) =>
+      graph.milestones.find((m: any) => m.outcome === outcome).id as string
+    const seen = scriptModel({
+      submit_brief: BRIEF,
+      draft_graph: {
+        milestones: [
+          ...DRAFT.milestones.map((m) => ({ ...m, id: id(m.outcome), steps: undefined })),
+          {
+            id: 'sql',
+            outcome: 'Write window queries',
+            concepts: ['window functions'],
+            thread: 'SQL',
+            end: true,
+          },
+        ],
+        newConcepts: [{ tag: 'window functions', requires: [] }],
+        suggestedNext: id('Solve array problems'),
+        reason: 'Added a SQL thread.',
+      },
+      chat: [
+        toolReply('propose_path_update', {
+          change: 'Add a SQL thread',
+          why: 'The learner has been practising SQL.',
+          milestoneIds: [],
+        }),
+        kimiChatReply('Added it.'),
+      ],
+    })
+
+    await turn(app, { chatId: chat.id, text: 'Add a thread for my SQL chats.' })
+
+    expect(seen.draft_graph).toHaveLength(1)
+    const after = (await readProject(app, project.id)).pathProposal
+    expect(after.changes).toEqual([
+      { kind: 'added', milestoneId: expect.any(String), outcome: 'Write window queries' },
+    ])
+    expect(after.graph.milestones.at(-1)).toMatchObject({ thread: 'SQL' })
   })
 })

@@ -18,6 +18,7 @@ import {
   listChats,
   listProjects,
   moveChat as moveChatRequest,
+  setChatThread as setChatThreadRequest,
   setChatMilestone as setChatMilestoneRequest,
   updateProject as updateProjectRequest,
   updateDirection as updateDirectionRequest,
@@ -47,6 +48,7 @@ export interface WorkspaceValue {
   createChat: (projectId?: string, milestoneId?: string) => Promise<ChatSummary>
   deleteChat: (chatId: string) => Promise<void>
   moveChat: (chatId: string, projectId: string | null) => Promise<ChatSummary>
+  setChatThread: (chatId: string, thread: string | null) => Promise<ChatSummary>
   setChatMilestone: (chatId: string, milestoneId: string | null) => Promise<ChatSummary>
   createProject: (plan: ProjectPlan, options?: { includeChatId?: string }) => Promise<Project>
   updateProject: (projectId: string, plan: ProjectPlan) => Promise<Project>
@@ -186,6 +188,14 @@ function useCatalogActions(reload: () => Promise<void>) {
     },
     [reload],
   )
+  const setChatThread = useCallback(
+    async (chatId: string, thread: string | null) => {
+      const updated = await setChatThreadRequest(chatId, thread)
+      await reload()
+      return updated
+    },
+    [reload],
+  )
   const setChatMilestone = useCallback(
     async (chatId: string, milestoneId: string | null) => {
       const updated = await setChatMilestoneRequest(chatId, milestoneId)
@@ -226,6 +236,7 @@ function useCatalogActions(reload: () => Promise<void>) {
     createChat,
     deleteChat,
     moveChat,
+    setChatThread,
     setChatMilestone,
     createProject,
     updateProject,

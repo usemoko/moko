@@ -6,6 +6,7 @@ import { SectionHeader } from '@moko/ui/components/section-header'
 import { useState } from 'react'
 
 import type { Project } from '../../lib/chat'
+import { graphThreads, threadNexts } from '../../lib/threads'
 import { GraphRevisionCard } from './graph-revision-card'
 import { EndOfPath, MilestoneDetail, statusWords } from './milestone-detail'
 import { depthColumns, EdgeLayer, linksOf, useEdgePaths } from './milestone-map'
@@ -46,6 +47,44 @@ export function ProjectPath({ project, onEdit }: { project: Project; onEdit: () 
   )
 }
 
+function MilestoneNode({
+  graph,
+  milestone,
+  state,
+  selected,
+  threadNext,
+  onSelect,
+}: {
+  graph: PathGraph
+  milestone: PathGraph['milestones'][number]
+  state: MilestoneProgress | undefined
+  selected: boolean
+  threadNext: boolean
+  onSelect: (id: string) => void
+}) {
+  const unavailable = state?.available === false && !state.shown && !state.movedOn
+  return (
+    <Item
+      data-node={milestone.id}
+      render={
+        <button type="button" aria-pressed={selected} onClick={() => onSelect(milestone.id)} />
+      }
+      variant={unavailable ? 'muted' : 'outline'}
+      size="xs"
+    >
+      <ItemContent>
+        <ItemTitle className="text-ui font-normal">{milestone.outcome}</ItemTitle>
+        {milestone.id === graph.suggestedNext || threadNext ? (
+          <Badge variant="secondary">Suggested next</Badge>
+        ) : undefined}
+        {state === undefined || state.status === 'suggested-next' ? undefined : (
+          <ItemDescription className="text-meta">{statusWords(graph, state)}</ItemDescription>
+        )}
+      </ItemContent>
+    </Item>
+  )
+}
+
 function MilestoneMap({
   graph,
   progressFor,
@@ -65,44 +104,56 @@ function MilestoneMap({
       tinted: from === selectedId || to === selectedId,
     }
   }
+  const columns = depthColumns(graph.milestones)
+  const threads = graphThreads(graph)
+  const nexts = new Set(threadNexts(graph, progressFor).values())
+  const node = (milestone: PathGraph['milestones'][number]) => (
+    <MilestoneNode
+      key={milestone.id}
+      graph={graph}
+      milestone={milestone}
+      state={progressFor(milestone.id)}
+      selected={selectedId === milestone.id}
+      threadNext={threads.length > 1 && nexts.has(milestone.id)}
+      onSelect={onSelect}
+    />
+  )
+  if (threads.length < 2) {
+    return (
+      <div aria-label="Milestone map" className="overflow-x-auto rounded-lg border p-4">
+        <div ref={box} className="relative flex w-max min-w-full gap-10">
+          <EdgeLayer edges={edges} tone={tone} />
+          {columns.map((column, index) => (
+            <div key={index} className="relative flex w-52 shrink-0 flex-col justify-center gap-3">
+              {column.map(node)}
+            </div>
+          ))}
+        </div>
+      </div>
+    )
+  }
   return (
     <div aria-label="Milestone map" className="overflow-x-auto rounded-lg border p-4">
-      <div ref={box} className="relative flex w-max min-w-full gap-10">
+      <div ref={box} className="relative flex w-max min-w-full flex-col gap-6">
         <EdgeLayer edges={edges} tone={tone} />
-        {depthColumns(graph.milestones).map((column, index) => (
-          <div key={index} className="relative flex w-52 shrink-0 flex-col justify-center gap-3">
-            {column.map((milestone) => {
-              const state = progressFor(milestone.id)
-              const unavailable = state?.available === false && !state.shown && !state.movedOn
-              const selected = selectedId === milestone.id
-              return (
-                <Item
-                  key={milestone.id}
-                  data-node={milestone.id}
-                  render={
-                    <button
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => onSelect(milestone.id)}
-                    />
-                  }
-                  variant={unavailable ? 'muted' : 'outline'}
-                  size="xs"
+        {threads.map((thread) => (
+          <div
+            key={thread}
+            role="group"
+            aria-label={thread}
+            className="relative flex flex-col gap-2"
+          >
+            <p className="text-meta text-muted-foreground">{thread}</p>
+            <div className="flex gap-10">
+              {columns.map((column, index) => (
+                <div
+                  key={index}
+                  className="relative flex w-52 shrink-0 flex-col justify-center gap-3"
                 >
-                  <ItemContent>
-                    <ItemTitle className="text-ui font-normal">{milestone.outcome}</ItemTitle>
-                    {milestone.id === graph.suggestedNext ? (
-                      <Badge variant="secondary">Suggested next</Badge>
-                    ) : undefined}
-                    {state === undefined || state.status === 'suggested-next' ? undefined : (
-                      <ItemDescription className="text-meta">
-                        {statusWords(graph, state)}
-                      </ItemDescription>
-                    )}
-                  </ItemContent>
-                </Item>
-              )
-            })}
+                  {column.filter((milestone) => milestone.thread === thread).map(node)}
+                </div>
+              ))}
+            </div>
           </div>
         ))}
       </div>

@@ -14,12 +14,14 @@ import {
   useSetDirection,
 } from '../components/focus/direction-banner'
 import type { SetDirection } from '../components/focus/direction-banner'
+import { NewThreadOffer } from '../components/focus/new-thread-offer'
 import { PracticeBanner } from '../components/focus/practice-banner'
 import { ProjectChats } from '../components/focus/project-chats'
 import { ProjectHeaderActions } from '../components/focus/project-header-actions'
 import { ProjectIndependence } from '../components/focus/project-independence'
 import { ProjectPath } from '../components/focus/project-path'
 import { returnRequest } from '../components/focus/return-offers'
+import { ThreadSections } from '../components/focus/thread-sections'
 import { useStepLaunch } from '../components/focus/use-step-launch'
 import { lastActive } from '../components/home/activity-label'
 import { InlineError } from '../components/inline-error'
@@ -264,6 +266,8 @@ function ProjectBody({
       </section>
       {project ? <DirectionBanner project={project} direction={direction} /> : undefined}
       {direction.error ? <InlineError message={direction.error} /> : undefined}
+      {project ? <NewThreadOffer project={project} chats={projectChats} /> : undefined}
+      {project ? <ThreadSections project={project} chats={projectChats} /> : undefined}
       {project ? <ProjectPath project={project} onEdit={handleEditGoal} /> : undefined}
       {blocked ? <PracticeBanner onReturn={handleReturn} /> : undefined}
       {launch.error ? <InlineError message={launch.error} /> : undefined}
@@ -288,7 +292,7 @@ function ProjectBody({
         />
       )}
       <ProjectIndependence projectId={projectId} />
-      <ProjectChats chats={projectChats} onOpen={handleOpenChat} />
+      <ProjectChats project={project} chats={projectChats} onOpen={handleOpenChat} />
     </>
   )
 }

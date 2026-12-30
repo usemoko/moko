@@ -26,6 +26,8 @@ export interface ChatMenuHandlers {
   onMoveChat?: (chatId: string, projectId: string | null) => void
   onNewProjectFromChat?: (chatId: string) => void
   onDeleteChat: (chatId: string) => void
+  threadsFor?: (chatId: string) => string[]
+  onSetThread?: (chatId: string, thread: string | null) => void
 }
 
 function DropdownEntry({ entry }: { entry: MenuEntry }) {
@@ -113,14 +115,33 @@ function moveEntries(
   return children.length === 0 ? [] : [{ label: 'Move to', children }]
 }
 
+function threadEntries(
+  chat: { id: string; projectId?: string | null; thread?: string },
+  { threadsFor, onSetThread }: ChatMenuHandlers,
+): MenuEntry[] {
+  if (chat.projectId == null || threadsFor === undefined || onSetThread === undefined) return []
+  const children: MenuEntry[] = threadsFor(chat.id)
+    .filter((thread) => thread !== chat.thread)
+    .map((thread) => ({ label: thread, onSelect: () => onSetThread(chat.id, thread) }))
+  if (chat.thread !== undefined) {
+    children.push({
+      label: 'Unsorted',
+      onSelect: () => onSetThread(chat.id, null),
+      separatorBefore: children.length > 0,
+    })
+  }
+  return children.length === 0 ? [] : [{ label: 'Move to thread', children }]
+}
+
 export function chatMenuEntries(
-  chat: { id: string; projectId?: string | null },
+  chat: { id: string; projectId?: string | null; thread?: string },
   projects: { id: string; title: string }[],
   handlers: ChatMenuHandlers,
 ): MenuEntry[] {
   return [
     { label: 'Rename', onSelect: () => handlers.onRenameChat(chat.id) },
     ...moveEntries(chat, projects, handlers),
+    ...threadEntries(chat, handlers),
     {
       label: 'Delete',
       onSelect: () => handlers.onDeleteChat(chat.id),

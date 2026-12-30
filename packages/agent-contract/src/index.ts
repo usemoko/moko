@@ -325,6 +325,7 @@ const ChatSummary = lazy(() =>
     'lastActivityAt?': EpochMs,
     'projectId?': ProjectId,
     'milestoneId?': NonBlankString,
+    'thread?': NonBlankString,
   }),
 )
 type ChatSummary = typeof ChatSummary.infer
@@ -334,6 +335,9 @@ type ChatMoveRequest = typeof ChatMoveRequest.infer
 
 const ChatMilestoneRequest = lazy(() => type({ milestoneId: NonBlankString.or(type.null) }))
 type ChatMilestoneRequest = typeof ChatMilestoneRequest.infer
+
+const ChatThreadRequest = lazy(() => type({ thread: NonBlankString.or(type.null) }))
+type ChatThreadRequest = typeof ChatThreadRequest.infer
 
 const ProjectChatCreateRequest = lazy(() => type({ 'milestoneId?': NonBlankString }).or(type.null))
 type ProjectChatCreateRequest = typeof ProjectChatCreateRequest.infer
@@ -1174,6 +1178,7 @@ export {
   ChatLearningState,
   ChatListResponse,
   ChatMilestoneRequest,
+  ChatThreadRequest,
   ChatMoveRequest,
   ContinueTarget,
   ChatSharingSettings,

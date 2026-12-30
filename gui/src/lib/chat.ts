@@ -229,6 +229,15 @@ async function moveChat(chatId: string, projectId: string | null): Promise<ChatS
   return response.json()
 }
 
+async function setChatThread(chatId: string, thread: string | null): Promise<ChatSummary> {
+  const response = await agentClient.chats[':chatId'].thread.$patch({
+    param: { chatId },
+    json: { thread },
+  })
+  if (response.status !== 200) throw await sidecarError(response)
+  return ChatSummary.assert(await response.json())
+}
+
 async function updateProject(projectId: string, plan: ProjectPlan): Promise<Project> {
   const response = await agentClient.projects[':projectId'].$patch({
     param: { projectId },
@@ -333,6 +342,7 @@ export {
   createProject,
   decidePathProposal,
   moveChat,
+  setChatThread,
   deleteChat,
   deleteProject,
   draftProject,

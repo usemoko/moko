@@ -35,6 +35,7 @@ export interface SidebarChat {
   id: string
   title: string
   projectId?: string
+  thread?: string
   practicePending?: boolean
   streaming?: boolean
 }
@@ -57,6 +58,8 @@ export interface AppSidebarProps {
   onMoveChat?: (chatId: string, projectId: string | null) => void
   onNewProjectFromChat?: (chatId: string) => void
   onDeleteChat: (chatId: string) => void
+  threadsFor?: (chatId: string) => string[]
+  onSetThread?: (chatId: string, thread: string | null) => void
   onOpenSources: (projectId: string) => void
   onEditProjectGoal: (projectId: string) => void
   onDeleteProject: (projectId: string) => void

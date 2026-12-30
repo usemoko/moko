@@ -26,6 +26,7 @@ function useSidebarChats(): SidebarChat[] {
     id: chat.id,
     title: chat.title,
     ...(chat.projectId == null ? {} : { projectId: chat.projectId }),
+    ...(chat.thread === undefined ? {} : { thread: chat.thread }),
     ...(chat.id === streamingChatId ? { streaming: true } : {}),
   }))
 }
@@ -73,6 +74,8 @@ export function ShellSidebar({ onSearch }: { onSearch: () => void }) {
         onOpenProject={handleOpenProject}
         onRenameChat={actions.onRenameChat}
         onMoveChat={actions.onMoveChat}
+        threadsFor={actions.threadsFor}
+        onSetThread={actions.onSetThread}
         onNewProjectFromChat={actions.onNewProjectFromChat}
         onDeleteChat={actions.onDeleteChat}
         onOpenSources={handleOpenSources}

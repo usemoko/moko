@@ -13,6 +13,7 @@ import {
   ChatDetail,
   ChatIdParams,
   ChatMilestoneRequest,
+  ChatThreadRequest,
   ChatMoveRequest,
   ChatListResponse,
   ChatRequest,
@@ -877,6 +878,21 @@ function createChatHandlers(
           return c.json({ error: `unknown chat or project: ${chatId}` }, 404)
         }
         return c.json(checked(ChatSummary, moved), 200)
+      },
+    ),
+
+    thread: factory.createHandlers(
+      arktypeValidator('param', ChatIdParams, failOnInvalid),
+      normalizeJsonBody,
+      arktypeValidator('json', ChatThreadRequest, failOnInvalid),
+      (c) => {
+        const { chatId } = c.req.valid('param')
+        const { thread } = c.req.valid('json')
+        const labelled = learning.setChatThread(chatId, thread)
+        if (labelled === undefined) {
+          return c.json({ error: `unknown Project chat: ${chatId}` }, 404)
+        }
+        return c.json(checked(ChatSummary, labelled), 200)
       },
     ),
 

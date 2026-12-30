@@ -548,6 +548,7 @@ interface ChatRow {
   milestone_id: string | null
   milestone_set_at?: number | null
   last_activity_at?: number | null
+  thread?: string | null
 }
 
 interface MessageRow {
@@ -610,6 +611,7 @@ function toChatSummary(row: ChatRow): ChatSummary {
     lastActivityAt: row.last_activity_at ?? row.created_at,
     ...(row.project_id !== null ? { projectId: row.project_id } : {}),
     ...(row.milestone_id !== null ? { milestoneId: row.milestone_id } : {}),
+    ...(row.thread == null ? {} : { thread: row.thread }),
   } as ChatSummary
 }
 
@@ -820,6 +822,7 @@ interface LearningStore {
     limit: number,
   ): SiblingHit[]
   moveChat(chatId: string, projectId: string | null): ChatSummary | undefined
+  setChatThread(chatId: string, thread: string | null): ChatSummary | undefined
   setChatMilestone(
     chatId: string,
     milestoneId: string | null,
@@ -961,7 +964,7 @@ class SqliteLearningStore implements LearningStore {
   listChats(): ChatSummary[] {
     const rows = this.#db
       .prepare(
-        `SELECT id, title, created_at, project_id, milestone_id, milestone_set_at,
+        `SELECT id, title, created_at, project_id, milestone_id, milestone_set_at, thread,
            COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.chat_id = chats.id), created_at) AS last_activity_at
          FROM chats ORDER BY last_activity_at DESC, created_at DESC, id DESC`,
       )
@@ -995,7 +998,7 @@ class SqliteLearningStore implements LearningStore {
   readChat(chatId: string, options?: { forProvider: true }): ChatDetail | undefined {
     const chat = this.#db
       .prepare(
-        'SELECT id, title, created_at, project_id, milestone_id, milestone_set_at FROM chats WHERE id = ?',
+        'SELECT id, title, created_at, project_id, milestone_id, milestone_set_at, thread FROM chats WHERE id = ?',
       )
       .get(chatId) as ChatRow | undefined
     if (chat === undefined) return undefined
@@ -1077,6 +1080,15 @@ class SqliteLearningStore implements LearningStore {
     return this.listChats().find((chat) => chat.id === chatId)
   }
 
+  setChatThread(chatId: string, thread: string | null): ChatSummary | undefined {
+    const chat = this.#db.prepare('SELECT project_id FROM chats WHERE id = ?').get(chatId) as
+      | { project_id: string | null }
+      | undefined
+    if (chat?.project_id == null) return undefined
+    this.chatCards.setThread(chatId, thread === null ? null : thread.trim())
+    return this.listChats().find((item) => item.id === chatId)
+  }
+
   setChatMilestone(
     chatId: string,
     milestoneId: string | null,
@@ -1105,7 +1117,7 @@ class SqliteLearningStore implements LearningStore {
     if (current?.project_id !== projectId) {
       this.#db
         .prepare(
-          'UPDATE chats SET project_id = ?, milestone_id = NULL, milestone_set_at = NULL WHERE id = ?',
+          'UPDATE chats SET project_id = ?, milestone_id = NULL, milestone_set_at = NULL, thread = NULL WHERE id = ?',
         )
         .run(projectId, chatId)
     } else {
